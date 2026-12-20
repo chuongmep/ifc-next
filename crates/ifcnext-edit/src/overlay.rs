@@ -2,7 +2,7 @@
 //! after the edits, changing them, and running an operation atomically.
 
 use crate::indexes::Change;
-use crate::{bail, Editor, Error, Result, Stmt, Transaction, UndoStep};
+use crate::{Editor, Error, Result, Stmt, Transaction, UndoStep};
 use ifcnext::Value;
 use serde_json::{json, Number, Value as Json};
 
@@ -77,7 +77,7 @@ impl Editor {
                 // what the session recorded for this operation is gone; earlier
                 // operations keep their relationships
                 if let Err(e) = self.end_session(Some(start)) {
-                    self.warnings.push(format!("ending the writer session after an error: {}", e.0));
+                    self.warnings.push(format!("ending the writer session after an error: {e}"));
                 }
             }
         }
@@ -136,8 +136,8 @@ impl Editor {
 
     /// Decoded arguments of `#id` after the edits.
     pub fn args(&self, id: u64) -> Result<Vec<Value<'_>>> {
-        let Some((_, raw)) = self.raw(id) else { bail!("#{id} does not exist") };
-        ifcnext::parse_args(raw).map_err(|e| Error(format!("#{id}: {}", e.0)))
+        let Some((_, raw)) = self.raw(id) else { return Err(Error::not_found(format!("#{id} does not exist"))) };
+        ifcnext::parse_args(raw).map_err(|e| Error::refused(format!("#{id}: {}", e.0)))
     }
 
     /// Ids of exactly this type (upper or mixed case, no subtypes) after the edits.
@@ -167,7 +167,7 @@ impl Editor {
         let (ty, _) = self.raw(id)?;
         Some(match self.args(id) {
             Ok(a) => ifcnext::common::entity_json(id, ty, &a),
-            Err(e) => json!({"id": id, "type": ty, "args": null, "error": {"code": "ifc", "message": e.0}}).to_string(),
+            Err(e) => json!({"id": id, "type": ty, "args": null, "error": {"code": "ifc", "message": e.message}}).to_string(),
         })
     }
 
@@ -176,7 +176,7 @@ impl Editor {
         let (ty, _) = self.raw(id)?;
         Some(match self.args(id) {
             Ok(a) => json!({"id": id, "type": ty, "args": a.iter().map(value_json).collect::<Vec<_>>()}),
-            Err(e) => json!({"id": id, "type": ty, "args": null, "error": {"code": "ifc", "message": e.0}}),
+            Err(e) => json!({"id": id, "type": ty, "args": null, "error": {"code": "ifc", "message": e.message}}),
         })
     }
 
@@ -196,7 +196,7 @@ impl Editor {
 
     /// Replace the arguments of `#id`, keeping its type.
     pub(crate) fn put_args(&mut self, id: u64, args: Vec<u8>) -> Result<()> {
-        let ty = self.type_of(id).ok_or_else(|| Error(format!("#{id} does not exist")))?.to_string();
+        let ty = self.type_of(id).ok_or_else(|| Error::not_found(format!("#{id} does not exist")))?.to_string();
         self.put(id, &ty, args);
         Ok(())
     }

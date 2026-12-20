@@ -112,7 +112,7 @@ impl<W: Write> Writer<W> {
             }
         }
         x.position.axes()?;
-        norm(x.direction).ok_or_else(|| Error("extrusion direction is zero".into()))?;
+        norm(x.direction).ok_or_else(|| Error::refused("extrusion direction is zero"))?;
         Ok(())
     }
 
@@ -215,7 +215,7 @@ impl<W: Write> Writer<W> {
             }
         };
         let pos = self.axis3(&x.position)?;
-        let d = norm(x.direction).ok_or_else(|| Error("extrusion direction is zero".into()))?;
+        let d = norm(x.direction).ok_or_else(|| Error::refused("extrusion direction is zero"))?;
         let d = self.direction(d)?;
         let id = self.write_entity(&format!("IFCEXTRUDEDAREASOLID(#{profile},#{pos},#{d},{})", step::real(x.depth)))?;
         self.items.insert(id, Kind::Swept);
@@ -229,7 +229,7 @@ impl<W: Write> Writer<W> {
     pub(super) fn item_kinds(&self, items: &[Id]) -> Result<Vec<Kind>> {
         items
             .iter()
-            .map(|i| self.items.get(i).copied().ok_or_else(|| Error(format!("#{i} is not a geometry item added to this writer"))))
+            .map(|i| self.items.get(i).copied().ok_or_else(|| Error::refused(format!("#{i} is not a geometry item added to this writer"))))
             .collect()
     }
 

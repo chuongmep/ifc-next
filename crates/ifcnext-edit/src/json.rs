@@ -31,9 +31,9 @@ impl Editor {
     fn object(&mut self, v: Option<&Json>, what: &str) -> Result<u64> {
         match v {
             Some(Json::Number(n)) => {
-                let id = n.as_u64().ok_or_else(|| Error(format!("{what} must be an id or a GlobalId")))?;
+                let id = n.as_u64().ok_or_else(|| Error::refused(format!("{what} must be an id or a GlobalId")))?;
                 if !self.contains(id) {
-                    return Err(Error(format!("#{id} does not exist")));
+                    return Err(Error::not_found(format!("#{id} does not exist")));
                 }
                 Ok(id)
             }
@@ -41,9 +41,9 @@ impl Editor {
                 if let Some(id) = g.strip_prefix('#').and_then(|x| x.parse::<u64>().ok()) {
                     return self.object(Some(&json!(id)), what);
                 }
-                self.find_guid(g).ok_or_else(|| Error(format!("no object with GlobalId {g:?}")))
+                self.find_guid(g).ok_or_else(|| Error::not_found(format!("no object with GlobalId {g:?}")))
             }
-            _ => Err(Error(format!("missing {what:?} (an id or a GlobalId)"))),
+            _ => Err(Error::refused(format!("missing {what:?} (an id or a GlobalId)"))),
         }
     }
 
@@ -74,7 +74,7 @@ impl Editor {
             "delete_element" | "delete" => self.op_delete(req),
             "save" => self.op_save(req),
             _ if WRITER_OPS.contains(&op) => self.writer_call(op, req, bin),
-            _ => Err(Error(format!("unknown editor operation {op:?}"))),
+            _ => Err(Error::refused(format!("unknown editor operation {op:?}"))),
         }
     }
 
@@ -87,12 +87,12 @@ impl Editor {
     }
 
     fn op_get(&mut self, req: &Json) -> Result<Json> {
-        let ids = req.get("ids").and_then(Json::as_array).ok_or_else(|| Error("missing array argument \"ids\"".into()))?;
+        let ids = req.get("ids").and_then(Json::as_array).ok_or_else(|| Error::refused("missing array argument \"ids\""))?;
         self.flush()?;
         let recs: Vec<Json> = ids
             .iter()
             .map(|x| {
-                let id = x.as_u64().ok_or_else(|| Error("ids must be integers".into()))?;
+                let id = x.as_u64().ok_or_else(|| Error::refused("ids must be integers"))?;
                 Ok(self.entity_value(id).unwrap_or(Json::Null))
             })
             .collect::<Result<_>>()?;
@@ -103,7 +103,7 @@ impl Editor {
         let id = self.object(req.get("id").or_else(|| req.get("element")), "id")?;
         let mut set = serde_json::Map::new();
         if let Some(attrs) = req.get("attributes") {
-            let o = attrs.as_object().ok_or_else(|| Error("attributes must be an object {\"Name\": value}".into()))?;
+            let o = attrs.as_object().ok_or_else(|| Error::refused("attributes must be an object {\"Name\": value}"))?;
             for (k, v) in o {
                 let i = self.set_attribute(id, &json!(k), v)?;
                 set.insert(k.clone(), json!(i));
@@ -121,9 +121,9 @@ impl Editor {
         let el = self.object(req.get("element").or_else(|| req.get("id")), "element")?;
         let pset = args::req_str(req, "pset", "set_property needs \"pset\" (the property set name)")?.to_string();
         let props: Vec<(String, Json)> = match (req.get("properties"), args::str(req, "name")) {
-            (Some(p), _) => p.as_object().ok_or_else(|| Error("properties must be an object {\"Name\": value}".into()))?.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+            (Some(p), _) => p.as_object().ok_or_else(|| Error::refused("properties must be an object {\"Name\": value}"))?.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
             (None, Some(n)) => vec![(n.to_string(), args::req(req, "value", "set_property needs \"value\" (null removes the property)")?.clone())],
-            _ => return Err(Error("set_property needs \"name\" and \"value\", or \"properties\"".into())),
+            _ => return Err(Error::refused("set_property needs \"name\" and \"value\", or \"properties\"")),
         };
         let (id, created) = self.set_properties(el, &pset, &props)?;
         Ok(json!({"element": el, "pset": if self.contains(id) { json!(id) } else { Json::Null }, "created": created}))
@@ -131,11 +131,11 @@ impl Editor {
 
     fn op_set_quantity(&mut self, req: &Json) -> Result<Json> {
         let el = self.object(req.get("element").or_else(|| req.get("id")), "element")?;
-        let qto = args::str(req, "qto").or_else(|| args::str(req, "set")).ok_or_else(|| Error("set_quantity needs \"qto\" (the quantity set name)".into()))?.to_string();
+        let qto = args::str(req, "qto").or_else(|| args::str(req, "set")).ok_or_else(|| Error::refused("set_quantity needs \"qto\" (the quantity set name)"))?.to_string();
         let mut qs = vec![];
         match (req.get("quantities"), args::str(req, "name")) {
             (Some(q), _) => {
-                for (k, v) in q.as_object().ok_or_else(|| Error("quantities must be an object {\"Name\": value}".into()))? {
+                for (k, v) in q.as_object().ok_or_else(|| Error::refused("quantities must be an object {\"Name\": value}"))? {
                     let (val, kind) = quantity_arg(v, None, k)?;
                     qs.push((k.clone(), val, kind));
                 }
@@ -145,7 +145,7 @@ impl Editor {
                 let (val, kind) = quantity_arg(v, args::str(req, "kind").or_else(|| args::str(req, "type")), n)?;
                 qs.push((n.to_string(), val, kind));
             }
-            _ => return Err(Error("set_quantity needs \"name\" and \"value\", or \"quantities\"".into())),
+            _ => return Err(Error::refused("set_quantity needs \"name\" and \"value\", or \"quantities\"")),
         }
         let (id, created) = self.set_quantities(el, &qto, &qs)?;
         Ok(json!({"element": el, "qto": if self.contains(id) { json!(id) } else { Json::Null }, "created": created}))
@@ -160,11 +160,11 @@ impl Editor {
         }
         for k in ["ids", "elements"] {
             if let Some(a) = req.get(k) {
-                list.extend(a.as_array().ok_or_else(|| Error(format!("{k} must be an array")))?.iter().cloned());
+                list.extend(a.as_array().ok_or_else(|| Error::refused(format!("{k} must be an array")))?.iter().cloned());
             }
         }
         if list.is_empty() {
-            return Err(Error("delete_element needs \"id\" or \"ids\" (ids or GlobalIds)".into()));
+            return Err(Error::refused("delete_element needs \"id\" or \"ids\" (ids or GlobalIds)"));
         }
         let ids = list.iter().map(|v| self.object(Some(v), "id")).collect::<Result<Vec<_>>>()?;
         let d = self.delete(&ids)?;
@@ -175,7 +175,7 @@ impl Editor {
         let path = args::str(req, "path").or_else(|| args::str(req, "output"));
         let overwrite = match req.get("overwrite") {
             None | Some(Json::Null) => false,
-            Some(v) => v.as_bool().ok_or_else(|| Error("overwrite must be true or false".into()))?,
+            Some(v) => v.as_bool().ok_or_else(|| Error::refused("overwrite must be true or false"))?,
         };
         // the existing-file check is made when the file is created (atomically)
         let r = self.save_with(path.map(Path::new), overwrite)?;
@@ -186,19 +186,19 @@ impl Editor {
 /// One quantity of `set_quantity`: a number, null (remove it) or
 /// `{"type"/"kind", "value"}`; `kind` is the request's kind, if any.
 fn quantity_arg(v: &Json, kind: Option<&str>, name: &str) -> Result<(Option<f64>, Option<QuantityKind>)> {
-    let kind = kind.map(|k| QuantityKind::parse(k).ok_or_else(|| Error(format!("unknown quantity kind {k:?} (length, area, volume, count, weight, time)")))).transpose()?;
+    let kind = kind.map(|k| QuantityKind::parse(k).ok_or_else(|| Error::refused(format!("unknown quantity kind {k:?} (length, area, volume, count, weight, time)")))).transpose()?;
     match v {
         Json::Null => Ok((None, kind)),
         Json::Object(o) => {
             let k = o.get("type").or_else(|| o.get("kind")).and_then(Json::as_str);
             let val = args::req(v, "value", &format!("quantity {name:?} needs a value"))?;
-            let inner = if val.is_null() { None } else { Some(val.as_f64().ok_or_else(|| Error(format!("quantity {name:?} must be a number")))?) };
+            let inner = if val.is_null() { None } else { Some(val.as_f64().ok_or_else(|| Error::refused(format!("quantity {name:?} must be a number")))?) };
             Ok((inner, match k {
-                Some(k) => Some(QuantityKind::parse(k).ok_or_else(|| Error(format!("unknown quantity kind {k:?}")))?),
+                Some(k) => Some(QuantityKind::parse(k).ok_or_else(|| Error::refused(format!("unknown quantity kind {k:?}")))?),
                 None => kind,
             }))
         }
-        _ => Ok((Some(v.as_f64().ok_or_else(|| Error(format!("quantity {name:?} must be a number")))?), kind)),
+        _ => Ok((Some(v.as_f64().ok_or_else(|| Error::refused(format!("quantity {name:?} must be a number")))?), kind)),
     }
 }
 
@@ -216,15 +216,15 @@ pub fn edit(input: &Path, output: Option<&Path>, spec: &Json) -> Result<Json> {
 /// `output`) stay locked from opening to saving, so concurrent edits of one
 /// file in this process run one after the other and none is lost.
 pub fn edit_with(input: &Path, output: Option<&Path>, spec: &Json, overwrite: bool) -> Result<Json> {
-    let ops = spec.get("ops").and_then(Json::as_array).ok_or_else(|| Error("the spec needs \"ops\": [{\"op\": \"set_property\", ...}, ...]".into()))?;
+    let ops = spec.get("ops").and_then(Json::as_array).ok_or_else(|| Error::refused("the spec needs \"ops\": [{\"op\": \"set_property\", ...}, ...]"))?;
     let mut ed = Editor::open_locked(input, output)?;
     let mut results = Vec::with_capacity(ops.len());
     for (i, o) in ops.iter().enumerate() {
-        let op = o.get("op").and_then(Json::as_str).ok_or_else(|| Error(format!("ops[{i}] has no \"op\"")))?;
+        let op = o.get("op").and_then(Json::as_str).ok_or_else(|| Error::refused(format!("ops[{i}] has no \"op\"")))?;
         if op == "save" {
-            return Err(Error(format!("ops[{i}]: \"save\" is implied (the output path is given separately)")));
+            return Err(Error::refused(format!("ops[{i}]: \"save\" is implied (the output path is given separately)")));
         }
-        results.push(ed.call(op, o, &[]).map_err(|e| Error(format!("ops[{i}] ({op}): {}", e.0)))?);
+        results.push(ed.call(op, o, &[]).map_err(|e| e.within(format!("ops[{i}] ({op})")))?);
     }
     let r = ed.save_with(output, overwrite)?;
     Ok(json!({

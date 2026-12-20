@@ -14,7 +14,7 @@ fn a_mesh_that_is_not_an_object_is_refused() {
     s.call("storey", &json!({"name": "L1"}), &[]).unwrap();
     for meshes in [json!([5]), json!(["x"]), json!([[1, 2]])] {
         let e = s.call("element", &json!({"class": "IfcWall", "meshes": meshes}), &[]).unwrap_err();
-        assert!(e.0.contains("mesh must be an object"), "{e:?}");
+        assert!(e.message.contains("mesh must be an object"), "{e:?}");
     }
     assert!(s.call("element", &json!({"class": "IfcWall", "mesh": 5}), &[]).is_err());
     assert_eq!(s.failed(), None, "refused before anything was written");
@@ -47,7 +47,7 @@ fn a_non_ascii_colour_is_refused_not_a_panic() {
     assert_eq!(color(&json!("#FF0000")).unwrap(), Some([1.0, 0.0, 0.0, 1.0]));
     let mut buf = Vec::new();
     let mut s = session(&mut buf);
-    assert!(s.call("material", &json!({"name": "M", "color": "#aébcd"}), &[]).unwrap_err().0.contains("bad colour"));
+    assert!(s.call("material", &json!({"name": "M", "color": "#aébcd"}), &[]).unwrap_err().message.contains("bad colour"));
     assert_eq!(s.failed(), None);
     s.call("finish", &json!({}), &[]).unwrap();
 }
@@ -57,7 +57,7 @@ fn a_polygon_point_with_a_non_number_is_refused() {
     use ifcnext_write::json::extrusion;
     for pts in [json!([[0, 0], [1, "x", 2], [0, 1]]), json!([[0, 0], [1, null], [0, 1]]), json!([[0, 0], [1, 0, 0], [0, 1]])] {
         let e = extrusion(&json!({"profile": {"type": "polygon", "points": pts}, "depth": 1})).unwrap_err();
-        assert!(e.0.contains("polygon points must be [[x,y],...]"), "{e:?}");
+        assert!(e.message.contains("polygon points must be [[x,y],...]"), "{e:?}");
     }
     let hole = json!([[0.1, 0.1], [0.2, "y"], [0.1, 0.2]]);
     assert!(extrusion(&json!({"profile": {"type": "polygon", "points": [[0, 0], [1, 0], [0, 1]], "holes": [hole]}, "depth": 1})).is_err());
@@ -87,7 +87,7 @@ fn an_element_with_a_bad_id_does_not_fail_the_session() {
         let mut req = json!({"class": "IfcWall", "extrusions": ex, "key": "W1"});
         req[field] = v;
         let e = s.call("element", &req, &[]).unwrap_err();
-        assert!(e.0.contains("#999"), "{field}: {e:?}");
+        assert!(e.message.contains("#999"), "{field}: {e:?}");
         assert_eq!(s.failed(), None, "{field}: refused before anything was written");
     }
     // a placement not finite relative to its storey, a bad second extrusion
@@ -200,7 +200,7 @@ fn a_list_argument_that_is_not_a_list_is_refused() {
         ("extrusion", polygon(json!({"points": []}))),
     ] {
         let e = s.call(op, &req, &[]).unwrap_err();
-        assert!(e.0.contains("must be an"), "{op} {req}: {e}");
+        assert!(e.message.contains("must be an"), "{op} {req}: {e}");
     }
     assert_eq!(s.failed(), None);
     s.call("wall", &with(&wall, "openings", json!(null)), &[]).unwrap();
@@ -222,7 +222,7 @@ fn a_typed_value_must_fit_its_type() {
         ("LogicaL", json!("UNKNOWN")),
     ] {
         let e = s.call("pset", &json!({"element": "building", "name": "P", "properties": {"A": {"type": ty, "value": value}}}), &[]).unwrap_err();
-        assert!(e.0.contains("needs"), "{ty} {value}: {e}");
+        assert!(e.message.contains("needs"), "{ty} {value}: {e}");
     }
     assert_eq!(s.failed(), None);
     let good = json!({
@@ -268,12 +268,12 @@ impl std::io::Write for FullDisk {
 
 #[test]
 fn a_write_error_in_an_operation_is_told_from_a_refused_request() {
-    use ifcnext_write::json::build;
+    use ifcnext_write::{json::build, ErrorKind};
     // more than the writer buffers, so that the disk fails inside the operation
     let long = "x".repeat(3 << 20);
     let spec = json!({"ops": [{"op": "storey", "name": "L1"}, {"op": "material", "name": long}]});
     let e = build(FullDisk(100), &spec).unwrap_err();
-    assert!(e.0.starts_with("io: ops[1] (material): "), "{e}");
+    assert!(e.kind == ErrorKind::Io && e.message.starts_with("ops[1] (material): io: "), "{e}");
     let e = build(FullDisk(100), &json!({"ops": [{"op": "wall"}]})).unwrap_err();
-    assert!(e.0.starts_with("ops[0] (wall): "), "{e}");
+    assert!(e.kind == ErrorKind::Refused && e.message.starts_with("ops[0] (wall): "), "{e}");
 }

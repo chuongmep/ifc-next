@@ -1,7 +1,7 @@
 //! Saving: the edited file is streamed (untouched statements copied byte
 //! for byte) to a temporary file that replaces the target atomically.
 
-use crate::{bail, Editor, Error, Result};
+use crate::{bail, unreadable, Editor, Error, ErrorKind, Result};
 use ifcnext::Model;
 use ifcnext_write::atomic;
 use std::io::Write;
@@ -67,25 +67,25 @@ impl Editor {
         if !in_place {
             atomic::persist(tmp.path(), &target, overwrite).map_err(|e| {
                 if e.kind() == std::io::ErrorKind::AlreadyExists {
-                    Error(format!("{} exists (pass \"overwrite\": true to replace it)", target.display()))
+                    Error::new(ErrorKind::Exists, format!("{} exists (pass \"overwrite\": true to replace it)", target.display()))
                 } else {
-                    Error(format!("cannot write {}: {e}", target.display()))
+                    Error::new(ErrorKind::Io, format!("cannot write {}: {e}", target.display()))
                 }
             })?;
             return Ok(saved);
         }
         if self.stamp.is_some() && file_stamp(&target) != self.stamp {
-            bail!("conflict: {} changed since it was opened (saved by someone else?); open it again and redo the edits", target.display());
+            return Err(Error::new(ErrorKind::Conflict, format!("conflict: {} changed since it was opened (saved by someone else?); open it again and redo the edits", target.display())));
         }
         // release the mapping first: a mapped file cannot be replaced on Windows
-        self.model = Model::from_bytes(EMPTY_IFC.to_vec())?;
+        self.model = Model::from_bytes(EMPTY_IFC.to_vec()).map_err(unreadable)?;
         if let Err(e) = atomic::persist(tmp.path(), &target, true) {
             // the file is unchanged: map it again
             match Model::open(&self.path) {
                 Ok(m) => self.model = m,
                 Err(e2) => self.broken = Some(format!("{} could not be opened again after a failed save: {}", self.path.display(), e2.0)),
             }
-            bail!("cannot write {}: {e}", target.display());
+            return Err(Error::new(ErrorKind::Io, format!("cannot write {}: {e}", target.display())));
         }
         let warnings = std::mem::take(&mut self.warnings);
         let locks = std::mem::take(&mut self.locks);
@@ -99,7 +99,7 @@ impl Editor {
                 self.members = None;
                 self.set_users = None;
                 self.guids = None;
-                self.broken = Some(format!("{} was saved but could not be opened again: {}", target.display(), e.0));
+                self.broken = Some(format!("{} was saved but could not be opened again: {}", target.display(), e.message));
             }
         }
         self.warnings = warnings;
@@ -116,10 +116,10 @@ impl Editor {
     }
 
     fn write_to(&self, path: &Path) -> Result<u64> {
-        let f = std::fs::File::create(path).map_err(|e| Error(format!("cannot create {}: {e}", path.display())))?;
+        let f = std::fs::File::create(path).map_err(|e| Error::new(ErrorKind::Io, format!("cannot create {}: {e}", path.display())))?;
         let mut w = std::io::BufWriter::with_capacity(4 << 20, f);
         let n = self.write(&mut w)?;
-        let f = w.into_inner().map_err(|e| Error(format!("io: {e}")))?;
+        let f = w.into_inner().map_err(|e| Error::new(ErrorKind::Io, format!("io: {e}")))?;
         f.sync_all()?;
         Ok(n)
     }

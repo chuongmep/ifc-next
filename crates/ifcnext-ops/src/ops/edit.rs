@@ -4,7 +4,7 @@
 
 use super::{arg_str, unknown};
 use crate::{ErrorCode, Object, OpError, OpResult, Out, Records};
-use ifcnext_edit::Editor;
+use ifcnext_edit::{Editor, ErrorKind};
 use serde_json::{json, Value as Json};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -16,27 +16,22 @@ pub struct EditorObj {
     editor: Mutex<Editor>,
 }
 
-/// The code of an editor error. `ifcnext_edit::Error` is text only (no
-/// `io::ErrorKind`), so the code is read from its message.
+/// An error of the writer or the editor, with its code.
 pub fn op_err(e: ifcnext_edit::Error) -> OpError {
-    let code = if e.0.starts_with("io:") || e.0.starts_with("cannot create ") || e.0.starts_with("cannot write ") {
-        ErrorCode::Io
-    } else if e.0.contains("does not exist") || e.0.starts_with("no object") {
-        ErrorCode::NotFound
-    } else if e.0.contains("exists (pass") {
-        ErrorCode::Exists
-    } else if e.0.starts_with("conflict:") {
-        ErrorCode::Conflict
-    } else {
-        ErrorCode::BadRequest
+    let code = match e.kind {
+        ErrorKind::Refused => ErrorCode::BadRequest,
+        ErrorKind::NotFound => ErrorCode::NotFound,
+        ErrorKind::Exists => ErrorCode::Exists,
+        ErrorKind::Conflict => ErrorCode::Conflict,
+        ErrorKind::Io => ErrorCode::Io,
     };
-    OpError::new(code, e.0)
+    OpError::new(code, e.message)
 }
 
 /// `{"op":"editor.open","path":"model.ifc"}`
 pub fn open(req: &Json) -> OpResult<Arc<dyn Object>> {
     let path = arg_str(req, "path")?.to_string();
-    let editor = Editor::open(&path).map_err(|e| OpError::new(ErrorCode::Ifc, e.0))?;
+    let editor = Editor::open(&path).map_err(|e| OpError::new(ErrorCode::Ifc, e.message))?;
     Ok(Arc::new(EditorObj { path, editor: Mutex::new(editor) }))
 }
 

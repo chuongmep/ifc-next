@@ -1,7 +1,7 @@
 //! Property and quantity sets.
 
 use super::{Role, Writer};
-use crate::{layout, step, Error, Id, PropertySet, QuantitySet, Result};
+use crate::{layout, step, Id, PropertySet, QuantitySet, Result};
 use std::io::Write;
 
 impl<W: Write> Writer<W> {
@@ -10,7 +10,7 @@ impl<W: Write> Writer<W> {
     pub(super) fn check_sets(psets: &[PropertySet], quantities: &[QuantitySet]) -> Result<()> {
         for p in psets {
             for (name, v) in &p.properties {
-                v.to_step().map_err(|e| Error(format!("property {name:?} of {:?}: {}", p.name, e.0)))?;
+                v.to_step().map_err(|e| e.within(format!("property {name:?} of {:?}", p.name)))?;
             }
         }
         for q in quantities {

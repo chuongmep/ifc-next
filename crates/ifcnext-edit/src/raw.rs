@@ -83,7 +83,7 @@ fn item_ranges(list: &[u8]) -> Option<Vec<Range<usize>>> {
 
 /// [`item_ranges`], with an error that shows the text that is not a list.
 fn checked_item_ranges(list: &[u8]) -> Result<Vec<Range<usize>>> {
-    item_ranges(list).ok_or_else(|| Error(format!("not a list: {}", String::from_utf8_lossy(&list[..list.len().min(80)]))))
+    item_ranges(list).ok_or_else(|| Error::refused(format!("not a list: {}", String::from_utf8_lossy(&list[..list.len().min(80)]))))
 }
 
 /// Top-level items of a parenthesised list: `(a,'b,c',(d,e))` → `a`, `'b,c'`, `(d,e)`
@@ -98,7 +98,7 @@ pub fn split(list: &[u8]) -> Result<Vec<&[u8]>> {
 pub fn split_owned_n(list: &[u8], min_len: usize) -> Result<Vec<Vec<u8>>> {
     let items = split(list)?;
     if items.len() < min_len {
-        return Err(Error(format!("expected at least {min_len} arguments, found {}", items.len())));
+        return Err(Error::refused(format!("expected at least {min_len} arguments, found {}", items.len())));
     }
     Ok(items.into_iter().map(<[u8]>::to_vec).collect())
 }
@@ -140,7 +140,7 @@ pub fn set_arg(args: &[u8], index: usize, value: &str) -> Result<String> {
 pub fn replace_arg(args: &[u8], index: usize, value: &[u8]) -> Result<Vec<u8>> {
     let items = checked_item_ranges(args)?;
     let Some(range) = items.get(index) else {
-        return Err(Error(format!("attribute {index} does not exist (the entity has {})", items.len())));
+        return Err(Error::refused(format!("attribute {index} does not exist (the entity has {})", items.len())));
     };
     Ok([&args[..range.start], value, &args[range.end..]].concat())
 }
@@ -194,7 +194,7 @@ pub fn refs(s: &[u8], mut f: impl FnMut(u64)) {
 pub fn statements(s: &[u8]) -> Result<Vec<(u64, String, String)>> {
     let mut out = vec![];
     let mut i = 0;
-    let bad = |i: usize| Error(format!("malformed statement at byte {i}: {}", String::from_utf8_lossy(&s[i..s.len().min(i + 80)])));
+    let bad = |i: usize| Error::refused(format!("malformed statement at byte {i}: {}", String::from_utf8_lossy(&s[i..s.len().min(i + 80)])));
     loop {
         while i < s.len() && s[i].is_ascii_whitespace() {
             i += 1;

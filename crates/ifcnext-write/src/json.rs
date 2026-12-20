@@ -28,7 +28,7 @@ pub const OPS: &[&str] = &[
 ];
 
 fn err<T>(m: impl Into<String>) -> Result<T> {
-    Err(Error(m.into()))
+    Err(Error::refused(m.into()))
 }
 
 fn vec3(v: &Json, what: &str) -> Result<[f64; 3]> {
@@ -39,10 +39,10 @@ fn vec3(v: &Json, what: &str) -> Result<[f64; 3]> {
 pub fn options(v: &Json) -> Result<Options> {
     let mut o = Options::default();
     if let Some(x) = args::str(v, "schema") {
-        o.schema = Schema::parse(x).ok_or_else(|| Error(format!("unsupported schema {x:?} (IFC4 or IFC2X3)")))?;
+        o.schema = Schema::parse(x).ok_or_else(|| Error::refused(format!("unsupported schema {x:?} (IFC4 or IFC2X3)")))?;
     }
     if let Some(x) = args::str(v, "units").or_else(|| args::str(v, "length_unit")) {
-        o.length_unit = LengthUnit::parse(x).ok_or_else(|| Error(format!("unsupported length unit {x:?} (m, cm, mm, ft, in)")))?;
+        o.length_unit = LengthUnit::parse(x).ok_or_else(|| Error::refused(format!("unsupported length unit {x:?} (m, cm, mm, ft, in)")))?;
     }
     let set = |dst: &mut String, k: &str| {
         if let Some(x) = args::str(v, k) {
@@ -72,7 +72,7 @@ pub fn color(v: &Json) -> Result<Option<Rgba>> {
         Json::Array(a) if a.len() == 3 || a.len() == 4 => {
             let mut c = [1.0; 4];
             for (i, x) in a.iter().enumerate() {
-                c[i] = x.as_f64().ok_or_else(|| Error("color components must be numbers".into()))?;
+                c[i] = x.as_f64().ok_or_else(|| Error::refused("color components must be numbers"))?;
             }
             Ok(Some(c))
         }
@@ -81,7 +81,7 @@ pub fn color(v: &Json) -> Result<Option<Rgba>> {
             if !h[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
                 return err(format!("bad colour {h:?}"));
             }
-            let byte = |i: usize| h.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok()).map(|b| b as f64 / 255.0).ok_or_else(|| Error(format!("bad colour {h:?}")));
+            let byte = |i: usize| h.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok()).map(|b| b as f64 / 255.0).ok_or_else(|| Error::refused(format!("bad colour {h:?}")));
             Ok(Some([byte(1)?, byte(3)?, byte(5)?, if h.len() == 9 { byte(7)? } else { 1.0 }]))
         }
         _ => err(format!("bad colour {v} (use [r,g,b,a] in 0..1 or \"#RRGGBB\")")),
@@ -99,7 +99,7 @@ pub fn placement(v: &Json) -> Result<Placement> {
     };
     if let Some(m) = m {
         let mm: [f64; 16] = args::numbers(m, || "matrix must have 16 numbers (column-major)".into(), || "matrix must contain numbers".into())?;
-        return Placement::from_matrix(&mm).ok_or_else(|| Error("placement matrix must be rigid (no scale, shear or mirror): bake it into the mesh".into()));
+        return Placement::from_matrix(&mm).ok_or_else(|| Error::refused("placement matrix must be rigid (no scale, shear or mirror): bake it into the mesh"));
     }
     let mut p = Placement::default();
     if let Some(x) = v.get("origin") {
@@ -146,13 +146,13 @@ pub fn prop_value(v: &Json) -> Result<Option<PropValue>> {
 /// `{"Pset_WallCommon": {"IsExternal": true}}` → property sets.
 pub fn psets(v: Option<&Json>) -> Result<Vec<PropertySet>> {
     let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(vec![]) };
-    let o = v.as_object().ok_or_else(|| Error("psets must be an object {\"Pset\": {\"Prop\": value}}".into()))?;
+    let o = v.as_object().ok_or_else(|| Error::refused("psets must be an object {\"Pset\": {\"Prop\": value}}"))?;
     o.iter().map(|(name, props)| Ok(PropertySet { name: name.clone(), properties: properties(props)? })).collect()
 }
 
 /// `{"Prop": value}` → properties (nulls skipped).
 pub fn properties(v: &Json) -> Result<Vec<(String, PropValue)>> {
-    let o = v.as_object().ok_or_else(|| Error("properties must be an object".into()))?;
+    let o = v.as_object().ok_or_else(|| Error::refused("properties must be an object"))?;
     let mut out = vec![];
     for (k, x) in o {
         if let Some(p) = prop_value(x)? {
@@ -165,22 +165,22 @@ pub fn properties(v: &Json) -> Result<Vec<(String, PropValue)>> {
 /// `{"Qto_WallBaseQuantities": {"Length": 4, "NetVolume": {"type":"volume","value":1.2}}}`.
 pub fn quantity_sets(v: Option<&Json>) -> Result<Vec<QuantitySet>> {
     let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(vec![]) };
-    let o = v.as_object().ok_or_else(|| Error("quantities must be an object {\"Qto\": {\"Name\": value}}".into()))?;
+    let o = v.as_object().ok_or_else(|| Error::refused("quantities must be an object {\"Qto\": {\"Name\": value}}"))?;
     o.iter().map(|(name, q)| Ok(QuantitySet { name: name.clone(), quantities: quantities(q)? })).collect()
 }
 
 fn quantities(v: &Json) -> Result<Vec<(String, QuantityKind, f64)>> {
-    let o = v.as_object().ok_or_else(|| Error("a quantity set must be an object".into()))?;
+    let o = v.as_object().ok_or_else(|| Error::refused("a quantity set must be an object"))?;
     let mut out = vec![];
     for (k, x) in o {
         let (kind, val) = match x {
             Json::Number(n) => (QuantityKind::guess(k), n.as_f64().unwrap_or(0.0)),
             Json::Object(q) => {
                 let kind = match q.get("type").and_then(Json::as_str) {
-                    Some(t) => QuantityKind::parse(t).ok_or_else(|| Error(format!("unknown quantity type {t:?}")))?,
+                    Some(t) => QuantityKind::parse(t).ok_or_else(|| Error::refused(format!("unknown quantity type {t:?}")))?,
                     None => QuantityKind::guess(k),
                 };
-                (kind, q.get("value").and_then(Json::as_f64).ok_or_else(|| Error(format!("quantity {k:?} needs a numeric value")))?)
+                (kind, q.get("value").and_then(Json::as_f64).ok_or_else(|| Error::refused(format!("quantity {k:?} needs a numeric value")))?)
             }
             Json::Null => continue,
             _ => return err(format!("quantity {k:?} must be a number or {{\"type\",\"value\"}}")),
@@ -197,7 +197,7 @@ pub fn extrusion(v: &Json) -> Result<Extrusion> {
     let pts = |x: &Json| -> Result<Vec<[f64; 2]>> {
         let bad = || "polygon points must be [[x,y],...]".to_string();
         // every coordinate must be a number: `[1,"x",2]` is refused, not read as `[1,2]`
-        x.as_array().ok_or_else(|| Error(bad()))?.iter().map(|q| args::numbers::<2>(q, bad, bad)).collect()
+        x.as_array().ok_or_else(|| Error::refused(bad()))?.iter().map(|q| args::numbers::<2>(q, bad, bad)).collect()
     };
     let profile = match args::str(p, "type").unwrap_or("").to_ascii_lowercase().as_str() {
         "rectangle" | "rect" => Profile::Rectangle { x: num(p, "x")?.unwrap_or(0.0), y: num(p, "y")?.unwrap_or(0.0) },
@@ -212,7 +212,7 @@ pub fn extrusion(v: &Json) -> Result<Extrusion> {
         profile,
         position: placement(v.get("position").unwrap_or(&Json::Null))?,
         direction: v.get("direction").map(|d| vec3(d, "direction")).transpose()?.unwrap_or([0.0, 0.0, 1.0]),
-        depth: num(v, "depth")?.ok_or_else(|| Error("extrusion needs a depth".into()))?,
+        depth: num(v, "depth")?.ok_or_else(|| Error::refused("extrusion needs a depth"))?,
         color: color(v.get("color").unwrap_or(&Json::Null))?,
     })
 }
@@ -223,25 +223,25 @@ pub fn extrusion(v: &Json) -> Result<Extrusion> {
 /// Returns the arrays and the number of binary bytes used.
 pub fn mesh_arrays(v: &Json, bin: &[u8]) -> Result<(Vec<f64>, Vec<u32>, usize)> {
     if let Some(p) = v.get("positions") {
-        let positions = p.as_array().ok_or_else(|| Error("positions must be an array".into()))?.iter().map(|x| x.as_f64().ok_or_else(|| Error("positions must be numbers".into()))).collect::<Result<Vec<_>>>()?;
+        let positions = p.as_array().ok_or_else(|| Error::refused("positions must be an array"))?.iter().map(|x| x.as_f64().ok_or_else(|| Error::refused("positions must be numbers"))).collect::<Result<Vec<_>>>()?;
         let indices = v
             .get("indices")
             .and_then(Json::as_array)
-            .ok_or_else(|| Error("indices must be an array".into()))?
+            .ok_or_else(|| Error::refused("indices must be an array"))?
             .iter()
-            .map(|x| x.as_u64().filter(|i| *i <= u32::MAX as u64).map(|i| i as u32).ok_or_else(|| Error("indices must be non-negative integers".into())))
+            .map(|x| x.as_u64().filter(|i| *i <= u32::MAX as u64).map(|i| i as u32).ok_or_else(|| Error::refused("indices must be non-negative integers")))
             .collect::<Result<Vec<_>>>()?;
         return Ok((positions, indices, 0));
     }
-    let nv = v.get("vertices").and_then(Json::as_u64).ok_or_else(|| Error("mesh needs \"vertices\" and \"triangles\" counts (binary) or \"positions\"/\"indices\" arrays".into()))? as usize;
-    let nt = v.get("triangles").and_then(Json::as_u64).ok_or_else(|| Error("mesh needs a \"triangles\" count".into()))? as usize;
+    let nv = v.get("vertices").and_then(Json::as_u64).ok_or_else(|| Error::refused("mesh needs \"vertices\" and \"triangles\" counts (binary) or \"positions\"/\"indices\" arrays"))? as usize;
+    let nt = v.get("triangles").and_then(Json::as_u64).ok_or_else(|| Error::refused("mesh needs a \"triangles\" count"))? as usize;
     let fsize = match args::str(v, "float").unwrap_or("f64") {
         "f64" | "double" => 8,
         "f32" | "float" => 4,
         x => return err(format!("float must be f32 or f64, not {x:?}")),
     };
     let off = v.get("offset").and_then(Json::as_u64).unwrap_or(0) as usize;
-    let need = nv.checked_mul(3 * fsize).and_then(|a| nt.checked_mul(12).and_then(|b| a.checked_add(b))).ok_or_else(|| Error("mesh too large".into()))?;
+    let need = nv.checked_mul(3 * fsize).and_then(|a| nt.checked_mul(12).and_then(|b| a.checked_add(b))).ok_or_else(|| Error::refused("mesh too large"))?;
     if off.checked_add(need).is_none_or(|end| end > bin.len()) {
         return err(format!("binary input has {} bytes, mesh needs {need} from offset {off} ({nv} vertices as {}, {nt} triangles as u32)", bin.len(), if fsize == 8 { "f64" } else { "f32" }));
     }
@@ -272,7 +272,7 @@ pub enum NameKind {
 fn item_ids(req: &Json) -> Result<Vec<Id>> {
     match req.get("items") {
         None | Some(Json::Null) => Ok(vec![]),
-        Some(Json::Array(a)) => a.iter().map(|x| x.as_u64().ok_or_else(|| Error("items must be ids".into()))).collect(),
+        Some(Json::Array(a)) => a.iter().map(|x| x.as_u64().ok_or_else(|| Error::refused("items must be ids"))).collect(),
         Some(_) => err("items must be an array of ids"),
     }
 }
@@ -374,12 +374,12 @@ impl<W: Write> Session<W> {
 
     /// The underlying writer; fails once the session is finished.
     pub fn writer(&mut self) -> Result<&mut Writer<W>> {
-        self.w.as_mut().ok_or_else(|| Error("the writer is finished".into()))
+        self.w.as_mut().ok_or_else(|| Error::refused("the writer is finished"))
     }
 
     /// As [`Session::writer`], to read only.
     fn open_writer(&self) -> Result<&Writer<W>> {
-        self.w.as_ref().ok_or_else(|| Error("the writer is finished".into()))
+        self.w.as_ref().ok_or_else(|| Error::refused("the writer is finished"))
     }
 
     /// Whether the writer was finished or taken out of the session.
@@ -395,7 +395,7 @@ impl<W: Write> Session<W> {
             match w.finish() {
                 Ok(s) => self.summary = Some(s),
                 Err(e) => {
-                    self.failed = Some(format!("finish: {}", e.0));
+                    self.failed = Some(format!("finish: {e}"));
                     return Err(e);
                 }
             }
@@ -428,8 +428,8 @@ impl<W: Write> Session<W> {
     fn lookup(&self, v: Option<&Json>, map: &HashMap<String, Id>, what: &str) -> Result<Option<Id>> {
         match v {
             None | Some(Json::Null) => Ok(None),
-            Some(Json::Number(n)) => n.as_u64().map(Some).ok_or_else(|| Error(format!("{what} id must be a positive integer"))),
-            Some(Json::String(name)) => map.get(name).copied().map(Some).ok_or_else(|| Error(format!("unknown {what} {name:?}"))),
+            Some(Json::Number(n)) => n.as_u64().map(Some).ok_or_else(|| Error::refused(format!("{what} id must be a positive integer"))),
+            Some(Json::String(name)) => map.get(name).copied().map(Some).ok_or_else(|| Error::refused(format!("unknown {what} {name:?}"))),
             Some(x) => err(format!("{what} must be an id or a name, not {x}")),
         }
     }
@@ -442,7 +442,7 @@ impl<W: Write> Session<W> {
             Some("building") => return Ok(w.building),
             _ => {}
         }
-        self.lookup(v, &self.storeys, "element or storey")?.ok_or_else(|| Error("pset needs \"element\"".into()))
+        self.lookup(v, &self.storeys, "element or storey")?.ok_or_else(|| Error::refused("pset needs \"element\""))
     }
 
     /// Geometry items from `items`, `mesh`, `meshes` and `extrusions` fields.
@@ -552,12 +552,12 @@ impl<W: Write> Session<W> {
         w.check_element(&d)?;
         self.geometry(req, bin)?;
         if let Some(a) = req.get("openings").filter(|o| !o.is_null()) {
-            let a = a.as_array().ok_or_else(|| Error("openings must be an array".into()))?;
+            let a = a.as_array().ok_or_else(|| Error::refused("openings must be an array"))?;
             if schema::is_space(&d.class) && !a.is_empty() {
                 return err("a space cannot have openings: only elements such as walls and slabs can");
             }
             for (i, o) in a.iter().enumerate() {
-                self.check_opening(None, o).map_err(|e| Error(format!("openings[{i}]: {}", e.0)))?;
+                self.check_opening(None, o).map_err(|e| e.within(format!("openings[{i}]")))?;
             }
         }
         Ok(d)
@@ -606,10 +606,10 @@ impl<W: Write> Session<W> {
         let id = w.add_element(&d)?;
         let mut out = json!({"id": id, "guid": w.last_guid()});
         if let Some(a) = req.get("openings").filter(|o| !o.is_null()) {
-            let a = a.as_array().ok_or_else(|| Error("openings must be an array".into()))?;
+            let a = a.as_array().ok_or_else(|| Error::refused("openings must be an array"))?;
             let mut res = vec![];
             for (i, o) in a.iter().enumerate() {
-                res.push(self.opening(id, o).map_err(|e| Error(format!("openings[{i}]: {}", e.0)))?);
+                res.push(self.opening(id, o).map_err(|e| e.within(format!("openings[{i}]")))?);
             }
             out["openings"] = Json::Array(res);
         }
@@ -627,7 +627,7 @@ impl<W: Write> Session<W> {
         let fill = match req.get("fill") {
             None | Some(Json::Null) => Json::Null,
             Some(Json::Number(n)) => {
-                let e = n.as_u64().ok_or_else(|| Error("fill must be an element id or an element request".into()))?;
+                let e = n.as_u64().ok_or_else(|| Error::refused("fill must be an element id or an element request"))?;
                 self.writer()?.add_fill(id, e)?;
                 json!({"id": e})
             }
@@ -654,8 +654,8 @@ impl<W: Write> Session<W> {
         let before = self.w.as_ref().map(|w| w.next_id());
         let res = self.run_op(op, req, bin);
         if let Err(e) = &res {
-            if self.w.as_ref().map(|w| w.next_id()) != before || e.is_io() {
-                self.failed = Some(format!("{op}: {}", e.0));
+            if self.w.as_ref().map(|w| w.next_id()) != before || e.kind == ErrorKind::Io {
+                self.failed = Some(format!("{op}: {e}"));
             }
         }
         res
@@ -754,7 +754,7 @@ impl<W: Write> Session<W> {
     }
 
     fn op_opening(&mut self, req: &Json) -> Result<Json> {
-        let host = req.get("host").and_then(Json::as_u64).ok_or_else(|| Error("opening needs \"host\" (the element id)".into()))?;
+        let host = req.get("host").and_then(Json::as_u64).ok_or_else(|| Error::refused("opening needs \"host\" (the element id)"))?;
         self.opening(host, req)
     }
 
@@ -794,18 +794,18 @@ pub fn build<W: Write>(out: W, spec: &Json) -> Result<Json> {
     if !spec.is_object() {
         return err("the spec must be a JSON object with \"ops\"");
     }
-    let ops = spec.get("ops").and_then(Json::as_array).ok_or_else(|| Error("the spec needs \"ops\": [{\"op\": \"storey\", ...}, ...]".into()))?;
+    let ops = spec.get("ops").and_then(Json::as_array).ok_or_else(|| Error::refused("the spec needs \"ops\": [{\"op\": \"storey\", ...}, ...]"))?;
     let mut s = Session::new(out, options(spec)?)?;
     let mut results = Vec::with_capacity(ops.len());
     for (i, o) in ops.iter().enumerate() {
-        let op = o.get("op").and_then(Json::as_str).ok_or_else(|| Error(format!("ops[{i}] has no \"op\"")))?;
+        let op = o.get("op").and_then(Json::as_str).ok_or_else(|| Error::refused(format!("ops[{i}] has no \"op\"")))?;
         if op == "finish" {
             if i + 1 != ops.len() {
                 return err(format!("ops[{i}]: finish must be the last operation"));
             }
             break;
         }
-        results.push(s.call(op, o, &[]).map_err(|e| e.in_op(i, op))?);
+        results.push(s.call(op, o, &[]).map_err(|e| e.within(format!("ops[{i}] ({op})")))?);
     }
     let summary = s.finish()?;
     Ok(json!({"summary": summary_json(&summary), "results": results}))
@@ -889,7 +889,7 @@ mod tests {
             s.call("storey", &json!({"name":"L1","key":"st"}), &[]).unwrap();
             let ext = json!([{"profile":{"type":"rectangle","x":1,"y":1},"depth":1}]);
             let a = s.call("element", &json!({"class":"IfcWall","key":"a","extrusions":ext}), &[]).unwrap();
-            let dup = |r: Result<Json>| r.unwrap_err().0.contains("duplicate GlobalId");
+            let dup = |r: Result<Json>| r.unwrap_err().message.contains("duplicate GlobalId");
             assert!(dup(s.call("element", &json!({"class":"IfcWall","key":"a","extrusions":ext}), &[])), "same key");
             assert!(dup(s.call("element", &json!({"class":"IfcSlab","guid":a["guid"],"extrusions":ext}), &[])), "same guid");
             assert!(dup(s.call("type", &json!({"class":"IfcWall","name":"T","key":"a"}), &[])));
@@ -918,16 +918,16 @@ mod tests {
         assert_eq!(s.failed(), None);
         // a bad opening is found before the wall is written
         let e = s.call("element", &json!({"class":"IfcWall","extrusions":ext,"openings":[{"placement":"bad"}]}), &[]).unwrap_err();
-        assert!(e.0.contains("placement"), "{e:?}");
+        assert!(e.message.contains("placement"), "{e:?}");
         assert_eq!(s.failed(), None);
         // the wall and its opening are written before the opening of the
         // filling door is found to reuse the opening's key
         let door = json!({"class":"IfcDoor","extrusions":ext,"openings":[{"extrusions":ext,"key":"K"}]});
         let e = s.call("element", &json!({"class":"IfcWall","extrusions":ext,"openings":[{"extrusions":ext,"key":"K","fill":door}]}), &[]).unwrap_err();
-        assert!(e.0.contains("duplicate GlobalId"), "{e:?}");
+        assert!(e.message.contains("duplicate GlobalId"), "{e:?}");
         assert!(s.failed().unwrap().starts_with("element: "));
-        assert!(s.call("storey", &json!({"name":"L1"}), &[]).unwrap_err().0.contains("failed earlier"));
-        assert!(s.call("finish", &json!({}), &[]).unwrap_err().0.contains("incomplete"));
+        assert!(s.call("storey", &json!({"name":"L1"}), &[]).unwrap_err().message.contains("failed earlier"));
+        assert!(s.call("finish", &json!({}), &[]).unwrap_err().message.contains("incomplete"));
         assert!(s.finish().is_err());
         let st = s.call("status", &json!({}), &[]).unwrap();
         assert!(st["failed"].is_string(), "{st}");
@@ -941,7 +941,7 @@ mod tests {
         let mut s = Session::new(Vec::new(), options(&json!({})).unwrap()).unwrap();
         for op in OPS {
             if let Err(e) = s.call(op, &json!({}), &[]) {
-                assert!(!e.0.contains("unknown"), "{op}: {e:?}");
+                assert!(!e.message.contains("unknown"), "{op}: {e:?}");
             }
         }
     }

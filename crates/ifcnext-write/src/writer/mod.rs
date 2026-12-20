@@ -8,7 +8,7 @@ mod products;
 mod props;
 mod rels;
 
-use crate::{atomic, guid, layout, step, Base, Error, Id, LengthUnit, Options, Placement, Result, Rgba, Schema, Summary};
+use crate::{atomic, guid, layout, step, Base, Error, ErrorKind, Id, LengthUnit, Options, Placement, Result, Rgba, Schema, Summary};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -115,7 +115,7 @@ impl Writer<File> {
             opts.file_name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         }
         let tmp = atomic::TempFile::new(p);
-        let f = File::create(tmp.path()).map_err(|e| Error(format!("cannot create {}: {e}", p.display())))?;
+        let f = File::create(tmp.path()).map_err(|e| Error::new(ErrorKind::Io, format!("cannot create {}: {e}", p.display())))?;
         let mut w = Writer::new_raw(f, opts);
         w.commit = Some((tmp, p.to_path_buf()));
         w.start()?;
@@ -208,7 +208,7 @@ impl<W: Write> Writer<W> {
             return Ok(false);
         }
         if let Some(check) = &self.external_check {
-            check(id, role).map_err(Error)?;
+            check(id, role).map_err(Error::refused)?;
         }
         Ok(true)
     }
@@ -456,7 +456,7 @@ impl<W: Write> Writer<W> {
         write!(self.w, "ENDSEC;\nEND-ISO-10303-21;\n")?;
         self.w.flush()?;
         if let Some((tmp, target)) = self.commit.take() {
-            atomic::commit(tmp.path(), &target).map_err(|e| Error(format!("cannot write {}: {e}", target.display())))?;
+            atomic::commit(tmp.path(), &target).map_err(|e| Error::new(ErrorKind::Io, format!("cannot write {}: {e}", target.display())))?;
         }
         let mut s = std::mem::take(&mut self.summary);
         s.entities = self.next - 1;

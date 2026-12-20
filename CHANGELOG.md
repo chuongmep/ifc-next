@@ -118,6 +118,9 @@ when the minor version goes up, and each one is listed here.
   **Code that uses them has to change:**
   - `ifcnext::types` is new (`is_spatial`, `is_opening`, `is_physical`); `ifcnext_clash::NOT_ELEMENTS`
     is gone, ask `!types::is_physical(type)`.
+  - `write::Error` and `edit::Error` are one type with `kind` (`Refused`, `NotFound`, `Exists`,
+    `Conflict`, `Io`) and `message`, as `convert::Error` has; they were a text (`e.0`, now
+    `e.message`). `e.is_io()` is `e.kind == ErrorKind::Io`.
 - `ifcnext serve` runs on axum and hyper. URLs, arguments and JSON results are the same, and so are
   the limits on connections, request heads and slow clients. What a client can notice: header names
   arrive in lower case; the messages of `405` and of unknown routes are worded differently, and a
@@ -222,6 +225,9 @@ when the minor version goes up, and each one is listed here.
   is: bridges, roads, railways, tunnels, marine facilities and their parts, ports and voiding
   features are not (clash took them as elements; XER took `IfcFacilityPartCommon` and
   `IfcVoidingFeature`). Name a type to check it all the same.
+- `edit` with several operations answers `not_found` for an object that is not there (it was
+  `bad_request`), an attribute index past the end is `bad_request` (it was `not_found`), and a file
+  that cannot be created or written is `io` in the writer too.
 - Clash detection left out two rooms of one storey that overlap (as parts of one assembly), missed
   clearance clashes next to a mesh that is not closed, took two empty values of `ignore.same` as
   equal, and mixed up selections past 32,768 tests.

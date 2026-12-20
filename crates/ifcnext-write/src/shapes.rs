@@ -24,14 +24,14 @@ const CONSUMED: &[&str] = &[
 ];
 
 fn err<T>(m: impl Into<String>) -> Result<T> {
-    Err(Error(m.into()))
+    Err(Error::refused(m.into()))
 }
 
 fn get_point<const N: usize>(v: &Json, k: &str, op: &str) -> Result<[f64; N]> {
-    point(v.get(k).ok_or_else(|| Error(format!("{op} needs {k:?}")))?, &format!("{op}.{k}"))
+    point(v.get(k).ok_or_else(|| Error::refused(format!("{op} needs {k:?}")))?, &format!("{op}.{k}"))
 }
 fn polygon(v: &Json, what: &str) -> Result<Vec<[f64; 2]>> {
-    let a = v.as_array().ok_or_else(|| Error(format!("{what} must be an array of [x,y] points")))?;
+    let a = v.as_array().ok_or_else(|| Error::refused(format!("{what} must be an array of [x,y] points")))?;
     let mut pts: Vec<[f64; 2]> = a.iter().map(|p| point::<2>(p, what)).collect::<Result<_>>()?;
     if pts.len() > 1 && pts[0] == pts[pts.len() - 1] {
         pts.pop();
@@ -188,7 +188,7 @@ impl WallAxis {
 fn wall(req: &Json, elev: f64, s: Scale) -> Result<Json> {
     let a = get_point::<2>(req, "start", "wall")?;
     let b = get_point::<2>(req, "end", "wall")?;
-    let t = num(req, "thickness")?.or(num(req, "width")?).ok_or_else(|| Error("wall needs \"thickness\"".into()))?;
+    let t = num(req, "thickness")?.or(num(req, "width")?).ok_or_else(|| Error::refused("wall needs \"thickness\""))?;
     if t <= 0.0 {
         return err("wall: \"thickness\" must be positive");
     }
@@ -243,9 +243,9 @@ fn wall(req: &Json, elev: f64, s: Scale) -> Result<Json> {
 /// the opening request, with its door / window fill, and the area it cuts.
 fn wall_opening(w: &WallAxis, i: usize, o: &Json, storey: Option<&Json>, s: Scale) -> Result<(Json, f64)> {
     let what = format!("wall.openings[{i}]");
-    let off = num(o, "offset")?.ok_or_else(|| Error(format!("{what} needs \"offset\" (from the wall start)")))?;
-    let width = num(o, "width")?.filter(|x| *x > 0.0).ok_or_else(|| Error(format!("{what} needs a positive \"width\"")))?;
-    let height = num(o, "height")?.filter(|x| *x > 0.0).ok_or_else(|| Error(format!("{what} needs a positive \"height\"")))?;
+    let off = num(o, "offset")?.ok_or_else(|| Error::refused(format!("{what} needs \"offset\" (from the wall start)")))?;
+    let width = num(o, "width")?.filter(|x| *x > 0.0).ok_or_else(|| Error::refused(format!("{what} needs a positive \"width\"")))?;
+    let height = num(o, "height")?.filter(|x| *x > 0.0).ok_or_else(|| Error::refused(format!("{what} needs a positive \"height\"")))?;
     let sill = num(o, "sill")?.unwrap_or(0.0);
     if off < 0.0 || off + width > w.length + EPS {
         return err(format!("{what}: offset {off} + width {width} is outside the wall (length {})", round6(w.length)));
@@ -386,7 +386,7 @@ fn beam(req: &Json, elev: f64, s: Scale) -> Result<Json> {
     let h = positive(req, "height", "beam")?;
     let dv = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     let len = dot(dv, dv).sqrt();
-    let z = norm(dv).ok_or_else(|| Error("beam: start and end are the same point".into()))?;
+    let z = norm(dv).ok_or_else(|| Error::refused("beam: start and end are the same point"))?;
     // profile X: horizontal, across the beam; profile Y = Z x X (up for a level beam)
     let across = [-z[1], z[0], 0.0];
     let x = if dot(across, across).sqrt() > EPS { norm(across).unwrap_or([1.0, 0.0, 0.0]) } else { [1.0, 0.0, 0.0] };
@@ -459,8 +459,8 @@ mod tests {
     #[test]
     fn bad_input_is_explained() {
         let e = expand("wall", &json!({"start":[0,0],"end":[1,0],"thickness":0.2,"height":3,"openings":[{"offset":0.5,"width":1,"height":2}]}), 0.0, 1.0).unwrap_err();
-        assert!(e.0.contains("outside the wall"), "{}", e.0);
-        assert!(expand("slab", &json!({"thickness":0.2}), 0.0, 1.0).unwrap_err().0.contains("outline"));
+        assert!(e.message.contains("outside the wall"), "{}", e.message);
+        assert!(expand("slab", &json!({"thickness":0.2}), 0.0, 1.0).unwrap_err().message.contains("outline"));
         assert!(expand("wall", &json!({"start":[0,0],"end":[0,0],"thickness":0.2,"height":3}), 0.0, 1.0).is_err());
     }
 

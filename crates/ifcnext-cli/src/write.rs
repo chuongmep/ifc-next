@@ -561,19 +561,19 @@ fn merge(dst: &mut Map<String, Json>, src: &Json) {
 pub fn run(fmt: Format, a: WriteArgs) -> CommandResult {
     let objects = read_objects(&a.input)?;
     let sidecar = read_sidecar(&a)?;
-    let options = wj::options(&sidecar).map_err(|e| input_error(e.0))?;
+    let options = wj::options(&sidecar).map_err(|e| input_error(e.message))?;
     let conversion = Conversion::new(a.up.as_deref(), a.input_units.as_deref(), options.length_unit)?;
     // written next to the output and moved into place only when complete
     let cannot = |what: &str, e: std::io::Error| Fail::io(format!("cannot {what} {}: {e}", a.output.display()), &e);
     let tmp = atomic::TempFile::new(&a.output);
     let file = File::create(tmp.path()).map_err(|e| cannot("create", e))?;
-    let session = Session::new(file, options).map_err(|e| input_error(e.0))?;
+    let session = Session::new(file, options).map_err(|e| input_error(e.message))?;
     let mut writer = IfcWriter::new(session, &sidecar, a.class.as_deref(), conversion)?;
     for object in &objects {
         writer.write_object(object)?;
     }
     let IfcWriter { mut session, elements, triangles, .. } = writer;
-    let summary = session.finish().map_err(|e| input_error(e.0))?;
+    let summary = session.finish().map_err(|e| input_error(e.message))?;
     drop(session);
     atomic::commit(tmp.path(), &a.output).map_err(|e| cannot("write", e))?;
     let mut out = Out::new(fmt);
@@ -827,8 +827,8 @@ impl<'a> IfcWriter<'a> {
         let request = json!({"vertices": part.positions.len() / 3, "triangles": part.indices.len() / 3, "color": part.color});
         let reply = match self.session.call("mesh", &request, &bin) {
             Ok(reply) => reply,
-            Err(e) if e.0.contains("no triangles") => return Ok(None),
-            Err(e) => return Err(input_error(format!("{object_name}: {}", e.0))),
+            Err(e) if e.message.contains("no triangles") => return Ok(None),
+            Err(e) => return Err(input_error(format!("{object_name}: {e}"))),
         };
         let id = reply["item"].as_u64().unwrap_or(0);
         self.triangles += (part.indices.len() / 3) as u64;
@@ -846,7 +846,7 @@ impl<'a> IfcWriter<'a> {
 
 /// Run a writer operation that takes no bytes.
 fn call(session: &mut Session<File>, op: &str, request: &Json) -> Result<(), Fail> {
-    session.call(op, request, &[]).map(drop).map_err(|e| input_error(format!("{op}: {}", e.0)))
+    session.call(op, request, &[]).map(drop).map_err(|e| input_error(format!("{op}: {e}")))
 }
 
 /// Merge glTF extras into `element`: `ifc` holds element fields, the other

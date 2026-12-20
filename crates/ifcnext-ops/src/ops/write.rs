@@ -8,6 +8,7 @@
 //! `finish`, or whose output became incomplete (an operation failed after
 //! writing part of its entities), leaves nothing at `path`.
 
+use super::edit::op_err;
 use super::{arg_str, unknown};
 use crate::{ErrorCode, Object, OpError, OpResult, Out, Records};
 use ifcnext_write::atomic;
@@ -37,12 +38,6 @@ struct State {
     commit_error: Option<OpError>,
     /// Whether `finish` may replace an existing file at `target`.
     overwrite: bool,
-}
-
-/// A writer error: writing failed, or the request was refused.
-fn op_err(e: ifcnext_write::Error) -> OpError {
-    let code = if e.is_io() { ErrorCode::Io } else { ErrorCode::BadRequest };
-    OpError::new(code, e.0)
 }
 
 /// `{"op":"writer.new","path":"out.ifc","schema":"IFC4","units":"mm",...}`.

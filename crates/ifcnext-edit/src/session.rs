@@ -83,7 +83,7 @@ impl Editor {
             bail!("adding elements to {name} files is not supported (IFC2X3, IFC4, IFC4X3)")
         }
         let schema = self.layouts();
-        let project = *self.ids_of("IFCPROJECT").first().ok_or_else(|| Error("the file has no IfcProject".into()))?;
+        let project = *self.ids_of("IFCPROJECT").first().ok_or_else(|| Error::refused("the file has no IfcProject"))?;
         let length_unit = self.length_unit(project)?;
         // body context: a 'Body' sub-context, else the 3D 'Model' context
         let mut body = None;
@@ -97,7 +97,7 @@ impl Editor {
             let ctx = self.ids_of("IFCGEOMETRICREPRESENTATIONCONTEXT");
             body = ctx.iter().copied().find(|&c| self.str_arg(c, CONTEXT_TYPE).is_some_and(|s| s.eq_ignore_ascii_case("Model"))).or_else(|| ctx.first().copied());
         }
-        let body_context = body.ok_or_else(|| Error("the file has no geometric representation context".into()))?;
+        let body_context = body.ok_or_else(|| Error::refused("the file has no geometric representation context"))?;
         let building = self.ids_of("IFCBUILDING").first().copied();
         let placement_of = |id: u64| self.args(id).ok().and_then(|a| a.get(PRODUCT_PLACEMENT).and_then(Value::as_ref));
         let storeys = self.ids_of("IFCBUILDINGSTOREY").into_iter().filter_map(|id| Some(BaseStorey { id, placement: placement_of(id)? })).collect();
@@ -195,7 +195,7 @@ impl Editor {
             for (id, ty, args) in raw::statements(&bytes)? {
                 ed.put(id, &ty, args);
             }
-            Ok(res?)
+            res
         })
     }
 

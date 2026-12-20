@@ -132,7 +132,7 @@ impl Editor {
         schema::attribute(ty, fam, name, schema).ok_or_else(|| {
             let known = schema::attribute_names(ty, fam, schema);
             let known = if known.is_empty() { "none".to_string() } else { known.join(", ") };
-            Error(format!("{ty} #{id} has no attribute {name:?} that can be set by name (by name: {known}); give the 0-based index of another attribute instead"))
+            Error::refused(format!("{ty} #{id} has no attribute {name:?} that can be set by name (by name: {known}); give the 0-based index of another attribute instead"))
         })
     }
 
@@ -147,9 +147,9 @@ impl Editor {
 
     fn set_attribute_unguarded(&mut self, id: u64, attribute: &Json, value: &Json) -> Result<usize> {
         self.flush()?;
-        let ty = self.type_of(id).ok_or_else(|| Error(format!("#{id} does not exist")))?.to_string();
+        let ty = self.type_of(id).ok_or_else(|| Error::not_found(format!("#{id} does not exist")))?.to_string();
         let (index, kind) = match attribute {
-            Json::Number(n) => (n.as_u64().ok_or_else(|| Error("attribute index must be a non-negative integer".into()))? as usize, Kind::Any),
+            Json::Number(n) => (n.as_u64().ok_or_else(|| Error::refused("attribute index must be a non-negative integer"))? as usize, Kind::Any),
             Json::String(s) => match s.parse::<usize>() {
                 Ok(i) => (i, Kind::Any),
                 Err(_) => self.attribute_index(id, &ty, s)?,
@@ -166,7 +166,7 @@ impl Editor {
             self.check_new_guid(id, &text)?;
         }
         let (_, args) = self.raw(id).expect("exists");
-        let args = raw::replace_arg(args, index, text.as_bytes()).map_err(|e| Error(format!("{ty} #{id}: {}", e.0)))?;
+        let args = raw::replace_arg(args, index, text.as_bytes()).map_err(|e| e.within(format!("{ty} #{id}")))?;
         self.put(id, &ty, args);
         Ok(index)
     }
@@ -263,7 +263,7 @@ impl Editor {
     /// first (with the same members), missing ones created empty.
     /// Returns (set, created).
     fn set_owned_by(&mut self, obj: u64, kind: SetKind, name: &str) -> Result<(u64, bool)> {
-        let ty = self.type_of(obj).ok_or_else(|| Error(format!("#{obj} does not exist")))?;
+        let ty = self.type_of(obj).ok_or_else(|| Error::not_found(format!("#{obj} does not exist")))?;
         if !can_have_sets(ty, self.rooted(obj)) {
             bail!("#{obj} is an {ty}: only objects (elements, spaces, storeys, the project, ...) and type objects have property sets");
         }
@@ -325,13 +325,13 @@ impl Editor {
     /// Replace member `old` of `set` by `new` (or drop it when `new` is None,
     /// or append `new` when `old` is None). Members no set uses any more are deleted.
     fn swap_member(&mut self, set: u64, kind: SetKind, old: Option<u64>, new: Option<u64>) -> Result<()> {
-        let (_, sargs) = self.raw(set).ok_or_else(|| Error(format!("#{set} does not exist")))?;
+        let (_, sargs) = self.raw(set).ok_or_else(|| Error::not_found(format!("#{set} does not exist")))?;
         let mut items = split_args(set, sargs, kind.list_at() + 1)?;
         let list_at = kind.list_at();
         let mut list: Vec<Vec<u8>> = raw::split(&items[list_at])?.iter().map(|x| x.to_vec()).collect();
         match old {
             Some(o) => {
-                let pos = list.iter().position(|x| raw::as_ref(x) == Some(o)).ok_or_else(|| Error(format!("#{o} is not in #{set}")))?;
+                let pos = list.iter().position(|x| raw::as_ref(x) == Some(o)).ok_or_else(|| Error::refused(format!("#{o} is not in #{set}")))?;
                 match new {
                     Some(n) => list[pos] = format!("#{n}").into_bytes(),
                     None => {
@@ -370,9 +370,9 @@ impl Editor {
         let values = props
             .iter()
             .map(|(name, v)| {
-                let pv = ifcnext_write::json::prop_value(v).map_err(|e| Error(format!("property {name:?}: {}", e.0)))?;
+                let pv = ifcnext_write::json::prop_value(v).map_err(|e| e.within(format!("property {name:?}")))?;
                 if let Some(p) = &pv {
-                    p.to_step().map_err(|e| Error(format!("property {name:?}: {}", e.0)))?;
+                    p.to_step().map_err(|e| e.within(format!("property {name:?}")))?;
                 }
                 Ok((name.as_str(), pv))
             })
@@ -429,7 +429,7 @@ impl Editor {
         new_member: impl Fn(&Editor, &str, V, Option<u64>) -> Result<Member>,
     ) -> Result<(u64, bool)> {
         if !self.contains(obj) {
-            bail!("#{obj} does not exist");
+            return Err(Error::not_found(format!("#{obj} does not exist")));
         }
         if values.iter().all(|(_, value)| value.is_none()) && !self.has_set(obj, kind, set_name) {
             // only removals from a set that is not there: nothing to do
@@ -532,7 +532,7 @@ impl Editor {
     fn deletable(&self, ids: &[u64]) -> Result<HashSet<u64>> {
         let mut gone: HashSet<u64> = HashSet::new();
         for &id in ids {
-            let t = self.type_of(id).ok_or_else(|| Error(format!("#{id} does not exist")))?.to_string();
+            let t = self.type_of(id).ok_or_else(|| Error::not_found(format!("#{id} does not exist")))?.to_string();
             match self.family(id, &t) {
                 Family::Context => bail!("#{id} is the project; it cannot be deleted"),
                 _ if t.starts_with("IFCREL") => bail!("#{id} is a relationship ({t}); delete the elements it relates"),
@@ -763,7 +763,7 @@ fn is_object_placement(ty: &str) -> bool {
 /// The raw arguments `args` of `#id`, to edit: at least `min_len` of them
 /// (an entity of the file with fewer is an error, not a panic).
 fn split_args(id: u64, args: &[u8], min_len: usize) -> Result<Vec<Vec<u8>>> {
-    raw::split_owned_n(args, min_len).map_err(|e| Error(format!("#{id} is malformed: {}", e.0)))
+    raw::split_owned_n(args, min_len).map_err(|e| e.within(format!("#{id} is malformed")))
 }
 
 /// Keep the measure type of the old value (`IFCLENGTHMEASURE(2.5)`) when the
@@ -821,7 +821,7 @@ fn remove_ref(list: &[u8], old: u64) -> Result<Vec<u8>> {
         kept.retain(|item| raw::as_ref(item) != Some(old));
         return Ok(raw::join_bytes(&kept));
     }
-    let not_a_list = || Error(format!("not a list of property sets: {}", String::from_utf8_lossy(list)));
+    let not_a_list = || Error::refused(format!("not a list of property sets: {}", String::from_utf8_lossy(list)));
     let open = list.iter().position(|&byte| byte == b'(').ok_or_else(not_a_list)?;
     let wrapped = raw::split(&list[open..])?;
     let inner = remove_ref(wrapped.first().ok_or_else(not_a_list)?, old)?;
@@ -891,7 +891,7 @@ fn step_value(v: &Json, kind: Kind) -> Result<String> {
                 format!("'{s}'")
             }
             // "NaN" and "inf" parse, but STEP has no such reals (they would be written as 0.)
-            Kind::Real => step::real(s.trim().parse::<f64>().ok().filter(|f| f.is_finite()).ok_or_else(|| Error(format!("{s:?} is not a number")))?),
+            Kind::Real => step::real(s.trim().parse::<f64>().ok().filter(|f| f.is_finite()).ok_or_else(|| Error::refused(format!("{s:?} is not a number")))?),
             _ => step::string(s),
         },
         Json::Object(o) => {
@@ -899,7 +899,7 @@ fn step_value(v: &Json, kind: Kind) -> Result<String> {
                 // parsed with a value after it: text that closes the list or leaves a
                 // comment open would swallow what follows it in the file
                 let followed = format!("({r},$)");
-                let parsed = ifcnext::parse_args(followed.as_bytes()).map_err(|e| Error(format!("raw STEP value {r:?}: {}", e.0)))?;
+                let parsed = ifcnext::parse_args(followed.as_bytes()).map_err(|e| Error::refused(format!("raw STEP value {r:?}: {}", e.0)))?;
                 if parsed.len() != 2 {
                     bail!("raw STEP value {r:?} must be one value");
                 }

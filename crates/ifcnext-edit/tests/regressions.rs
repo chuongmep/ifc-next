@@ -127,7 +127,7 @@ fn dangling(m: &Model) -> Vec<String> {
 }
 
 fn set_attr(ed: &mut Editor, id: u64, name: &str, value: Json) -> Result<Json, String> {
-    ed.call("set_attribute", &json!({"id": id, "attribute": name, "value": value}), &[]).map_err(|e| e.0)
+    ed.call("set_attribute", &json!({"id": id, "attribute": name, "value": value}), &[]).map_err(|e| e.message)
 }
 
 #[test]
@@ -188,7 +188,7 @@ fn only_objects_can_be_deleted() {
     let mut ed = base();
     for id in [5u64, 35, 12, 37, 38, 49] {
         let e = ed.call("delete_element", &json!({"id": id}), &[]).unwrap_err();
-        assert!(e.0.contains("cannot be deleted") || e.0.contains("only those can be deleted"), "#{id}: {e}");
+        assert!(e.message.contains("cannot be deleted") || e.message.contains("only those can be deleted"), "#{id}: {e}");
     }
     assert_eq!(ed.counts(), (0, 0, 0));
     ed.call("delete_element", &json!({"id": 36}), &[]).unwrap();
@@ -201,11 +201,11 @@ fn only_objects_can_be_deleted() {
 fn ids_of_the_file_are_checked_for_new_elements() {
     let mut ed = base();
     let e = ed.call("pset", &json!({"element": 35, "name": "P", "properties": {"A": 1}}), &[]).unwrap_err();
-    assert!(e.0.contains("#35 is not an object"), "{e}");
+    assert!(e.message.contains("#35 is not an object"), "{e}");
     let e = ed.call("box", &json!({"storey": "L1", "min": [0, 0, 0], "max": [1, 1, 1], "material": 13}), &[]).unwrap_err();
-    assert!(e.0.contains("#13 is not a material"), "{e}");
+    assert!(e.message.contains("#13 is not a material"), "{e}");
     let e = ed.call("box", &json!({"storey": "L1", "min": [0, 0, 0], "max": [1, 1, 1], "type": 14}), &[]).unwrap_err();
-    assert!(e.0.contains("#14 is not a type"), "{e}");
+    assert!(e.message.contains("#14 is not a type"), "{e}");
     assert_eq!(ed.counts(), (0, 0, 0));
     // real ones are fine
     ed.call("pset", &json!({"element": 36, "name": "P", "properties": {"A": 1}}), &[]).unwrap();
@@ -219,7 +219,7 @@ fn failed_operations_change_nothing() {
     let mut ed = base();
     // a bad value type for a new set: no empty set, no relationship
     let e = ed.call("set_property", &json!({"element": 36, "pset": "NewSet", "properties": {"A": {"type": "bad type", "value": 1}}}), &[]).unwrap_err();
-    assert!(e.0.contains("bad type"), "{e}");
+    assert!(e.message.contains("bad type"), "{e}");
     assert_eq!(ed.counts(), (0, 0, 0));
     // several properties: all or nothing
     assert!(ed.call("set_property", &json!({"element": 36, "pset": "Pset_WallCommon", "properties": {"A": 1, "B": {"type": "no good", "value": 2}}}), &[]).is_err());
@@ -372,7 +372,7 @@ fn edit_output_exists_check_is_atomic() {
         .filter(|r| match r {
             Ok(_) => true,
             Err(e) => {
-                assert!(e.0.contains("exists (pass"), "{e}");
+                assert!(e.message.contains("exists (pass"), "{e}");
                 false
             }
         })
@@ -390,7 +390,7 @@ fn saving_in_place_over_a_changed_file_is_a_conflict() {
     let ra = a.save(None);
     let rb = b.save(None);
     // whichever saved first wins; the other is told instead of losing the first update
-    let errs: Vec<String> = [ra, rb].into_iter().filter_map(|r| r.err().map(|e| e.0)).collect();
+    let errs: Vec<String> = [ra, rb].into_iter().filter_map(|r| r.err().map(|e| e.message)).collect();
     assert_eq!(errs.len(), 1, "{errs:?}");
     assert!(errs[0].starts_with("conflict:") || errs[0].starts_with("cannot write"), "{errs:?}");
 }
@@ -414,7 +414,7 @@ fn a_property_set_without_its_list_is_an_error_not_a_panic() {
     let ifc = BASE.replace("#38=IFCPROPERTYSET('09JI45H5XK4hRDsIF_w7JN',#5,'Pset_WallCommon',$,(#37));", "#38=IFCPROPERTYSET('09JI45H5XK4hRDsIF_w7JN',#5,'Pset_WallCommon',$);");
     let mut ed = Editor::from_bytes(tmp("short_pset.ifc"), ifc.into_bytes()).unwrap();
     let e = ed.call("set_property", &json!({"element": 36, "pset": "Pset_WallCommon", "name": "New", "value": 1}), &[]).unwrap_err();
-    assert!(e.0.contains("#38 is malformed"), "{e:?}");
+    assert!(e.message.contains("#38 is malformed"), "{e:?}");
     assert_eq!(ed.counts(), (0, 0, 0), "nothing changed");
     // a shared set is copied: the copy needs the list too
     let ifc = BASE
@@ -422,7 +422,7 @@ fn a_property_set_without_its_list_is_an_error_not_a_panic() {
         .replace("$,$,(#36),#38);", "$,$,(#36,#54),#38);");
     let mut ed = Editor::from_bytes(tmp("short_shared_pset.ifc"), ifc.into_bytes()).unwrap();
     let e = ed.call("set_property", &json!({"element": 36, "pset": "Pset_WallCommon", "name": "New", "value": 1}), &[]).unwrap_err();
-    assert!(e.0.contains("#38 is malformed"), "{e:?}");
+    assert!(e.message.contains("#38 is malformed"), "{e:?}");
     assert_eq!(ed.counts(), (0, 0, 0));
 }
 
@@ -497,7 +497,7 @@ fn a_global_id_set_by_index_is_checked_as_by_name() {
 }
 
 fn set_index(ed: &mut Editor, id: u64, index: Json, value: Json) -> Result<Json, String> {
-    ed.call("set_attribute", &json!({"id": id, "attribute": index, "value": value}), &[]).map_err(|e| e.0)
+    ed.call("set_attribute", &json!({"id": id, "attribute": index, "value": value}), &[]).map_err(|e| e.message)
 }
 
 /// The statement `#id` of a saved file, as bytes.
@@ -586,7 +586,7 @@ fn a_type_object_keeps_its_sets_in_has_property_sets() {
     assert!(dangling(&m).is_empty(), "{:?}", dangling(&m));
     // the writer's `pset` attaches by relationship, which must not name a type
     let e = ed.call("pset", &json!({"element": 110, "name": "P", "properties": {"A": 1}}), &[]).unwrap_err();
-    assert!(e.0.contains("#110 is not an object"), "{e}");
+    assert!(e.message.contains("#110 is not an object"), "{e}");
 }
 
 #[test]
@@ -594,9 +594,9 @@ fn only_objects_have_property_sets() {
     let mut ed = base();
     for id in [13, 33, 35, 37, 38, 39, 49] {
         let e = ed.call("set_property", &json!({"element": id, "pset": "P", "name": "A", "value": 1}), &[]).unwrap_err();
-        assert!(e.0.contains("have property sets"), "#{id}: {e}");
+        assert!(e.message.contains("have property sets"), "#{id}: {e}");
         let e = ed.call("set_quantity", &json!({"element": id, "qto": "Q", "name": "Width", "value": 1}), &[]).unwrap_err();
-        assert!(e.0.contains("have property sets"), "#{id}: {e}");
+        assert!(e.message.contains("have property sets"), "#{id}: {e}");
     }
     assert_eq!(ed.counts(), (0, 0, 0));
     for id in [22, 24, 28, 36, 54, 55] {
@@ -661,7 +661,7 @@ fn a_set_given_by_two_relationships_is_copied_for_one() {
 #[test]
 fn quantities_keep_or_change_their_type() {
     let mut ed = base();
-    let mut set = |name: &str, value: Json| ed.call("set_quantity", &json!({"element": 36, "qto": "Qto_WallBaseQuantities", "quantities": {name: value}}), &[]).map(|_| text(&mut ed)).map_err(|e| e.0);
+    let mut set = |name: &str, value: Json| ed.call("set_quantity", &json!({"element": 36, "qto": "Qto_WallBaseQuantities", "quantities": {name: value}}), &[]).map(|_| text(&mut ed)).map_err(|e| e.message);
     // same type: the quantity is changed in place
     let t = set("Width", json!(0.3)).unwrap();
     assert!(line(&t, 46).contains("IFCQUANTITYLENGTH('Width',$,$,0.3,$)"), "{t}");

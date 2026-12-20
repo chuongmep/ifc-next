@@ -336,6 +336,6 @@ fn apartment_ifc2x3_mm() {
 #[test]
 fn build_errors_name_the_operation() {
     let e = json::build(Vec::new(), &serde_json::json!({"ops": [{"op": "storey", "name": "L1"}, {"op": "wall", "start": [0, 0]}]})).unwrap_err();
-    assert!(e.0.starts_with("ops[1] (wall): "), "{}", e.0);
-    assert!(json::build(Vec::new(), &serde_json::json!({})).unwrap_err().0.contains("ops"));
+    assert!(e.message.starts_with("ops[1] (wall): "), "{}", e.message);
+    assert!(json::build(Vec::new(), &serde_json::json!({})).unwrap_err().message.contains("ops"));
 }

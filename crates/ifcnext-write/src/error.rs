@@ -1,40 +1,67 @@
-//! The writer's error type.
+//! The error of the writer and the editor: a kind a front end can map to its
+//! own codes, and a message for people.
 
-/// What the message of every error made from an `io::Error` starts with.
-const IO_PREFIX: &str = "io: ";
+use std::fmt;
 
-/// Writer error.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Error(pub String);
+/// What went wrong.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErrorKind {
+    /// The request, or the model, does not allow it.
+    Refused,
+    /// The entity or object asked for is not in the model.
+    NotFound,
+    /// The output exists and may not be replaced.
+    Exists,
+    /// The file changed since it was opened.
+    Conflict,
+    /// Reading or writing a file failed.
+    Io,
+}
+
+/// An error of the writer or the editor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Error {
+    /// What went wrong.
+    pub kind: ErrorKind,
+    /// For people.
+    pub message: String,
+}
 
 impl Error {
-    /// Whether writing failed (as against a request that was refused).
-    pub fn is_io(&self) -> bool {
-        self.0.starts_with(IO_PREFIX)
+    /// An error of `kind`.
+    pub fn new(kind: ErrorKind, message: impl Into<String>) -> Error {
+        Error { kind, message: message.into() }
     }
 
-    /// This error of operation `op`, number `index` of a list, still telling
-    /// whether writing failed.
-    #[cfg(feature = "json")]
-    pub(crate) fn in_op(self, index: usize, op: &str) -> Error {
-        match self.0.strip_prefix(IO_PREFIX) {
-            Some(message) => Error(format!("{IO_PREFIX}ops[{index}] ({op}): {message}")),
-            None => Error(format!("ops[{index}] ({op}): {}", self.0)),
-        }
+    /// A request that cannot be done.
+    pub fn refused(message: impl Into<String>) -> Error {
+        Error::new(ErrorKind::Refused, message)
+    }
+
+    /// Something the model does not have.
+    pub fn not_found(message: impl Into<String>) -> Error {
+        Error::new(ErrorKind::NotFound, message)
+    }
+
+    /// The same error, its message saying first where it happened.
+    pub fn within(self, place: impl fmt::Display) -> Error {
+        Error { kind: self.kind, message: format!("{place}: {}", self.message) }
     }
 }
 
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
     }
 }
+
 impl std::error::Error for Error {}
+
 impl From<std::io::Error> for Error {
-    fn from(e: std::io::Error) -> Self {
-        Error(format!("{IO_PREFIX}{e}"))
+    fn from(e: std::io::Error) -> Error {
+        Error::new(ErrorKind::Io, format!("io: {e}"))
     }
 }
 
-/// Result with the writer's [`Error`].
+/// Result with the crate's [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;
