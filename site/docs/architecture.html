@@ -118,7 +118,7 @@ router for every method and path in it.</p>
 <tr><td>Memory mapping instead of reading</td><td>File size is bounded by disk, not RAM</td><td>Performance depends on the OS page cache and disk speed on the first scan</td></tr>
 <tr><td>Offset + type packed in one <code>u64</code></td><td>About 12 bytes per entity of index</td><td>File size limit of 1 TiB, 16 M type names</td></tr>
 <tr><td>JSON operations over a frozen ABI</td><td>Bindings are written once; adding features never breaks them</td><td>JSON encoding cost per call; bulk data uses the binary side buffer</td></tr>
-<tr><td>Own BSP booleans and tessellation</td><td>No OpenCASCADE; deterministic and fast for walls and openings</td><td>May produce more triangles than OpenCASCADE on very complex operands; non-planar surfaces other than cylinders are approximated</td></tr>
+<tr><td>Own BSP booleans and tessellation</td><td>No OpenCASCADE; deterministic and fast for walls and openings</td><td>May produce more triangles than OpenCASCADE on very complex operands; curved surfaces are approximated within 1 mm</td></tr>
 <tr><td>Lazy record fields</td><td>Counts and narrow selects stay fast on huge files</td><td>The first query that needs properties pays to build the property index</td></tr>
 </table></div>
 </main>

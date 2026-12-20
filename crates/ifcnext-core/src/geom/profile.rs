@@ -2,9 +2,9 @@
 //! derived, mirrored, composite and centre-line profiles).
 
 use super::{ArgsExt, ItemContext, Kernel};
-use crate::math::{v3, Transform};
+use crate::math::{v3, Transform, V3};
 use crate::tess::{arc, twice_signed_area, clean_ring, fillet, offset_polyline, Sampling, P2};
-use crate::{bail, Result};
+use crate::{bail, Result, Value};
 use std::f64::consts::TAU;
 
 /// A planar profile: outer boundary (CCW) with holes (CW), or an open curve.
@@ -172,7 +172,39 @@ impl Profile {
     }
 }
 
+/// The outline whose right side, from the bottom up, is `right`; the left side mirrors it.
+fn both_sides(right: &[(P2, f64)]) -> Vec<(P2, f64)> {
+    right.iter().copied().chain(right.iter().rev().map(|(p, r)| ([-p[0], p[1]], *r))).collect()
+}
+
 impl Kernel<'_> {
+    /// The points of an IfcOpenCrossProfileDef (its attributes `a`). It runs
+    /// to the right, against the x axis, which points to the left of the road.
+    pub(crate) fn cross_profile(&self, a: &[Value]) -> Result<Vec<P2>> {
+        let level = a.at(2).as_bool().unwrap_or(true);
+        let (widths, slopes) = (a.at(3).as_f64s().unwrap_or_default(), a.at(4).as_f64s().unwrap_or_default());
+        if widths.is_empty() || widths.len() != slopes.len() {
+            bail!("an open cross profile needs a slope for every width");
+        }
+        let start = match a.opt_reference(6) {
+            Some(_) => self.point(a.at(6))?,
+            None => V3::ZERO,
+        };
+        let mut p = [start.x, start.y];
+        let mut out = vec![p];
+        for (w, s) in widths.iter().zip(&slopes) {
+            // a slope falls to the right; the angle may be given from the right or from the left
+            let (sin, cos) = (s * self.angle_unit).sin_cos();
+            let d = if level { [*w, w * sin / cos] } else { [w * cos.abs(), w * sin * cos.signum()] };
+            if level && cos.abs() < 1e-9 {
+                bail!("an upright part of an open cross profile has no level width");
+            }
+            p = [p[0] - d[0], p[1] - d[1]];
+            out.push(p);
+        }
+        Ok(out)
+    }
+
     pub(crate) fn profile(&self, id: u64, cx: &mut ItemContext) -> Result<Vec<Profile>> {
         let mut v: Vec<Profile> = self.profile_nested(id, 0, cx)?.into_iter().flat_map(|p| p.split(self.eps)).collect();
         v.retain_mut(|p| p.normalize(self.eps));
@@ -212,6 +244,10 @@ impl Kernel<'_> {
         let segs = cx.sampling;
         let opt = |i: usize| a.opt_number(i).unwrap_or(0.0).max(0.0);
         let outline = |corners: Vec<(P2, f64)>| fillet(&corners, segs);
+        // rise per length of a tapered face; one steeper than 45° is a mistake and left out
+        let slope = |i: usize| a.opt_number(i).map_or(0.0, |v| self.angle(v).tan()).max(0.0);
+        // (and so is one that leaves no thickness at the thin end, `reach` from where it is `t`)
+        let slope = |i: usize, reach: f64, t: f64| Some(slope(i)).filter(|s| *s < 1.0 && s * reach < t).unwrap_or(0.0);
         let mut prof = match ty {
             "IFCARBITRARYCLOSEDPROFILEDEF" | "IFCARBITRARYPROFILEDEFWITHVOIDS" => {
                 let mut p = Profile::new(self.curve2d(a.reference(2)?, cx)?);
@@ -276,66 +312,81 @@ impl Kernel<'_> {
                 let tw = a.number(5)?;
                 let tfb = a.number(6)?;
                 let rb = opt(7);
-                let asym = ty == "IFCASYMMETRICISHAPEPROFILEDEF";
-                let (bt, tft, rt, re) = if asym {
-                    (a.opt_number(8).unwrap_or(bw), a.opt_number(9).unwrap_or(tfb), a.opt_number(10).unwrap_or(rb), 0.0)
+                // IFC2X3 ends with the centre of gravity where IFC4 has the edge radii and slopes
+                let edges = a.len() > 13;
+                let (bt, tft, rt, reb, sb, ret, st) = if ty == "IFCASYMMETRICISHAPEPROFILEDEF" {
+                    let edge = |i: usize| if edges { opt(i) } else { 0.0 };
+                    let sl = |i: usize, reach: f64, t: f64| if edges { slope(i, reach, t) } else { 0.0 };
+                    let (bt, tft) = (a.opt_number(8).unwrap_or(bw), a.opt_number(9).unwrap_or(tfb));
+                    (bt, tft, a.opt_number(10).unwrap_or(rb), edge(11), sl(12, bw / 4.0, tfb), edge(13), sl(14, bt / 4.0, tft))
                 } else {
-                    (bw, tfb, rb, opt(8))
+                    (bw, tfb, rb, opt(8), slope(9, bw / 4.0, tfb), opt(8), slope(9, bw / 4.0, tfb))
                 };
                 let (b2, t2, w2, y) = (bw / 2.0, bt / 2.0, tw / 2.0, h / 2.0);
+                // the thickness of a tapered flange is measured half way between its tip and the
+                // middle of the section, as in the tables of rolled sections
+                let (bot, top) = (|x: f64| -y + tfb + sb * (b2 / 2.0 - x), |x: f64| y - tft - st * (t2 / 2.0 - x));
                 Profile::new(outline(vec![
                     ([-b2, -y], 0.0),
                     ([b2, -y], 0.0),
-                    ([b2, -y + tfb], re),
-                    ([w2, -y + tfb], rb),
-                    ([w2, y - tft], rt),
-                    ([t2, y - tft], re),
+                    ([b2, bot(b2)], reb),
+                    ([w2, bot(w2)], rb),
+                    ([w2, top(w2)], rt),
+                    ([t2, top(t2)], ret),
                     ([t2, y], 0.0),
                     ([-t2, y], 0.0),
-                    ([-t2, y - tft], re),
-                    ([-w2, y - tft], rt),
-                    ([-w2, -y + tfb], rb),
-                    ([-b2, -y + tfb], re),
+                    ([-t2, top(t2)], ret),
+                    ([-w2, top(w2)], rt),
+                    ([-w2, bot(w2)], rb),
+                    ([-b2, bot(b2)], reb),
                 ]))
             }
             "IFCLSHAPEPROFILEDEF" => {
                 let d = a.number(3)?;
                 let w = a.opt_number(4).unwrap_or(d);
                 let t = a.number(5)?;
-                let (x, y) = (w / 2.0, d / 2.0);
+                let (x, y, s) = (w / 2.0, d / 2.0, slope(8, w.max(d) / 2.0, t));
+                // inner faces x = -X + t - s·y and y = -Y + t - s·x: t thick at mid leg
+                let (ix, iy) = ((-x + t + s * (y - t)) / (1.0 - s * s), (-y + t + s * (x - t)) / (1.0 - s * s));
                 Profile::new(outline(vec![
                     ([-x, -y], 0.0),
                     ([x, -y], 0.0),
-                    ([x, -y + t], opt(7)),
-                    ([-x + t, -y + t], opt(6)),
-                    ([-x + t, y], opt(7)),
+                    ([x, -y + t - s * x], opt(7)),
+                    ([ix, iy], opt(6)),
+                    ([-x + t - s * y, y], opt(7)),
                     ([-x, y], 0.0),
                 ]))
             }
             "IFCTSHAPEPROFILEDEF" => {
                 let (d, b, tw, tf) = (a.number(3)?, a.number(4)?, a.number(5)?, a.number(6)?);
-                let (x, w, y) = (b / 2.0, tw / 2.0, d / 2.0);
+                let (x, w, y, sw, sf) = (b / 2.0, tw / 2.0, d / 2.0, slope(10, d, tw), slope(11, b / 4.0, tf));
+                // web `tw` thick at mid depth, thicker towards the flange; flange `tf` thick
+                // half way between its tip and the middle of the section
+                let iy = (y - tf + sf * (w - x / 2.0)) / (1.0 - sf * sw);
+                let (ix, tip, foot) = (w + sw * iy, y - tf + sf * x / 2.0, w - sw * y);
                 Profile::new(outline(vec![
-                    ([-w, -y], opt(9)),
-                    ([w, -y], opt(9)),
-                    ([w, y - tf], opt(7)),
-                    ([x, y - tf], opt(8)),
+                    ([-foot, -y], opt(9)),
+                    ([foot, -y], opt(9)),
+                    ([ix, iy], opt(7)),
+                    ([x, tip], opt(8)),
                     ([x, y], 0.0),
                     ([-x, y], 0.0),
-                    ([-x, y - tf], opt(8)),
-                    ([-w, y - tf], opt(7)),
+                    ([-x, tip], opt(8)),
+                    ([-ix, iy], opt(7)),
                 ]))
             }
             "IFCUSHAPEPROFILEDEF" => {
                 let (d, b, tw, tf) = (a.number(3)?, a.number(4)?, a.number(5)?, a.number(6)?);
-                let (x, y) = (b / 2.0, d / 2.0);
+                let (x, y, s) = (b / 2.0, d / 2.0, slope(9, b / 2.0, tf));
+                // the flange is `tf` thick at mid width
+                let inner = |x: f64| y - tf + s * x;
                 Profile::new(outline(vec![
                     ([-x, -y], 0.0),
                     ([x, -y], 0.0),
-                    ([x, -y + tf], opt(8)),
-                    ([-x + tw, -y + tf], opt(7)),
-                    ([-x + tw, y - tf], opt(7)),
-                    ([x, y - tf], opt(8)),
+                    ([x, -inner(x)], opt(8)),
+                    ([-x + tw, -inner(-x + tw)], opt(7)),
+                    ([-x + tw, inner(-x + tw)], opt(7)),
+                    ([x, inner(x)], opt(8)),
                     ([x, y], 0.0),
                     ([-x, y], 0.0),
                 ]))
@@ -378,6 +429,32 @@ impl Kernel<'_> {
                 let (bx, tx, y, off) = (a.number(3)?, a.number(4)?, a.number(5)?, a.opt_number(6).unwrap_or(0.0));
                 let (b2, y2) = (bx / 2.0, y / 2.0);
                 Profile::new(vec![[-b2, -y2], [b2, -y2], [-b2 + off + tx, y2], [-b2 + off, y2]])
+            }
+            "IFCOPENCROSSPROFILEDEF" => return Ok(vec![Profile { outer: self.cross_profile(&a)?, holes: vec![], open: true }]),
+            // IFC2X3: rails as in DIN 536, the head rounded at the top
+            "IFCCRANERAILASHAPEPROFILEDEF" => {
+                let (y, foot, head, web) = (a.number(3)? / 2.0, a.number(4)? / 2.0, a.number(6)? / 2.0, a.number(9)? / 2.0);
+                Profile::new(outline(both_sides(&[
+                    ([foot, -y], 0.0),
+                    ([foot, -y + a.number(11)?], 0.0),
+                    // where the slope of the foot changes
+                    ([a.number(10)? / 2.0, -y + a.number(13)?], 0.0),
+                    ([web, -y + a.number(12)?], 0.0),
+                    ([web, y - a.number(7)?], 0.0),
+                    ([head, y - a.number(8)?], 0.0),
+                    ([head, y], opt(5)),
+                ])))
+            }
+            "IFCCRANERAILFSHAPEPROFILEDEF" => {
+                let (y, head, web) = (a.number(3)? / 2.0, a.number(4)? / 2.0, a.number(8)? / 2.0);
+                Profile::new(outline(both_sides(&[
+                    ([head, -y], 0.0),
+                    ([head, -y + a.number(9)?], 0.0),
+                    ([web, -y + a.number(10)?], 0.0),
+                    ([web, y - a.number(6)?], 0.0),
+                    ([head, y - a.number(7)?], 0.0),
+                    ([head, y], opt(5)),
+                ])))
             }
             _ => bail!("unsupported profile {ty}"),
         };

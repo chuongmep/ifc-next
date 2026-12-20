@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="c57c66f0da63">
+<meta name="ifcnext-source" content="06dff27e380e">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ジオメトリと変換 · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext で IFC ジオメトリを GLB、glTF、OBJ、STL、USD に変換する：オプション、座標系、対応範囲、性能。">
@@ -121,16 +121,16 @@ WebAssembly で直接メッシュ化するので、変換の手順は要りま�
 <div class="table-wrap"><table>
 <tr><th>種類</th><th>対応内容</th></tr>
 <tr><td>スイープソリッド</td><td>押し出し（テーパー付きを含む）、回転、スイープディスク、留め継ぎと回転最小化フレームによる導線スイープ</td></tr>
-<tr><td>パラメトリックプロファイル</td><td>矩形、角丸矩形、中空矩形、円、中空円、楕円、I、非対称 I、L、T、U、C、Z、台形（フィレット付き）</td></tr>
-<tr><td>その他のプロファイル</td><td>任意の閉じたプロファイル（ボイド付き）、開いたプロファイル、中心線プロファイル。派生、ミラー、複合プロファイル</td></tr>
-<tr><td>曲線</td><td>ポリライン、円弧を含むインデックス付きポリカーブ、複合曲線、トリム曲線（円、楕円、直線、ポリライン）、円錐曲線、有理 B スプライン、オフセット曲線</td></tr>
-<tr><td>境界表現</td><td>ファセット brep、アドバンスト brep（平面、およびパラメーター空間で三角形分割される円筒面）、三角形・多角形の面集合（<code>PnIndex</code> やボイド付きの面を含む）、シェルベース・面ベースのサーフェスモデル</td></tr>
+<tr><td>パラメトリックプロファイル</td><td>矩形、角丸矩形、中空矩形、円、中空円、楕円、I、非対称 I、L、T、U、C、Z、台形、クレーンレール（IFC2X3）（フィレットと傾斜フランジ付き）</td></tr>
+<tr><td>その他のプロファイル</td><td>任意の閉じたプロファイル（ボイド付き）、開いたプロファイル、中心線プロファイル、道路用の開いた横断プロファイル。派生、ミラー、複合プロファイル</td></tr>
+<tr><td>曲線</td><td>ポリライン、円弧を含むインデックス付きポリカーブ、複合曲線、トリム曲線（円、楕円、直線、ポリライン）、円錐曲線、有理 B スプライン、オフセット曲線、曲面上の曲線（<code>IfcPcurve</code>）</td></tr>
+<tr><td>境界表現</td><td>ファセット brep、アドバンスト brep（平面、円筒面、球面、トーラス面、B スプライン曲面、回転面、押し出し面。パラメーター空間で三角形分割）、三角形・多角形の面集合（<code>PnIndex</code> やボイド付きの面を含む）、シェルベース・面ベースのサーフェスモデル</td></tr>
+<tr><td>アライメント（IFC4.3）</td><td>直線、円、クロソイド、多項式曲線、多項式・正弦・余弦スパイラル上の <code>IfcCurveSegment</code>。<code>IfcGradientCurve</code>、<code>IfcSegmentedReferenceCurve</code>（カント）、<code>IfcOffsetCurveByDistances</code>、線形配置、<code>IfcSectionedSolidHorizontal</code>、<code>IfcSectionedSurface</code>、<code>IfcSectionedSpine</code>、アライメントに沿ったスイープ</td></tr>
 <tr><td>CSG</td><td>プリミティブ、<code>IfcBooleanResult</code> / <code>IfcBooleanClippingResult</code>（和、差、積）、通常・ボックス付き・多角形境界の半空間</td></tr>
 <tr><td>インスタンス化</td><td>一様・非一様の変換演算子によるマップドアイテム、ミラーリング</td></tr>
 <tr><td>単位</td><td>SI 接頭辞と換算ベースの単位（フィート、インチ、度）</td></tr>
 </table></div>
-<p>未対応：円筒以外の B スプライン曲面（平面で代替）、<code>IfcGridPlacement</code>、IFC4.3
-のアライメントジオメトリ（<code>IfcCurveSegment</code>、断面ソリッド）、<code>IfcIndexedColourMap</code>。
+<p>未対応：<code>IfcIndexedColourMap</code>。
 <a href="roadmap.html">ロードマップ</a>を参照してください。</p>
 
 <h2 id="robustness">堅牢性</h2>

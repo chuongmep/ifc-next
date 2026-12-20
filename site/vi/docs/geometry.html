@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="c57c66f0da63">
+<meta name="ifcnext-source" content="06dff27e380e">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hình học &amp; chuyển đổi · Tài liệu ifcnext</title>
 <meta name="description" content="Chuyển hình học IFC sang GLB, glTF, OBJ, STL và USD bằng ifcnext: tùy chọn, hệ tọa độ, phạm vi hỗ trợ và hiệu năng.">
@@ -122,16 +122,16 @@ product giới hạn khoảng 16.8 triệu tam giác, và mỗi representation i
 <div class="table-wrap"><table>
 <tr><th>Nhóm</th><th>Được hỗ trợ</th></tr>
 <tr><td>Khối quét (swept solid)</td><td>Đùn (kể cả vuốt thon), xoay tròn, swept disk, quét theo directrix với mối nối vát góc và frame giảm thiểu xoay</td></tr>
-<tr><td>Profile tham số</td><td>Chữ nhật, chữ nhật bo góc và rỗng, tròn, tròn rỗng, elip, I, I không đối xứng, L, T, U, C, Z, hình thang, có bo góc</td></tr>
-<tr><td>Profile khác</td><td>Profile kín tùy ý (có lỗ rỗng), hở và theo đường tâm; profile dẫn xuất, đối xứng gương và tổ hợp</td></tr>
-<tr><td>Đường cong</td><td>Polyline, indexed poly curve có cung tròn, đường tổ hợp, đường cắt (tròn, elip, đường thẳng, polyline), conic, B-spline hữu tỉ, đường offset</td></tr>
-<tr><td>Biểu diễn biên (B-rep)</td><td>Faceted brep, advanced brep (mặt phẳng, và mặt trụ được tam giác hóa trong không gian tham số), tập mặt tam giác và đa giác (kể cả <code>PnIndex</code> và mặt có lỗ rỗng), mô hình bề mặt dựa trên shell và face</td></tr>
+<tr><td>Profile tham số</td><td>Chữ nhật, chữ nhật bo góc và rỗng, tròn, tròn rỗng, elip, I, I không đối xứng, L, T, U, C, Z, hình thang, ray cầu trục (IFC2X3), có bo góc và cánh vát</td></tr>
+<tr><td>Profile khác</td><td>Profile kín tùy ý (có lỗ rỗng), hở, theo đường tâm và mặt cắt ngang đường; profile dẫn xuất, đối xứng gương và tổ hợp</td></tr>
+<tr><td>Đường cong</td><td>Polyline, indexed poly curve có cung tròn, đường tổ hợp, đường cắt (tròn, elip, đường thẳng, polyline), conic, B-spline hữu tỉ, đường offset, đường nằm trên mặt (<code>IfcPcurve</code>)</td></tr>
+<tr><td>Biểu diễn biên (B-rep)</td><td>Faceted brep, advanced brep (mặt phẳng, trụ, cầu, xuyến, B-spline, mặt tròn xoay và mặt đùn, được tam giác hóa trong không gian tham số), tập mặt tam giác và đa giác (kể cả <code>PnIndex</code> và mặt có lỗ rỗng), mô hình bề mặt dựa trên shell và face</td></tr>
+<tr><td>Tuyến (IFC4.3)</td><td><code>IfcCurveSegment</code> trên đường thẳng, đường tròn, clothoid, đường đa thức và các đường xoắn đa thức, sin, cosin; <code>IfcGradientCurve</code>, <code>IfcSegmentedReferenceCurve</code> (siêu cao), <code>IfcOffsetCurveByDistances</code>, linear placement, <code>IfcSectionedSolidHorizontal</code>, <code>IfcSectionedSurface</code>, <code>IfcSectionedSpine</code>, khối quét dọc tuyến</td></tr>
 <tr><td>CSG</td><td>Khối cơ bản, <code>IfcBooleanResult</code> / <code>IfcBooleanClippingResult</code> (hợp, hiệu, giao), nửa không gian thường, giới hạn bởi hộp và giới hạn bởi đa giác</td></tr>
 <tr><td>Instancing</td><td>Mapped item với toán tử biến đổi đều và không đều, đối xứng gương</td></tr>
 <tr><td>Đơn vị</td><td>Tiền tố SI và đơn vị quy đổi (feet, inch, độ)</td></tr>
 </table></div>
-<p>Chưa hỗ trợ: mặt B-spline khác mặt trụ (thay bằng mặt phẳng), <code>IfcGridPlacement</code>, hình học tuyến
-(alignment) của IFC4.3 (<code>IfcCurveSegment</code>, sectioned solid) và <code>IfcIndexedColourMap</code>. Xem
+<p>Chưa hỗ trợ: <code>IfcIndexedColourMap</code>. Xem
 <a href="roadmap.html">lộ trình</a>.</p>
 
 <h2 id="robustness">Độ bền vững</h2>

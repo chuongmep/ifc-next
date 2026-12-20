@@ -1,8 +1,9 @@
 //! Points, directions and placements, and the world transform of every object
 //! placement.
 
-use super::{v3_from, ArgsExt, Kernel};
+use super::{v3_from, ArgsExt, ItemContext, Kernel};
 use crate::math::{frame, v3, Transform, V3};
+use crate::tess::{offset_polyline, Sampling, P2};
 use crate::{bail, FxMap, FxSet, Result, Value};
 use rayon::prelude::*;
 
@@ -14,6 +15,43 @@ pub(super) struct Placements {
     /// IfcGridPlacement, or broken), or that sit on one that did; reported
     /// as a warning of the products placed by them.
     issues: FxMap<u64, String>,
+    /// Object placement of the IfcGrid each IfcGridAxis belongs to (read only
+    /// when there are IfcGridPlacements).
+    grids: FxMap<u64, u64>,
+}
+
+/// Where the lines `a` and `b`, given by two points each, cross: how far
+/// along each of them, or `None` when they are parallel.
+fn crossing(a: [P2; 2], b: [P2; 2]) -> Option<(f64, f64)> {
+    let (u, w, d) = ([a[1][0] - a[0][0], a[1][1] - a[0][1]], [b[1][0] - b[0][0], b[1][1] - b[0][1]], [b[0][0] - a[0][0], b[0][1] - a[0][1]]);
+    let det = u[0] * w[1] - u[1] * w[0];
+    if det.abs() <= 1e-9 * u[0].hypot(u[1]) * w[0].hypot(w[1]) {
+        return None;
+    }
+    Some(((d[0] * w[1] - d[1] * w[0]) / det, (d[0] * u[1] - d[1] * u[0]) / det))
+}
+
+/// Where polylines `a` and `b` meet, with the direction of `a` there. Grid
+/// axes are often drawn too short to reach each other: past its ends a
+/// polyline goes on straight, and the crossing least far past them counts.
+fn meet(a: &[P2], b: &[P2]) -> Option<(P2, P2)> {
+    let mut best: Option<(f64, P2, P2)> = None;
+    for (i, s) in a.windows(2).enumerate() {
+        for (j, t) in b.windows(2).enumerate() {
+            let Some((p, q)) = crossing([s[0], s[1]], [t[0], t[1]]) else { continue };
+            let past = |f: f64, first: bool, last: bool, l: f64| match f {
+                f if f < 0.0 => if first || f > -1e-9 { -f * l } else { f64::INFINITY },
+                f if f > 1.0 => if last || f < 1.0 + 1e-9 { (f - 1.0) * l } else { f64::INFINITY },
+                _ => 0.0,
+            };
+            let (u, w) = ([s[1][0] - s[0][0], s[1][1] - s[0][1]], [t[1][0] - t[0][0], t[1][1] - t[0][1]]);
+            let d = past(p, i == 0, i + 2 == a.len(), u[0].hypot(u[1])) + past(q, j == 0, j + 2 == b.len(), w[0].hypot(w[1]));
+            if d.is_finite() && best.as_ref().is_none_or(|x| d < x.0) {
+                best = Some((d, [s[0][0] + u[0] * p, s[0][1] + u[1] * p], u));
+            }
+        }
+    }
+    best.map(|(_, p, d)| (p, d))
 }
 
 /// Entities per parallel piece of the kernel's preparation.
@@ -25,7 +63,10 @@ impl Kernel<'_> {
             Some(id) => id,
             None => bail!("expected point reference"),
         };
-        let (_, a) = self.type_and_args(id)?;
+        let (ty, a) = self.type_and_args(id)?;
+        if ty == "IFCPOINTBYDISTANCEEXPRESSION" {
+            return Ok(self.point_on_curve(id)?.t);
+        }
         Ok(v3_from(a.at(0)))
     }
 
@@ -34,10 +75,13 @@ impl Kernel<'_> {
         v3_from(a.at(0)).normalized()
     }
 
-    /// IfcAxis2Placement2D/3D, IfcAxis1Placement (or `$` → identity).
+    /// IfcAxis2Placement2D/3D, IfcAxis1Placement, IfcAxis2PlacementLinear (or `$` → identity).
     pub(crate) fn placement(&self, v: &Value) -> Result<Transform> {
         let Some(id) = v.as_ref() else { return Ok(Transform::IDENTITY) };
         let (ty, a) = self.type_and_args(id)?;
+        if ty == "IFCAXIS2PLACEMENTLINEAR" {
+            return self.placement_on_curve(&a);
+        }
         let o = self.point(a.at(0))?;
         Ok(match ty {
             "IFCAXIS2PLACEMENT3D" => frame(o, self.direction(a.at(1)), self.direction(a.at(2))),
@@ -114,10 +158,13 @@ impl Kernel<'_> {
         let (ty, a) = self.type_and_args(id)?;
         let local = match ty {
             "IFCLOCALPLACEMENT" => 1, // RelativePlacement
-            "IFCLINEARPLACEMENT" => 2, // IFC4X3: the derived CartesianPosition is stored explicitly
+            // the CartesianPosition that some exporters add, else the place on the curve
+            "IFCLINEARPLACEMENT" if a.opt_reference(2).is_some() => 2,
+            "IFCLINEARPLACEMENT" => 1,
+            "IFCGRIDPLACEMENT" => 0,
             _ => bail!("{ty} is not supported"),
         };
-        let parent = match a.opt_reference(0) {
+        let parent = match self.parent_placement(id) {
             Some(p) if depth < 64 => {
                 let tf = self.object_placement(p, depth + 1, memo);
                 // a placement on a broken parent is misplaced as well
@@ -136,7 +183,72 @@ impl Kernel<'_> {
             }
             None => Transform::IDENTITY,
         };
-        Ok(parent.mul(&self.placement(a.at(local))?))
+        let own = if ty == "IFCGRIDPLACEMENT" { self.grid_placement(&a)? } else { self.placement(a.at(local))? };
+        Ok(parent.mul(&own))
+    }
+
+    /// The object placement that `id` is relative to.
+    fn parent_placement(&self, id: u64) -> Option<u64> {
+        let (ty, a) = self.type_and_args(id).ok()?;
+        if ty != "IFCGRIDPLACEMENT" {
+            return a.opt_reference(0);
+        }
+        // IFC4X3 says what it is relative to; before, that is the grid of its axes
+        a.opt_reference(0).filter(|_| a.len() > 2).or_else(|| {
+            let (_, at) = self.type_and_args(a.opt_reference(a.len().checked_sub(2)?)?).ok()?;
+            self.placements.grids.get(at.at(0).as_refs().first()?).copied()
+        })
+    }
+
+    /// IfcGridPlacement (its attributes `a`), in the coordinates of the grid:
+    /// at the crossing of two axes, turned as the first axis, a direction or
+    /// a second crossing says.
+    fn grid_placement(&self, a: &[Value]) -> Result<Transform> {
+        // PlacementLocation and PlacementRefDirection are the last two
+        let n = a.len().max(2);
+        let Some(at) = a.opt_reference(n - 2) else { bail!("IFCGRIDPLACEMENT without a location") };
+        let (o, along) = self.grid_crossing(at)?;
+        let x = match a.opt_reference(n - 1) {
+            Some(r) if self.model.type_of(r) == Some("IFCVIRTUALGRIDINTERSECTION") => self.grid_crossing(r)?.0 - o,
+            Some(_) => self.direction(a.at(n - 1)).unwrap_or(along),
+            None => along,
+        };
+        Ok(frame(o, None, Some(v3(x.x, x.y, 0.0))))
+    }
+
+    /// IfcVirtualGridIntersection: the point, and the direction of its first axis there.
+    fn grid_crossing(&self, id: u64) -> Result<(V3, V3)> {
+        let (_, a) = self.type_and_args(id)?;
+        let offsets = a.at(1).as_f64s().unwrap_or_default();
+        let offset = |i: usize| offsets.get(i).copied().unwrap_or(0.0);
+        let mut axes = Vec::with_capacity(2);
+        for (i, axis) in a.at(0).as_refs().into_iter().take(2).enumerate() {
+            let (_, ax) = self.type_and_args(axis)?;
+            let curve = ax.reference(1)?;
+            let pts = if self.model.type_of(curve) == Some("IFCLINE") {
+                let (_, l) = self.type_and_args(curve)?;
+                let (_, v) = self.type_and_args(l.reference(1)?)?;
+                let o = self.point(l.at(0))?;
+                vec![o, o + self.direction(v.at(0)).unwrap_or(V3::X) * v.opt_number(1).unwrap_or(1.0)]
+            } else {
+                // fine enough that a crossing on an arc is exact for any building
+                let mut pts = self.curve(curve, &mut ItemContext::new(Sampling::fixed(4096)))?;
+                if matches!(self.model.type_of(curve), Some("IFCCIRCLE" | "IFCELLIPSE")) {
+                    pts.extend(pts.first().copied());
+                }
+                pts
+            };
+            let mut line: Vec<P2> = pts.iter().map(|p| [p.x, p.y]).collect();
+            if ax.at(2).as_bool() == Some(false) {
+                line.reverse();
+            }
+            axes.push(offset_polyline(&line, offset(i)));
+        }
+        let [first, second] = &axes[..] else { bail!("grid intersection #{id} needs two axes") };
+        match meet(first, second) {
+            Some((p, d)) => Ok((v3(p[0], p[1], offset(2)), v3(d[0], d[1], 0.0))),
+            None => bail!("the axes of grid intersection #{id} do not meet"),
+        }
     }
 
     /// Put object placement `id` and those above it in `memo`, the topmost first.
@@ -144,7 +256,7 @@ impl Kernel<'_> {
         let mut chain = vec![id];
         let mut seen = FxSet::from_iter([id]);
         let mut last = id;
-        while let Some(parent) = self.type_and_args(last).ok().and_then(|(_, a)| a.opt_reference(0)) {
+        while let Some(parent) = self.parent_placement(last) {
             if memo.tf.contains_key(&parent) {
                 break;
             }
@@ -162,6 +274,14 @@ impl Kernel<'_> {
     }
 
     pub(super) fn read_placements(&mut self) {
+        if self.model.by_type("IFCGRIDPLACEMENT").next().is_some() {
+            for a in self.model.by_type("IFCGRID").filter_map(|g| g.args().ok()) {
+                if let Some(p) = a.opt_reference(5) {
+                    let axes = (7..10).flat_map(|i| a.at(i).as_refs());
+                    self.placements.grids.extend(axes.map(|axis| (axis, p)));
+                }
+            }
+        }
         let ids: Vec<u64> = ["IFCLOCALPLACEMENT", "IFCLINEARPLACEMENT", "IFCGRIDPLACEMENT"].iter().flat_map(|ty| self.model.by_type(ty).map(|e| e.id())).collect();
         // in parallel, each piece with its own memo (shared parents are read once per piece)
         let pieces: Vec<Placements> = ids

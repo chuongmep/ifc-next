@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="6a3f8310396f">
+<meta name="ifcnext-source" content="695ceb506ac7">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>アーキテクチャ · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext の構成：クレート、解析、インデックス、クエリ、ジオメトリカーネル、エクスポーター、C ABI と、主要な設計判断。">
@@ -102,7 +102,7 @@
 <tr><td>読み込みではなくメモリマップ</td><td>ファイルサイズの上限は RAM ではなくディスクで決まる</td><td>初回スキャンの性能は OS のページキャッシュとディスク速度に依存する</td></tr>
 <tr><td>オフセットとタイプを 1 つの <code>u64</code> に詰める</td><td>インデックスはエンティティあたり約 12 バイト</td><td>ファイルサイズの上限は 1 TiB、タイプ名は 16 M まで</td></tr>
 <tr><td>固定した ABI の上での JSON 操作</td><td>バインディングは一度書けば済み、機能を追加しても壊れない</td><td>呼び出しごとに JSON エンコードのコストがかかる。大量データはバイナリのサイドバッファーを使う</td></tr>
-<tr><td>独自の BSP ブーリアン演算とテッセレーション</td><td>OpenCASCADE が不要。壁と開口に対して決定的かつ高速</td><td>非常に複雑なオペランドでは OpenCASCADE より三角形が多くなることがある。円柱以外の非平面は近似される</td></tr>
+<tr><td>独自の BSP ブーリアン演算とテッセレーション</td><td>OpenCASCADE が不要。壁と開口に対して決定的かつ高速</td><td>非常に複雑なオペランドでは OpenCASCADE より三角形が多くなることがある。曲面は 1 mm 以内で近似される</td></tr>
 <tr><td>レコードのフィールドを遅延評価</td><td>巨大なファイルでも件数や絞り込んだ select は高速なまま</td><td>プロパティを必要とする最初のクエリが、プロパティインデックスの構築コストを負担する</td></tr>
 </table></div>
 </main>

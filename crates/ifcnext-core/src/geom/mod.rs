@@ -7,13 +7,18 @@
 
 mod boxcut;
 mod csg;
+mod cut;
 mod curve;
+mod delaunay;
 mod opening;
 mod placement;
 mod profile;
 mod representation;
+mod route;
+mod sectioned;
 mod solid;
 mod style;
+mod surface;
 pub(crate) mod tol;
 
 pub use csg::{boolean, repair, trim, BooleanOp};
@@ -199,6 +204,8 @@ pub struct Kernel<'m> {
     /// Openings that cut the parts of their host, built on first use.
     shared_openings: FxMap<u64, OnceLock<Arc<opening::SharedOpening>>>,
     map_cache: RwLock<FxMap<u64, Arc<MappedRep>>>,
+    /// Curves by the distance along them, read on first use.
+    routes: RwLock<FxMap<u64, Arc<route::Route>>>,
     /// Mapped representations shared as [`Instance`]s (see [`Settings::min_uses_to_share`]).
     shared_reps: crate::FxSet<u64>,
 }
@@ -235,6 +242,19 @@ pub(crate) struct ItemContext {
     subtracted: bool,
     /// Parts of the item that were left out, and why.
     warnings: Vec<String>,
+    /// Set when the item itself was welded on the grid of the product's parts.
+    welded: Option<Welded>,
+    /// A face on a free-form surface may have more points on its edges than the face across.
+    divided: bool,
+}
+
+/// What welding a representation item's faces found.
+#[derive(Clone, Copy)]
+pub(crate) struct Welded {
+    /// Every edge is sewn.
+    closed: bool,
+    /// Some triangles were turned afterwards.
+    turned: bool,
 }
 
 impl ItemContext {
@@ -247,6 +267,8 @@ impl ItemContext {
             sampling,
             subtracted: false,
             warnings: vec![],
+            welded: None,
+            divided: false,
         }
     }
 
@@ -326,6 +348,7 @@ impl<'m> Kernel<'m> {
             openings: FxMap::default(),
             shared_openings: FxMap::default(),
             map_cache: RwLock::new(FxMap::default()),
+            routes: RwLock::new(FxMap::default()),
             shared_reps: crate::FxSet::default(),
         }
     }
@@ -480,16 +503,15 @@ impl<'m> Kernel<'m> {
         let placement = a.opt_reference(5).map(|p| self.object_transform(p)).unwrap_or(Transform::IDENTITY);
         let mut warnings: Vec<String> = self.placement_issue(a.opt_reference(5)).cloned().into_iter().collect();
         let placed = warnings.len();
-        let mut body = self.body_parts(&a, &mut warnings)?;
+        let mut parts = self.body_parts(&a, &mut warnings)?;
         // a body none of whose items could be built is a failure, not a product without a body
-        if body.is_empty() && warnings.len() > placed {
+        if parts.is_empty() && warnings.len() > placed {
             bail!("no geometry could be built: {}", warnings[placed]);
         }
         if self.settings.openings && self.openings.contains_key(&id) {
             // an opening cuts this product's copy: it cannot share the mesh
-            body = body.into_iter().map(Part::materialized).collect();
+            parts.iter_mut().filter(|w| w.part.instance.is_some()).for_each(|w| w.part = std::mem::take(&mut w.part).materialized());
         }
-        let mut parts: Vec<WorkPart> = body.into_iter().map(|part| WorkPart { part, cut: false, closed: None }).collect();
         if parts.is_empty() {
             return Ok(None);
         }
@@ -498,6 +520,7 @@ impl<'m> Kernel<'m> {
             self.subtract_openings(id, &placement, &mut parts, weld_eps, &mut warnings);
         }
         let fallback = self.product_colors.get(&id).copied();
+        let cut = parts.iter().any(|w| w.cut);
         let parts: Vec<Part> = parts
             .into_iter()
             .map(|w| self.finalize_part(w, weld_eps, fallback))
@@ -506,6 +529,10 @@ impl<'m> Kernel<'m> {
             .map(|p| if p.instance.as_ref().is_some_and(|i| !self.shared_reps.contains(&(i.key >> 16))) { p.materialized() } else { p })
             .collect();
         if parts.is_empty() {
+            // openings may take all of a product away; nothing else may do so in silence
+            if !cut {
+                bail!("no geometry could be built: its body has no volume or area");
+            }
             return Ok(None);
         }
         Ok(Some(Shape {
@@ -532,25 +559,16 @@ impl<'m> Kernel<'m> {
         if w.cut {
             repair(&mut p.mesh);
         } else if self.settings.weld {
-            p.mesh.weld(weld_eps);
-            // sew T-junctions present in the source data (faceted breps
-            // and face sets exported with split edges)
-            if !p.mesh.is_closed() {
-                p.mesh.fix_t_junctions(weld_eps);
-            }
+            clean(&mut p.mesh, w.closed, weld_eps);
         }
         p.color = p.color.or(fallback);
         p
     }
 
     /// The clean-up [`finalize_part`](Kernel::finalize_part) does to an uncut part.
-    fn clean(&self, mut m: Mesh) -> Mesh {
+    fn clean(&self, mut m: Mesh, closed: Option<bool>) -> Mesh {
         if self.settings.weld {
-            let eps = tol::part_weld_eps(self.length_unit);
-            m.weld(eps);
-            if !m.is_closed() {
-                m.fix_t_junctions(eps);
-            }
+            clean(&mut m, closed, tol::part_weld_eps(self.length_unit));
         }
         m
     }
@@ -587,5 +605,21 @@ impl<'m> Kernel<'m> {
             }
         }
         (shapes, errors)
+    }
+}
+
+/// Weld a part's mesh and sew T-junctions present in the source data (faceted
+/// breps and face sets exported with split edges). `closed`: the mesh is
+/// welded with `eps` already, and whether every edge is sewn.
+fn clean(m: &mut Mesh, closed: Option<bool>, eps: f64) {
+    match closed {
+        Some(true) => {}
+        Some(false) => {
+            m.fix_t_junctions(eps);
+        }
+        None => {
+            m.weld(eps);
+            m.sew(eps);
+        }
     }
 }

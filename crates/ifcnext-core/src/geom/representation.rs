@@ -1,6 +1,7 @@
 //! Representations: their items as parts, and mapped representations, built
 //! once and placed many times.
 
+use super::opening::WorkPart;
 use super::{ArgsExt, Instance, Kernel, Part, Rgba, TRIANGLES_MAX, WARNINGS_MAX};
 use crate::math::Transform;
 use crate::mesh::Mesh;
@@ -11,7 +12,7 @@ use std::sync::{Arc, OnceLock};
 /// A mapped representation (IfcRepresentationMap), tessellated once and
 /// shared by all the mapped items that place it.
 pub(super) struct MappedRep {
-    parts: Vec<Part>,
+    parts: Vec<WorkPart>,
     /// Triangles over all parts.
     triangles: usize,
     /// It went past [`TRIANGLES_MAX`]: `parts` is empty and every use fails.
@@ -134,7 +135,7 @@ impl Kernel<'_> {
     /// Parts of representation `rep`, taken from `budget`. An item that fails
     /// is skipped with a warning; going past the budget fails the whole
     /// representation.
-    fn rep_parts(&self, rep: u64, warnings: &mut Vec<String>, depth: usize, budget: &mut Budget) -> Result<Vec<Part>> {
+    fn rep_parts(&self, rep: u64, warnings: &mut Vec<String>, depth: usize, budget: &mut Budget) -> Result<Vec<WorkPart>> {
         let (_, a) = self.type_and_args(rep)?;
         let mut out = vec![];
         for it in a.at(3).as_refs() {
@@ -179,7 +180,7 @@ impl Kernel<'_> {
                         return Err(e);
                     }
                 };
-                let triangles = parts.iter().map(Part::triangle_count).sum();
+                let triangles = parts.iter().map(|w| w.part.triangle_count()).sum();
                 let m = Arc::new(MappedRep { parts, triangles, over_budget, warnings: w, shared: OnceLock::new() });
                 self.map_cache.write().unwrap().insert(rep, m.clone());
                 m
@@ -192,7 +193,7 @@ impl Kernel<'_> {
     /// Tessellate one representation item into `out` (transformed by `tf`),
     /// taking its triangles from `budget`.
     #[allow(clippy::too_many_arguments)]
-    fn item(&self, id: u64, tf: &Transform, color: Option<Rgba>, out: &mut Vec<Part>, warnings: &mut Vec<String>, depth: usize, budget: &mut Budget) -> Result<()> {
+    fn item(&self, id: u64, tf: &Transform, color: Option<Rgba>, out: &mut Vec<WorkPart>, warnings: &mut Vec<String>, depth: usize, budget: &mut Budget) -> Result<()> {
         if depth > 16 {
             budget.too_deep = true;
             bail!("mapped item nesting too deep");
@@ -216,27 +217,28 @@ impl Kernel<'_> {
             // that place it, shared or not: `shape_of` gives each product its copy at the end.
             let key_fits = rep <= u64::MAX >> 16; // a key holds the representation and the part
             if depth == 0 && key_fits && (self.shared_reps.contains(&rep) || is_rigid(&t)) && m.parts.len() <= SHARED_PARTS_MAX {
-                let meshes = m.shared.get_or_init(|| m.parts.iter().map(|p| Arc::new(self.clean(p.mesh.clone()))).collect());
-                for (i, (p, mesh)) in m.parts.iter().zip(meshes).enumerate() {
+                let meshes = m.shared.get_or_init(|| m.parts.iter().map(|w| Arc::new(self.clean(w.part.mesh.clone(), w.closed))).collect());
+                for (i, (w, mesh)) in m.parts.iter().zip(meshes).enumerate() {
                     if !mesh.tri.is_empty() {
                         let instance = Instance { key: rep << 16 | i as u64, mesh: mesh.clone(), transform: t };
-                        out.push(Part { mesh: Mesh::default(), color: p.color.or(color), instance: Some(instance) });
+                        out.push(WorkPart::new(Part { mesh: Mesh::default(), color: w.part.color.or(color), instance: Some(instance) }, None));
                     }
                 }
                 return Ok(());
             }
-            for p in &m.parts {
-                out.push(Part { mesh: p.mesh.clone().transformed(&t), color: p.color.or(color), instance: None });
+            for WorkPart { part: p, .. } in &m.parts {
+                // placed elsewhere on the weld grid: it is welded again
+                out.push(WorkPart::new(Part { mesh: p.mesh.clone().transformed(&t), color: p.color.or(color), instance: None }, None));
             }
             return Ok(());
         }
-        let mut m = self.solid(id, warnings)?;
+        let (mut m, closed) = self.solid(id, warnings)?;
         if m.is_empty() {
-            return Ok(());
+            bail!("nothing is left of it: it has no volume or area");
         }
         budget.take(m.tri.len())?;
         m.transform(tf);
-        out.push(Part { mesh: m, color, instance: None });
+        out.push(WorkPart::new(Part { mesh: m, color, instance: None }, closed.filter(|_| tf.is_identity())));
         Ok(())
     }
 
@@ -246,13 +248,13 @@ impl Kernel<'_> {
         let mut w = vec![];
         self.item(id, &Transform::IDENTITY, None, &mut parts, &mut w, 0, &mut Budget::new())?;
         let mut m = Mesh::default();
-        parts.iter().for_each(|p| m.append(&p.resolved()));
+        parts.iter().for_each(|w| m.append(&w.part.resolved()));
         Ok(m)
     }
 
     /// Body geometry of a product (or opening), merged, in object coordinates.
     /// Fails when it has more than [`TRIANGLES_MAX`] triangles.
-    pub(super) fn body_parts(&self, a: &[Value], warnings: &mut Vec<String>) -> Result<Vec<Part>> {
+    pub(super) fn body_parts(&self, a: &[Value], warnings: &mut Vec<String>) -> Result<Vec<WorkPart>> {
         let Some(pds) = a.opt_reference(6) else { return Ok(vec![]) };
         let mut parts = vec![];
         let mut budget = Budget::new();

@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="6a3f8310396f">
+<meta name="ifcnext-source" content="695ceb506ac7">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>架构 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 的构建方式：crate、解析、索引、查询、几何内核、导出器和 C ABI，以及关键设计决策。">
@@ -103,7 +103,7 @@
 <tr><td>内存映射而非读取</td><td>文件大小受磁盘限制，而不是内存</td><td>首次扫描的性能取决于操作系统页缓存和磁盘速度</td></tr>
 <tr><td>偏移量 + 类型打包在一个 <code>u64</code> 中</td><td>每个实体约 12 字节索引</td><td>文件大小上限 1 TiB，类型名上限 16 M</td></tr>
 <tr><td>在冻结的 ABI 上使用 JSON 操作</td><td>绑定只需写一次；新增功能永远不会破坏它们</td><td>每次调用有 JSON 编码开销；批量数据使用二进制旁路缓冲区</td></tr>
-<tr><td>自研 BSP 布尔运算和三角化</td><td>不依赖 OpenCASCADE；对墙和洞口而言确定且快速</td><td>在非常复杂的操作对象上可能比 OpenCASCADE 生成更多三角形；圆柱面以外的非平面曲面采用近似</td></tr>
+<tr><td>自研 BSP 布尔运算和三角化</td><td>不依赖 OpenCASCADE；对墙和洞口而言确定且快速</td><td>在非常复杂的操作对象上可能比 OpenCASCADE 生成更多三角形；曲面以 1 mm 以内的误差近似</td></tr>
 <tr><td>惰性记录字段</td><td>在超大文件上，计数和窄字段选择依然很快</td><td>第一个需要属性的查询要承担构建属性索引的开销</td></tr>
 </table></div>
 </main>

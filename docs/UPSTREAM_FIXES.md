@@ -48,7 +48,7 @@ regressions that upstream fixed; they are kept as regression tests here.
 | [#567](https://github.com/IfcOpenShell/IfcOpenShell/issues/567) (closed) | A thin-walled IfcCircleHollowProfileDef (t=2 on r=125) gives a skewed, unclosed end face. | already correct | `thin_walled_circle_hollow_profile` |
 | [#10336](https://github.com/IfcOpenShell/IfcOpenShell/issues/10336) (open) | IfcCenterLineProfileDef ignores Thickness: the bare centre line is swept. | already correct | `center_line_profile_thickness` |
 | [#9744](https://github.com/IfcOpenShell/IfcOpenShell/issues/9744) (closed) | IfcIShapeProfileDef FilletRadius makes 0.7 hang and 0.8 drop the fillets. | **fixed here**: the area was already right, but the end caps had T-junctions, so the solid was not watertight | `i_shape_fillets_and_flange_edges` |
-| [#2631](https://github.com/IfcOpenShell/IfcOpenShell/issues/2631) (closed) | IfcIShapeProfileDef FlangeEdgeRadius is not applied. | already correct (FlangeSlope is not supported: see "Not fixed" below) | `i_shape_fillets_and_flange_edges` |
+| [#2631](https://github.com/IfcOpenShell/IfcOpenShell/issues/2631) (closed) | IfcIShapeProfileDef FlangeEdgeRadius is not applied. | already correct | `i_shape_fillets_and_flange_edges` |
 | [#10043](https://github.com/IfcOpenShell/IfcOpenShell/issues/10043) (closed) | IfcDerivedProfileDef applies the rotation of its 2D operator twice. | already correct | `derived_profile_rotated_once` |
 
 ## Swept solids
@@ -99,6 +99,8 @@ regressions that upstream fixed; they are kept as regression tests here.
 | [#10296](https://github.com/IfcOpenShell/IfcOpenShell/issues/10296) (closed) | A face set with one reversed face comes back inside-out or open. | **fixed here**: we left the mesh open | `inconsistently_wound_face_sets_are_reoriented` |
 | — | IfcIndexedPolygonalFaceWithVoids (no upstream report found) | already correct | `polygonal_face_with_voids` |
 | [#9570](https://github.com/IfcOpenShell/IfcOpenShell/issues/9570) (open) | An IfcAdvancedBrep box with a cylindrical through-hole (an IfcAdvancedFace on an IfcCylindricalSurface, SameSense=.F.) has 12.9 % too much volume. | **fixed here**: the seamless cylinder face was triangulated as a flat disc, which left the solid open | `advanced_brep_cylindrical_hole` |
+| [#5502](https://github.com/IfcOpenShell/IfcOpenShell/issues/5502) | A sweep along an IfcGradientCurve. | supported here, with the other IFC4X3 alignment curves | `solids_along_an_alignment` |
+| [#2631](https://github.com/IfcOpenShell/IfcOpenShell/issues/2631), second half | FlangeSlope of an IfcIShapeProfileDef. | **fixed here**: the thickness of a sloped flange is that at a quarter of the width, as in the section tables | `tapered_sections_have_the_area_of_the_tables` |
 
 ## Units
 
@@ -111,19 +113,6 @@ regressions that upstream fixed; they are kept as regression tests here.
 
 These upstream bugs are in areas the kernel does not cover yet:
 
-- **IfcBSplineSurfaceWithKnots faces**
-  ([#586](https://github.com/IfcOpenShell/IfcOpenShell/issues/586),
-  [#2819](https://github.com/IfcOpenShell/IfcOpenShell/issues/2819)).
-  Advanced faces on B-spline surfaces are triangulated from their bounding
-  edge loops, which are planar or follow the curve. The surface itself is not
-  evaluated, so doubly curved faces come out flat. Fixing this needs surface
-  evaluation and trimming in (u, v), a feature of its own.
-- **IfcGradientCurve directrix**
-  ([#5502](https://github.com/IfcOpenShell/IfcOpenShell/issues/5502)). IFC4X3
-  alignment curves are not supported.
-- **IfcIShapeProfileDef FlangeSlope**
-  ([#2631](https://github.com/IfcOpenShell/IfcOpenShell/issues/2631), second
-  half). Sloped flanges are drawn parallel.
 - **Self-crossing face loops**
   ([#10359](https://github.com/IfcOpenShell/IfcOpenShell/issues/10359)). We
   do not cut self-intersecting polyloops into cycles. Such faces are
