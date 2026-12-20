@@ -22,7 +22,7 @@
 //! A rule set may also be a list of rules, and a rule a single string,
 //! `"IfcDoor, IfcWindow: <formula>"` or `"<formula>"`.
 
-use crate::compile::Formula;
+use crate::compile::{Formula, MAX_PATTERNS};
 use crate::syntax::SyntaxError;
 use ifcnext::query::Filter;
 use ifcnext::FxSet;
@@ -518,6 +518,17 @@ impl Rule {
     }
 }
 
+impl Rule {
+    /// Most memory of the fixed patterns of its formulas.
+    fn pattern_size(&self) -> usize {
+        let message = self.message.iter().flatten().filter_map(|part| match part {
+            Part::Expr(f) => Some(f),
+            Part::Text(_) => None,
+        });
+        self.when.iter().chain([&self.check]).chain(message).map(|f| f.pattern_size).sum()
+    }
+}
+
 /// Text from the bytes of a file, whatever Excel or an editor saved it as.
 fn decode(b: &[u8]) -> String {
     let utf16 = |b: &[u8], le: bool| {
@@ -595,8 +606,14 @@ impl RuleSet {
         let mut problems = Vec::new();
         let mut out = Vec::new();
         let mut ids = FxSet::default();
+        let mut pattern_size = 0;
         for (i, r) in rules.iter().enumerate() {
             if let Some(r) = Rule::from_json(r, i, defaults, &mut problems, &mut ids) {
+                pattern_size += r.pattern_size();
+                if pattern_size > MAX_PATTERNS {
+                    problems.push(Problem::plain(Some(&r.id), None, "the regular expressions of the rules are too large together: split the rule set"));
+                    break;
+                }
                 out.push(r);
             }
         }

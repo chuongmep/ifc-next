@@ -180,6 +180,12 @@ fn two_names_of_the_same_key_are_a_problem() {
     }
 }
 
+#[test]
+fn a_rule_set_with_too_many_large_patterns_is_refused() {
+    let e = problems(json!(vec!["[Name] =~ 'a{25000}'"; 200]));
+    assert!(e.contains("too large together"), "{e}");
+}
+
 /// On a 1 MiB stack, the size Windows gives the main thread.
 #[test]
 fn a_long_mixed_chain_is_an_error_not_a_stack_overflow() {
@@ -197,6 +203,12 @@ fn a_table_with_too_many_rules_stops_early() {
     // the broken last row is never reached
     let e = RuleSet::parse(&format!("Property,Predicate,Rule ID\n{rows}P,no such thing,last\n")).unwrap_err().to_string();
     assert!(e.contains("more than 10000 rules") && !e.contains("no such thing"), "{}", &e[..e.len().min(300)]);
+}
+
+#[test]
+fn relations_list_each_element_once() {
+    let m = model("#1=IFCBUILDINGSTOREY(@,$,'L',$,$,$,$,$,.ELEMENT.,0.);\n#2=IFCDOOR(@,$,'D1',$,$,$,$,$,$,$,$,$,$);\n#3=IFCDOOR(@,$,'D2',$,$,$,$,$,$,$,$,$,$);\n#4=IFCRELCONTAINEDINSPATIALSTRUCTURE(@,$,$,$,(#3,#2,#3),#1);\n#5=IFCRELCONTAINEDINSPATIALSTRUCTURE(@,$,$,$,(#2,#3),#1);\n");
+    assert_eq!(value(&m, "text([Storey].[Contains])"), Ok(V::str("D2, D1")));
 }
 
 /// Two requirements with the codes of a large classification: their checks and

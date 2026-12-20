@@ -7,6 +7,41 @@ use crate::compile::Expr;
 use crate::value::{Key, Value};
 use std::cmp::Ordering;
 
+/// Most memory of a list that a formula computes item by item (`map`, `(a, b)`).
+const MAX_LIST: usize = 64 << 20;
+
+/// Add the size of `v` to `size`, inner lists and their text too; stops above [`MAX_LIST`].
+fn add_size(v: &Value, size: &mut usize) {
+    *size += size_of::<Value>();
+    match v {
+        Value::Str(s) => *size += s.len(),
+        Value::List(l) => {
+            for x in l.iter() {
+                if *size > MAX_LIST {
+                    return;
+                }
+                add_size(x, size);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The list of `values`, unless it gets too large.
+fn bounded(values: impl Iterator<Item = EvalResult>) -> EvalResult {
+    let mut out = Vec::new();
+    let mut size = 0;
+    for v in values {
+        let v = v?;
+        add_size(&v, &mut size);
+        if size > MAX_LIST {
+            return Err(format!("list larger than {} MiB", MAX_LIST >> 20));
+        }
+        out.push(v);
+    }
+    Ok(Value::list(out))
+}
+
 /// Whether `x` passes the test of a list function; without one, whether it is true.
 fn passes(env: &Env, args: &[Expr], x: &Value) -> Result<bool, String> {
     let truth = match args.get(1) {
@@ -80,7 +115,7 @@ pub(crate) fn filter(env: &Env, args: &[Expr]) -> EvalResult {
 
 pub(crate) fn map(env: &Env, args: &[Expr]) -> EvalResult {
     let items = env.arg_list(args)?;
-    Ok(Value::list(items.iter().map(|x| env.with(x).eval(&args[1])).collect::<Result<_, _>>()?))
+    bounded(items.iter().map(|x| env.with(x).eval(&args[1])))
 }
 
 /// Sum and number of the items (or of the second argument on each) that have a value.
@@ -143,7 +178,7 @@ pub(crate) fn elements(env: &Env, args: &[Expr]) -> EvalResult {
 }
 
 pub(crate) fn list(env: &Env, args: &[Expr]) -> EvalResult {
-    Ok(Value::list(args.iter().map(|a| env.eval(a)).collect::<Result<_, _>>()?))
+    bounded(args.iter().map(|a| env.eval(a)))
 }
 
 pub(crate) fn at(env: &Env, args: &[Expr]) -> EvalResult {
