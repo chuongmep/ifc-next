@@ -72,7 +72,7 @@ pub(crate) fn read_pset(m: &Model, id: u64) -> Option<PsetView<'_>> {
         "IFCELEMENTQUANTITY" => a.get(attr::QTO_QUANTITIES),
         _ => None,
     }?;
-    let name = a.get(attr::NAME).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
+    let name = attr::text(&a, attr::NAME).unwrap_or_default();
     let mut props = Vec::new();
     let mut walk = Walk { ancestors: Vec::new(), budget: MAX_ENTRIES_PER_SET, truncated: false };
     read_props(m, &list.as_refs(), "", &mut walk, &mut props);
@@ -112,7 +112,7 @@ fn read_props<'a>(m: &'a Model, refs: &[u64], prefix: &str, walk: &mut Walk, pro
         walk.budget -= 1;
         let Some(pe) = m.get(p) else { continue };
         let Ok(mut pa) = pe.args() else { continue };
-        let pname = pa.get(attr::PROP_NAME).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
+        let pname = attr::text(&pa, attr::PROP_NAME).unwrap_or_default();
         let pname = if prefix.is_empty() { pname } else { format!("{prefix}: {pname}") };
         // a complex property or quantity (a material layer's quantities): its parts, named after it
         let parts_at = match pe.type_name() {
@@ -129,36 +129,45 @@ fn read_props<'a>(m: &'a Model, refs: &[u64], prefix: &str, walk: &mut Walk, pro
             }
             continue;
         }
-        // the unit: named on the property (its Unit attribute), else the kind of the value
-        let ty = pe.type_name();
-        let unit_at = match ty {
-            "IFCPROPERTYSINGLEVALUE" | "IFCPROPERTYLISTVALUE" => Some(3),
-            "IFCPROPERTYBOUNDEDVALUE" => Some(4),
-            t if t.starts_with("IFCQUANTITY") => Some(2),
-            _ => None,
-        };
-        let unit = match unit_at.and_then(|i| pa.get(i)).and_then(|v| v.as_ref()) {
-            Some(id) => UnitOf::Explicit(id),
-            None if ty.starts_with("IFCQUANTITY") => quantity_unit_type(ty).map_or(UnitOf::None, |t| UnitOf::Type(t.into())),
-            None => [attr::PROP_VALUE, attr::BOUNDED_LOWER]
-                .iter()
-                .filter(|&&i| ty == "IFCPROPERTYBOUNDEDVALUE" || i == attr::PROP_VALUE)
-                .find_map(|&i| pa.get(i).and_then(value_unit_type))
-                .map_or(UnitOf::None, UnitOf::Type),
-        };
-        let val = match pe.type_name() {
-            "IFCPROPERTYSINGLEVALUE" | "IFCPROPERTYENUMERATEDVALUE" => take(&mut pa, attr::PROP_VALUE).map(|v| match v.as_list() {
-                Some([one]) => PropValue::One(known(one.clone())),
-                _ => PropValue::One(v),
-            }),
-            "IFCPROPERTYLISTVALUE" => take(&mut pa, attr::PROP_VALUE).map(PropValue::One),
-            "IFCPROPERTYBOUNDEDVALUE" => Some(PropValue::Bounded { upper: take(&mut pa, attr::BOUNDED_UPPER), lower: take(&mut pa, attr::BOUNDED_LOWER) }),
-            t if t.starts_with("IFCQUANTITY") => take(&mut pa, attr::QUANTITY_VALUE).map(PropValue::One),
-            _ => None,
-        };
-        if let Some(v) = val {
-            props.push((pname, v, unit));
+        let unit = unit_of(pe.type_name(), &pa);
+        if let Some(value) = take_value(pe.type_name(), &mut pa) {
+            props.push((pname, value, unit));
         }
+    }
+}
+
+/// Where the unit of a property or quantity of type `ty` comes from: named on
+/// it (its Unit attribute), else the kind of the value.
+fn unit_of(ty: &str, a: &[Value]) -> UnitOf {
+    let unit_at = match ty {
+        "IFCPROPERTYSINGLEVALUE" | "IFCPROPERTYLISTVALUE" => Some(3),
+        "IFCPROPERTYBOUNDEDVALUE" => Some(4),
+        t if t.starts_with("IFCQUANTITY") => Some(2),
+        _ => None,
+    };
+    match unit_at.and_then(|i| a.get(i)).and_then(|v| v.as_ref()) {
+        Some(id) => UnitOf::Explicit(id),
+        None if ty.starts_with("IFCQUANTITY") => quantity_unit_type(ty).map_or(UnitOf::None, |t| UnitOf::Type(t.into())),
+        None => [attr::PROP_VALUE, attr::BOUNDED_LOWER]
+            .iter()
+            .filter(|&&i| ty == "IFCPROPERTYBOUNDEDVALUE" || i == attr::PROP_VALUE)
+            .find_map(|&i| a.get(i).and_then(value_unit_type))
+            .map_or(UnitOf::None, UnitOf::Type),
+    }
+}
+
+/// Move the value out of the attributes of a property or quantity of type
+/// `ty`; `None` for a kind that is not read.
+fn take_value<'a>(ty: &str, a: &mut [Value<'a>]) -> Option<PropValue<'a>> {
+    match ty {
+        "IFCPROPERTYSINGLEVALUE" | "IFCPROPERTYENUMERATEDVALUE" => take(a, attr::PROP_VALUE).map(|v| match v.as_list() {
+            Some([one]) => PropValue::One(known(one.clone())),
+            _ => PropValue::One(v),
+        }),
+        "IFCPROPERTYLISTVALUE" => take(a, attr::PROP_VALUE).map(PropValue::One),
+        "IFCPROPERTYBOUNDEDVALUE" => Some(PropValue::Bounded { upper: take(a, attr::BOUNDED_UPPER), lower: take(a, attr::BOUNDED_LOWER) }),
+        t if t.starts_with("IFCQUANTITY") => take(a, attr::QUANTITY_VALUE).map(PropValue::One),
+        _ => None,
     }
 }
 

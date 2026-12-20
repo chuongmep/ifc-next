@@ -23,6 +23,11 @@ pub(crate) const PROXY_TAG: usize = 8;
 /// Length of an `IfcRoot` GlobalId.
 pub(crate) const GLOBAL_ID_LEN: usize = 22;
 
+/// The text of argument `i`; `None` when it is missing, unset or not a string.
+pub(crate) fn text(a: &[Value], i: usize) -> Option<String> {
+    a.get(i)?.as_str().map(|s| s.into_owned())
+}
+
 /// Whether the arguments `a` start with a valid GlobalId.
 pub(crate) fn has_global_id(a: &[Value]) -> bool {
     a.first().and_then(|v| v.as_str()).is_some_and(|s| s.len() == GLOBAL_ID_LEN)

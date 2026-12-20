@@ -26,6 +26,7 @@ mod pset;
 mod step;
 pub mod tess;
 mod trace;
+pub mod types;
 pub mod units;
 
 pub use model::{index_path_for, Entity, Indexer, Model, OpenOptions};

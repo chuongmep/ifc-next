@@ -3,8 +3,8 @@
 //! program at once ("memory allocation of N bytes failed") instead of filling
 //! the machine.
 
-use ifcnext_core::geom::{boolean, Kernel, Op, Settings};
-use ifcnext_core::math::{v3, Tf, V3};
+use ifcnext_core::geom::{boolean, Kernel, BooleanOp, Settings};
+use ifcnext_core::math::{v3, Transform, V3};
 use ifcnext_core::mesh::Mesh;
 use ifcnext_core::Model;
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -66,11 +66,11 @@ fn booleans_of_small_solids_far_from_the_origin_end() {
     // above the plane tolerance of a 3 mm solid
     let far = v3(5.0e8, 5.8e9, 1.0e5);
     for i in 0..200 {
-        let turn = Tf::rotate(V3::ZERO, v3(0.3, 0.5, 0.8).norm().unwrap(), 0.1 + i as f64 * 0.03);
-        let place = Tf::translate(far).mul(&turn);
+        let turn = Transform::rotate(V3::ZERO, v3(0.3, 0.5, 0.8).normalized().unwrap(), 0.1 + i as f64 * 0.03);
+        let place = Transform::translate(far).mul(&turn);
         let a = Mesh::cuboid(V3::ZERO, v3(3.0, 3.0, 3.0)).transformed(&place);
         let b = Mesh::cuboid(v3(1.0, 1.0, -1.0), v3(2.0, 2.0, 4.0)).transformed(&place);
-        for op in [Op::Union, Op::Difference, Op::Intersection] {
+        for op in [BooleanOp::Union, BooleanOp::Difference, BooleanOp::Intersection] {
             assert!(!boolean(&a, &b, op).is_empty(), "turn {i}, {op:?}");
         }
     }

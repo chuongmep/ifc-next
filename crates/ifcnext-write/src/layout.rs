@@ -36,7 +36,7 @@ pub fn element_quantity(guid: &str, owner_history: &str, name: &str, members: &s
 /// A relationship (`IfcRelAggregates`, `IfcRelDefinesByProperties`, ...):
 /// GlobalId, OwnerHistory, Name and Description (`$`), then its two
 /// relating / related arguments as STEP text.
-pub fn rel(guid: &str, owner_history: &str, a: &str, b: &str) -> String {
+pub fn relationship(guid: &str, owner_history: &str, a: &str, b: &str) -> String {
     format!("('{guid}',{owner_history},$,$,{a},{b})")
 }
 
@@ -82,7 +82,7 @@ mod tests {
         assert_eq!(quantity("Length", 2.5, Schema::Ifc2x3), "('Length',$,$,2.5)");
         assert_eq!(property_set("g", "#5", "P", "(#1)"), "('g',#5,'P',$,(#1))");
         assert_eq!(element_quantity("g", "$", "Q", "()"), "('g',$,'Q',$,$,())");
-        assert_eq!(rel("g", "#5", "#1", "(#2)"), "('g',#5,$,$,#1,(#2))");
+        assert_eq!(relationship("g", "#5", "#1", "(#2)"), "('g',#5,$,$,#1,(#2))");
         let mut out = vec![];
         let o = Owner { person: "P", organization: "O", version: "1", application: "App X", identifier: "AppX", change: "ADDED", time: 7 };
         let oh = owner_history(&o, |t, a| -> std::result::Result<Id, ()> {

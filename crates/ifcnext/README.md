@@ -26,7 +26,7 @@ ifcnext = "0.5"
 Rust 1.88 or newer.
 
 ```rust
-use ifcnext::query::{group, Query, Val};
+use ifcnext::query::{group, Query, FieldValue};
 use ifcnext::Model;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -43,7 +43,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     };
     q.run(&m, |r| {
-        let text = |f: &str| r.get(f).map(Val::to_text).unwrap_or_default();
+        let text = |f: &str| r.get(f).map(FieldValue::to_text).unwrap_or_default();
         println!("{} {} {}", r.id, text("name"), text("storey"));
         true
     })?;
@@ -58,12 +58,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Properties, with and without units
 
-Select properties as `"Pset.Property"` fields: each value comes back as a `Val` (number, text,
+Select properties as `"Pset.Property"` fields: each value comes back as a `FieldValue` (number, text,
 boolean), in the file's units. `meta::field_units` says what each field measures in: the unit
 named on the property, else the project's unit for that kind of value.
 
 ```rust
-use ifcnext::query::{Filter, Query, Val};
+use ifcnext::query::{Filter, Query, FieldValue};
 use ifcnext::{meta, units::Units, Model};
 use std::collections::HashMap;
 
@@ -81,7 +81,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     };
     walls.run(&m, |r| {
-        let text = |f: &str| r.get(f).map(Val::to_text).unwrap_or_default();
+        let text = |f: &str| r.get(f).map(FieldValue::to_text).unwrap_or_default();
         println!("{}: {}", text("name"), fields.iter().map(|f| text(f)).collect::<Vec<_>>().join(", "));
         true
     })?;
@@ -92,7 +92,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let unit: HashMap<String, String> = meta::field_units(&m, &units, &fields).into_iter().collect();
     walls.run(&m, |r| {
         for f in &fields {
-            let v = r.get(f).map(Val::to_text).unwrap_or_default();
+            let v = r.get(f).map(FieldValue::to_text).unwrap_or_default();
             let u = unit.get(f).map_or("", String::as_str);
             println!("{}", format!("  {f} = {v} {u}").trim_end());
         }

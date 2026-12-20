@@ -9,11 +9,11 @@ use ifcnext::Model;
 /// A writer of one or more tables.
 pub(crate) trait TableSink {
     /// Start `table` with these columns.
-    fn begin(&mut self, table: Table, columns: &[Column], ds: &Dataset) -> Result<()>;
+    fn begin_table(&mut self, table: Table, columns: &[Column], ds: &Dataset) -> Result<()>;
     /// One row (as many cells as columns).
     fn row(&mut self, cells: &[Cell]) -> Result<()>;
     /// The table is complete: report what was written.
-    fn end(&mut self) -> Result<Vec<TableReport>>;
+    fn end_table(&mut self) -> Result<Vec<TableReport>>;
     /// Whether `elements` is written from whole records ([`TableSink::record`])
     /// instead of rows: JSON nests the property sets as `ifcnext elements` does.
     fn wants_records(&self) -> bool {
@@ -24,7 +24,7 @@ pub(crate) trait TableSink {
         Err(Error::option("this format writes rows, not records"))
     }
     /// Every table is written: finish the file. Returns warnings.
-    fn close(self: Box<Self>) -> Result<Vec<String>> {
+    fn finish_file(self: Box<Self>) -> Result<Vec<String>> {
         Ok(Vec::new())
     }
 }
@@ -78,7 +78,7 @@ pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, re
             _ => unreachable!("not a data format"),
         };
         feed(&ds, &tables, w.as_mut(), report)?;
-        report.warnings.extend(w.close()?);
+        report.warnings.extend(w.finish_file()?);
     }
     out.finish(sink)
 }
@@ -87,13 +87,13 @@ pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, re
 pub(crate) fn feed(ds: &Dataset, tables: &[Table], w: &mut dyn TableSink, report: &mut Report) -> Result<()> {
     for &t in tables {
         let cols = ds.columns(t);
-        w.begin(t, &cols, ds)?;
+        w.begin_table(t, &cols, ds)?;
         if t == Table::Elements && w.wants_records() {
             ds.records(|r| w.record(r))?;
         } else {
             ds.rows(t, |cells| w.row(cells))?;
         }
-        report.tables.extend(w.end()?);
+        report.tables.extend(w.end_table()?);
     }
     Ok(())
 }

@@ -5,7 +5,7 @@ use super::{Env, EvalResult};
 use crate::compile::{Access, BuiltinField};
 use crate::graph::Rel;
 use crate::value::Value;
-use ifcnext::query::{Record, Val};
+use ifcnext::query::{Record, FieldValue};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -116,7 +116,7 @@ fn predefined_index(ty: &str, n: usize, schema: &str) -> Option<usize> {
 /// first): non-rooted entities (materials, classification references) have
 /// no record fields but `id` and `class`.
 fn rooted(r: &Record) -> bool {
-    matches!(r.get("guid"), Some(Val::Str(s)) if s.len() == 22)
+    matches!(r.get("guid"), Some(FieldValue::Str(s)) if s.len() == 22)
 }
 
 /// An attribute as the STEP file has it: references, also inside lists, are elements.
@@ -126,19 +126,19 @@ fn from_step(v: &ifcnext::Value) -> Value {
     }
     match v.as_list() {
         Some(items) => Value::list(items.iter().map(from_step).collect()),
-        None => from_val(&Val::from_value(v)),
+        None => from_val(&FieldValue::from_value(v)),
     }
 }
 
 /// A record value as a formula value. Lists become lists; a bounded value
 /// becomes the list `(lower, upper)`.
-fn from_val(v: &Val) -> Value {
+fn from_val(v: &FieldValue) -> Value {
     match v {
-        Val::Null => Value::Null,
-        Val::Bool(b) => Value::Bool(*b),
-        Val::Num(n) => Value::Num(*n),
-        Val::Str(s) => Value::str(s.as_str()),
-        Val::Json(j) => match serde_json::from_str::<serde_json::Value>(j) {
+        FieldValue::Null => Value::Null,
+        FieldValue::Bool(b) => Value::Bool(*b),
+        FieldValue::Num(n) => Value::Num(*n),
+        FieldValue::Str(s) => Value::str(s.as_str()),
+        FieldValue::Json(j) => match serde_json::from_str::<serde_json::Value>(j) {
             Ok(serde_json::Value::Object(o)) if o.contains_key("upper") || o.contains_key("lower") => {
                 Value::list(vec![from_json(o.get("lower").unwrap_or(&serde_json::Value::Null)), from_json(o.get("upper").unwrap_or(&serde_json::Value::Null))])
             }
@@ -166,14 +166,14 @@ impl Env<'_, '_> {
         if let Some(r) = self.cache.recs.borrow().get(&id) {
             return Ok(r.clone());
         }
-        let e = self.cx.m.get(id).ok_or_else(|| format!("#{id} is not in the model"))?;
-        let r = Arc::new(self.cx.ix.record(&e));
+        let e = self.cx.model.get(id).ok_or_else(|| format!("#{id} is not in the model"))?;
+        let r = Arc::new(self.cx.index.record(&e));
         self.cache.recs.borrow_mut().insert(id, r.clone());
         Ok(r)
     }
 
     pub(super) fn raw(&self, id: u64, i: usize) -> EvalResult {
-        let a = self.cx.m.args(id).map_err(|e| e.to_string())?;
+        let a = self.cx.model.args(id).map_err(|e| e.to_string())?;
         Ok(a.get(i).map_or(Value::Null, from_step))
     }
 
@@ -189,7 +189,7 @@ impl Env<'_, '_> {
     }
 
     fn lookup(&self, id: u64, a: &Access) -> EvalResult {
-        let ty = self.cx.m.type_of(id).unwrap_or("");
+        let ty = self.cx.model.type_of(id).unwrap_or("");
         if a.pset.is_none() && a.lower == "predefinedtype" {
             return self.predefined_type(id, true);
         }
@@ -221,7 +221,7 @@ impl Env<'_, '_> {
         }
         // `Set.Property` with the dot anywhere (set names may hold dots), then the property in any set
         let n = &a.name;
-        let full = |x: &(String, String, Val), ci: bool| {
+        let full = |x: &(String, String, FieldValue), ci: bool| {
             let (s, p) = (&x.0, &x.1);
             n.len() == s.len() + 1 + p.len() && n.as_bytes().get(s.len()) == Some(&b'.') && {
                 let (ns, np) = (&n[..s.len()], &n[s.len() + 1..]);
@@ -247,14 +247,14 @@ impl Env<'_, '_> {
     /// `IfcObject` / `IfcElement` / `IfcTypeObject` ones by position. Null
     /// for a name it does not know.
     pub(super) fn attr_by_name(&self, id: u64, lower: &str) -> EvalResult {
-        let ty = self.cx.m.type_of(id).unwrap_or("");
+        let ty = self.cx.model.type_of(id).unwrap_or("");
         if lower == "predefinedtype" {
             return self.predefined_type(id, false);
         }
         if let Some(i) = named_attr(ty, lower) {
             return self.raw(id, i);
         }
-        let a = self.cx.m.args(id).map_err(|e| e.to_string())?;
+        let a = self.cx.model.args(id).map_err(|e| e.to_string())?;
         let rooted = matches!(a.first().and_then(|v| v.as_str()), Some(g) if g.len() == 22);
         match schema_attr(ty, lower, rooted, &self.cx.schema) {
             Some(i) => self.raw(id, i),
@@ -267,22 +267,22 @@ impl Env<'_, '_> {
     /// type object: its ElementType), and `NOTDEFINED` or none the type
     /// object's, as IDS reads it.
     fn predefined_type(&self, id: u64, from_type: bool) -> EvalResult {
-        let a = self.cx.m.args(id).map_err(|e| e.to_string())?;
-        let ty = self.cx.m.type_of(id).unwrap_or("");
+        let a = self.cx.model.args(id).map_err(|e| e.to_string())?;
+        let ty = self.cx.model.type_of(id).unwrap_or("");
         let own = match predefined_index(ty, a.len(), &self.cx.schema).and_then(|i| a.get(i)) {
             Some(ifcnext::Value::Enum(e)) => Some(String::from_utf8_lossy(e).into_owned()),
             _ => None,
         };
         match own.as_deref() {
             Some("USERDEFINED") => {
-                let ty = self.cx.m.type_of(id).unwrap_or("");
+                let ty = self.cx.model.type_of(id).unwrap_or("");
                 // IfcObject.ObjectType is attribute 4; IfcElementType.ElementType is 8
                 let i = if ty.ends_with("TYPE") || ty.ends_with("STYLE") { 8 } else { 4 };
                 let v = self.raw(id, i)?;
                 Ok(if v.is_empty() { Value::str("USERDEFINED") } else { v })
             }
             Some("NOTDEFINED") | None if from_type => {
-                let t = self.cx.g.follow(self.cx.m, id, Rel::Type);
+                let t = self.cx.graph.follow(self.cx.model, id, Rel::Type);
                 match t.first() {
                     Some(&t) => match self.predefined_type(t, false)? {
                         Value::Null => Ok(own.map_or(Value::Null, Value::str)),
@@ -299,7 +299,7 @@ impl Env<'_, '_> {
     /// Name of an entity: its Name attribute (materials, classification
     /// references: their own name attribute, else the identification).
     pub fn elem_name(&self, id: u64) -> String {
-        let ty = self.cx.m.type_of(id).unwrap_or("");
+        let ty = self.cx.model.type_of(id).unwrap_or("");
         if let Some(i) = named_attr(ty, "name") {
             let v = self.raw(id, i).unwrap_or(Value::Null);
             if !v.is_empty() {
@@ -310,6 +310,6 @@ impl Env<'_, '_> {
             }
             return String::new();
         }
-        self.cx.m.args(id).ok().and_then(|a| a.get(2).and_then(|v| v.as_str()).map(|s| s.into_owned())).unwrap_or_default()
+        self.cx.model.args(id).ok().and_then(|a| a.get(2).and_then(|v| v.as_str()).map(|s| s.into_owned())).unwrap_or_default()
     }
 }

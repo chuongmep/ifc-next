@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d2d0149dc871">
+<meta name="ifcnext-source" content="6a3f8310396f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>架构 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 的构建方式：crate、解析、索引、查询、几何内核、导出器和 C ABI，以及关键设计决策。">
@@ -68,7 +68,7 @@
 <p><code>ifcnext index</code> 把同样的表写入 <code>&lt;file&gt;.ifcx</code>：一个魔数、格式版本、IFC 文件的长度和修改时间，以及按 8 字节对齐的各个段。打开时，索引被内存映射，并通过 <code>Store&lt;T&gt;</code> 抽象直接使用，它要么是自有的 <code>Vec</code>，要么是映射的切片。这就是打开 36 GB 模型只需 0.07 s 且几乎不占内存的原因。索引先写入临时文件再重命名，因此写入是原子的。</p>
 
 <h2 id="queries">查询</h2>
-<p>查询根据所选字段和筛选条件计算出一个 <code>Need</code> 集合：特性、属性、空间、类型、材料。然后只构建所需的关系映射（例如为 <code>storey</code> 构建
+<p>查询根据所选字段和筛选条件计算出一个 <code>NeededFields</code> 集合：特性、属性、空间、类型、材料。然后只构建所需的关系映射（例如为 <code>storey</code> 构建
 <code>IfcRelContainedInSpatialStructure</code>），并以每批 65,536 条的方式将记录流式发送到一个可以提前停止的接收端。没有筛选条件的 <code>count</code> 和 <code>group by type</code> 直接由按类型索引回答，无需读取任何实体。</p>
 
 <h2 id="geometry-pipeline">几何流水线</h2>

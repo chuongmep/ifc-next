@@ -1,7 +1,7 @@
 //! `ifcnext info`: header, schema, units and entity statistics.
 
 use super::Ctx;
-use crate::error::R;
+use crate::error::CommandResult;
 use crate::output::Out;
 use ifcnext::geom::Kernel;
 use ifcnext_ops::ops::model as model_ops;
@@ -10,7 +10,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-pub fn run(cx: &Ctx, file: &Path, top: usize) -> R {
+pub fn run(cx: &Ctx, file: &Path, top: usize) -> CommandResult {
     let (m, secs) = cx.load(file)?;
     let h = &m.header;
     let (lu, au) = Kernel::units(&m);

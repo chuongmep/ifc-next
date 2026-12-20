@@ -33,7 +33,7 @@ async fn access_token(app: &App, ip: &str, req: Request) -> Answer {
     };
     let JsonBody(body, _held) = JsonBody::<SMALL_BODY_LIMIT>::from_request(req, app).await?;
     let field = |k: &str| body.get(k).and_then(Json::as_str).unwrap_or("");
-    if !admin.check(field("username"), field("password")) {
+    if !admin.is_login(field("username"), field("password")) {
         log::warn!(target: "ifcnext::http", "wrong admin login from {ip}");
         return Err(OpError::new(ErrorCode::Unauthorized, "wrong username or password").into());
     }

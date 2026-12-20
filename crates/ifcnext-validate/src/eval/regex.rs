@@ -1,7 +1,7 @@
 //! Regular expressions: the pattern of a regex operation, and what each
 //! function does with it and the text.
 
-use super::text::{built, MAX_TEXT, TOO_LONG};
+use super::text::{limited_text, MAX_TEXT, TOO_LONG};
 use super::{Env, EvalResult};
 use crate::compile::{Expr, Pattern};
 use crate::value::{parse_num, Value};
@@ -108,7 +108,7 @@ pub(crate) fn replace(env: &Env, re: &Regex, text: &str, extra: &[Expr]) -> Eval
     if too_long {
         return Err(TOO_LONG.into());
     }
-    built(replaced)
+    limited_text(replaced)
 }
 
 pub(crate) fn split(_env: &Env, re: &Regex, text: &str, _extra: &[Expr]) -> EvalResult {
@@ -124,5 +124,5 @@ pub(crate) fn find_all(_env: &Env, re: &Regex, text: &str, _extra: &[Expr]) -> E
 }
 
 pub(crate) fn escape(env: &Env, args: &[Expr]) -> EvalResult {
-    env.arg_text(args, 0)?.map_or(Ok(Value::Null), |s| built(regex::escape(&s)))
+    env.arg_text(args, 0)?.map_or(Ok(Value::Null), |s| limited_text(regex::escape(&s)))
 }

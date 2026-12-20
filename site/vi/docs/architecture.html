@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d2d0149dc871">
+<meta name="ifcnext-source" content="6a3f8310396f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kiến trúc · Tài liệu ifcnext</title>
 <meta name="description" content="ifcnext được xây dựng thế nào: các crate, phân tích file, chỉ mục, truy vấn, geometry kernel, exporter và C ABI, cùng các quyết định thiết kế chính.">
@@ -75,7 +75,7 @@ qua một lớp trừu tượng <code>Store&lt;T&gt;</code>, có thể là một
 mở một mô hình 36 GB chỉ mất 0.07 s và gần như không tốn bộ nhớ. Chỉ mục được ghi vào file tạm rồi đổi tên, nên việc ghi là nguyên tử.</p>
 
 <h2 id="queries">Truy vấn</h2>
-<p>Một truy vấn tính ra tập <code>Need</code> từ các trường được chọn và các bộ lọc: thuộc tính trực tiếp, property, không gian, type,
+<p>Một truy vấn tính ra tập <code>NeededFields</code> từ các trường được chọn và các bộ lọc: thuộc tính trực tiếp, property, không gian, type,
 vật liệu. Sau đó nó chỉ xây các bảng quan hệ cần thiết (ví dụ
 <code>IfcRelContainedInSpatialStructure</code> cho <code>storey</code>), và stream bản ghi theo lô 65,536 tới một
 sink có thể dừng sớm. <code>count</code> và <code>group by type</code> không có bộ lọc được trả lời từ chỉ mục theo kiểu

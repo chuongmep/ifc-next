@@ -16,8 +16,14 @@ fn stdout(o: &Output) -> String {
 }
 
 fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("ifcnext-cli-{}", std::process::id()));
-    std::fs::create_dir_all(&d).unwrap();
+    // emptied once: the folder of an older run that had the same process id
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let d = DIR.get_or_init(|| {
+        let d = std::env::temp_dir().join(format!("ifcnext-cli-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    });
     d.join(name)
 }
 

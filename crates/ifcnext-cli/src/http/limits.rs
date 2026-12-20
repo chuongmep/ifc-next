@@ -76,7 +76,7 @@ pub(super) fn count(limiter: &Limiter, bucket: &str, limit: u32) -> (HeaderMap, 
 /// `1000/min per key, 100/min per address`, for the start-up line.
 pub(super) fn rate_limits(cfg: &Config) -> String {
     let per = |n: u32| if n == 0 { "none".to_string() } else { format!("{n}/min") };
-    format!("{} per key, {} per address", per(cfg.rate_limit), per(cfg.rate_limit_anonymous))
+    format!("{} per key, {} per address", per(cfg.settings.rate_limit), per(cfg.settings.rate_limit_anonymous))
 }
 
 /// Request bodies held in memory at once, in all: past it, a request gets
@@ -85,12 +85,12 @@ const BODIES_BUDGET: usize = 64 << 20;
 static BODIES: AtomicUsize = AtomicUsize::new(0);
 
 /// Bytes of [`BODIES_BUDGET`] a request holds while it is answered.
-pub(super) struct Held(usize);
+pub(super) struct HeldBodyBytes(usize);
 
-impl Held {
+impl HeldBodyBytes {
     /// Hold `n` bytes, or `busy` when the bodies held are over the budget.
-    pub(super) fn take(n: usize) -> Result<Held, OpError> {
-        let held = Held(n);
+    pub(super) fn take(n: usize) -> Result<HeldBodyBytes, OpError> {
+        let held = HeldBodyBytes(n);
         if BODIES.fetch_add(n, Ordering::Relaxed) + n > BODIES_BUDGET && n > 0 {
             return Err(OpError::new(ErrorCode::Busy, "too many large requests at once: retry"));
         }
@@ -98,7 +98,7 @@ impl Held {
     }
 }
 
-impl Drop for Held {
+impl Drop for HeldBodyBytes {
     fn drop(&mut self) {
         BODIES.fetch_sub(self.0, Ordering::Relaxed);
     }

@@ -1,14 +1,15 @@
-//! [`Index`]: the relationships of a model, and the [`Record`]s built from them.
+//! [`RecordBuilder`]: the relationships of a model, and the [`Record`]s built from them.
 
-use super::record::{Record, Val, FIELDS};
+use super::record::{Record, FieldValue, FIELDS};
 use crate::attr::{self, RelSpec};
 use crate::pset::PropValue;
+use crate::types::is_spatial;
 use crate::{Entity, FxMap, Model, Value};
 use rayon::prelude::*;
 
 /// Which relationship indices a query needs.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Need {
+pub struct NeededFields {
     /// The object's own attributes (guid, name, description, ...).
     pub attrs: bool,
     /// Property sets and quantities (`Pset.Property` fields).
@@ -21,15 +22,15 @@ pub struct Need {
     pub material: bool,
 }
 
-impl Need {
+impl NeededFields {
     /// Every index.
-    pub fn all() -> Need {
-        Need { attrs: true, props: true, spatial: true, types: true, material: true }
+    pub fn all() -> NeededFields {
+        NeededFields { attrs: true, props: true, spatial: true, types: true, material: true }
     }
     /// From the fields a query touches (`None` = full records).
-    pub fn for_fields<'a>(fields: Option<impl IntoIterator<Item = &'a str>>) -> Need {
-        let Some(fields) = fields else { return Need::all() };
-        let mut n = Need::default();
+    pub fn for_fields<'a>(fields: Option<impl IntoIterator<Item = &'a str>>) -> NeededFields {
+        let Some(fields) = fields else { return NeededFields::all() };
+        let mut n = NeededFields::default();
         for f in fields {
             // built-in field names are case-insensitive, like [`Record::get`]
             match f.to_ascii_lowercase().as_str() {
@@ -47,9 +48,9 @@ impl Need {
 }
 
 /// Relationship indices over a model, built once per query.
-pub struct Index<'m> {
+pub struct RecordBuilder<'m> {
     m: &'m Model,
-    need: Need,
+    need: NeededFields,
     psets: FxMap<u64, Vec<u64>>,
     parent: FxMap<u64, u64>,
     contained: FxMap<u64, u64>,
@@ -75,10 +76,10 @@ fn rel_pairs(m: &Model, rel: RelSpec) -> Vec<(u64, u64)> {
 /// object to find its storey.
 const MAX_SPATIAL_DEPTH: usize = 64;
 
-impl<'m> Index<'m> {
+impl<'m> RecordBuilder<'m> {
     /// Build the indices that `need` asks for.
-    pub fn new(m: &'m Model, need: Need) -> Index<'m> {
-        let mut ix = Index { m, need, psets: FxMap::default(), parent: FxMap::default(), contained: FxMap::default(), types: FxMap::default(), material: FxMap::default() };
+    pub fn new(m: &'m Model, need: NeededFields) -> RecordBuilder<'m> {
+        let mut ix = RecordBuilder { m, need, psets: FxMap::default(), parent: FxMap::default(), contained: FxMap::default(), types: FxMap::default(), material: FxMap::default() };
         if need.props {
             ix.psets = crate::meta::pset_index(m);
         }
@@ -98,7 +99,7 @@ impl<'m> Index<'m> {
     }
 
     pub(super) fn name_of(&self, id: u64) -> Option<String> {
-        self.m.args(id).ok()?.get(attr::NAME)?.as_str().map(|s| s.into_owned())
+        attr::text(&self.m.args(id).ok()?, attr::NAME)
     }
 
     /// Nearest spatial container and the storey above it.
@@ -123,11 +124,11 @@ impl<'m> Index<'m> {
     pub fn record(&self, e: &Entity) -> Record {
         // skip decoding when only id / type and relationships are needed
         let a = if self.need.attrs { e.args().unwrap_or_default() } else { Vec::new() };
-        let st = |i: usize| a.get(i).and_then(|v| v.as_str()).map(|s| Val::Str(s.into_owned())).unwrap_or(Val::Null);
+        let st = |i: usize| attr::text(&a, i).map_or(FieldValue::Null, FieldValue::Str);
         let id = e.id();
-        let mut fields: Vec<(&'static str, Val)> = Vec::with_capacity(FIELDS.len());
-        fields.push(("id", Val::Num(id as f64)));
-        fields.push(("type", Val::Str(e.type_name().to_string())));
+        let mut fields: Vec<(&'static str, FieldValue)> = Vec::with_capacity(FIELDS.len());
+        fields.push(("id", FieldValue::Num(id as f64)));
+        fields.push(("type", FieldValue::Str(e.type_name().to_string())));
         fields.push(("guid", st(attr::GLOBAL_ID)));
         fields.push(("name", st(attr::NAME)));
         fields.push(("description", st(attr::DESCRIPTION)));
@@ -138,25 +139,25 @@ impl<'m> Index<'m> {
         // LongName there instead, IfcProxy has Tag at 8, processes, controls,
         // resources, actors, groups and process / resource types have none.
         let tag = match e.type_name() {
-            t if is_spatial(t) || is_non_product(t) => Val::Null,
+            t if is_spatial(t) || is_non_product(t) => FieldValue::Null,
             "IFCPROXY" => st(attr::PROXY_TAG),
-            t if is_type_object(t) => if is_type_product(t) { st(attr::TAG) } else { Val::Null },
+            t if is_type_object(t) => if is_type_product(t) { st(attr::TAG) } else { FieldValue::Null },
             // other products: attribute 5 must look like an ObjectPlacement
             _ if matches!(a.get(attr::OBJECT_PLACEMENT), Some(Value::Ref(_)) | Some(Value::Null)) => st(attr::TAG),
-            _ => Val::Null,
+            _ => FieldValue::Null,
         };
         fields.push(("tag", tag));
         if self.need.spatial {
             let (c, s) = self.spatial(id);
-            fields.push(("storey", s.and_then(|s| self.name_of(s)).map(Val::Str).unwrap_or(Val::Null)));
-            fields.push(("container", c.and_then(|c| self.name_of(c)).map(Val::Str).unwrap_or(Val::Null)));
+            fields.push(("storey", s.and_then(|s| self.name_of(s)).map(FieldValue::Str).unwrap_or(FieldValue::Null)));
+            fields.push(("container", c.and_then(|c| self.name_of(c)).map(FieldValue::Str).unwrap_or(FieldValue::Null)));
         }
         if self.need.types {
-            fields.push(("type_name", self.types.get(&id).and_then(|&t| self.name_of(t)).map(Val::Str).unwrap_or(Val::Null)));
+            fields.push(("type_name", self.types.get(&id).and_then(|&t| self.name_of(t)).map(FieldValue::Str).unwrap_or(FieldValue::Null)));
         }
         if self.need.material {
             let names = self.material.get(&id).map(|&mt| crate::common::material_names(self.m, mt)).unwrap_or_default();
-            fields.push(("material", if names.is_empty() { Val::Null } else { Val::Str(names.join(" / ")) }));
+            fields.push(("material", if names.is_empty() { FieldValue::Null } else { FieldValue::Str(names.join(" / ")) }));
         }
         let mut props = Vec::new();
         if self.need.props {
@@ -167,35 +168,6 @@ impl<'m> Index<'m> {
         }
         Record { id, fields, props }
     }
-}
-
-/// Subtypes of IfcSpatialElement (IFC2X3 to IFC4X3): their attribute 7 is
-/// LongName, not Tag.
-pub(super) fn is_spatial(upper: &str) -> bool {
-    matches!(
-        upper,
-        "IFCSITE"
-            | "IFCBUILDING"
-            | "IFCBUILDINGSTOREY"
-            | "IFCSPACE"
-            | "IFCSPATIALZONE"
-            | "IFCEXTERNALSPATIALELEMENT"
-            | "IFCSPATIALELEMENT"
-            | "IFCSPATIALSTRUCTUREELEMENT"
-            | "IFCFACILITY"
-            | "IFCFACILITYPART"
-            | "IFCFACILITYPARTCOMMON"
-            | "IFCBRIDGE"
-            | "IFCBRIDGEPART"
-            | "IFCROAD"
-            | "IFCROADPART"
-            | "IFCRAILWAY"
-            | "IFCRAILWAYPART"
-            | "IFCTUNNEL"
-            | "IFCTUNNELPART"
-            | "IFCMARINEFACILITY"
-            | "IFCMARINEPART"
-    )
 }
 
 /// Type objects (IfcTypeObject and its subtypes): `*TYPE` entities and the
@@ -287,13 +259,13 @@ pub(super) fn is_non_product(upper: &str) -> bool {
 }
 
 /// A property value as a field value (see [`crate::pset`] for the rules).
-fn prop_val(v: PropValue<'_>) -> Val {
+fn prop_val(v: PropValue<'_>) -> FieldValue {
     match v {
-        PropValue::One(v) => Val::from_value(&v),
-        PropValue::Bounded { upper, lower } => Val::Json(format!(
+        PropValue::One(v) => FieldValue::from_value(&v),
+        PropValue::Bounded { upper, lower } => FieldValue::Json(format!(
             r#"{{"upper":{},"lower":{}}}"#,
-            upper.map(|v| Val::from_value(&v).to_json()).unwrap_or("null".into()),
-            lower.map(|v| Val::from_value(&v).to_json()).unwrap_or("null".into())
+            upper.map(|v| FieldValue::from_value(&v).to_json()).unwrap_or("null".into()),
+            lower.map(|v| FieldValue::from_value(&v).to_json()).unwrap_or("null".into())
         )),
     }
 }
@@ -306,17 +278,17 @@ mod tests {
     #[test]
     fn records_carry_spatial_type_material_and_props() {
         let m = model();
-        let ix = Index::new(&m, Need::all());
+        let ix = RecordBuilder::new(&m, NeededFields::all());
         let r = ix.record(&m.get(10).unwrap());
-        assert_eq!(r.get("name"), Some(&Val::Str("W1".into())));
-        assert_eq!(r.get("tag"), Some(&Val::Str("T-10".into())));
-        assert_eq!(r.get("storey"), Some(&Val::Str("Level 1".into())));
-        assert_eq!(r.get("container"), Some(&Val::Str("Level 1".into())));
-        assert_eq!(r.get("type_name"), Some(&Val::Str("Basic 200".into())));
-        assert_eq!(r.get("material"), Some(&Val::Str("Concrete / Plaster".into())));
-        assert_eq!(r.get("Pset_WallCommon.IsExternal"), Some(&Val::Bool(true)));
-        assert_eq!(r.get("pset_wallcommon.firerating"), Some(&Val::Str("EI30".into())));
-        assert_eq!(r.get("Qto_WallBaseQuantities.NetVolume"), Some(&Val::Num(2.5)));
+        assert_eq!(r.get("name"), Some(&FieldValue::Str("W1".into())));
+        assert_eq!(r.get("tag"), Some(&FieldValue::Str("T-10".into())));
+        assert_eq!(r.get("storey"), Some(&FieldValue::Str("Level 1".into())));
+        assert_eq!(r.get("container"), Some(&FieldValue::Str("Level 1".into())));
+        assert_eq!(r.get("type_name"), Some(&FieldValue::Str("Basic 200".into())));
+        assert_eq!(r.get("material"), Some(&FieldValue::Str("Concrete / Plaster".into())));
+        assert_eq!(r.get("Pset_WallCommon.IsExternal"), Some(&FieldValue::Bool(true)));
+        assert_eq!(r.get("pset_wallcommon.firerating"), Some(&FieldValue::Str("EI30".into())));
+        assert_eq!(r.get("Qto_WallBaseQuantities.NetVolume"), Some(&FieldValue::Num(2.5)));
         let j = r.to_json(None);
         assert!(j.contains(r#""props":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"EI30"},"Qto_WallBaseQuantities":{"Width":200,"NetVolume":2.5}}"#), "{j}");
         let j = r.to_json(Some(&["id".into(), "storey".into(), "Pset_WallCommon.FireRating".into(), "nope".into()]));
@@ -331,10 +303,10 @@ mod tests {
         let f = format!("ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n{data}ENDSEC;\nEND-ISO-10303-21;\n");
         let m = Model::from_bytes(f.into_bytes()).unwrap();
         // with attributes decoded and without (props only)
-        for need in [Need::all(), Need { props: true, ..Need::default() }] {
-            let ix = Index::new(&m, need);
-            assert_eq!(ix.record(&m.get(3).unwrap()).get("Identity Data.Type Mark"), Some(&Val::Str("W-200".into())));
-            assert_eq!(ix.record(&m.get(5).unwrap()).get("Identity Data.Type Mark"), Some(&Val::Str("W-200".into())), "inherited by the occurrence");
+        for need in [NeededFields::all(), NeededFields { props: true, ..NeededFields::default() }] {
+            let ix = RecordBuilder::new(&m, need);
+            assert_eq!(ix.record(&m.get(3).unwrap()).get("Identity Data.Type Mark"), Some(&FieldValue::Str("W-200".into())));
+            assert_eq!(ix.record(&m.get(5).unwrap()).get("Identity Data.Type Mark"), Some(&FieldValue::Str("W-200".into())), "inherited by the occurrence");
             assert!(ix.record(&m.get(4).unwrap()).props.is_empty());
         }
     }

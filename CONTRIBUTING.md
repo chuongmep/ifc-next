@@ -22,6 +22,9 @@ node site/tools/e2e.mjs                                 # docs in a browser (Pla
 `node site/tools/check.mjs` runs the documented examples against `target/release/ifcnext`, so build
 it first with `cargo build --release -p ifcnext-cli`.
 
+Clippy also fails for a function longer than 80 lines or with more than 7 arguments. Split it, or
+say why it stays with `#[expect(clippy::too_many_lines, reason = "...")]`.
+
 ### Generated and copied files
 
 - `THIRD-PARTY-LICENSES.txt` lists the licenses of the Rust crates compiled into the binaries. It

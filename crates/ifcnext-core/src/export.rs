@@ -1,7 +1,7 @@
 //! Writers for OBJ (+MTL), binary STL and glTF binary (GLB).
 
 use crate::geom::{default_color, Rgba, Shape};
-use crate::math::{v3, Tf, V3};
+use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
 use crate::meta::json_str;
 use std::io::{self, Seek, SeekFrom, Write};
@@ -25,11 +25,11 @@ impl Default for ExportOptions {
 
 impl ExportOptions {
     /// Object-to-export transform of a shape: placement, unit scale, offset and axis swap.
-    pub fn world(&self, s: &Shape) -> Tf {
-        let mut t = Tf::translate(-self.offset).mul(&Tf::scale(self.scale)).mul(&s.placement);
+    pub fn world(&self, s: &Shape) -> Transform {
+        let mut t = Transform::translate(-self.offset).mul(&Transform::scale(self.scale)).mul(&s.placement);
         if self.y_up {
             // (x, y, z) -> (x, z, -y)
-            let r = Tf { x: V3::X, y: -V3::Z, z: V3::Y, t: V3::ZERO };
+            let r = Transform { x: V3::X, y: -V3::Z, z: V3::Y, t: V3::ZERO };
             t = r.mul(&t);
         }
         t
@@ -48,7 +48,7 @@ pub struct Bounds {
 impl Bounds {
     /// Grow the box by a shape placed in the world (`scale`: metres per model unit).
     pub fn add(&mut self, s: &Shape, scale: f64) {
-        let t = Tf::scale(scale).mul(&s.placement);
+        let t = Transform::scale(scale).mul(&s.placement);
         for p in &s.parts {
             if let Some((a, b)) = p.resolved().bbox() {
                 // all eight corners: a rotated placement moves the extremes
@@ -184,7 +184,7 @@ fn stl_tris(s: &Shape, o: &ExportOptions, out: &mut impl Write) -> io::Result<u6
     let mut n = 0;
     for (_, m) in world_parts(o, s) {
         for t in &m.tri {
-            let nrm = m.tri_normal(t).norm().unwrap_or(V3::Z);
+            let nrm = m.tri_normal(t).normalized().unwrap_or(V3::Z);
             let mut rec = [0u8; 50];
             let vs = [nrm, m.pos[t[0] as usize], m.pos[t[1] as usize], m.pos[t[2] as usize]];
             for (k, v) in vs.iter().enumerate() {

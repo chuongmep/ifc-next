@@ -165,7 +165,7 @@ impl IndexState {
                     let mut map: FxMap<&[u8], u32> = FxMap::default();
                     let mut local: Vec<&[u8]> = Vec::new();
                     let mut recs = Vec::with_capacity((e - s) / 80);
-                    let found = |r: step::RawEnt| {
+                    let found = |r: step::StatementStart| {
                         let name = &buf[r.ty.0..r.ty.1];
                         let ty = *map.entry(name).or_insert_with(|| {
                             local.push(name);

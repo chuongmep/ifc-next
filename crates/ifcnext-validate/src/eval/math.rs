@@ -4,7 +4,7 @@ use super::{Env, EvalResult};
 use crate::compile::Expr;
 use crate::value::{num_text, parse_num, Value};
 
-pub(super) fn num_v(n: f64) -> EvalResult {
+pub(super) fn finite_number(n: f64) -> EvalResult {
     if n.is_finite() {
         Ok(Value::Num(n))
     } else {
@@ -58,7 +58,7 @@ pub(crate) fn to_number(env: &Env, args: &[Expr]) -> EvalResult {
 
 /// `op` on the first argument.
 fn unary(env: &Env, args: &[Expr], what: &str, op: impl Fn(f64) -> f64) -> EvalResult {
-    env.eval_num(&args[0], what)?.map_or(Ok(Value::Null), |x| num_v(op(x)))
+    env.eval_num(&args[0], what)?.map_or(Ok(Value::Null), |x| finite_number(op(x)))
 }
 
 pub(crate) fn abs(env: &Env, args: &[Expr]) -> EvalResult {
@@ -121,7 +121,7 @@ pub(crate) fn sign(env: &Env, args: &[Expr]) -> EvalResult {
 fn rounded(env: &Env, args: &[Expr], mode: i8) -> EvalResult {
     let Some(x) = env.eval_num(&args[0], "round()")? else { return Ok(Value::Null) };
     let d = env.arg_int(args, 1, "round() decimals")?.unwrap_or(0).clamp(-15, 15) as i32;
-    num_v(round_to(x, d, mode))
+    finite_number(round_to(x, d, mode))
 }
 
 pub(crate) fn round(env: &Env, args: &[Expr]) -> EvalResult {
@@ -141,12 +141,12 @@ pub(crate) fn sqrt(env: &Env, args: &[Expr]) -> EvalResult {
     if x < 0.0 {
         return Err(format!("sqrt() of a negative number ({})", num_text(x)));
     }
-    num_v(x.sqrt())
+    finite_number(x.sqrt())
 }
 
 pub(crate) fn pow(env: &Env, args: &[Expr]) -> EvalResult {
     let Some([a, b]) = numbers(env, args, "pow()")? else { return Ok(Value::Null) };
-    num_v(a.powf(b))
+    finite_number(a.powf(b))
 }
 
 /// The number a logarithm is taken of.
@@ -158,11 +158,11 @@ fn log_arg(env: &Env, args: &[Expr]) -> Result<Option<f64>, String> {
 }
 
 pub(crate) fn ln(env: &Env, args: &[Expr]) -> EvalResult {
-    log_arg(env, args)?.map_or(Ok(Value::Null), |x| num_v(x.ln()))
+    log_arg(env, args)?.map_or(Ok(Value::Null), |x| finite_number(x.ln()))
 }
 
 pub(crate) fn log10(env: &Env, args: &[Expr]) -> EvalResult {
-    log_arg(env, args)?.map_or(Ok(Value::Null), |x| num_v(x.log10()))
+    log_arg(env, args)?.map_or(Ok(Value::Null), |x| finite_number(x.log10()))
 }
 
 pub(crate) fn log(env: &Env, args: &[Expr]) -> EvalResult {
@@ -172,12 +172,12 @@ pub(crate) fn log(env: &Env, args: &[Expr]) -> EvalResult {
     if b <= 0.0 || b == 1.0 {
         return Err(format!("log() base {} (must be > 0 and not 1)", num_text(b)));
     }
-    num_v(x.log(b))
+    finite_number(x.log(b))
 }
 
 pub(crate) fn atan2(env: &Env, args: &[Expr]) -> EvalResult {
     let Some([y, x]) = numbers::<2>(env, args, "atan2()")? else { return Ok(Value::Null) };
-    num_v(y.atan2(x))
+    finite_number(y.atan2(x))
 }
 
 pub(crate) fn pi(_env: &Env, _args: &[Expr]) -> EvalResult {
@@ -210,7 +210,7 @@ pub(crate) fn modulo(env: &Env, args: &[Expr]) -> EvalResult {
     if b == 0.0 {
         return Err("mod() by zero".into());
     }
-    num_v(a - b * (a / b).floor())
+    finite_number(a - b * (a / b).floor())
 }
 
 pub(crate) fn clamp(env: &Env, args: &[Expr]) -> EvalResult {
@@ -218,7 +218,7 @@ pub(crate) fn clamp(env: &Env, args: &[Expr]) -> EvalResult {
     if lo > hi {
         return Err("clamp(): the low bound is above the high bound".into());
     }
-    num_v(x.clamp(lo, hi))
+    finite_number(x.clamp(lo, hi))
 }
 
 pub(crate) fn approx(env: &Env, args: &[Expr]) -> EvalResult {

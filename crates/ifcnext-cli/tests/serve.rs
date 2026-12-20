@@ -1215,6 +1215,7 @@ fn config_environments_need_a_token() {
 /// one), standard lists (limit, offset, search, sort_by, order, fields),
 /// rate limits, and revoking a key.
 #[test]
+#[expect(clippy::too_many_lines, reason = "one story, step by step")]
 fn projects_keys_and_rate_limits() {
     let dir = tmp_root("access");
     let token = "an-admin-token-of-32-characters-or-more";
@@ -1443,6 +1444,7 @@ fn head_value<'a>(head: &'a str, name: &str) -> Option<&'a str> {
 /// header; every property of an element and the fields to choose from; a
 /// converted model that is not made again for the same version.
 #[test]
+#[expect(clippy::too_many_lines, reason = "one story, step by step")]
 fn viewer_downloads() {
     let dir = tmp_root("viewer");
     std::fs::copy(data_dir().join("wall_opening.ifc"), dir.join("local.ifc")).unwrap();

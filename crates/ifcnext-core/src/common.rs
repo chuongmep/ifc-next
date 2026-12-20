@@ -56,7 +56,7 @@ pub fn material_ids(m: &Model, id: u64) -> Vec<u64> {
 pub fn material_names(m: &Model, id: u64) -> Vec<String> {
     material_ids(m, id)
         .into_iter()
-        .filter_map(|mid| m.get(mid)?.args().ok()?.get(attr::MATERIAL_NAME).and_then(|v| v.as_str()).map(|s| s.into_owned()))
+        .filter_map(|mid| attr::text(&m.get(mid)?.args().ok()?, attr::MATERIAL_NAME))
         .collect()
 }
 

@@ -1,12 +1,12 @@
 //! [`Filter`]: parsing and matching `FIELD OP VALUE`.
 
-use super::record::{parse_num, Record, Val};
+use super::record::{parse_num, Record, FieldValue};
 use crate::{bail, Result};
 
 /// Order of two field values compared as numbers: exactly when both are
 /// integers, otherwise as reals that are equal within a few ULPs (so that
 /// `0.1+0.2` written by an exporter still equals `0.3`).
-fn num_cmp(v: &Val, rhs: &Rhs) -> Option<Option<std::cmp::Ordering>> {
+fn num_cmp(v: &FieldValue, rhs: &Rhs) -> Option<Option<std::cmp::Ordering>> {
     if let (Some(a), Some(b)) = (v.as_int(), rhs.int) {
         return Some(Some(a.cmp(&b)));
     }
@@ -19,7 +19,7 @@ fn num_cmp(v: &Val, rhs: &Rhs) -> Option<Option<std::cmp::Ordering>> {
 
 /// Comparison operator of a [`Filter`].
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Op {
+pub enum FilterOp {
     /// `=`: equal (with `*` / `?` wildcards for text).
     Eq,
     /// `!=`: not equal.
@@ -49,7 +49,7 @@ pub struct Filter {
     /// Built-in field or `Pset.Property`.
     pub field: String,
     /// Comparison operator.
-    pub op: Op,
+    pub op: FilterOp,
     /// Value to compare with (quotes stripped; empty for exists / missing).
     pub value: String,
     /// `value` pre-parsed by [`Filter::parse`].
@@ -80,8 +80,8 @@ impl Filter {
     pub fn parse(s: &str) -> Result<Filter> {
         let s = s.trim();
         // earliest operator position wins; longer operators first at a position
-        const OPS: [(&str, Op); 7] = [("!=", Op::Ne), (">=", Op::Ge), ("<=", Op::Le), ("=", Op::Eq), ("~", Op::Contains), (">", Op::Gt), ("<", Op::Lt)];
-        let mut best: Option<(usize, &str, Op)> = None;
+        const OPS: [(&str, FilterOp); 7] = [("!=", FilterOp::Ne), (">=", FilterOp::Ge), ("<=", FilterOp::Le), ("=", FilterOp::Eq), ("~", FilterOp::Contains), (">", FilterOp::Gt), ("<", FilterOp::Lt)];
+        let mut best: Option<(usize, &str, FilterOp)> = None;
         for (t, op) in OPS {
             if let Some(p) = s.find(t) {
                 if best.is_none_or(|b| p < b.0) {
@@ -94,8 +94,8 @@ impl Filter {
         if best.is_none() {
             if let Some(f) = s.strip_suffix('?') {
                 let (f, op) = match f.strip_prefix('!') {
-                    Some(f) => (f, Op::Missing),
-                    None => (f, Op::Exists),
+                    Some(f) => (f, FilterOp::Missing),
+                    None => (f, FilterOp::Exists),
                 };
                 if f.trim().is_empty() {
                     bail!("filter {s:?}: missing field name");
@@ -123,9 +123,9 @@ impl Filter {
             fresh = Rhs::new(&self.value);
             &fresh
         };
-        let Some(v) = r.get(&self.field).filter(|v| **v != Val::Null) else {
+        let Some(v) = r.get(&self.field).filter(|v| **v != FieldValue::Null) else {
             // null or absent: only "missing" and "not equal" hold
-            return matches!(self.op, Op::Missing | Op::Ne);
+            return matches!(self.op, FilterOp::Missing | FilterOp::Ne);
         };
         let text = || v.to_text().to_lowercase();
         let eq = || match num_cmp(v, rhs) {
@@ -137,15 +137,15 @@ impl Filter {
             None => Some(text().cmp(&rhs.lower)),
         };
         match self.op {
-            Op::Exists => true,
-            Op::Missing => false,
-            Op::Contains => text().contains(&rhs.lower),
-            Op::Eq => eq(),
-            Op::Ne => !eq(),
-            Op::Gt => ord().is_some_and(|o| o.is_gt()),
-            Op::Ge => ord().is_some_and(|o| o.is_ge()),
-            Op::Lt => ord().is_some_and(|o| o.is_lt()),
-            Op::Le => ord().is_some_and(|o| o.is_le()),
+            FilterOp::Exists => true,
+            FilterOp::Missing => false,
+            FilterOp::Contains => text().contains(&rhs.lower),
+            FilterOp::Eq => eq(),
+            FilterOp::Ne => !eq(),
+            FilterOp::Gt => ord().is_some_and(|o| o.is_gt()),
+            FilterOp::Ge => ord().is_some_and(|o| o.is_ge()),
+            FilterOp::Lt => ord().is_some_and(|o| o.is_lt()),
+            FilterOp::Le => ord().is_some_and(|o| o.is_le()),
         }
     }
 }
@@ -178,7 +178,7 @@ pub fn wildcard(text: &str, pat: &str) -> bool {
 mod tests {
     use super::*;
     use crate::query::tests::{ids, model};
-    use crate::query::{Index, Need, Query};
+    use crate::query::{RecordBuilder, NeededFields, Query};
 
     #[test]
     fn filters() {
@@ -206,14 +206,14 @@ mod tests {
     #[test]
     fn filter_value_changed_after_parse_is_used() {
         let m = model();
-        let r = Index::new(&m, Need::all()).record(&m.get(10).unwrap());
+        let r = RecordBuilder::new(&m, NeededFields::all()).record(&m.get(10).unwrap());
         let mut f = Filter::parse("name=W2").unwrap();
         assert!(!f.matches(&r));
         f.value = "w1".into();
         assert!(f.matches(&r));
-        f.op = Op::Le;
+        f.op = FilterOp::Le;
         assert!(f.matches(&r));
-        f.op = Op::Lt;
+        f.op = FilterOp::Lt;
         assert!(!f.matches(&r));
     }
 

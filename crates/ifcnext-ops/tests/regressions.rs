@@ -104,6 +104,17 @@ fn edit_refuses_bad_attribute_names_with_bad_request() {
 }
 
 #[test]
+fn the_code_of_an_error_does_not_depend_on_its_place_or_words() {
+    let d = dir("codes");
+    let p = d.join("m.ifc");
+    write::create_at(&p, &json!({"ops": ops()}), true).unwrap();
+    let code = |op: Json| edit::edit_at(&p, None, &json!({"ops": [op]}), false).unwrap_err().code;
+    assert_eq!(code(json!({"op": "set_attribute", "id": "0000000000000000000000", "attribute": "Name", "value": "x"})), "not_found", "in a list of operations");
+    assert_eq!(code(json!({"op": "delete_element", "id": 99999})), "not_found");
+    assert_eq!(code(json!({"op": "set_attribute", "id": 1, "attribute": 99, "value": "x"})), "bad_request", "\"attribute 99 does not exist\" is no missing object");
+}
+
+#[test]
 fn a_refused_delete_is_a_bad_request_not_io() {
     let d = dir("refused_delete");
     let p = d.join("m.ifc");

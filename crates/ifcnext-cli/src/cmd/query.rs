@@ -2,13 +2,13 @@
 
 use super::{found, Ctx};
 use crate::cli::Format;
-use crate::error::R;
+use crate::error::CommandResult;
 use crate::output::{Out, RecordSink};
 use ifcnext::query;
 use ifcnext_ops::ops::model as model_ops;
 use std::path::Path;
 
-pub fn run(cx: &Ctx, file: &Path, sel: &[String], json: bool) -> R {
+pub fn run(cx: &Ctx, file: &Path, sel: &[String], json: bool) -> CommandResult {
     let (m, _) = cx.load(file)?;
     let fmt = if json && cx.fmt == Format::Text { Format::Ndjson } else { cx.fmt };
     let mut out = Out::new(fmt);

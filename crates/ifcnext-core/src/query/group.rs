@@ -1,6 +1,6 @@
 //! Counts and sums of matching records by key.
 
-use super::record::Val;
+use super::record::FieldValue;
 use super::Query;
 use crate::{FxMap, Model, Result};
 
@@ -26,11 +26,11 @@ pub fn group(m: &Model, q: &Query, keys: &[String], sums: &[String]) -> Result<V
     q.select = Some(sel);
     let mut g: FxMap<Vec<String>, (usize, Vec<f64>)> = FxMap::default();
     q.run(m, |r| {
-        let k: Vec<String> = keys.iter().map(|f| r.get(f).map(Val::to_text).unwrap_or_default()).collect();
+        let k: Vec<String> = keys.iter().map(|f| r.get(f).map(FieldValue::to_text).unwrap_or_default()).collect();
         let e = g.entry(k).or_insert_with(|| (0, vec![0.0; sums.len()]));
         e.0 += 1;
         for (i, s) in sums.iter().enumerate() {
-            e.1[i] += r.get(s).and_then(Val::as_num).unwrap_or(0.0);
+            e.1[i] += r.get(s).and_then(FieldValue::as_num).unwrap_or(0.0);
         }
         true
     })?;

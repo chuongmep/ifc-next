@@ -16,12 +16,12 @@ mod solid;
 mod style;
 pub(crate) mod tol;
 
-pub use csg::{boolean, repair, trim, Op};
+pub use csg::{boolean, repair, trim, BooleanOp};
 pub use profile::Profile;
 pub use solid::{extrude, loft, sweep};
 pub use style::default_color;
 
-use crate::math::{v3, Tf, V3};
+use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
 use crate::tess::Sampling;
 use crate::{attr, bail, FxMap, Model, Result, Value};
@@ -57,7 +57,7 @@ pub struct Settings {
     /// Share the geometry of a mapped representation (IfcRepresentationMap)
     /// that at least this many IfcMappedItems place: its parts come out as
     /// [`Part::instance`] instead of a copied mesh. 0 (the default) never shares.
-    pub instancing: usize,
+    pub min_uses_to_share: usize,
 }
 
 impl Default for Settings {
@@ -69,7 +69,7 @@ impl Default for Settings {
             include: vec![],
             exclude: vec!["IFCOPENINGELEMENT".into(), "IFCSPACE".into()],
             weld: true,
-            instancing: 0,
+            min_uses_to_share: 0,
         }
     }
 }
@@ -82,7 +82,7 @@ pub struct Part {
     pub mesh: Mesh,
     /// Style colour, or `None` to use the entity type's [`default_color`].
     pub color: Option<Rgba>,
-    /// Geometry shared with other products (see [`Settings::instancing`]).
+    /// Geometry shared with other products (see [`Settings::min_uses_to_share`]).
     pub instance: Option<Instance>,
 }
 
@@ -95,7 +95,7 @@ pub struct Instance {
     /// The shared triangles, in the mapped representation's coordinates.
     pub mesh: Arc<Mesh>,
     /// Shared coordinates to the product's object coordinates.
-    pub transform: Tf,
+    pub transform: Transform,
 }
 
 impl Part {
@@ -135,7 +135,7 @@ pub struct Shape {
     /// Name attribute of the product (empty when unset).
     pub name: String,
     /// Object placement (model units).
-    pub placement: Tf,
+    pub placement: Transform,
     /// Geometry in object coordinates (model units).
     pub parts: Vec<Part>,
     /// Non-fatal problems met while building the shape.
@@ -149,7 +149,7 @@ impl Shape {
     }
     /// Product geometry merged into one mesh in world coordinates.
     pub fn world_mesh(&self, scale: f64) -> Mesh {
-        let tf = Tf::scale(scale).mul(&self.placement);
+        let tf = Transform::scale(scale).mul(&self.placement);
         let mut m = Mesh::default();
         for p in &self.parts {
             m.append(&p.resolved());
@@ -199,7 +199,7 @@ pub struct Kernel<'m> {
     /// Openings that cut the parts of their host, built on first use.
     shared_openings: FxMap<u64, OnceLock<Arc<opening::SharedOpening>>>,
     map_cache: RwLock<FxMap<u64, Arc<MappedRep>>>,
-    /// Mapped representations shared as [`Instance`]s (see [`Settings::instancing`]).
+    /// Mapped representations shared as [`Instance`]s (see [`Settings::min_uses_to_share`]).
     shared_reps: crate::FxSet<u64>,
 }
 
@@ -370,7 +370,7 @@ impl<'m> Kernel<'m> {
     }
 
     /// Decode `#id` into (type, args).
-    pub(crate) fn ent(&self, id: u64) -> Result<(&'m str, Vec<Value<'m>>)> {
+    pub(crate) fn type_and_args(&self, id: u64) -> Result<(&'m str, Vec<Value<'m>>)> {
         let e = match self.model.get(id) {
             Some(e) => e,
             None => bail!("dangling reference #{id}"),
@@ -381,12 +381,12 @@ impl<'m> Kernel<'m> {
     // ------------------------------------------------------------ units
 
     fn unit_factor(&self, id: u64, depth: usize) -> Option<(String, f64)> {
-        let (ty, a) = self.ent(id).ok()?;
+        let (ty, a) = self.type_and_args(id).ok()?;
         let kind = a.at(1).as_enum()?.to_string();
         match ty {
             "IFCSIUNIT" => Some((kind, si_prefix(a.at(2).as_enum()))),
             "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET" if depth < 4 => {
-                let (_, m) = self.ent(a.opt_reference(3)?).ok()?;
+                let (_, m) = self.type_and_args(a.opt_reference(3)?).ok()?;
                 let v = m.at(0).as_f64()?;
                 let base = m.opt_reference(1).and_then(|u| self.unit_factor(u, depth + 1)).map(|x| x.1).unwrap_or(1.0);
                 Some((kind, v * base))
@@ -403,7 +403,7 @@ impl<'m> Kernel<'m> {
             .and_then(|p| p.args().ok()?.opt_reference(8))
             .or_else(|| self.model.by_type("IFCUNITASSIGNMENT").next().map(|e| e.id()));
         let Some(ua) = ua else { return };
-        let Ok((_, a)) = self.ent(ua) else { return };
+        let Ok((_, a)) = self.type_and_args(ua) else { return };
         for u in a.at(0).as_refs() {
             if let Some((kind, f)) = self.unit_factor(u, 0) {
                 match kind.as_str() {
@@ -477,7 +477,7 @@ impl<'m> Kernel<'m> {
             None => bail!("#{id} does not exist"),
         };
         let a = e.args()?;
-        let placement = a.opt_reference(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY);
+        let placement = a.opt_reference(5).map(|p| self.object_transform(p)).unwrap_or(Transform::IDENTITY);
         let mut warnings: Vec<String> = self.placement_issue(a.opt_reference(5)).cloned().into_iter().collect();
         let placed = warnings.len();
         let mut body = self.body_parts(&a, &mut warnings)?;
@@ -510,8 +510,8 @@ impl<'m> Kernel<'m> {
         }
         Ok(Some(Shape {
             id,
-            guid: a.at(0).as_str().map(|s| s.into_owned()).unwrap_or_default(),
-            name: a.at(2).as_str().map(|s| s.into_owned()).unwrap_or_default(),
+            guid: attr::text(&a, attr::GLOBAL_ID).unwrap_or_default(),
+            name: attr::text(&a, attr::NAME).unwrap_or_default(),
             ty: e.type_name().to_string(),
             placement,
             parts,

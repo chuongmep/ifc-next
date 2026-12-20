@@ -42,43 +42,20 @@ pub use save::Saved;
 use ifcnext::{FxMap, Model};
 use ifcnext_write::json::Session;
 use ifcnext_write::{atomic, Schema};
+pub use ifcnext_write::{Error, ErrorKind, Result};
 use save::file_stamp;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-/// Editor error.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Error(pub String);
-
-impl std::fmt::Display for Error {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
+/// The error of a file that is no readable model.
+pub(crate) fn unreadable(e: ifcnext::Error) -> Error {
+    Error::refused(e.0)
 }
-impl std::error::Error for Error {}
-impl From<ifcnext::Error> for Error {
-    fn from(e: ifcnext::Error) -> Self {
-        Error(e.0)
-    }
-}
-impl From<ifcnext_write::Error> for Error {
-    fn from(e: ifcnext_write::Error) -> Self {
-        Error(e.0)
-    }
-}
-impl From<std::io::Error> for Error {
-    fn from(e: std::io::Error) -> Self {
-        Error(format!("io: {e}"))
-    }
-}
-
-/// Result with the editor's [`Error`].
-pub type Result<T> = std::result::Result<T, Error>;
 
 macro_rules! bail {
-    ($($t:tt)*) => { return Err($crate::Error(format!($($t)*))) };
+    ($($t:tt)*) => { return Err($crate::Error::refused(format!($($t)*))) };
 }
 pub(crate) use bail;
 
@@ -97,7 +74,8 @@ pub struct Editor {
     /// Ids from here on are new.
     first_new: u64,
     next: u64,
-    over: FxMap<u64, Stmt>,
+    /// Entities added or changed, by id.
+    overlay: FxMap<u64, Stmt>,
     deleted: HashSet<u64>,
     /// object → `IfcRelDefinesByProperties` naming it (built on first use).
     defined_by: Option<FxMap<u64, Vec<u64>>>,
@@ -112,7 +90,7 @@ pub struct Editor {
     /// Notes for the caller (e.g. relationships merged), from the writer.
     warnings: Vec<String>,
     /// The operation running (see [`Editor::atomic`]): how to undo it.
-    txn: Option<Txn>,
+    transaction: Option<Transaction>,
     /// Paths locked while the editor lives (see [`Editor::open_locked`]).
     locks: Vec<atomic::PathLock>,
     /// Modification time and size of the opened file, to detect a file that
@@ -123,12 +101,20 @@ pub struct Editor {
     broken: Option<String>,
 }
 
-/// How to undo the operation running: (id, its previous overlay statement,
-/// whether it was deleted), in order, plus the counters before it.
-struct Txn {
-    undo: Vec<(u64, Option<Stmt>, bool)>,
+/// How to undo the operation running: the state of what it changed, in order,
+/// and the counters before it.
+struct Transaction {
+    undo: Vec<UndoStep>,
     next: u64,
     warnings: usize,
+}
+
+/// An entity before a change.
+struct UndoStep {
+    id: u64,
+    /// Its statement in the overlay, if it had one.
+    statement: Option<Stmt>,
+    deleted: bool,
 }
 
 impl Editor {
@@ -141,7 +127,7 @@ impl Editor {
     pub fn open(path: impl AsRef<Path>) -> Result<Editor> {
         let path = path.as_ref().to_path_buf();
         let stamp = file_stamp(&path);
-        let model = Model::open(&path)?;
+        let model = Model::open(&path).map_err(unreadable)?;
         let mut ed = Editor::with_model(path, model);
         ed.stamp = stamp;
         Ok(ed)
@@ -166,7 +152,7 @@ impl Editor {
 
     /// Edit an in-memory file (`path` is where [`Editor::save`] writes by default).
     pub fn from_bytes(path: impl AsRef<Path>, bytes: Vec<u8>) -> Result<Editor> {
-        Ok(Editor::with_model(path.as_ref().to_path_buf(), Model::from_bytes(bytes)?))
+        Ok(Editor::with_model(path.as_ref().to_path_buf(), Model::from_bytes(bytes).map_err(unreadable)?))
     }
 
     pub(crate) fn with_model(path: PathBuf, model: Model) -> Editor {
@@ -176,7 +162,7 @@ impl Editor {
             model,
             first_new,
             next: first_new,
-            over: FxMap::default(),
+            overlay: FxMap::default(),
             deleted: HashSet::new(),
             defined_by: None,
             members: None,
@@ -184,7 +170,7 @@ impl Editor {
             guids: None,
             session: None,
             warnings: vec![],
-            txn: None,
+            transaction: None,
             locks: vec![],
             stamp: None,
             broken: None,
@@ -225,7 +211,7 @@ impl Editor {
     }
     /// Number of entities after the edits.
     pub fn len(&self) -> u64 {
-        let added = self.over.keys().filter(|&&k| k >= self.first_new).count() as u64;
+        let added = self.overlay.keys().filter(|&&k| k >= self.first_new).count() as u64;
         self.model.len() as u64 - self.deleted.len() as u64 + added
     }
     /// Whether no entities remain after the edits.
@@ -234,8 +220,8 @@ impl Editor {
     }
     /// (changed, added, deleted) entity counts.
     pub fn counts(&self) -> (u64, u64, u64) {
-        let added = self.over.keys().filter(|&&k| k >= self.first_new).count() as u64;
-        (self.over.len() as u64 - added, added, self.deleted.len() as u64)
+        let added = self.overlay.keys().filter(|&&k| k >= self.first_new).count() as u64;
+        (self.overlay.len() as u64 - added, added, self.deleted.len() as u64)
     }
     /// Next id a new entity gets.
     pub fn next_id(&self) -> u64 {

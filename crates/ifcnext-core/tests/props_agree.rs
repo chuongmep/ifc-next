@@ -1,7 +1,7 @@
 //! `meta::properties_json` and query records read property sets the same way.
 
 use ifcnext_core::meta;
-use ifcnext_core::query::{Index, Need, Val};
+use ifcnext_core::query::{RecordBuilder, NeededFields, FieldValue};
 use ifcnext_core::Model;
 
 fn model(data: &str) -> Model {
@@ -35,13 +35,13 @@ fn properties_json_and_query_records_agree() {
     let j = meta::properties_json(&m, &idx, 10);
     assert_eq!(j, EXPECTED);
 
-    let ix = Index::new(&m, Need::all());
+    let ix = RecordBuilder::new(&m, NeededFields::all());
     let r = ix.record(&m.get(10).unwrap());
     assert_eq!(r.to_json(Some(&["props".into()])), format!(r#"{{"props":{EXPECTED}}}"#));
-    assert_eq!(r.get("Pset_A.Status"), Some(&Val::Str("NEW".into())));
-    assert_eq!(r.get("Pset_A.Known"), Some(&Val::Null));
-    assert_eq!(r.get("Pset_A.Label"), Some(&Val::Str("y".into())), "later set overrides");
-    assert_eq!(r.get(".Label"), Some(&Val::Str("x".into())), "nameless set kept as \"\"");
+    assert_eq!(r.get("Pset_A.Status"), Some(&FieldValue::Str("NEW".into())));
+    assert_eq!(r.get("Pset_A.Known"), Some(&FieldValue::Null));
+    assert_eq!(r.get("Pset_A.Label"), Some(&FieldValue::Str("y".into())), "later set overrides");
+    assert_eq!(r.get(".Label"), Some(&FieldValue::Str("x".into())), "nameless set kept as \"\"");
 }
 
 #[test]
@@ -55,7 +55,7 @@ fn duplicate_property_names_in_one_set_keep_the_last_value() {
     );
     let idx = meta::pset_index(&m);
     assert_eq!(meta::properties_json(&m, &idx, 10), r#"{"S":{"P":2}}"#);
-    let r = Index::new(&m, Need::all()).record(&m.get(10).unwrap());
+    let r = RecordBuilder::new(&m, NeededFields::all()).record(&m.get(10).unwrap());
     assert_eq!(r.to_json(Some(&["props".into()])), r#"{"props":{"S":{"P":2}}}"#);
 }
 
@@ -66,7 +66,7 @@ fn type_objects_list_their_own_sets_both_ways() {
 #20=IFCPROPERTYSINGLEVALUE('P',$,IFCINTEGER(1),$);
 #30=IFCPROPERTYSET('0aS3BCk291UvhgP2a6eflL',$,'S',$,(#20));",
     );
-    let r = Index::new(&m, Need::all()).record(&m.get(10).unwrap());
+    let r = RecordBuilder::new(&m, NeededFields::all()).record(&m.get(10).unwrap());
     assert_eq!(r.to_json(Some(&["props".into()])), r#"{"props":{"S":{"P":1}}}"#);
     assert_eq!(meta::properties_json(&m, &meta::pset_index(&m), 10), r#"{"S":{"P":1}}"#);
 }

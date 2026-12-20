@@ -4,7 +4,7 @@
 
 use super::Ctx;
 use crate::cli::Format;
-use crate::error::R;
+use crate::error::CommandResult;
 use ifcnext::geom::{Kernel, Settings};
 use ifcnext_ops::log::{self as logger, redact};
 use log::LevelFilter;
@@ -16,7 +16,7 @@ use std::process::ExitCode;
 /// Products whose failure is listed (the count covers them all).
 const FAILURES_LISTED: usize = 20;
 
-pub fn run(cx: &Ctx, file: Option<&Path>, geometry: bool, as_json: bool) -> R {
+pub fn run(cx: &Ctx, file: Option<&Path>, geometry: bool, as_json: bool) -> CommandResult {
     // the state before FILE is opened; what opening it logs is in report.file.records
     let mut report = ifcnext_ops::ops::diag::diagnostics(&json!({})).map_err(crate::error::op_fail)?;
     let checked = file.map(|p| check(cx, p, geometry));

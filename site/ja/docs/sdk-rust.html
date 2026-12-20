@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="f38bfa299953">
+<meta name="ifcnext-source" content="8ff0c5ed1d5e">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rust SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="Rust から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -40,7 +40,7 @@
 //!
 //! Rust needs no binding. In Cargo.toml:  ifcnext = { path = "&lt;repo&gt;/crates/ifcnext" }
 //! Run: cargo run --manifest-path bindings/rust/Cargo.toml --bin example -- &lt;model.ifc&gt;
-use ifcnext::query::{group, Filter, Query, Val};
+use ifcnext::query::{group, Filter, Query, FieldValue};
 use ifcnext::Model;
 
 fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
@@ -59,7 +59,7 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
         ..Default::default()
     };
     q.run(&amp;m, |r| {
-        let text = |f: &amp;str| r.get(f).map(Val::to_text).unwrap_or_default();
+        let text = |f: &amp;str| r.get(f).map(FieldValue::to_text).unwrap_or_default();
         println!("{} {} {}", r.id, text("name"), text("storey"));
         true
     })?;
@@ -114,7 +114,7 @@ error: filter "bad filter": expected FIELD OP VALUE (=, !=, ~, &gt;, &gt;=, &lt;
 <code>props</code> を選ぶと要素のすべてのプロパティセットを、<code>Pset.Property</code> で 1 つのフィールドを取得できます。数値を
 単位付きで表示するには <code>ifcnext::meta::field_units(&amp;m, &amp;units, &amp;fields)</code> を使います：単位を持つ各フィールドの単位を返します（プロパティに指定された単位、なければ
 その種類の値に対するプロジェクトの単位）。テキスト、真偽値、個数には単位がありません。<code>ifcnext::units::Units::of(&amp;m)</code> はプロジェクトの単位を返します。</p>
-<pre data-lang="rs"><code>use ifcnext::query::{Query, Val};
+<pre data-lang="rs"><code>use ifcnext::query::{Query, FieldValue};
 
 let fields = vec!["Qto_WallBaseQuantities.Length".to_string(), "Pset_WallCommon.FireRating".to_string()];
 let units = ifcnext::units::Units::of(&amp;m);
@@ -124,9 +124,9 @@ let mut select = vec!["name".to_string()];
 select.extend(fields.iter().cloned());
 let q = Query { types: vec!["IfcWall".into()], select: Some(select), ..Default::default() };
 q.run(&amp;m, |w| {
-    let name = w.get("name").map(Val::to_text).unwrap_or_default();
+    let name = w.get("name").map(FieldValue::to_text).unwrap_or_default();
     for f in &amp;fields {
-        let value = w.get(f).map(Val::to_text).unwrap_or_default();
+        let value = w.get(f).map(FieldValue::to_text).unwrap_or_default();
         let u = unit.get(f).map(String::as_str).unwrap_or("");
         println!("{name} {f} = {value}");                                   // without unit
         println!("{}", format!("{name} {f} = {value} {u}").trim_end());     // with unit

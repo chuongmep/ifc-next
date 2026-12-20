@@ -290,21 +290,21 @@ impl TableTree {
     fn flush_leaf(&mut self, pager: &mut Pager) -> Result<()> {
         let n = pager.append(&self.leaf.page(0x0D, None, 0, &[]))?;
         self.leaf = PageBuf::new();
-        self.child(pager, 0, n, self.leaf_max)
+        self.add_child(pager, 0, n, self.leaf_max)
     }
 
     /// A finished page at `level` (0 = leaves): queued for the level above,
     /// which writes a page once enough children wait that the rest can still
     /// fill a page of at least two children.
-    fn child(&mut self, pager: &mut Pager, level: usize, page: u32, max: i64) -> Result<()> {
+    fn add_child(&mut self, pager: &mut Pager, level: usize, page: u32, max: i64) -> Result<()> {
         if self.levels.len() <= level {
             self.levels.push(Vec::new());
         }
         self.levels[level].push((page, max));
         if self.levels[level].len() >= INTERIOR_CAP + 3 {
             let kids: Vec<(u32, i64)> = self.levels[level].drain(..INTERIOR_CAP + 1).collect();
-            let (n, m) = interior(pager, &kids)?;
-            self.child(pager, level + 1, n, m)?;
+            let (n, m) = write_interior_page(pager, &kids)?;
+            self.add_child(pager, level + 1, n, m)?;
         }
         Ok(())
     }
@@ -328,7 +328,7 @@ impl TableTree {
             // at most INTERIOR_CAP + 2 children: one page, or two of at least two each
             let parts: Vec<&[(u32, i64)]> = if kids.len() <= INTERIOR_CAP + 1 { vec![&kids[..]] } else { let h = kids.len() / 2; vec![&kids[..h], &kids[h..]] };
             for part in parts {
-                let (n, m) = interior(pager, part)?;
+                let (n, m) = write_interior_page(pager, part)?;
                 if self.levels.len() <= level + 1 {
                     self.levels.push(Vec::new());
                 }
@@ -342,7 +342,7 @@ impl TableTree {
 
 /// A table interior page over `kids` (every child but the last is a cell
 /// keyed by its largest rowid; the last is the right-most pointer).
-fn interior(pager: &mut Pager, kids: &[(u32, i64)]) -> Result<(u32, i64)> {
+fn write_interior_page(pager: &mut Pager, kids: &[(u32, i64)]) -> Result<(u32, i64)> {
     let mut pb = PageBuf::new();
     for (p, k) in &kids[..kids.len() - 1] {
         let mut c = p.to_be_bytes().to_vec();
@@ -381,7 +381,7 @@ pub(crate) struct Database<'a> {
 }
 
 /// A quoted SQL identifier.
-fn ident(s: &str) -> String {
+fn quoted_name(s: &str) -> String {
     format!("\"{}\"", s.replace('"', "\"\""))
 }
 
@@ -403,7 +403,7 @@ fn sql_type(t: ColType) -> &'static str {
 }
 
 impl TableSink for Database<'_> {
-    fn begin(&mut self, table: Table, columns: &[Column], ds: &Dataset) -> Result<()> {
+    fn begin_table(&mut self, table: Table, columns: &[Column], ds: &Dataset) -> Result<()> {
         if columns.len() > MAX_COLUMNS {
             return Err(Error::limit(format!("{} has {} columns, more than SQLite allows ({MAX_COLUMNS}): turn the wide layout off (properties then go to the properties table)", table.name(), columns.len())));
         }
@@ -412,9 +412,9 @@ impl TableSink for Database<'_> {
         let cols: Vec<String> = columns
             .iter()
             .enumerate()
-            .map(|(i, c)| if Some(i) == pk { format!("{} INTEGER PRIMARY KEY", ident(&c.name)) } else { format!("{} {}", ident(&c.name), sql_type(c.ty)) })
+            .map(|(i, c)| if Some(i) == pk { format!("{} INTEGER PRIMARY KEY", quoted_name(&c.name)) } else { format!("{} {}", quoted_name(&c.name), sql_type(c.ty)) })
             .collect();
-        let sql = format!("CREATE TABLE {}({})", ident(table.name()), cols.join(", "));
+        let sql = format!("CREATE TABLE {}({})", quoted_name(table.name()), cols.join(", "));
         self.schema.push(SchemaRow { kind: "table", name: table.name().to_string(), root: 0, sql });
         self.cur = Some(Current { name: table.name().to_string(), columns: columns.len(), pk, tree: TableTree::new(), rows: 0, last_rowid: 0 });
         Ok(())
@@ -450,14 +450,14 @@ impl TableSink for Database<'_> {
         Ok(())
     }
 
-    fn end(&mut self) -> Result<Vec<TableReport>> {
+    fn end_table(&mut self) -> Result<Vec<TableReport>> {
         let cur = self.cur.take().expect("a table is open");
         let root = cur.tree.finish(&mut self.pager)?;
-        self.schema.last_mut().expect("begin added the table").root = root;
+        self.schema.last_mut().expect("begin_table added the table").root = root;
         Ok(vec![TableReport { name: cur.name, rows: cur.rows, columns: cur.columns }])
     }
 
-    fn close(mut self: Box<Self>) -> Result<Vec<String>> {
+    fn finish_file(mut self: Box<Self>) -> Result<Vec<String>> {
         // the schema table, rooted at page 1
         let mut cells = Vec::new();
         for (i, s) in self.schema.iter().enumerate() {

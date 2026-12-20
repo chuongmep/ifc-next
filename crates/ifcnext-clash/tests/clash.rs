@@ -446,3 +446,14 @@ fn a_request_has_a_limit_of_tests() {
     assert!(e.contains("1000"), "{e}");
     assert_eq!(ifcnext_clash::tests_from_json(&json!(vec![json!({}); 1_000])).unwrap().len(), 1_000);
 }
+
+#[test]
+fn a_selection_without_types_takes_physical_elements_only() {
+    use ifcnext_clash::{prepare, Cache};
+    let whole = [4., 4., 3.];
+    let m = ifc(&[b("IFCBRIDGE", "bridge", [0., 0., 0.], whole), b("IFCBRIDGEPART", "deck", [0., 0., 0.], whole), b("IFCDISTRIBUTIONPORT", "port", [0., 0., 0.], whole), b("IFCWALL", "wall", [0., 0., 0.], whole)], "");
+    let mut cache = Cache::default();
+    assert_eq!(prepare(&m, &mut cache), 1, "the wall");
+    let r = run(&[("m", &m)], &[test(json!({"kind": "hard"}))]);
+    assert!(r.tests[0].clashes.is_empty(), "{:?}", names(&r, 0));
+}

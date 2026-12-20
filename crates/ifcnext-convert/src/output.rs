@@ -15,7 +15,7 @@ const FILE_BUFFER: usize = 1 << 20;
 /// `Limit` error, not an allocation failure (a browser has 4 GiB in all).
 pub(crate) const MEMORY_LIMIT: u64 = 2 << 30;
 
-fn mem_write(m: &mut Cursor<Vec<u8>>, b: &[u8], limit: u64) -> io::Result<()> {
+fn write_to_memory(m: &mut Cursor<Vec<u8>>, b: &[u8], limit: u64) -> io::Result<()> {
     if m.position() + b.len() as u64 > limit {
         return Err(io::Error::new(io::ErrorKind::FileTooLarge, format!("the output is over {} MiB, too large for memory: write it to a file", limit >> 20)));
     }
@@ -33,13 +33,13 @@ impl Write for Sink {
     fn write(&mut self, b: &[u8]) -> io::Result<usize> {
         match self {
             Sink::File(f) => f.write(b),
-            Sink::Mem(m, limit) => mem_write(m, b, *limit).map(|()| b.len()),
+            Sink::Mem(m, limit) => write_to_memory(m, b, *limit).map(|()| b.len()),
         }
     }
     fn write_all(&mut self, b: &[u8]) -> io::Result<()> {
         match self {
             Sink::File(f) => f.write_all(b),
-            Sink::Mem(m, limit) => mem_write(m, b, *limit),
+            Sink::Mem(m, limit) => write_to_memory(m, b, *limit),
         }
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -66,6 +66,40 @@ struct Pending {
     done: bool,
 }
 
+/// A file moved into place, and the old file that was moved aside for it.
+struct MovedFile {
+    target: PathBuf,
+    backup: Option<PathBuf>,
+}
+
+impl MovedFile {
+    /// Remove the new file and restore the old one.
+    fn take_back(self) {
+        let _ = std::fs::remove_file(&self.target);
+        if let Some(backup) = self.backup {
+            let _ = std::fs::rename(&backup, &self.target);
+        }
+    }
+}
+
+/// Move `tmp` to `target`. With `overwrite` an old file is first moved aside:
+/// its new path is returned, and it is moved back when the move fails.
+fn move_into_place(tmp: &Path, target: &Path, overwrite: bool) -> io::Result<Option<PathBuf>> {
+    let mut backup = None;
+    if overwrite && target.exists() {
+        let aside = atomic::temp_path(target);
+        std::fs::rename(target, &aside)?;
+        backup = Some(aside);
+    }
+    if let Err(e) = atomic::persist(tmp, target, overwrite) {
+        if let Some(aside) = &backup {
+            let _ = std::fs::rename(aside, target);
+        }
+        return Err(e);
+    }
+    Ok(backup)
+}
+
 /// The outputs of one conversion.
 pub(crate) struct Output {
     main: PathBuf,
@@ -74,9 +108,9 @@ pub(crate) struct Output {
     pending: Vec<Pending>,
     bytes: Option<Vec<u8>>,
     /// Scratch files (DuckDB's Parquet inputs), removed at the end.
-    scratch: Vec<PathBuf>,
+    scratch_files: Vec<PathBuf>,
     /// Files of an earlier output to this name, removed after a commit with `overwrite`.
-    stale: Vec<PathBuf>,
+    old_files: Vec<PathBuf>,
     /// The most a memory output may hold.
     memory_limit: u64,
 }
@@ -84,12 +118,12 @@ pub(crate) struct Output {
 impl Output {
     /// Files, the main one at `main`.
     pub fn files(main: &Path, overwrite: bool) -> Output {
-        Output { main: main.to_path_buf(), memory: false, overwrite, pending: Vec::new(), bytes: None, scratch: Vec::new(), stale: Vec::new(), memory_limit: 0 }
+        Output { main: main.to_path_buf(), memory: false, overwrite, pending: Vec::new(), bytes: None, scratch_files: Vec::new(), old_files: Vec::new(), memory_limit: 0 }
     }
 
     /// One buffer in memory.
     pub fn memory() -> Output {
-        Output { main: PathBuf::from("output"), memory: true, overwrite: true, pending: Vec::new(), bytes: None, scratch: Vec::new(), stale: Vec::new(), memory_limit: MEMORY_LIMIT }
+        Output { main: PathBuf::from("output"), memory: true, overwrite: true, pending: Vec::new(), bytes: None, scratch_files: Vec::new(), old_files: Vec::new(), memory_limit: MEMORY_LIMIT }
     }
 
     /// One buffer in memory of at most `limit` bytes (tests).
@@ -124,7 +158,7 @@ impl Output {
             return Err(Error::new(ErrorKind::Io, format!("{} is written twice", target.display())));
         }
         if !self.overwrite && target.exists() {
-            return Err(exists(target));
+            return Err(already_exists(target));
         }
         let tmp = atomic::temp_path(target);
         let f = File::create(&tmp).map_err(|e| io_err(target, e))?;
@@ -150,25 +184,25 @@ impl Output {
     /// A file an earlier conversion to this name wrote and this one does not
     /// (a GLB part past the last): removed once the new files are in place,
     /// and only with `overwrite`.
-    pub fn stale(&mut self, p: PathBuf) {
+    pub fn remove_after_commit(&mut self, p: PathBuf) {
         if self.overwrite && !self.pending.iter().any(|x| x.target == p) {
-            self.stale.push(p);
+            self.old_files.push(p);
         }
     }
 
     /// A temporary file next to the main output for a helper program to
     /// read; removed when the output is dropped.
-    pub fn scratch(&mut self, suffix: &str) -> PathBuf {
+    pub fn scratch_path(&mut self, suffix: &str) -> PathBuf {
         let p = atomic::temp_path(&self.main.with_extension(suffix));
-        self.scratch.push(p.clone());
+        self.scratch_files.push(p.clone());
         p
     }
 
     /// A target written by another program (DuckDB): its temporary path, which
     /// must not exist yet; [`Output::commit`] renames it into place.
-    pub fn external(&mut self, target: &Path) -> Result<PathBuf> {
+    pub fn create_external(&mut self, target: &Path) -> Result<PathBuf> {
         if !self.overwrite && target.exists() {
-            return Err(exists(target));
+            return Err(already_exists(target));
         }
         let tmp = atomic::temp_path(target);
         self.pending.push(Pending { target: target.to_path_buf(), tmp: tmp.clone(), done: true });
@@ -186,7 +220,7 @@ impl Output {
         }
         if !self.overwrite {
             if let Some(p) = self.pending.iter().find(|p| p.target.exists()) {
-                return Err(exists(&p.target));
+                return Err(already_exists(&p.target));
             }
         }
         if let Some(p) = self.pending.iter().find(|p| p.target.is_dir()) {
@@ -199,49 +233,23 @@ impl Output {
         // sidecars first, the main file last
         let mut order: Vec<usize> = (0..self.pending.len()).collect();
         order.sort_by_key(|&i| self.pending[i].target == self.main);
-        // (target, the old file moved aside)
-        let mut moved: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
+        let mut moved: Vec<MovedFile> = Vec::new();
         for i in order {
             let (tmp, target) = (std::mem::take(&mut self.pending[i].tmp), self.pending[i].target.clone());
             bytes += std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
-            let res = (|| {
-                let backup = if self.overwrite && target.exists() {
-                    let b = atomic::temp_path(&target);
-                    std::fs::rename(&target, &b)?;
-                    Some(b)
-                } else {
-                    None
-                };
-                match atomic::persist(&tmp, &target, self.overwrite) {
-                    Ok(()) => Ok(backup),
-                    Err(e) => {
-                        if let Some(b) = &backup {
-                            let _ = std::fs::rename(b, &target);
-                        }
-                        Err(e)
-                    }
-                }
-            })();
-            match res {
-                Ok(backup) => moved.push((target, backup)),
+            match move_into_place(&tmp, &target, self.overwrite) {
+                Ok(backup) => moved.push(MovedFile { target, backup }),
                 Err(e) => {
                     let _ = std::fs::remove_file(&tmp);
-                    for (t, b) in moved.into_iter().rev() {
-                        let _ = std::fs::remove_file(&t);
-                        if let Some(b) = b {
-                            let _ = std::fs::rename(&b, &t);
-                        }
-                    }
+                    moved.into_iter().rev().for_each(MovedFile::take_back);
                     return Err(io_err(&target, e));
                 }
             }
         }
-        for (_, b) in &moved {
-            if let Some(b) = b {
-                let _ = std::fs::remove_file(b);
-            }
+        for backup in moved.iter().filter_map(|f| f.backup.as_ref()) {
+            let _ = std::fs::remove_file(backup);
         }
-        for p in &self.stale {
+        for p in &self.old_files {
             if p.is_file() {
                 let _ = std::fs::remove_file(p);
             }
@@ -263,13 +271,13 @@ impl Drop for Output {
                 let _ = std::fs::remove_file(&p.tmp);
             }
         }
-        for p in &self.scratch {
+        for p in &self.scratch_files {
             let _ = std::fs::remove_file(p);
         }
     }
 }
 
-fn exists(target: &Path) -> Error {
+fn already_exists(target: &Path) -> Error {
     Error::new(ErrorKind::Exists, format!("{} exists (set overwrite to replace it)", target.display()))
 }
 

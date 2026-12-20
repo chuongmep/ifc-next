@@ -1,7 +1,7 @@
 //! Regression tests for the STEP lexer, the query engine, the saved index
 //! and property-set indexing.
 
-use ifcnext_core::query::{Filter, Index, Need, Query, Val};
+use ifcnext_core::query::{Filter, RecordBuilder, NeededFields, Query, FieldValue};
 use ifcnext_core::{decode_string, index_path_for, parse_args, Model, OpenOptions};
 
 fn file(data: &str) -> Vec<u8> {
@@ -69,9 +69,9 @@ fn nan_and_inf_text_is_not_a_number() {
     assert_eq!(ids(&m, &["name=nan"]), vec![10]);
     assert_eq!(ids(&m, &["name!=NaN"]), vec![11, 12]);
     assert_eq!(ids(&m, &["name=inf"]), vec![11]);
-    assert_eq!(Val::Str("NaN".into()).as_num(), None);
-    assert_eq!(Val::Str("-infinity".into()).as_num(), None);
-    assert_eq!(Val::Str(" 2.5 ".into()).as_num(), Some(2.5));
+    assert_eq!(FieldValue::Str("NaN".into()).as_num(), None);
+    assert_eq!(FieldValue::Str("-infinity".into()).as_num(), None);
+    assert_eq!(FieldValue::Str(" 2.5 ".into()).as_num(), Some(2.5));
 }
 
 #[test]
@@ -100,12 +100,12 @@ fn spatial_elements_have_no_tag() {
 #10=IFCWALL('4aS3BCk291UvhgP2a6eflL',$,'W1',$,$,$,$,'T-10',.STANDARD.);
 #11=IFCPROXY('5aS3BCk291UvhgP2a6eflL',$,'X',$,$,$,$,.PRODUCT.,'P-1');",
     );
-    let ix = Index::new(&m, Need::all());
+    let ix = RecordBuilder::new(&m, NeededFields::all());
     for id in 1..=4 {
-        assert_eq!(ix.record(&m.get(id).unwrap()).get("tag"), Some(&Val::Null), "#{id}");
+        assert_eq!(ix.record(&m.get(id).unwrap()).get("tag"), Some(&FieldValue::Null), "#{id}");
     }
-    assert_eq!(ix.record(&m.get(10).unwrap()).get("tag"), Some(&Val::Str("T-10".into())));
-    assert_eq!(ix.record(&m.get(11).unwrap()).get("tag"), Some(&Val::Str("P-1".into())));
+    assert_eq!(ix.record(&m.get(10).unwrap()).get("tag"), Some(&FieldValue::Str("T-10".into())));
+    assert_eq!(ix.record(&m.get(11).unwrap()).get("tag"), Some(&FieldValue::Str("P-1".into())));
     assert_eq!(ids(&m, &["tag~long"]), Vec::<u64>::new());
 }
 
@@ -288,9 +288,9 @@ fn hostile_fan_out_file_is_read_fast() {
         .unwrap();
     assert_eq!(recs.len(), 2);
     for r in &recs {
-        assert_eq!(r.get("material"), Some(&Val::Str("Concrete".into())));
-        assert_eq!(r.get("Pset_Hostile.c: a"), Some(&Val::Str("x".into())));
-        assert_eq!(r.get("Pset_Hostile.L1: L2: L3: L4: a"), Some(&Val::Str("x".into())));
+        assert_eq!(r.get("material"), Some(&FieldValue::Str("Concrete".into())));
+        assert_eq!(r.get("Pset_Hostile.c: a"), Some(&FieldValue::Str("x".into())));
+        assert_eq!(r.get("Pset_Hostile.L1: L2: L3: L4: a"), Some(&FieldValue::Str("x".into())));
         assert_eq!(r.props.len(), 2, "{:?}", r.props);
     }
     let units = ifcnext_core::units::Units::of(&m);
@@ -331,15 +331,15 @@ fn tag_is_decided_by_entity_type() {
 #8=IFCWALL('7aS3BCk291UvhgP2a6eflL',$,'W',$,$,$,$,'T-8',.STANDARD.);
 #9=IFCPROPERTYSET('8aS3BCk291UvhgP2a6eflL',$,'P',$,());",
     );
-    let ix = Index::new(&m, Need::all());
+    let ix = RecordBuilder::new(&m, NeededFields::all());
     let tag = |id| ix.record(&m.get(id).unwrap()).get("tag").cloned();
     for id in [1, 4, 5, 7] {
-        assert_eq!(tag(id), Some(Val::Null), "#{id} has no Tag");
+        assert_eq!(tag(id), Some(FieldValue::Null), "#{id} has no Tag");
     }
-    assert_eq!(tag(2), Some(Val::Str("TAG1".into())));
-    assert_eq!(tag(3), Some(Val::Str("TAG2".into())), "with property sets too");
-    assert_eq!(tag(6), Some(Val::Str("D-1".into())));
-    assert_eq!(tag(8), Some(Val::Str("T-8".into())));
+    assert_eq!(tag(2), Some(FieldValue::Str("TAG1".into())));
+    assert_eq!(tag(3), Some(FieldValue::Str("TAG2".into())), "with property sets too");
+    assert_eq!(tag(6), Some(FieldValue::Str("D-1".into())));
+    assert_eq!(tag(8), Some(FieldValue::Str("T-8".into())));
 }
 
 #[test]

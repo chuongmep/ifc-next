@@ -1,0 +1,187 @@
+//! JSON records in the store, one small file each, below the server's own
+//! folder: what a stored model is ([`crate::files`]), the projects, the API
+//! keys and the signing secret ([`crate::registry`]). Here a record is read,
+//! listed, written and deleted; the copies kept in memory are the callers'.
+
+use crate::files::{new_id, Store, TMP};
+use crate::remote::Body;
+use ifcnext_ops::{ErrorCode, OpError, OpResult};
+use serde_json::Value as Json;
+use std::fs;
+use std::io::{Read, Write};
+use std::path::Path;
+use std::time::Duration;
+
+/// Largest record read.
+const MAX_RECORD: u64 = 1 << 20;
+
+/// How long the records read from `st` are trusted before they are read
+/// again: another server of the store may have added or deleted some.
+pub fn trusted_for(st: Store) -> Duration {
+    match st {
+        Store::Local(_) => Duration::from_secs(2),
+        Store::Remote(..) => Duration::from_secs(30),
+    }
+}
+
+/// An id that is not known makes the records be read again (another server
+/// may have just added it), at most this often: else every request with a
+/// made-up id or key would list the whole store (a bucket: many requests).
+pub fn wait_between_misses(st: Store) -> Duration {
+    match st {
+        Store::Local(_) => Duration::from_millis(500),
+        Store::Remote(..) => Duration::from_secs(5),
+    }
+}
+
+/// What to do when the record to write exists.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum IfExists {
+    Replace,
+    /// `exists`, in a folder. A bucket has no such check that every store
+    /// knows: the record is replaced there.
+    Refuse,
+}
+
+/// The records `<dir>/<id>.json` of a store.
+pub struct RecordFolder {
+    /// Below the store's root: `.ifcnext/projects`.
+    pub dir: &'static str,
+    /// Which names are ids: other files of the folder are not records.
+    pub is_id: fn(&str) -> bool,
+    /// Only the server's user may read them (0600 on Unix): the records hold
+    /// the store's secret, which signs access tokens and download links.
+    pub private: bool,
+}
+
+impl RecordFolder {
+    fn path_of(&self, id: &str) -> String {
+        format!("{}/{id}.json", self.dir)
+    }
+
+    /// The ids of the records in `st`.
+    pub fn ids(&self, st: Store) -> OpResult<Vec<String>> {
+        let names: Vec<String> = match st {
+            Store::Local(root) => match fs::read_dir(root.join(self.dir)) {
+                Ok(rd) => rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect(),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+                Err(e) => return Err(io_error(e)),
+            },
+            // every one: a listing cut short would hide the newest files (their ids sort by time)
+            Store::Remote(_, client) => client.list_all(&st.location_of(self.dir)?)?.into_iter().map(|l| l.rel).collect(),
+        };
+        Ok(names.iter().filter_map(|n| n.strip_suffix(".json")).filter(|id| (self.is_id)(id)).map(str::to_string).collect())
+    }
+
+    /// The record `id`; `None` when there is none (it may have been deleted
+    /// since it was listed), or when it is not JSON (written by hand, cut short).
+    pub fn read(&self, st: Store, id: &str) -> OpResult<Option<Json>> {
+        let rel = self.path_of(id);
+        let mut bytes = Vec::new();
+        match st {
+            Store::Local(root) => match fs::File::open(root.join(&rel)) {
+                Ok(f) => f.take(MAX_RECORD).read_to_end(&mut bytes).map_err(io_error)?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(io_error(e)),
+            },
+            Store::Remote(_, client) => match client.open(&st.location_of(&rel)?) {
+                Ok(r) => r.take(MAX_RECORD).read_to_end(&mut bytes).map_err(|e| OpError::new(ErrorCode::Io, e.to_string()))?,
+                Err(e) if e.code == ErrorCode::NotFound => return Ok(None),
+                Err(e) => return Err(e),
+            },
+        };
+        Ok(serde_json::from_slice(&bytes).ok())
+    }
+
+    /// Write the record `id`: in a folder, under another name first, so it is never seen half written.
+    pub fn write(&self, st: Store, id: &str, v: &Json, if_exists: IfExists) -> OpResult<()> {
+        let rel = self.path_of(id);
+        let json = serde_json::to_vec_pretty(v).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?;
+        let root = match st {
+            Store::Local(root) => root,
+            Store::Remote(_, client) => return client.put(&st.location_of(&rel)?, &Body::Bytes(&json)),
+        };
+        fs::create_dir_all(root.join(self.dir)).map_err(io_error)?;
+        fs::create_dir_all(root.join(TMP)).map_err(io_error)?;
+        let tmp = root.join(TMP).join(format!("{}.json", new_id()));
+        let to = root.join(&rel);
+        let written = self.write_file(&tmp, &json).and_then(|()| match if_exists {
+            IfExists::Replace => fs::rename(&tmp, &to),
+            IfExists::Refuse => ifcnext_write::atomic::commit_new(&tmp, &to),
+        });
+        written.map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            if if_exists == IfExists::Refuse && e.kind() == std::io::ErrorKind::AlreadyExists {
+                return OpError::new(ErrorCode::Exists, format!("{id} exists"));
+            }
+            io_error(e)
+        })
+    }
+
+    /// Write a new file, readable as `private` says.
+    fn write_file(&self, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, if self.private { 0o600 } else { 0o666 });
+        #[cfg(not(unix))]
+        let _ = self.private; // Windows: the permissions of the folder
+        options.open(path)?.write_all(bytes)
+    }
+
+    /// Delete the record `id`; one that is not there is no error.
+    pub fn remove(&self, st: Store, id: &str) -> OpResult<()> {
+        let rel = self.path_of(id);
+        match st {
+            Store::Local(root) => match fs::remove_file(root.join(&rel)) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(io_error(e)),
+                _ => Ok(()),
+            },
+            Store::Remote(_, client) => client.delete(&st.location_of(&rel)?),
+        }
+    }
+}
+
+fn io_error(e: std::io::Error) -> OpError {
+    OpError::io(e.to_string(), &e)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn records_are_written_read_and_removed() {
+        let root = std::env::temp_dir().join(format!("ifcnext_records_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let st = Store::Local(&root);
+        for private in [true, false] {
+            let records = RecordFolder { dir: if private { ".ifcnext/private" } else { ".ifcnext/shared" }, is_id: |id| id != "other", private };
+            assert!(records.ids(st).unwrap().is_empty(), "no folder yet");
+            records.write(st, "a", &json!({"n": 1}), IfExists::Refuse).unwrap();
+            assert_eq!(records.write(st, "a", &json!({"n": 2}), IfExists::Refuse).unwrap_err().code, ErrorCode::Exists);
+            assert_eq!(records.read(st, "a").unwrap().unwrap()["n"], 1);
+            records.write(st, "a", &json!({"n": 3}), IfExists::Replace).unwrap();
+            assert_eq!(records.read(st, "a").unwrap().unwrap()["n"], 3);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = fs::metadata(root.join(records.path_of("a"))).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777 == 0o600, private, "{mode:o}");
+            }
+            records.write(st, "other", &json!({}), IfExists::Replace).unwrap();
+            fs::write(root.join(records.path_of("cut")), "{").unwrap();
+            let mut ids = records.ids(st).unwrap();
+            ids.sort();
+            assert_eq!(ids, ["a", "cut"]);
+            assert!(records.read(st, "cut").unwrap().is_none() && records.read(st, "none").unwrap().is_none());
+            records.remove(st, "a").unwrap();
+            records.remove(st, "a").unwrap();
+            assert!(records.read(st, "a").unwrap().is_none());
+        }
+        assert_eq!(fs::read_dir(root.join(TMP)).unwrap().count(), 0, "no temporary file left");
+        let _ = fs::remove_dir_all(&root);
+    }
+}

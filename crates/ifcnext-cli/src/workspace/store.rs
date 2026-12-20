@@ -2,8 +2,8 @@
 
 use super::paths::{client_path, is_model, model_path};
 use super::Session;
-use crate::access::{self, Need};
-use crate::files::{self, Meta, Store};
+use crate::access::{self, Access};
+use crate::files::{self, FileRecord, Store};
 use ifcnext_ops::{ErrorCode, OpError, OpResult};
 use serde_json::{json, Value as Json};
 use std::fs;
@@ -45,37 +45,37 @@ impl Session {
     fn upload_inner(&self, path: &str, body: &mut dyn Read, max_bytes: u64, expected: Option<u64>, only_new: bool) -> OpResult<Json> {
         let st = self.root.store_for("uploading models")?;
         let path = model_path(path)?;
-        self.caller.check(&path, Need::Write)?;
+        self.caller.require_access(&path, Access::Write)?;
         if only_new {
             self.refuse_existing(&path, "upload without If-None-Match")?;
         }
         // one PUT to object storage takes at most MAX_PUT: refuse a larger body before receiving it
         let max_bytes = if self.root.is_remote() && (max_bytes == 0 || max_bytes > crate::remote::MAX_PUT) { crate::remote::MAX_PUT } else { max_bytes };
-        let r = self.files.receive(st, body, max_bytes, expected).map_err(|e| self.hide(e))?;
-        Ok(self.files.add(st, &path, r, only_new).map_err(|e| self.hide(e))?.to_json())
+        let r = self.files.receive(st, body, max_bytes, expected).map_err(|e| self.hide_server_paths(e))?;
+        Ok(self.files.add(st, &path, r, only_new).map_err(|e| self.hide_server_paths(e))?.to_json())
     }
 
     /// The file the API wrote that `target` (an id or a path) names, if any,
     /// when the caller may read it; a path it may not read is refused before
     /// the store is asked.
-    pub(super) fn stored(&self, target: &str) -> OpResult<Option<(Store<'_>, Meta)>> {
+    pub(super) fn stored(&self, target: &str) -> OpResult<Option<(Store<'_>, FileRecord)>> {
         if !files::is_id(target) {
-            self.caller.check(&client_path(target), Need::Read)?;
+            self.caller.require_access(&client_path(target), Access::Read)?;
         }
         let Some(st) = self.root.store() else { return Ok(None) };
-        let Some(m) = self.files.find(st, target).map_err(|e| self.hide(e))? else { return Ok(None) };
-        self.caller.check(&m.path, Need::Read)?;
+        let Some(m) = self.files.find(st, target).map_err(|e| self.hide_server_paths(e))? else { return Ok(None) };
+        self.caller.require_access(&m.path, Access::Read)?;
         Ok(Some((st, m)))
     }
 
     /// The files the API wrote that `target` names: one version (an id), or
     /// every version of a path, oldest first. `not_found` when there is none.
-    fn named_files(&self, target: &str, need: Need) -> OpResult<(Store<'_>, Vec<Meta>)> {
+    fn named_files(&self, target: &str, access: Access) -> OpResult<(Store<'_>, Vec<FileRecord>)> {
         let st = self.root.store_for("files")?;
         let found = if files::is_id(target) {
             self.files.find(st, target)?.into_iter().collect()
         } else {
-            self.caller.check(&client_path(target), need)?;
+            self.caller.require_access(&client_path(target), access)?;
             self.files.refresh(st, false)?;
             self.files.versions(target)
         };
@@ -83,14 +83,14 @@ impl Session {
             return Err(OpError::new(ErrorCode::NotFound, format!("no file {target:?} (an id, or the path of a file uploaded or written through the API)")));
         }
         for m in &found {
-            self.caller.check(&m.path, need)?;
+            self.caller.require_access(&m.path, access)?;
         }
         Ok((st, found))
     }
 
     /// The id of version `version` of the file at `path` (`None`: the latest).
     pub fn version_id(&self, path: &str, version: Option<u64>) -> OpResult<String> {
-        let (_, found) = self.named_files(path, Need::Read).map_err(|e| self.hide(e))?;
+        let (_, found) = self.named_files(path, Access::Read).map_err(|e| self.hide_server_paths(e))?;
         let m = match version {
             None => found.last(),
             Some(v) => found.iter().find(|m| m.version == v),
@@ -100,18 +100,18 @@ impl Session {
 
     /// What `target` is: one version (an id: its record), or a path (its versions).
     pub fn file_info(&self, target: &str) -> OpResult<Json> {
-        let (_, found) = self.named_files(target, Need::Read).map_err(|e| self.hide(e))?;
+        let (_, found) = self.named_files(target, Access::Read).map_err(|e| self.hide_server_paths(e))?;
         if files::is_id(target) {
             return Ok(found[0].to_json());
         }
-        Ok(json!({"path": found.last().map(|m| m.path.clone()), "versions": found.iter().map(Meta::to_json).collect::<Vec<_>>()}))
+        Ok(json!({"path": found.last().map(|m| m.path.clone()), "versions": found.iter().map(FileRecord::to_json).collect::<Vec<_>>()}))
     }
 
     /// The versions of the file at `path`, as a list (see [`access::List`]):
     /// `version_from`, `version_to`, `sort_by` (`version`, `created_at`,
     /// `bytes`; newest first), `limit`, `offset`, `fields`.
     pub fn versions(&self, path: &str, q: &serde_json::Map<String, Json>) -> OpResult<Json> {
-        let (_, found) = self.named_files(path, Need::Read).map_err(|e| self.hide(e))?;
+        let (_, found) = self.named_files(path, Access::Read).map_err(|e| self.hide_server_paths(e))?;
         let num = |k: &str| -> OpResult<Option<u64>> {
             match q.get(k) {
                 None | Some(Json::Null) => Ok(None),
@@ -141,11 +141,11 @@ impl Session {
 
     /// Delete one version (an id) or every version of a path.
     pub fn delete(&self, target: &str) -> OpResult<Json> {
-        let (st, found) = self.named_files(target, Need::Write).map_err(|e| self.hide(e))?;
+        let (st, found) = self.named_files(target, Access::Write).map_err(|e| self.hide_server_paths(e))?;
         let mut deleted = Vec::new();
         for m in &found {
             self.cache.remove(Path::new(&m.id));
-            self.files.delete(st, m).map_err(|e| self.hide(e))?;
+            self.files.delete(st, m).map_err(|e| self.hide_server_paths(e))?;
             deleted.push(m.id.clone());
         }
         Ok(json!({"deleted": deleted}))
@@ -155,7 +155,7 @@ impl Session {
     pub fn delete_project_files(&self, id: &str) -> OpResult<usize> {
         let Some(st) = self.root.store() else { return Ok(0) };
         let prefix = format!("{id}/");
-        let paths: Vec<String> = self.files.latest(st).map_err(|e| self.hide(e))?.into_iter().map(|m| m.path).filter(|p| p.to_lowercase().starts_with(&prefix)).collect();
+        let paths: Vec<String> = self.files.latest(st).map_err(|e| self.hide_server_paths(e))?.into_iter().map(|m| m.path).filter(|p| p.to_lowercase().starts_with(&prefix)).collect();
         for p in &paths {
             self.delete(p)?;
         }
@@ -167,7 +167,7 @@ impl Session {
     /// and whether they are gzip (only when `gzip`: the client accepts it).
     pub fn file_content(&self, target: &str, gzip: bool) -> OpResult<Content> {
         if let Some((st, m)) = self.stored(target)? {
-            let (body, packed) = self.files.content(st, &m, gzip).map_err(|e| self.hide(e))?;
+            let (body, packed) = self.files.content(st, &m, gzip).map_err(|e| self.hide_server_paths(e))?;
             let len = match &body {
                 files::Sent::Plain(f) => f.metadata().map(|md| md.len()).unwrap_or(m.bytes),
                 files::Sent::Packed(_) => m.stored.unwrap_or(m.bytes),
@@ -245,7 +245,7 @@ fn file_tag(md: &fs::Metadata) -> String {
 
 /// A stored file as lists show it: its record, with `name` (the file name)
 /// and `created_at`.
-pub(super) fn version_json(m: &Meta) -> Json {
+pub(super) fn version_json(m: &FileRecord) -> Json {
     let mut v = m.to_json();
     v["name"] = json!(m.path.rsplit('/').next().unwrap_or(&m.path));
     v["created_at"] = json!(m.created);

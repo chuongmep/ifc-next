@@ -11,8 +11,8 @@ use serde_json::Value as Json;
 /// What a route answers with.
 pub(super) type Answer = Result<Response, ApiError>;
 
-/// What the work on a model made, to be sent (see [`Made::respond`]).
-pub(super) enum Made {
+/// What the work on a model made, to be sent (see [`ReplyContent::respond`]).
+pub(super) enum ReplyContent {
     /// A JSON document.
     Json(StatusCode, Json),
     /// Records streamed as NDJSON (200).
@@ -25,13 +25,13 @@ pub(super) enum Made {
     NotModified(String),
 }
 
-impl Made {
+impl ReplyContent {
     /// The reply to a request with the headers `request`.
     pub(super) fn respond(self, app: &App, request: &HeaderMap) -> Answer {
         Ok(match self {
-            Made::Json(status, v) => json(status, &v),
-            Made::Stream(recs) => ([(names::CONTENT_TYPE, "application/x-ndjson")], ndjson(recs, app.clone())).into_response(),
-            Made::Download(ctype, name, body, tag) => {
+            ReplyContent::Json(status, v) => json(status, &v),
+            ReplyContent::Stream(recs) => ([(names::CONTENT_TYPE, "application/x-ndjson")], ndjson(recs, app.clone())).into_response(),
+            ReplyContent::Download(ctype, name, body, tag) => {
                 let mut r = body.into_response();
                 let h = r.headers_mut();
                 h.insert(names::CONTENT_TYPE, HeaderValue::from_static(ctype));
@@ -45,8 +45,8 @@ impl Made {
                 }
                 r
             }
-            Made::File(c) => file(c, request)?,
-            Made::NotModified(tag) => {
+            ReplyContent::File(c) => file(c, request)?,
+            ReplyContent::NotModified(tag) => {
                 let headers = [(names::ETAG, header_value(&format!("\"{tag}\""))), (names::ACCESS_CONTROL_EXPOSE_HEADERS, HeaderValue::from_static(EXPOSED))];
                 (StatusCode::NOT_MODIFIED, headers).into_response()
             }

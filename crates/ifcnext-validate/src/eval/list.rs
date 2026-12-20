@@ -1,7 +1,7 @@
 //! Lists, and the functions that test or compute each item: their second
 //! argument is evaluated with `it` (and the current element) set to the item.
 
-use super::math::num_v;
+use super::math::finite_number;
 use super::{Env, EvalResult};
 use crate::compile::Expr;
 use crate::value::{Key, Value};
@@ -135,13 +135,13 @@ fn total(env: &Env, args: &[Expr], what: &str) -> Result<(f64, usize), String> {
 }
 
 pub(crate) fn sum(env: &Env, args: &[Expr]) -> EvalResult {
-    num_v(total(env, args, "sum()")?.0)
+    finite_number(total(env, args, "sum()")?.0)
 }
 
 pub(crate) fn avg(env: &Env, args: &[Expr]) -> EvalResult {
     match total(env, args, "avg()")? {
         (_, 0) => Ok(Value::Null),
-        (sum, n) => num_v(sum / n as f64),
+        (sum, n) => finite_number(sum / n as f64),
     }
 }
 

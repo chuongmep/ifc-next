@@ -373,72 +373,76 @@ impl Model {
     /// `self` comes from [`Model::load_index`] and has no file buffer yet:
     /// `buf` is the file.
     fn index_is_consistent(&self, buf: &[u8]) -> bool {
-        let Model { table, type_names, pos, .. } = self;
-        let (count, type_off): (usize, &[u64]) = (self.count, &self.type_off);
-        let ntypes = type_names.len();
-        let valid = |p: u64| {
+        self.occupied_slots(buf) == Some(self.count) && self.type_lists_match_table() && self.sampled_slots_match_file(buf)
+    }
+
+    /// Number of occupied slots, or `None` when one is invalid or the ids are out of order.
+    fn occupied_slots(&self, buf: &[u8]) -> Option<usize> {
+        let is_valid = |p: u64| {
             let (off, t) = unpack(p);
-            p != EMPTY && off < buf.len() && (t as usize) < ntypes
+            p != EMPTY && off < buf.len() && (t as usize) < self.type_names.len()
         };
-        let tlen = table.len();
-        let occupied = match table {
+        match &self.table {
             Table::Dense { base, slots } => {
-                if base.checked_add(tlen as u64).is_none() {
-                    return false;
-                }
-                let mut n = 0usize;
-                for &p in slots.iter() {
-                    if p != EMPTY {
-                        if !valid(p) {
-                            return false;
-                        }
-                        n += 1;
+                base.checked_add(slots.len() as u64)?;
+                let mut occupied = 0usize;
+                for &p in slots.iter().filter(|&&p| p != EMPTY) {
+                    if !is_valid(p) {
+                        return None;
                     }
+                    occupied += 1;
                 }
-                n
+                Some(occupied)
             }
             Table::Sparse { ids, slots } => {
-                if ids.windows(2).any(|w| w[0] >= w[1]) || !slots.iter().all(|&p| valid(p)) {
-                    return false;
-                }
-                tlen
+                let ok = ids.windows(2).all(|w| w[0] < w[1]) && slots.iter().all(|&p| is_valid(p));
+                ok.then_some(self.table.len())
             }
-        };
-        if occupied != count {
-            return false;
         }
-        // CSR per-type lists: monotonic offsets covering every entity once, each
-        // position pointing at an occupied slot of that type, after the one before it
+    }
+
+    /// Whether the CSR per-type lists have monotonic offsets covering every
+    /// entity once, each position pointing at an occupied slot of that type,
+    /// after the one before it.
+    fn type_lists_match_table(&self) -> bool {
+        let type_off: &[u64] = &self.type_off;
+        let (ntypes, count) = (self.type_names.len(), self.count);
         if type_off.len() != ntypes + 1 || type_off[0] != 0 || type_off[ntypes] != count as u64 || type_off.windows(2).any(|w| w[0] > w[1]) {
             return false;
         }
-        let npos = match pos {
+        let npos = match &self.pos {
             Positions::U32(s) => s.len(),
             Positions::U64(s) => s.len(),
         };
         if npos != count {
             return false;
         }
+        let tlen = self.table.len();
         for t in 0..ntypes {
             let first = type_off[t] as usize;
             for i in first..type_off[t + 1] as usize {
-                let p = pos.get(i);
-                if i > first && p <= pos.get(i - 1) {
+                let p = self.pos.get(i);
+                if i > first && p <= self.pos.get(i - 1) {
                     return false;
                 }
-                match (p < tlen).then(|| table.at(p)).flatten() {
+                match (p < tlen).then(|| self.table.at(p)).flatten() {
                     Some((_, packed)) if unpack(packed).1 as usize == t => {}
                     _ => return false,
                 }
             }
         }
-        // spot-check that offsets really point at the statements of those ids
-        // and types (size + mtime alone do not prove the file is unchanged)
+        true
+    }
+
+    /// Spot-check that offsets really point at the statements of those ids
+    /// and types (size + mtime alone do not prove the file is unchanged).
+    fn sampled_slots_match_file(&self, buf: &[u8]) -> bool {
         const SAMPLES: usize = 64;
+        let tlen = self.table.len();
         let stride = (tlen / SAMPLES).max(1);
-        (0..tlen).step_by(stride).filter_map(|i| table.at(i)).all(|(id, p)| {
+        (0..tlen).step_by(stride).filter_map(|i| self.table.at(i)).all(|(id, p)| {
             let (off, t) = unpack(p);
-            step::stmt_head(buf, off, buf.len()).is_ok_and(|h| h.id == id && buf[h.ty.0..h.ty.1].eq_ignore_ascii_case(type_names[t as usize].as_bytes()))
+            step::stmt_head(buf, off, buf.len()).is_ok_and(|h| h.id == id && buf[h.ty.0..h.ty.1].eq_ignore_ascii_case(self.type_names[t as usize].as_bytes()))
         })
     }
 }
