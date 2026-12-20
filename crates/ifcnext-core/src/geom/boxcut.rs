@@ -140,6 +140,138 @@ impl Axis {
     }
 }
 
+/// The cells between the grid lines of two axes: which are filled (part of
+/// the cap). Cell `(i, j)` lies right of vertical line `i`, above horizontal line `j`.
+struct Grid {
+    xs: Axis,
+    ys: Axis,
+    /// Cells along x, and along y.
+    nx: usize,
+    ny: usize,
+    filled: Vec<bool>,
+}
+
+impl Grid {
+    /// The rectangle `[lo, hi]` minus `rects`.
+    fn new(lo: P2, hi: P2, rects: impl Iterator<Item = (P2, P2)> + Clone, t: f64) -> Grid {
+        let xs = Axis::new(lo[0], hi[0], rects.clone().flat_map(|(a, b)| [a[0], b[0]]).collect(), t);
+        let ys = Axis::new(lo[1], hi[1], rects.clone().flat_map(|(a, b)| [a[1], b[1]]).collect(), t);
+        let (nx, ny) = (xs.0.len() - 1, ys.0.len() - 1);
+        let mut filled = vec![true; nx * ny];
+        for (a, b) in rects {
+            let (i0, i1, j0, j1) = (xs.index(a[0], t), xs.index(b[0], t), ys.index(a[1], t), ys.index(b[1], t));
+            for j in j0..j1 {
+                filled[j * nx + i0..j * nx + i1].fill(false);
+            }
+        }
+        Grid { xs, ys, nx, ny, filled }
+    }
+
+    /// Whether the cell `(i, j)` is in the grid and filled.
+    fn is_filled(&self, i: isize, j: isize) -> bool {
+        i >= 0 && j >= 0 && (i as usize) < self.nx && (j as usize) < self.ny && self.filled[j as usize * self.nx + i as usize]
+    }
+
+    /// Number of the 4-connected component of each filled cell (`u32::MAX`
+    /// for the others), and how many components there are.
+    fn label_components(&self) -> (Vec<u32>, usize) {
+        let mut comp = vec![u32::MAX; self.filled.len()];
+        let mut ncomp = 0u32;
+        for s in 0..comp.len() {
+            if !self.filled[s] || comp[s] != u32::MAX {
+                continue;
+            }
+            comp[s] = ncomp;
+            let mut stack = vec![s];
+            while let Some(c) = stack.pop() {
+                let (i, j) = ((c % self.nx) as isize, (c / self.nx) as isize);
+                for (di, dj) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let (ni, nj) = (i + di, j + dj);
+                    if !self.is_filled(ni, nj) {
+                        continue;
+                    }
+                    let n = nj as usize * self.nx + ni as usize;
+                    if comp[n] == u32::MAX {
+                        comp[n] = ncomp;
+                        stack.push(n);
+                    }
+                }
+            }
+            ncomp += 1;
+        }
+        (comp, ncomp as usize)
+    }
+
+    /// The outline of the filled cells, whose components are `comp`, or `None`
+    /// when it pinches: a vertex with two outgoing edges.
+    fn outline(&self, comp: &[u32]) -> Option<Outline> {
+        let vx = self.nx + 1;
+        let vid = |i: usize, j: usize| j * vx + i;
+        let mut next = vec![u32::MAX; vx * (self.ny + 1)];
+        let mut start_comp = vec![u32::MAX; next.len()];
+        for j in 0..self.ny {
+            for i in 0..self.nx {
+                let cell = j * self.nx + i;
+                if !self.filled[cell] {
+                    continue;
+                }
+                let (ii, jj) = (i as isize, j as isize);
+                let sides = [
+                    (!self.is_filled(ii, jj - 1), vid(i, j), vid(i + 1, j)),
+                    (!self.is_filled(ii + 1, jj), vid(i + 1, j), vid(i + 1, j + 1)),
+                    (!self.is_filled(ii, jj + 1), vid(i + 1, j + 1), vid(i, j + 1)),
+                    (!self.is_filled(ii - 1, jj), vid(i, j + 1), vid(i, j)),
+                ];
+                for (_, s, e) in sides.into_iter().filter(|&(open, ..)| open) {
+                    if next[s] != u32::MAX {
+                        return None;
+                    }
+                    next[s] = e as u32;
+                    start_comp[s] = comp[cell];
+                }
+            }
+        }
+        Some(Outline { next, start_comp })
+    }
+
+    /// The corners of `ring`, a closed run of grid vertices: those where it
+    /// changes direction.
+    fn corners(&self, ring: &[usize]) -> Vec<P2> {
+        let vx = self.nx + 1;
+        let dir = |a: usize, b: usize| ((b % vx) as isize - (a % vx) as isize).signum() + 3 * ((b / vx) as isize - (a / vx) as isize).signum();
+        let n = ring.len();
+        (0..n)
+            .filter(|&i| dir(ring[(i + n - 1) % n], ring[i]) != dir(ring[i], ring[(i + 1) % n]))
+            .map(|i| [self.xs.0[ring[i] % vx], self.ys.0[ring[i] / vx]])
+            .collect()
+    }
+}
+
+/// The edges between grid vertices round the filled cells, which lie on their
+/// left. One entry per vertex, `u32::MAX` where no edge starts.
+struct Outline {
+    /// The vertex the edge leads to.
+    next: Vec<u32>,
+    /// The component of the cell on its left.
+    start_comp: Vec<u32>,
+}
+
+impl Outline {
+    /// The vertices of the ring through `start`, marked in `seen`.
+    fn ring(&self, start: usize, seen: &mut [bool]) -> Vec<usize> {
+        let mut ring = vec![];
+        let mut k = start;
+        loop {
+            seen[k] = true;
+            ring.push(k);
+            k = self.next[k] as usize;
+            if k == start {
+                return ring;
+            }
+        }
+    }
+}
+
 /// A connected piece of the cap: outer ring (counter-clockwise) and holes
 /// (clockwise), in 2D.
 type Piece = (Vec<P2>, Vec<Vec<P2>>);
@@ -147,102 +279,21 @@ type Piece = (Vec<P2>, Vec<Vec<P2>>);
 /// The rectangle `[lo, hi]` minus `rects` as pieces, or `None` when the
 /// outline pinches (two pieces or holes touching at a corner).
 fn difference(lo: P2, hi: P2, rects: impl Iterator<Item = (P2, P2)> + Clone, t: f64) -> Option<Vec<Piece>> {
-    let xs = Axis::new(lo[0], hi[0], rects.clone().flat_map(|(a, b)| [a[0], b[0]]).collect(), t);
-    let ys = Axis::new(lo[1], hi[1], rects.clone().flat_map(|(a, b)| [a[1], b[1]]).collect(), t);
-    let (nx, ny) = (xs.0.len() - 1, ys.0.len() - 1);
-    let mut filled = vec![true; nx * ny];
-    for (a, b) in rects {
-        let (i0, i1, j0, j1) = (xs.index(a[0], t), xs.index(b[0], t), ys.index(a[1], t), ys.index(b[1], t));
-        for j in j0..j1 {
-            filled[j * nx + i0..j * nx + i1].fill(false);
-        }
-    }
-    let cell = |i: isize, j: isize| i >= 0 && j >= 0 && (i as usize) < nx && (j as usize) < ny && filled[j as usize * nx + i as usize];
-
-    // label 4-connected components of filled cells
-    let mut comp = vec![u32::MAX; nx * ny];
-    let mut ncomp = 0u32;
-    for s in 0..nx * ny {
-        if !filled[s] || comp[s] != u32::MAX {
-            continue;
-        }
-        comp[s] = ncomp;
-        let mut stack = vec![s];
-        while let Some(c) = stack.pop() {
-            let (i, j) = ((c % nx) as isize, (c / nx) as isize);
-            for (di, dj) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                let (ni, nj) = (i + di, j + dj);
-                if cell(ni, nj) {
-                    let n = nj as usize * nx + ni as usize;
-                    if comp[n] == u32::MAX {
-                        comp[n] = ncomp;
-                        stack.push(n);
-                    }
-                }
-            }
-        }
-        ncomp += 1;
-    }
+    let grid = Grid::new(lo, hi, rects, t);
+    let (comp, ncomp) = grid.label_components();
     if ncomp == 0 {
         return Some(vec![]);
     }
-
-    // boundary edges between grid vertices, filled cell on the left; a
-    // vertex with two outgoing edges is a pinch
-    let vx = nx + 1;
-    let vid = |i: usize, j: usize| j * vx + i;
-    let mut next = vec![u32::MAX; vx * (ny + 1)];
-    let mut start_comp = vec![u32::MAX; vx * (ny + 1)];
-    for j in 0..ny {
-        for i in 0..nx {
-            if !filled[j * nx + i] {
-                continue;
-            }
-            let (ii, jj) = (i as isize, j as isize);
-            let sides = [
-                (!cell(ii, jj - 1), vid(i, j), vid(i + 1, j)),
-                (!cell(ii + 1, jj), vid(i + 1, j), vid(i + 1, j + 1)),
-                (!cell(ii, jj + 1), vid(i + 1, j + 1), vid(i, j + 1)),
-                (!cell(ii - 1, jj), vid(i, j + 1), vid(i, j)),
-            ];
-            for (open, s, e) in sides {
-                if open {
-                    if next[s] != u32::MAX {
-                        return None;
-                    }
-                    next[s] = e as u32;
-                    start_comp[s] = comp[j * nx + i];
-                }
-            }
-        }
-    }
-
-    // trace rings, keeping only corners
-    let pt = |k: usize| [xs.0[k % vx], ys.0[k / vx]];
-    let mut outer: Vec<Option<Vec<P2>>> = vec![None; ncomp as usize];
-    let mut holes: Vec<Vec<Vec<P2>>> = vec![vec![]; ncomp as usize];
-    let mut seen = vec![false; next.len()];
-    for s in 0..next.len() {
-        if next[s] == u32::MAX || seen[s] {
+    let outline = grid.outline(&comp)?;
+    let mut outer: Vec<Option<Vec<P2>>> = vec![None; ncomp];
+    let mut holes: Vec<Vec<Vec<P2>>> = vec![vec![]; ncomp];
+    let mut seen = vec![false; outline.next.len()];
+    for s in 0..outline.next.len() {
+        if outline.next[s] == u32::MAX || seen[s] {
             continue;
         }
-        let mut ring = vec![];
-        let mut k = s;
-        loop {
-            seen[k] = true;
-            ring.push(k);
-            k = next[k] as usize;
-            if k == s {
-                break;
-            }
-        }
-        let dir = |a: usize, b: usize| ((b % vx) as isize - (a % vx) as isize).signum() + 3 * ((b / vx) as isize - (a / vx) as isize).signum();
-        let n = ring.len();
-        let pts: Vec<P2> = (0..n)
-            .filter(|&i| dir(ring[(i + n - 1) % n], ring[i]) != dir(ring[i], ring[(i + 1) % n]))
-            .map(|i| pt(ring[i]))
-            .collect();
-        let c = start_comp[s] as usize;
+        let pts = grid.corners(&outline.ring(s, &mut seen));
+        let c = outline.start_comp[s] as usize;
         if area2(&pts) > 0.0 {
             if outer[c].replace(pts).is_some() {
                 return None;
