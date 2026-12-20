@@ -69,7 +69,7 @@ impl Kernel<'_> {
     /// Push the body parts of opening `op` to `cutters`, in the host's
     /// object coordinates (`inv` maps world coordinates to them).
     fn opening_cutters(&self, op: u64, inv: &Tf, weld_eps: f64, cutters: &mut Vec<boxcut::Cutter>, warnings: &mut Vec<String>) -> Result<()> {
-        let oa = self.ent(op)?.1;
+        let oa = self.type_and_args(op)?.1;
         if let Some(issue) = self.placement_issue(oa.opt_reference(5)) {
             warnings.push(format!("opening #{op}: {issue}"));
         }

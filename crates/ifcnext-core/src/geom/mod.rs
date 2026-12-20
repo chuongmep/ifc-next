@@ -338,7 +338,7 @@ impl<'m> Kernel<'m> {
     }
 
     /// Decode `#id` into (type, args).
-    pub(crate) fn ent(&self, id: u64) -> Result<(&'m str, Vec<Value<'m>>)> {
+    pub(crate) fn type_and_args(&self, id: u64) -> Result<(&'m str, Vec<Value<'m>>)> {
         let e = match self.model.get(id) {
             Some(e) => e,
             None => bail!("dangling reference #{id}"),
@@ -349,12 +349,12 @@ impl<'m> Kernel<'m> {
     // ------------------------------------------------------------ units
 
     fn unit_factor(&self, id: u64, depth: usize) -> Option<(String, f64)> {
-        let (ty, a) = self.ent(id).ok()?;
+        let (ty, a) = self.type_and_args(id).ok()?;
         let kind = a.at(1).as_enum()?.to_string();
         match ty {
             "IFCSIUNIT" => Some((kind, si_prefix(a.at(2).as_enum()))),
             "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET" if depth < 4 => {
-                let (_, m) = self.ent(a.opt_reference(3)?).ok()?;
+                let (_, m) = self.type_and_args(a.opt_reference(3)?).ok()?;
                 let v = m.at(0).as_f64()?;
                 let base = m.opt_reference(1).and_then(|u| self.unit_factor(u, depth + 1)).map(|x| x.1).unwrap_or(1.0);
                 Some((kind, v * base))
@@ -371,7 +371,7 @@ impl<'m> Kernel<'m> {
             .and_then(|p| p.args().ok()?.opt_reference(8))
             .or_else(|| self.model.by_type("IFCUNITASSIGNMENT").next().map(|e| e.id()));
         let Some(ua) = ua else { return };
-        let Ok((_, a)) = self.ent(ua) else { return };
+        let Ok((_, a)) = self.type_and_args(ua) else { return };
         for u in a.at(0).as_refs() {
             if let Some((kind, f)) = self.unit_factor(u, 0) {
                 match kind.as_str() {

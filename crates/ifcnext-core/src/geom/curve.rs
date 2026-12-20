@@ -58,7 +58,7 @@ fn push_dedup(out: &mut Vec<V3>, pts: impl IntoIterator<Item = V3>) {
 
 /// Circular arc from `c + u r` turning towards `w` by `sweep` radians.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Arc {
+pub(crate) struct CircularArc {
     c: V3,
     u: V3,
     w: V3,
@@ -66,10 +66,10 @@ pub(crate) struct Arc {
     sweep: f64,
 }
 
-impl Arc {
+impl CircularArc {
     /// The arc through three points, or the points to use instead when
     /// they do not define one (collinear).
-    fn through(p1: V3, p2: V3, p3: V3) -> std::result::Result<Arc, Vec<V3>> {
+    fn through(p1: V3, p2: V3, p3: V3) -> std::result::Result<CircularArc, Vec<V3>> {
         let a = p1 - p3;
         let b = p2 - p3;
         let axb = a.cross(b);
@@ -82,8 +82,8 @@ impl Arc {
         let Some(n) = (p2 - p1).cross(p3 - p2).norm() else { return Err(vec![p1, p2, p3]) };
         let u = (p1 - c) * (1.0 / r);
         let w = n.cross(u);
-        let arc = Arc { c, u, w, r, sweep: 0.0 };
-        Ok(Arc { sweep: arc.angle_of(p3), ..arc })
+        let arc = CircularArc { c, u, w, r, sweep: 0.0 };
+        Ok(CircularArc { sweep: arc.angle_of(p3), ..arc })
     }
 
     /// Angle of `q` round the centre in `[0, 2π)`, from the start.
@@ -115,7 +115,7 @@ impl Arc {
 
 /// Points of the circular arc through three points (straight if collinear).
 pub fn arc3(p1: V3, p2: V3, p3: V3, segs: usize) -> Vec<V3> {
-    match Arc::through(p1, p2, p3) {
+    match CircularArc::through(p1, p2, p3) {
         Ok(arc) => arc.points(0.0, 1.0, segs),
         Err(pts) => pts,
     }
@@ -125,13 +125,13 @@ pub fn arc3(p1: V3, p2: V3, p3: V3, segs: usize) -> Vec<V3> {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Piece {
     Line(V3, V3),
-    Arc(Arc),
+    Arc(CircularArc),
 }
 
 impl Piece {
     /// The arc segment through three points (a line if they are collinear).
     fn arc(p1: V3, p2: V3, p3: V3) -> Piece {
-        match Arc::through(p1, p2, p3) {
+        match CircularArc::through(p1, p2, p3) {
             Ok(arc) => Piece::Arc(arc),
             Err(_) => Piece::Line(p1, p3),
         }
@@ -297,7 +297,7 @@ enum Trim {
 
 impl Kernel<'_> {
     pub(crate) fn conic(&self, id: u64) -> Result<Conic> {
-        let (ty, a) = self.ent(id)?;
+        let (ty, a) = self.type_and_args(id)?;
         let tf = self.placement(a.at(0))?;
         Ok(match ty {
             "IFCCIRCLE" => {
@@ -311,10 +311,10 @@ impl Kernel<'_> {
 
     /// Discretise a curve to a polyline (2D curves get z = 0).
     pub(crate) fn curve(&self, id: u64, cx: &mut ItemContext) -> Result<Vec<V3>> {
-        self.curve_d(id, 0, cx)
+        self.curve_nested(id, 0, cx)
     }
 
-    fn trim(&self, v: &Value) -> (Option<V3>, Option<f64>) {
+    fn read_trim(&self, v: &Value) -> (Option<V3>, Option<f64>) {
         let mut p = None;
         let mut t = None;
         for x in v.as_list().unwrap_or(&[]) {
@@ -330,7 +330,7 @@ impl Kernel<'_> {
     /// Points of curve `id`, counted in `cx` (each use of a nested curve
     /// again): a few composite curves that use the level below several
     /// times cannot grow past [`super::POINTS_MAX`]. Nested curves are memoised.
-    fn curve_d(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<Vec<V3>> {
+    fn curve_nested(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<Vec<V3>> {
         if depth > 32 {
             bail!("curve nesting too deep");
         }
@@ -349,7 +349,7 @@ impl Kernel<'_> {
 
     fn curve_uncached(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<Vec<V3>> {
         let segs = self.settings.segments;
-        let (ty, a) = self.ent(id)?;
+        let (ty, a) = self.type_and_args(id)?;
         Ok(match ty {
             "IFCPOLYLINE" => {
                 let mut out = vec![];
@@ -359,7 +359,7 @@ impl Kernel<'_> {
                 out
             }
             "IFCINDEXEDPOLYCURVE" => {
-                let (_, pl) = self.ent(a.reference(0)?)?;
+                let (_, pl) = self.type_and_args(a.reference(0)?)?;
                 let pts: Vec<V3> = pl.at(0).as_list().unwrap_or(&[]).iter().map(v3_from).collect();
                 let get = |i: i64| -> Result<V3> {
                     match zero_based(i).and_then(|k| pts.get(k)) {
@@ -388,11 +388,11 @@ impl Kernel<'_> {
             "IFCCOMPOSITECURVE" | "IFCCOMPOSITECURVEONSURFACE" | "IFCBOUNDARYCURVE" | "IFCOUTERBOUNDARYCURVE" => {
                 let mut out: Vec<V3> = vec![];
                 for s in a.at(0).as_refs() {
-                    let (sty, sa) = self.ent(s)?;
+                    let (sty, sa) = self.type_and_args(s)?;
                     if !sty.ends_with("COMPOSITECURVESEGMENT") {
                         bail!("unsupported composite segment {sty}");
                     }
-                    let mut p = self.curve_d(sa.reference(2)?, depth + 1, cx)?;
+                    let mut p = self.curve_nested(sa.reference(2)?, depth + 1, cx)?;
                     if sa.at(1).as_bool() == Some(false) {
                         p.reverse();
                     }
@@ -414,10 +414,10 @@ impl Kernel<'_> {
                     if self.model.type_of(basis) != Some("IFCTRIMMEDCURVE") {
                         break;
                     }
-                    basis = self.ent(basis)?.1.reference(0)?;
+                    basis = self.type_and_args(basis)?.1.reference(0)?;
                 }
-                let (p1, t1) = self.trim(a.at(1));
-                let (p2, t2) = self.trim(a.at(2));
+                let (p1, t1) = self.read_trim(a.at(1));
+                let (p2, t2) = self.read_trim(a.at(2));
                 let sense = a.at(3).as_bool().unwrap_or(true);
                 let prefer_param = a.at(4).as_enum() == Some("PARAMETER");
                 let pick = |p: Option<V3>, t: Option<f64>| -> Option<Trim> {
@@ -429,7 +429,7 @@ impl Kernel<'_> {
                     }
                 };
                 let (Some(s1), Some(s2)) = (pick(p1, t1), pick(p2, t2)) else { bail!("trimmed curve without trims") };
-                let (bty, ba) = self.ent(basis)?;
+                let (bty, ba) = self.type_and_args(basis)?;
                 match bty {
                     "IFCCIRCLE" | "IFCELLIPSE" => self.trimmed_conic(basis, &s1, &s2, sense)?,
                     // B-spline trims are knot-space parameters, not vertex indices
@@ -439,7 +439,7 @@ impl Kernel<'_> {
                     }
                     "IFCLINE" => {
                         let o = self.point(ba.at(0))?;
-                        let (_, va) = self.ent(ba.reference(1)?)?;
+                        let (_, va) = self.type_and_args(ba.reference(1)?)?;
                         let d = self.direction(va.at(0)).unwrap_or(V3::X) * va.opt_number(1).unwrap_or(1.0);
                         let at = |s: &Trim| match s {
                             Trim::Param(t) => o + d * *t,
@@ -485,7 +485,7 @@ impl Kernel<'_> {
             }
             "IFCBSPLINECURVEWITHKNOTS" | "IFCRATIONALBSPLINECURVEWITHKNOTS" => self.bspline_curve(&a, None)?,
             "IFCOFFSETCURVE2D" => {
-                let base = self.curve_d(a.reference(0)?, depth + 1, cx)?;
+                let base = self.curve_nested(a.reference(0)?, depth + 1, cx)?;
                 let d = a.number(1)?;
                 let p2: Vec<[f64; 2]> = base.iter().map(|p| [p.x, p.y]).collect();
                 offset_polyline(&p2, d).into_iter().map(|p| v3(p[0], p[1], 0.0)).collect()
@@ -502,7 +502,7 @@ impl Kernel<'_> {
     /// and per arc segment. Other curves fall back to their discretised
     /// points.
     fn pieces(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<Vec<Piece>> {
-        let (ty, a) = self.ent(id)?;
+        let (ty, a) = self.type_and_args(id)?;
         let lines = |pts: &[V3]| pts.windows(2).map(|w| Piece::Line(w[0], w[1])).collect::<Vec<_>>();
         Ok(match ty {
             "IFCPOLYLINE" => {
@@ -511,7 +511,7 @@ impl Kernel<'_> {
                 lines(&pts)
             }
             "IFCINDEXEDPOLYCURVE" => {
-                let (_, pl) = self.ent(a.reference(0)?)?;
+                let (_, pl) = self.type_and_args(a.reference(0)?)?;
                 let pts: Vec<V3> = pl.at(0).as_list().unwrap_or(&[]).iter().map(v3_from).collect();
                 cx.add_points(pts.len())?;
                 let get = |i: i64| -> Result<V3> {
@@ -536,7 +536,7 @@ impl Kernel<'_> {
                     _ => lines(&pts),
                 }
             }
-            _ => lines(&self.curve_d(id, depth + 1, cx)?),
+            _ => lines(&self.curve_nested(id, depth + 1, cx)?),
         })
     }
 

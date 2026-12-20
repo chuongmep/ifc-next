@@ -25,19 +25,19 @@ impl Kernel<'_> {
             Some(id) => id,
             None => bail!("expected point reference"),
         };
-        let (_, a) = self.ent(id)?;
+        let (_, a) = self.type_and_args(id)?;
         Ok(v3_from(a.at(0)))
     }
 
     pub(crate) fn direction(&self, v: &Value) -> Option<V3> {
-        let (_, a) = self.ent(v.as_ref()?).ok()?;
+        let (_, a) = self.type_and_args(v.as_ref()?).ok()?;
         v3_from(a.at(0)).norm()
     }
 
     /// IfcAxis2Placement2D/3D, IfcAxis1Placement (or `$` → identity).
     pub(crate) fn placement(&self, v: &Value) -> Result<Tf> {
         let Some(id) = v.as_ref() else { return Ok(Tf::IDENTITY) };
-        let (ty, a) = self.ent(id)?;
+        let (ty, a) = self.type_and_args(id)?;
         let o = self.point(a.at(0))?;
         Ok(match ty {
             "IFCAXIS2PLACEMENT3D" => frame(o, self.direction(a.at(1)), self.direction(a.at(2))),
@@ -50,7 +50,7 @@ impl Kernel<'_> {
     /// IfcCartesianTransformationOperator2D/3D (incl. non-uniform).
     pub(crate) fn transform_op(&self, v: &Value) -> Result<Tf> {
         let Some(id) = v.as_ref() else { return Ok(Tf::IDENTITY) };
-        let (ty, a) = self.ent(id)?;
+        let (ty, a) = self.type_and_args(id)?;
         let o = self.point(a.at(2))?;
         let s = a.opt_number(3).unwrap_or(1.0);
         let three = ty.contains("3D");
@@ -111,7 +111,7 @@ impl Kernel<'_> {
 
     /// World transform of object placement `id`: its parent's (`PlacementRelTo`) times its own.
     fn object_placement_uncached(&self, id: u64, depth: usize, memo: &mut Placements) -> Result<Tf> {
-        let (ty, a) = self.ent(id)?;
+        let (ty, a) = self.type_and_args(id)?;
         let local = match ty {
             "IFCLOCALPLACEMENT" => 1, // RelativePlacement
             "IFCLINEARPLACEMENT" => 2, // IFC4X3: the derived CartesianPosition is stored explicitly
@@ -144,7 +144,7 @@ impl Kernel<'_> {
         let mut chain = vec![id];
         let mut seen = FxSet::from_iter([id]);
         let mut last = id;
-        while let Some(parent) = self.ent(last).ok().and_then(|(_, a)| a.opt_reference(0)) {
+        while let Some(parent) = self.type_and_args(last).ok().and_then(|(_, a)| a.opt_reference(0)) {
             if memo.tf.contains_key(&parent) {
                 break;
             }

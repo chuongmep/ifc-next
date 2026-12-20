@@ -94,7 +94,7 @@ impl Kernel<'_> {
             return;
         }
         let items: Vec<_> = self.model.by_type("IFCMAPPEDITEM").collect();
-        let reps: Vec<u64> = items.par_iter().filter_map(|e| e.args().ok()?.opt_reference(0).and_then(|map| self.ent(map).ok()).and_then(|(_, ma)| ma.opt_reference(1))).collect();
+        let reps: Vec<u64> = items.par_iter().filter_map(|e| e.args().ok()?.opt_reference(0).and_then(|map| self.type_and_args(map).ok()).and_then(|(_, ma)| ma.opt_reference(1))).collect();
         let mut uses: FxMap<u64, usize> = FxMap::default();
         for rep in reps {
             *uses.entry(rep).or_default() += 1;
@@ -103,16 +103,16 @@ impl Kernel<'_> {
     }
 
     fn select_reps(&self, pds: u64) -> Result<Vec<u64>> {
-        let (_, a) = self.ent(pds)?;
+        let (_, a) = self.type_and_args(pds)?;
         let mut body = vec![];
         let mut facet = vec![];
         let mut other = vec![];
         for r in a.at(2).as_refs() {
-            let (_, ra) = self.ent(r)?;
+            let (_, ra) = self.type_and_args(r)?;
             let ident = ra.at(1).as_str().map(|s| s.to_ascii_lowercase());
             let rtype = ra.at(2).as_str().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
             if let Some(ctx) = ra.opt_reference(0) {
-                if let Ok((_, ca)) = self.ent(ctx) {
+                if let Ok((_, ca)) = self.type_and_args(ctx) {
                     if ca.at(1).as_str().is_some_and(|t| t.eq_ignore_ascii_case("plan")) {
                         continue;
                     }
@@ -135,7 +135,7 @@ impl Kernel<'_> {
     /// is skipped with a warning; going past the budget fails the whole
     /// representation.
     fn rep_parts(&self, rep: u64, warnings: &mut Vec<String>, depth: usize, budget: &mut Budget) -> Result<Vec<Part>> {
-        let (_, a) = self.ent(rep)?;
+        let (_, a) = self.type_and_args(rep)?;
         let mut out = vec![];
         for it in a.at(3).as_refs() {
             if let Err(e) = self.item(it, &Tf::IDENTITY, None, &mut out, warnings, depth, budget) {
@@ -197,10 +197,10 @@ impl Kernel<'_> {
             budget.too_deep = true;
             bail!("mapped item nesting too deep");
         }
-        let (ty, a) = self.ent(id)?;
+        let (ty, a) = self.type_and_args(id)?;
         let color = self.styles.get(&id).copied().or(color);
         if ty == "IFCMAPPEDITEM" {
-            let (_, ma) = self.ent(a.reference(0)?)?;
+            let (_, ma) = self.type_and_args(a.reference(0)?)?;
             let origin = self.placement(ma.at(0))?;
             let target = self.transform_op(a.at(1))?;
             let t = tf.mul(&target).mul(&origin);

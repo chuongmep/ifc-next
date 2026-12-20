@@ -574,7 +574,7 @@ impl<'a> Parser<'a> {
 
 /// One indexed `#id=TYPE(args);` statement (byte offsets into the buffer).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct RawEnt {
+pub(crate) struct StatementStart {
     pub id: u64,
     /// Offset of the leading `#`.
     pub start: usize,
@@ -723,7 +723,7 @@ fn trim_args(buf: &[u8], a0: usize, semi: usize) -> usize {
 
 /// [`scan_with`] collecting the statements (tests).
 #[cfg(test)]
-pub(crate) fn scan(buf: &[u8], i: usize, end: usize, out: &mut Vec<RawEnt>) -> Result<usize> {
+pub(crate) fn scan(buf: &[u8], i: usize, end: usize, out: &mut Vec<StatementStart>) -> Result<usize> {
     scan_with(buf, i, end, |r| out.push(r))
 }
 
@@ -735,17 +735,17 @@ pub(crate) fn scan(buf: &[u8], i: usize, end: usize, out: &mut Vec<RawEnt>) -> R
 /// comment that is still open at `end` is then reported as an error so
 /// that the caller can fall back to a sequential scan (a statement or
 /// string still open at `end` is an error anyway).
-pub(crate) fn scan_with(buf: &[u8], i: usize, end: usize, f: impl FnMut(RawEnt)) -> Result<usize> {
+pub(crate) fn scan_with(buf: &[u8], i: usize, end: usize, f: impl FnMut(StatementStart)) -> Result<usize> {
     scan_impl(buf, i, end, false, f)
 }
 
 /// [`scan_with`] over a buffer that is only part of the file, so that its
 /// end is a chunk boundary too (a comment open there is an error).
-pub(crate) fn scan_part(buf: &[u8], i: usize, end: usize, f: impl FnMut(RawEnt)) -> Result<usize> {
+pub(crate) fn scan_part(buf: &[u8], i: usize, end: usize, f: impl FnMut(StatementStart)) -> Result<usize> {
     scan_impl(buf, i, end, true, f)
 }
 
-fn scan_impl(buf: &[u8], mut i: usize, end: usize, part: bool, mut f: impl FnMut(RawEnt)) -> Result<usize> {
+fn scan_impl(buf: &[u8], mut i: usize, end: usize, part: bool, mut f: impl FnMut(StatementStart)) -> Result<usize> {
     loop {
         i = skip_ws_checked(buf, i, end, part)?;
         if i >= end {
@@ -754,7 +754,7 @@ fn scan_impl(buf: &[u8], mut i: usize, end: usize, part: bool, mut f: impl FnMut
         if buf[i] == b'#' {
             let h = stmt_head(buf, i, end).map_err(|(at, what)| err_at(buf, at, what))?;
             let a1 = stmt_end(buf, h.args, end).ok_or_else(|| err_at(buf, i, "unterminated entity"))?;
-            f(RawEnt { id: h.id, start: i, ty: h.ty });
+            f(StatementStart { id: h.id, start: i, ty: h.ty });
             i = a1 + 1;
         } else if buf[i..end].starts_with(b"ENDSEC") {
             let e = stmt_end(buf, i, end).ok_or_else(|| err_at(buf, i, "unterminated ENDSEC"))?;
@@ -803,14 +803,14 @@ pub struct Header {
     pub schemas: Vec<String>,
 }
 
-fn strs(v: Option<&Value>) -> Vec<String> {
+fn string_list(v: Option<&Value>) -> Vec<String> {
     match v {
         Some(Value::List(l)) => l.iter().filter_map(|x| x.as_str().map(|s| s.into_owned())).collect(),
         Some(x) => x.as_str().map(|s| vec![s.into_owned()]).unwrap_or_default(),
         None => vec![],
     }
 }
-fn str1(v: Option<&Value>) -> String {
+fn string(v: Option<&Value>) -> String {
     v.and_then(|x| x.as_str()).map(|s| s.into_owned()).unwrap_or_default()
 }
 
@@ -850,19 +850,19 @@ pub(crate) fn parse_header(buf: &[u8]) -> Result<(Header, usize)> {
         let args = parse_args(&buf[a0..e]).map_err(|er| err_at(buf, i, &er.0))?;
         match name {
             b"FILE_DESCRIPTION" => {
-                h.description = strs(args.first());
-                h.implementation_level = str1(args.get(1));
+                h.description = string_list(args.first());
+                h.implementation_level = string(args.get(1));
             }
             b"FILE_NAME" => {
-                h.name = str1(args.first());
-                h.time_stamp = str1(args.get(1));
-                h.author = strs(args.get(2));
-                h.organization = strs(args.get(3));
-                h.preprocessor_version = str1(args.get(4));
-                h.originating_system = str1(args.get(5));
-                h.authorization = str1(args.get(6));
+                h.name = string(args.first());
+                h.time_stamp = string(args.get(1));
+                h.author = string_list(args.get(2));
+                h.organization = string_list(args.get(3));
+                h.preprocessor_version = string(args.get(4));
+                h.originating_system = string(args.get(5));
+                h.authorization = string(args.get(6));
             }
-            b"FILE_SCHEMA" => h.schemas = strs(args.first()),
+            b"FILE_SCHEMA" => h.schemas = string_list(args.first()),
             _ => {}
         }
         i = e + 1;

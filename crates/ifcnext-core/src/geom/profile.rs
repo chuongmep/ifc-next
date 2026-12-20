@@ -174,7 +174,7 @@ impl Profile {
 
 impl Kernel<'_> {
     pub(crate) fn profile(&self, id: u64, cx: &mut ItemContext) -> Result<Vec<Profile>> {
-        let mut v: Vec<Profile> = self.profile_d(id, 0, cx)?.into_iter().flat_map(|p| p.split(self.eps)).collect();
+        let mut v: Vec<Profile> = self.profile_nested(id, 0, cx)?.into_iter().flat_map(|p| p.split(self.eps)).collect();
         v.retain_mut(|p| p.normalize(self.eps));
         if v.is_empty() {
             bail!("profile #{id} is empty or degenerate");
@@ -189,7 +189,7 @@ impl Kernel<'_> {
     /// Profiles of `id`, their points counted in `cx` (each use of a nested
     /// profile again): composite profiles that use the level below several
     /// times cannot grow past [`super::POINTS_MAX`]. Nested profiles are memoised.
-    fn profile_d(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<Vec<Profile>> {
+    fn profile_nested(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<Vec<Profile>> {
         if depth > 16 {
             bail!("profile nesting too deep");
         }
@@ -207,7 +207,7 @@ impl Kernel<'_> {
     }
 
     fn profile_uncached(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<Vec<Profile>> {
-        let (ty, a) = self.ent(id)?;
+        let (ty, a) = self.type_and_args(id)?;
         let segs = self.settings.segments;
         let opt = |i: usize| a.opt_number(i).unwrap_or(0.0).max(0.0);
         let outline = |corners: Vec<(P2, f64)>| fillet(&corners, segs);
@@ -230,12 +230,12 @@ impl Kernel<'_> {
             "IFCCOMPOSITEPROFILEDEF" => {
                 let mut v = vec![];
                 for p in a.at(2).as_refs() {
-                    v.extend(self.profile_d(p, depth + 1, cx)?);
+                    v.extend(self.profile_nested(p, depth + 1, cx)?);
                 }
                 return Ok(v);
             }
             "IFCDERIVEDPROFILEDEF" | "IFCMIRROREDPROFILEDEF" => {
-                let mut v = self.profile_d(a.reference(2)?, depth + 1, cx)?;
+                let mut v = self.profile_nested(a.reference(2)?, depth + 1, cx)?;
                 let mut tf = self.transform_op(a.at(3)).unwrap_or(Tf::IDENTITY);
                 if ty == "IFCMIRROREDPROFILEDEF" {
                     tf = Tf { x: -tf.x, ..tf };

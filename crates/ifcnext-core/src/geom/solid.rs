@@ -460,7 +460,7 @@ impl Kernel<'_> {
     /// Mesh of a solid / surface item; what had to be left out of it goes to `warnings`.
     pub(crate) fn solid(&self, id: u64, warnings: &mut Vec<String>) -> Result<Mesh> {
         let mut cx = ItemContext::default();
-        let (mut m, post) = self.solid_d(id, 0, &mut cx)?;
+        let (mut m, post) = self.solid_nested(id, 0, &mut cx)?;
         warnings.append(&mut cx.warnings);
         if post == PostProcess::Repair {
             repair(&mut m);
@@ -476,21 +476,21 @@ impl Kernel<'_> {
     /// Mesh of a solid / surface item and the clean-up still owed to it
     /// ([`PostProcess::Orient`] is already applied). Operands are memoised in
     /// `cx`: a boolean whose operands are the same entity builds it once.
-    fn solid_d(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<(Mesh, PostProcess)> {
+    fn solid_nested(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<(Mesh, PostProcess)> {
         if depth > 128 {
             bail!("solid nesting too deep");
         }
         if let Some(r) = cx.solids.get(&id) {
             return Ok(r.clone());
         }
-        let (ty, a) = self.ent(id)?;
+        let (ty, a) = self.type_and_args(id)?;
         let (mut m, post) = match ty {
             "IFCEXTRUDEDAREASOLID" | "IFCEXTRUDEDAREASOLIDTAPERED" => self.extruded(id, ty, &a, cx)?,
             "IFCREVOLVEDAREASOLID" | "IFCREVOLVEDAREASOLIDTAPERED" => self.revolved(id, ty, &a, cx)?,
             "IFCSWEPTDISKSOLID" | "IFCSWEPTDISKSOLIDPOLYGONAL" => self.swept_disk(ty, &a, cx)?,
             "IFCFIXEDREFERENCESWEPTAREASOLID" | "IFCSURFACECURVESWEPTAREASOLID" | "IFCDIRECTRIXCURVESWEPTAREASOLID" => self.swept_area(ty, &a, cx)?,
             "IFCBLOCK" | "IFCRECTANGULARPYRAMID" | "IFCRIGHTCIRCULARCYLINDER" | "IFCRIGHTCIRCULARCONE" | "IFCSPHERE" => self.primitive(ty, &a)?,
-            "IFCCSGSOLID" => (self.solid_d(a.reference(0)?, depth + 1, cx)?.0, PostProcess::Repair),
+            "IFCCSGSOLID" => (self.solid_nested(a.reference(0)?, depth + 1, cx)?.0, PostProcess::Repair),
             "IFCBOOLEANRESULT" | "IFCBOOLEANCLIPPINGRESULT" => self.boolean_result(id, &a, depth, cx)?,
             "IFCFACETEDBREP" | "IFCADVANCEDBREP" | "IFCFACETEDBREPWITHVOIDS" | "IFCADVANCEDBREPWITHVOIDS" => self.brep(ty, &a, cx)?,
             "IFCCLOSEDSHELL" | "IFCOPENSHELL" | "IFCCONNECTEDFACESET" | "IFCSHELLBASEDSURFACEMODEL" | "IFCFACEBASEDSURFACEMODEL" | "IFCFACE" | "IFCFACESURFACE" | "IFCADVANCEDFACE" => {
@@ -561,7 +561,7 @@ impl Kernel<'_> {
     /// IfcRevolvedAreaSolid(Tapered).
     fn revolved(&self, id: u64, ty: &str, a: &[Value], cx: &mut ItemContext) -> Result<(Mesh, PostProcess)> {
         let profiles = self.profile(a.reference(0)?, cx)?;
-        let (_, ax) = self.ent(a.reference(2)?)?;
+        let (_, ax) = self.type_and_args(a.reference(2)?)?;
         let o = self.point(ax.at(0))?;
         let dir = self.direction(ax.at(1)).unwrap_or(V3::Z);
         let angle = self.angle(a.number(3)?).clamp(-TAU, TAU);
@@ -598,7 +598,7 @@ impl Kernel<'_> {
         let reference = match ty {
             "IFCFIXEDREFERENCESWEPTAREASOLID" => self.direction(a.at(5)),
             "IFCSURFACECURVESWEPTAREASOLID" => a.opt_reference(5).and_then(|s| {
-                let (sty, sa) = self.ent(s).ok()?;
+                let (sty, sa) = self.type_and_args(s).ok()?;
                 (sty == "IFCPLANE").then(|| self.placement(sa.at(0)).ok().map(|t| t.z)).flatten()
             }),
             _ => None,
@@ -641,7 +641,7 @@ impl Kernel<'_> {
         // the first operand may be a chain of earlier booleans: it is
         // used as-is (T-junctions do not disturb the BSP) and the whole
         // chain is repaired once in `solid`
-        let (first, _) = self.solid_d(a.reference(1)?, depth + 1, cx)?;
+        let (first, _) = self.solid_nested(a.reference(1)?, depth + 1, cx)?;
         let second_id = a.reference(2)?;
         let sty = self.model.type_of(second_id).unwrap_or("");
         let (mut second, post) = if sty.contains("HALFSPACE") {
@@ -650,7 +650,7 @@ impl Kernel<'_> {
                 None => (Mesh::default(), PostProcess::None),
             }
         } else {
-            self.solid_d(second_id, depth + 1, cx)?
+            self.solid_nested(second_id, depth + 1, cx)?
         };
         if post == PostProcess::Repair {
             repair(&mut second);
@@ -704,7 +704,7 @@ impl Kernel<'_> {
 
     /// IfcTriangulatedFaceSet / IfcTriangulatedIrregularNetwork.
     fn triangulated_face_set(&self, ty: &str, a: &[Value]) -> Result<(Mesh, PostProcess)> {
-        let (_, c) = self.ent(a.reference(0)?)?;
+        let (_, c) = self.type_and_args(a.reference(0)?)?;
         let pts = coord_list(c.at(0).as_list().unwrap_or(&[]));
         let pn = ints(a.at(4));
         let map = |i: i64| -> Option<u32> {
@@ -748,7 +748,7 @@ impl Kernel<'_> {
                 tess::face_indexed(&m.pos, &ring, &mut m.tri);
                 continue;
             }
-            let (_, fa) = self.ent(f)?;
+            let (_, fa) = self.type_and_args(f)?;
             let points = |v: &Value| -> Vec<V3> { ints(v).into_iter().filter_map(|i| at(i).map(|k| pts[k as usize])).collect() };
             let holes: Vec<Vec<V3>> = fa.at(1).as_list().unwrap_or(&[]).iter().map(points).collect();
             tess::face(&points(fa.at(0)), &holes, &mut m);
@@ -761,7 +761,7 @@ impl Kernel<'_> {
         if let Some(pts) = self.model.get(id).and_then(|e| coords_scan(e.raw_args())) {
             return Ok(pts);
         }
-        let (_, c) = self.ent(id)?;
+        let (_, c) = self.type_and_args(id)?;
         Ok(coord_list(c.at(0).as_list().unwrap_or(&[])))
     }
 
@@ -817,8 +817,8 @@ impl Kernel<'_> {
     /// Half space as a large solid covering `bb` (in the operand's
     /// coordinates). A polygonal bounded one is a boolean result itself.
     fn half_space(&self, id: u64, bb: (V3, V3), cx: &mut ItemContext) -> Result<(Mesh, PostProcess)> {
-        let (ty, a) = self.ent(id)?;
-        let (pty, pa) = self.ent(a.reference(0)?)?;
+        let (ty, a) = self.type_and_args(id)?;
+        let (pty, pa) = self.type_and_args(a.reference(0)?)?;
         if pty != "IFCPLANE" {
             bail!("half space base surface {pty} is not supported");
         }
@@ -848,7 +848,7 @@ impl Kernel<'_> {
     }
 
     fn shell(&self, id: u64, cache: &mut FxMap<u64, V3>, cx: &mut ItemContext) -> Result<Mesh> {
-        let (_, a) = self.ent(id)?;
+        let (_, a) = self.type_and_args(id)?;
         let mut m = Mesh::default();
         for f in a.at(0).as_refs() {
             self.face(f, &mut m, cache, cx)?;
@@ -870,7 +870,7 @@ impl Kernel<'_> {
     }
 
     fn vertex(&self, id: u64, cache: &mut FxMap<u64, V3>) -> Result<V3> {
-        let (_, a) = self.ent(id)?;
+        let (_, a) = self.type_and_args(id)?;
         self.cached_point(a.reference(0)?, cache)
     }
 
@@ -883,7 +883,7 @@ impl Kernel<'_> {
             }
             return Ok(close_loop(out));
         }
-        let (ty, a) = self.ent(id)?;
+        let (ty, a) = self.type_and_args(id)?;
         match ty {
             "IFCPOLYLOOP" => {
                 for p in a.at(0).as_refs() {
@@ -892,9 +892,9 @@ impl Kernel<'_> {
             }
             "IFCEDGELOOP" => {
                 for e in a.at(0).as_refs() {
-                    let (ety, ea) = self.ent(e)?;
+                    let (ety, ea) = self.type_and_args(e)?;
                     let (edge, orient) = if ety == "IFCORIENTEDEDGE" { (ea.reference(2)?, ea.at(3).as_bool().unwrap_or(true)) } else { (e, true) };
-                    let (_, ca) = self.ent(edge)?;
+                    let (_, ca) = self.type_and_args(edge)?;
                     let (p0, p1) = (self.vertex(ca.reference(0)?, cache)?, self.vertex(ca.reference(1)?, cache)?);
                     let mut pts = self.edge_points(ca.opt_reference(2), p0, p1, ca.at(3).as_bool().unwrap_or(true), cx)?;
                     if !orient {
@@ -916,7 +916,7 @@ impl Kernel<'_> {
             let (bty, lp, same) = match self.bound(b) {
                 Some((lp, same)) => (self.model.type_of(b).unwrap_or(""), lp, same),
                 None => {
-                    let (bty, ba) = self.ent(b)?;
+                    let (bty, ba) = self.type_and_args(b)?;
                     (bty, ba.reference(0)?, ba.at(1).as_bool() != Some(false))
                 }
             };
@@ -937,7 +937,7 @@ impl Kernel<'_> {
         let (ty, a) = match self.model.type_of(id) {
             Some("IFCFACE") if self.ref_list(id, &mut bounds).is_some() => ("IFCFACE", Vec::new()),
             _ => {
-                let (ty, a) = self.ent(id)?;
+                let (ty, a) = self.type_and_args(id)?;
                 bounds = a.at(0).as_refs();
                 (ty, a)
             }
@@ -973,7 +973,7 @@ impl Kernel<'_> {
     /// round the axis (a hole or a shaft without a seam edge). The face
     /// normal points away from the axis when `same_sense`, towards it if not.
     fn cylinder_band(&self, surf: u64, r1: &[V3], r2: &[V3], same_sense: bool, out: &mut Mesh) -> Result<()> {
-        let (_, sa) = self.ent(surf)?;
+        let (_, sa) = self.type_and_args(surf)?;
         let pos = self.placement(sa.at(0))?;
         let inv = pos.inverse().unwrap_or(Tf::IDENTITY);
         let (Some(a), Some(b)) = (BandRing::new(&inv, r1), BandRing::new(&inv, r2)) else { bail!("cylinder band loops do not go round the axis") };
@@ -1018,7 +1018,7 @@ impl Kernel<'_> {
 
     /// Triangulate a cylindrical face in (angle·r, z) parameter space.
     fn cylinder_face(&self, surf: u64, outer: &[V3], holes: &[Vec<V3>], out: &mut Mesh) -> Result<()> {
-        let (_, sa) = self.ent(surf)?;
+        let (_, sa) = self.type_and_args(surf)?;
         let pos = self.placement(sa.at(0))?;
         let r = sa.number(1)?;
         let inv = pos.inverse().unwrap_or(Tf::IDENTITY);
@@ -1190,7 +1190,7 @@ END-ISO-10303-21;
             (73, Orient),
         ];
         for (id, post) in expect {
-            let (mesh, got) = k.solid_d(id, 0, &mut ItemContext::default()).unwrap_or_else(|e| panic!("#{id}: {e}"));
+            let (mesh, got) = k.solid_nested(id, 0, &mut ItemContext::default()).unwrap_or_else(|e| panic!("#{id}: {e}"));
             assert!(!mesh.is_empty(), "#{id}");
             assert_eq!(got, post, "#{id} {:?}", m.type_of(id));
         }
@@ -1269,7 +1269,7 @@ END-ISO-10303-21;
 ";
         let m = crate::Model::from_bytes(data.as_bytes().to_vec()).unwrap();
         let k = Kernel::new(&m, super::super::Settings::default());
-        let solid = |id: u64| k.solid_d(id, 0, &mut ItemContext::default()).unwrap_or_else(|e| panic!("#{id}: {e}")).0;
+        let solid = |id: u64| k.solid_nested(id, 0, &mut ItemContext::default()).unwrap_or_else(|e| panic!("#{id}: {e}")).0;
         // the tetrahedron, as a brep: faces wound outward whatever the bounds say
         let (plain, decoded) = (solid(63), solid(163));
         for t in [&plain, &decoded] {
