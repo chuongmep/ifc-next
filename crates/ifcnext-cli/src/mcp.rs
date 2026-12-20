@@ -367,17 +367,21 @@ pub fn handle_bytes(ws: &Session, body: &[u8]) -> Option<String> {
 /// stdio transport: one JSON-RPC message per line on stdin, replies on stdout.
 pub fn run_stdio(ws: &Session) -> io::Result<()> {
     eprintln!("ifcnext {} MCP server on stdio, serving {}", env!("CARGO_PKG_VERSION"), ws.root_display());
-    let stdin = io::stdin();
+    let mut stdin = io::stdin().lock();
     let mut out = io::stdout().lock();
-    for line in stdin.lock().lines() {
-        let line = line?;
-        if line.trim().is_empty() {
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        // bytes, not text: a line that is not UTF-8 is a parse error, not the end
+        if stdin.read_until(b'\n', &mut line)? == 0 {
+            return Ok(());
+        }
+        if line.trim_ascii().is_empty() {
             continue;
         }
-        if let Some(r) = handle_bytes(ws, line.as_bytes()) {
+        if let Some(r) = handle_bytes(ws, &line) {
             writeln!(out, "{r}")?;
             out.flush()?;
         }
     }
-    Ok(())
 }

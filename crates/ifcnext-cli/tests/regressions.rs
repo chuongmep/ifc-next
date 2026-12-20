@@ -402,3 +402,44 @@ fn replacing_a_streamed_model() {
     assert_eq!(std::fs::read_to_string(dir.join("big.ifc")).unwrap(), big, "the file in the folder is kept");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// glTF nodes that share children are refused: each level doubled the work.
+#[test]
+fn gltf_nodes_form_a_tree() {
+    let dir = tmp_root("gltf_tree");
+    let mut nodes: Vec<Value> = (1..=40).map(|next| json!({"children": [next, next]})).collect();
+    nodes.push(json!({}));
+    let file = dir.join("shared.gltf");
+    std::fs::write(&file, json!({"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": nodes}).to_string()).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).arg("write").arg(&file).arg(dir.join("out.ifc")).stderr(Stdio::piped()).spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() > deadline {
+            child.kill().unwrap();
+            panic!("still reading the nodes after 20 s");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let mut err = String::new();
+    child.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+    assert_eq!(status.code(), Some(2), "{err}");
+    assert!(err.contains("more than one parent"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A line that is not UTF-8 is answered with a parse error; the server goes on.
+#[test]
+fn mcp_stdio_survives_a_line_that_is_not_utf8() {
+    let dir = tmp_root("mcp_utf8");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["mcp", "--root"]).arg(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(b"\xff\xfe\n\r\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n").unwrap();
+    let out = child.wait_with_output().unwrap();
+    let replies: Vec<Value> = String::from_utf8(out.stdout).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(replies.len(), 2, "{replies:?}");
+    assert_eq!((&replies[0]["error"]["code"], &replies[1]["id"]), (&json!(-32700), &json!(2)));
+    assert!(out.status.success());
+    let _ = std::fs::remove_dir_all(&dir);
+}
