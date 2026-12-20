@@ -2,9 +2,9 @@
 
 use crate::bvh::Bvh;
 use crate::geo::Aabb;
-use crate::rules::NOT_ELEMENTS;
 use ifcnext::geom::{Kernel, Settings};
 use ifcnext::math::V3;
+use ifcnext::types::is_physical;
 use ifcnext::Model;
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -75,7 +75,7 @@ impl Cache {
 
 /// Geometry settings of the clash kernel: no type is left out, so a
 /// selection naming `IfcSpace` (or openings) finds them. A selection that
-/// names no types leaves out [`NOT_ELEMENTS`] itself.
+/// names no types takes only the physical ones ([`is_physical`]).
 pub(crate) fn kernel_settings() -> Settings {
     Settings { exclude: vec![], ..Settings::default() }
 }
@@ -91,7 +91,7 @@ pub fn prepare(model: &Model, cache: &mut Cache) -> usize {
     let todo: Vec<u64> = kernel
         .products()
         .into_iter()
-        .filter(|id| !cache.geometries.contains_key(id) && model.type_of(*id).is_some_and(|t| !NOT_ELEMENTS.contains(&t)))
+        .filter(|id| !cache.geometries.contains_key(id) && model.type_of(*id).is_some_and(is_physical))
         .collect();
     let mut n = 0;
     for batch in todo.chunks(PREPARE_BATCH) {

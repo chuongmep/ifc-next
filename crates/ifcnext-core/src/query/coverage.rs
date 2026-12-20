@@ -1,8 +1,9 @@
 //! How complete the spatial data behind a storey or container filter is.
 
-use super::index::{is_non_product, is_spatial, is_type_object, Index, Need};
+use super::index::{is_non_product, is_type_object, Index, Need};
 use super::record::Val;
 use super::Query;
+use crate::types::{is_opening, is_spatial};
 use crate::{attr, FxMap, Model, Result};
 use rayon::prelude::*;
 
@@ -67,7 +68,7 @@ fn is_spatial_field(lower: &str) -> bool {
 /// `IfcRelVoidsElement` instead of containing them.
 fn is_located(upper: &str) -> bool {
     upper == "IFCSPACE"
-        || !(is_spatial(upper) || is_type_object(upper) || is_non_product(upper) || matches!(upper, "IFCOPENINGELEMENT" | "IFCOPENINGSTANDARDCASE" | "IFCVOIDINGFEATURE"))
+        || !(is_spatial(upper) || is_type_object(upper) || is_non_product(upper) || is_opening(upper))
 }
 
 /// See [`Query::spatial_coverage`].

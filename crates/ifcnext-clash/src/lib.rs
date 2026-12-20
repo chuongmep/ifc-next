@@ -29,5 +29,5 @@ mod run;
 
 pub use cache::{prepare, Cache, CACHE_TRIANGLES};
 pub use report::{clash_key, Clash, Item, Report, TestResult};
-pub use rules::{tests_from_json, Ignore, Kind, Selection, Test, DEFAULT_LIMIT, MAX_TESTS, NOT_ELEMENTS};
+pub use rules::{tests_from_json, Ignore, Kind, Selection, Test, DEFAULT_LIMIT, MAX_TESTS};
 pub use run::{run, run_cached};

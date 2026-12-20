@@ -3,6 +3,7 @@
 use super::record::{Record, Val, FIELDS};
 use crate::attr::{self, RelSpec};
 use crate::pset::PropValue;
+use crate::types::is_spatial;
 use crate::{Entity, FxMap, Model, Value};
 use rayon::prelude::*;
 
@@ -167,35 +168,6 @@ impl<'m> Index<'m> {
         }
         Record { id, fields, props }
     }
-}
-
-/// Subtypes of IfcSpatialElement (IFC2X3 to IFC4X3): their attribute 7 is
-/// LongName, not Tag.
-pub(super) fn is_spatial(upper: &str) -> bool {
-    matches!(
-        upper,
-        "IFCSITE"
-            | "IFCBUILDING"
-            | "IFCBUILDINGSTOREY"
-            | "IFCSPACE"
-            | "IFCSPATIALZONE"
-            | "IFCEXTERNALSPATIALELEMENT"
-            | "IFCSPATIALELEMENT"
-            | "IFCSPATIALSTRUCTUREELEMENT"
-            | "IFCFACILITY"
-            | "IFCFACILITYPART"
-            | "IFCFACILITYPARTCOMMON"
-            | "IFCBRIDGE"
-            | "IFCBRIDGEPART"
-            | "IFCROAD"
-            | "IFCROADPART"
-            | "IFCRAILWAY"
-            | "IFCRAILWAYPART"
-            | "IFCTUNNEL"
-            | "IFCTUNNELPART"
-            | "IFCMARINEFACILITY"
-            | "IFCMARINEPART"
-    )
 }
 
 /// Type objects (IfcTypeObject and its subtypes): `*TYPE` entities and the

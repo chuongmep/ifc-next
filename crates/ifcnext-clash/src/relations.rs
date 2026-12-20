@@ -1,35 +1,11 @@
 //! Elements the model relates: their clashes are meant.
 
+use ifcnext::types::is_spatial;
 use ifcnext::Model;
 use std::collections::{HashMap, HashSet};
 
 /// Pairs of `(model, STEP id)` that belong together.
 pub(crate) type Related = HashSet<((usize, u64), (usize, u64))>;
-
-/// Spatial structure types (IFC2X3 to IFC4X3): what is aggregated under them,
-/// such as the rooms of a storey, is no assembly.
-const SPATIAL_STRUCTURE: &[&str] = &[
-    "IFCPROJECT",
-    "IFCSITE",
-    "IFCBUILDING",
-    "IFCBUILDINGSTOREY",
-    "IFCSPACE",
-    "IFCSPATIALZONE",
-    "IFCEXTERNALSPATIALELEMENT",
-    "IFCFACILITY",
-    "IFCFACILITYPART",
-    "IFCFACILITYPARTCOMMON",
-    "IFCBRIDGE",
-    "IFCBRIDGEPART",
-    "IFCROAD",
-    "IFCROADPART",
-    "IFCRAILWAY",
-    "IFCRAILWAYPART",
-    "IFCTUNNEL",
-    "IFCTUNNELPART",
-    "IFCMARINEFACILITY",
-    "IFCMARINEPART",
-];
 
 /// Element pairs the model relates: fillings and their hosts, assemblies and their parts.
 pub(crate) fn read_relations(model: &Model, mi: usize, related: &mut Related, parent: &mut HashMap<(usize, u64), u64>) {
@@ -52,7 +28,8 @@ pub(crate) fn read_relations(model: &Model, mi: usize, related: &mut Related, pa
     for ty in ["IFCRELAGGREGATES", "IFCRELNESTS"] {
         for e in model.by_type(ty) {
             if let Some(p) = one(&e, 4) {
-                let assembly = !model.type_of(p).is_some_and(|t| SPATIAL_STRUCTURE.contains(&t));
+                // what is under the spatial structure, such as the rooms of a storey, is no assembly
+                let assembly = !model.type_of(p).is_some_and(|t| t == "IFCPROJECT" || is_spatial(t));
                 for c in refs(&e, 5) {
                     if assembly {
                         parent.insert((mi, c), p);

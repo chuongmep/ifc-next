@@ -114,6 +114,10 @@ when the minor version goes up, and each one is listed here.
 
 ### Changed
 
+- Rust: names that said too little are longer, and errors of the writer and the editor have a kind.
+  **Code that uses them has to change:**
+  - `ifcnext::types` is new (`is_spatial`, `is_opening`, `is_physical`); `ifcnext_clash::NOT_ELEMENTS`
+    is gone, ask `!types::is_physical(type)`.
 - `ifcnext serve` runs on axum and hyper. URLs, arguments and JSON results are the same, and so are
   the limits on connections, request heads and slow clients. What a client can notice: header names
   arrive in lower case; the messages of `405` and of unknown routes are worded differently, and a
@@ -214,6 +218,10 @@ when the minor version goes up, and each one is listed here.
   not 00:00; storeys with the same name in two buildings are no longer merged; large schedules with
   repeated codes convert faster.
 - STEP ids above 2^53 are exact in the `id` column of tables (JSON and NDJSON still round them).
+- A clash test that names no types, and XER activities made from elements, agree on what an element
+  is: bridges, roads, railways, tunnels, marine facilities and their parts, ports and voiding
+  features are not (clash took them as elements; XER took `IfcFacilityPartCommon` and
+  `IfcVoidingFeature`). Name a type to check it all the same.
 - Clash detection left out two rooms of one storey that overlap (as parts of one assembly), missed
   clearance clashes next to a mesh that is not closed, took two empty values of `ignore.same` as
   equal, and mixed up selections past 32,768 tests.

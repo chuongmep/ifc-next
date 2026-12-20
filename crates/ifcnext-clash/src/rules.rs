@@ -1,6 +1,7 @@
 //! What to check: tests, their selections and ignore rules, and reading them from JSON.
 
 use ifcnext::query::{wildcard, Filter, Record};
+use ifcnext::types::is_physical;
 use serde_json::{json, Value as Json};
 
 /// What a test looks for.
@@ -35,34 +36,18 @@ pub struct Selection {
     /// Model names; empty = every model.
     pub models: Vec<String>,
     /// Entity types, case-insensitive, `*` and `?` wildcards; empty = every
-    /// element except [`NOT_ELEMENTS`].
+    /// physical element ([`is_physical`]).
     pub types: Vec<String>,
     /// Filters every element must pass (`field OP value`, see [`Filter`]).
     pub filters: Vec<Filter>,
 }
-
-/// Types left out of a selection that names no types: they are not physical
-/// elements (or, as the site, enclose everything).
-pub const NOT_ELEMENTS: &[&str] = &[
-    "IFCSPACE",
-    "IFCOPENINGELEMENT",
-    "IFCOPENINGSTANDARDCASE",
-    "IFCSITE",
-    "IFCBUILDING",
-    "IFCBUILDINGSTOREY",
-    "IFCANNOTATION",
-    "IFCGRID",
-    "IFCVIRTUALELEMENT",
-    "IFCSPATIALZONE",
-    "IFCEXTERNALSPATIALELEMENT",
-];
 
 impl Selection {
     pub(crate) fn matches(&self, model: &str, ty: &str, rec: &Record) -> bool {
         if !self.models.is_empty() && !self.models.iter().any(|m| m.eq_ignore_ascii_case(model)) {
             return false;
         }
-        let ty_ok = if self.types.is_empty() { !NOT_ELEMENTS.contains(&ty) } else { self.types.iter().any(|t| wildcard(&ty.to_lowercase(), &t.to_lowercase())) };
+        let ty_ok = if self.types.is_empty() { is_physical(ty) } else { self.types.iter().any(|t| wildcard(&ty.to_lowercase(), &t.to_lowercase())) };
         ty_ok && self.filters.iter().all(|f| f.matches(rec))
     }
 }

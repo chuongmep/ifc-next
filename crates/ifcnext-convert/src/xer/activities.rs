@@ -7,6 +7,7 @@ use super::{CALENDAR_ID, PROJECT_ID};
 use crate::unique::UniqueNames;
 use crate::{Error, Options, Report, Result};
 use ifcnext::query::{Query, Record};
+use ifcnext::types::is_physical;
 use ifcnext::{FxMap, FxSet, Model};
 
 /// The XER tables being built.
@@ -425,17 +426,10 @@ fn buildings_of_objects(m: &Model) -> FxMap<u64, u64> {
     found
 }
 
-/// Entity types that are physical elements: products with a placement that
-/// are not spatial structure, openings, annotations, grids or ports.
+/// Types of the physical products of the model that have a shape.
 fn element_types(m: &Model) -> Vec<String> {
-    let skip = |t: &str| {
-        matches!(
-            t,
-            "IFCPROJECT" | "IFCSITE" | "IFCBUILDING" | "IFCBUILDINGSTOREY" | "IFCSPACE" | "IFCOPENINGELEMENT" | "IFCOPENINGSTANDARDCASE" | "IFCANNOTATION" | "IFCGRID" | "IFCDISTRIBUTIONPORT" | "IFCVIRTUALELEMENT" | "IFCSPATIALZONE" | "IFCEXTERNALSPATIALELEMENT" | "IFCFACILITY" | "IFCFACILITYPART" | "IFCBRIDGE" | "IFCROAD" | "IFCRAILWAY" | "IFCTUNNEL" | "IFCMARINEFACILITY"
-        ) || t.ends_with("PART") && (t.starts_with("IFCBRIDGE") || t.starts_with("IFCROAD") || t.starts_with("IFCRAILWAY") || t.starts_with("IFCTUNNEL") || t.starts_with("IFCMARINE"))
-    };
     let k = ifcnext::geom::Kernel::new(m, ifcnext::geom::Settings::default());
-    let mut types: Vec<String> = k.products().into_iter().filter_map(|id| m.type_of(id).map(str::to_string)).filter(|t| !skip(t)).collect();
+    let mut types: Vec<String> = k.products().into_iter().filter_map(|id| m.type_of(id).map(str::to_string)).filter(|t| is_physical(t)).collect();
     types.sort();
     types.dedup();
     types
