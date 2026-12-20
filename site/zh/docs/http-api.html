@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="7be5691ac00f">
+<meta name="ifcnext-source" content="f32f1cffda88">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · ifcnext 文档</title>
 <meta name="description" content="ifcnext REST API：所有操作共用一种 URL 模式，bearer token 授权，NDJSON 流式传输，上传、创建与编辑，以及稳定的错误码。">
@@ -263,7 +263,7 @@ ifcnext keys revoke --root /srv/ifc 3f9c2a7d41e08b56</code></pre>
  "pagination":{"total":7,"limit":2,"offset":0,"returned":2,"has_more":true,"next_offset":2},
  "filters_applied":{"project_id":"hospital","under":"block a","sort_by":"created_at","order":"desc"}}</code></pre>
 <p><code>has_more</code> 为 <code>false</code> 时表示没有更多页。<code>GET /api/v1/models</code>（以及 MCP 工具
-<code>ifc_list_models</code>）的条目仍沿用原来的名称 <code>models</code>，默认最多列出 1000 个。</p>
+<code>ifc_list_models</code>）的条目仍沿用原来的名称 <code>models</code>，默认最多列出 1000 个。最多读取存储桶中的 100,000 个对象：超过时，响应中的 <code>note</code> 会说明列表不完整。</p>
 
 <h3 id="rate-limits">速率限制</h3>
 <p>每个 API 密钥每分钟可发送 <code>--rate-limit</code> 个请求（<code>IFCNEXT_RATE_LIMIT</code>，
@@ -319,7 +319,7 @@ Retry-After: 1
 [{"args":["0aS3BCk291UvhgP2a6eflL",null,"Wall 'A'",null,null,"#101","#110",null,"STANDARD"],"id":100,"type":"IFCWALL"}]</code></pre>
 
 <h3 id="clash-detection">碰撞检测</h3>
-<p><code>POST /api/v1/clash</code> 在 JSON 请求体中接收测试，与 <a href="cli.html#clash">ifcnext clash</a> 相同，并返回碰撞报告。用 <code>"model"</code> 指定单个模型（<code>"name"</code> 为其在报告中命名），或用 <code>"models"</code> 同时检查多个模型：根目录下的路径，或 <code>{"path","name"}</code>；每个测试的 <code>a</code> 和 <code>b</code> 按名称选择模型。</p>
+<p><code>POST /api/v1/clash</code> 在 JSON 请求体中接收测试，与 <a href="cli.html#clash">ifcnext clash</a> 相同，并返回碰撞报告。用 <code>"model"</code> 指定单个模型（<code>"name"</code> 为其在报告中命名），或用 <code>"models"</code> 同时检查多个模型：根目录下的路径，或 <code>{"path","name"}</code>；每个测试的 <code>a</code> 和 <code>b</code> 按名称选择模型。一次请求最多接受 1000 个测试。若某个测试中彼此靠近的构件对超过 2000 万，则不会运行：此时 <code>errors</code> 中会有一条 id 为 <code>0</code> 的说明。</p>
 <pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/api/v1/clash -H 'Content-Type: application/json' -d '{"model":"clash.ifc","tests":[{"kind":"duplicate"}]}'
 {"elements":5,"errors":[],"mesh_ms":…,"models":["clash"],"tests":[{"candidates":3,"checked":3,"clashes":[{"a":{"guid":"1imbKJ$rbU8vnC6J$fTCGl","id":36,"model":"clash","name":"Wall A","storey":"Level 1","type":"IFCWALL"},"b":{"guid":"0o_W5bz5zHfQHZwkLdRPL2","id":44,"model":"clash","name":"Wall A copy","storey":"Level 1","type":"IFCWALL"},"box":[[0.0,0.0,0.0],[4.0,0.2,3.0]],"distance":0.0,"key":"0o_W5bz5zHfQHZwkLdRPL2|1imbKJ$rbU8vnC6J$fTCGl","point":[2.0,0.1,1.5]}],"count":1,"listed":1,"ms":…,"test":{"a":{"models":[],"types":[],"where":[]},"b":null,"ignore":{"related":true,"same":[],"same_model":false},"kind":"duplicate","limit":10000,"name":"duplicate","tolerance":0.001}}],"triangles":60,"units":"m"}</code></pre>
 <pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json"      -d '{"models":[{"path":"arch.ifc","name":"arch"},{"path":"mep/level2.ifc","name":"mep"}],
@@ -414,11 +414,11 @@ $ curl -s -w ' %{http_code}\n' 'http://localhost:8080/api/v1/info?model=../secre
 <tr><th>状态码</th><th>代码</th><th>含义</th><th>是否重试？</th></tr>
 <tr><td>400</td><td><code>bad_request</code></td><td>缺少参数、筛选条件错误、请求体格式错误、上传不完整、文件名无效</td><td>否，请修正请求</td></tr>
 <tr><td>401</td><td><code>unauthorized</code></td><td>token 或 API 密钥缺失、错误、已吊销或已过期</td><td>否</td></tr>
-<tr><td>403</td><td><code>forbidden</code></td><td>路径在根目录之外或含有空的、<code>.</code> 或 <code>..</code> 路径段，上传或写入未开启，<code>Host</code> / <code>Origin</code> 不受信任，模型在密钥的范围或权限之外，没有管理员密钥却管理项目或密钥</td><td>否</td></tr>
+<tr><td>403</td><td><code>forbidden</code></td><td>路径在根目录之外或含有空的、<code>.</code> 或 <code>..</code> 路径段，上传或写入未开启，<code>Host</code> / <code>Origin</code> 不受信任，模型在密钥的范围或权限之外，没有管理员密钥却管理项目或密钥，路径位于服务器自用的 <code>.ifcnext</code> 文件夹中</td><td>否</td></tr>
 <tr><td>404</td><td><code>not_found</code>, <code>unknown_op</code></td><td>模型不存在，或操作不存在</td><td>否</td></tr>
 <tr><td>405</td><td><code>method_not_allowed</code></td><td>方法错误，例如 <code>GET /api/v1/edit</code></td><td>否</td></tr>
 <tr><td>409</td><td><code>exists</code></td><td>目标文件已存在且未给出 <code>"overwrite": true</code></td><td>否</td></tr>
-<tr><td>409</td><td><code>conflict</code></td><td>文件正在使用中，或在打开后已被修改；仍有模型的项目无法删除</td><td>是</td></tr>
+<tr><td>409</td><td><code>conflict</code></td><td>文件正在使用中，或在打开后已被修改；仍有模型的项目无法删除，无法列出全部模型的项目也不能删除</td><td>是</td></tr>
 <tr><td>412</td><td><code>precondition_failed</code></td><td>请求的条件不成立：对已被占用的路径发送 <code>If-None-Match: *</code></td><td>否</td></tr>
 <tr><td>413</td><td><code>too_large</code></td><td>上传或请求体超出限制，或模型超过 <code>--max-model-mb</code></td><td>否</td></tr>
 <tr><td>415</td><td><code>unsupported_media_type</code></td><td><code>Content-Type</code> 错误</td><td>否</td></tr>

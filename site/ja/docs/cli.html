@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="3569f894c705">
+<meta name="ifcnext-source" content="ec4247fe19c5">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI リファレンス · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。">
@@ -233,7 +233,7 @@ elements: 1 rows, 14 columns
 <p>テストの各側は、タイプ（glob: <code>IfcDuct*</code>）、<a href="#elements">フィルター</a>
 （<code>--a-where 'storey=Level 1'</code>）、複数ファイルの場合はモデルで要素を選びます。B 側の既定値は A 側と同じです。ペアは、
 一体のもの（壁の中のドア、アセンブリの部品）、<code>--ignore-same</code> のフィールドが共通のもの、
-<code>--cross</code> 指定時は同じモデルのものであればスキップされます。</p>
+<code>--cross</code> 指定時は同じモデルのものであればスキップされます。 同じ階の部屋はアセンブリの部品ではないため、重なる部屋は報告されます。近接する要素のペアが 2000 万を超えるテストは実行されず、エラー（終了コード 2）になります。選ぶ要素を減らしてください。</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext clash crates/ifcnext-core/tests/data/geometry.ifc -k duplicate -l 2
 19 elements, 1460 triangles, meshed in … ms
 

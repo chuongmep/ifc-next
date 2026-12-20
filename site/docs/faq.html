@@ -50,7 +50,7 @@ the license notices either way. See <a href="introduction.html#licence">Licence<
 <p>The element is not contained in a storey, directly or through its parents, for example elements attached directly to
 the site or building, or nested elements whose host is not contained. <code>container</code> shows the nearest spatial container, whatever its type.</p>
 <h3>How do I query a property whose name contains a dot or spaces?</h3>
-<p>Quote the whole filter: <code>-w "Identity Data.Type Mark=W1"</code>. The text before the first dot is the property set, and the rest is the property name.</p>
+<p>Quote the whole filter: <code>-w "Identity Data.Type Mark=W1"</code>. A dot separates the property set from the property name. Both may contain dots themselves (<code>Acme.Common.IsExternal</code>): the longest set name that the element has is used.</p>
 
 <h2>Performance</h2>
 <h3>The first command on a big file is slow, the next ones are fast. Why?</h3>

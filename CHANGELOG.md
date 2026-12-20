@@ -151,6 +151,35 @@ when the minor version goes up, and each one is listed here.
 - Models read over the network honour `NO_PROXY`, and a proxy from `HTTPS_PROXY` / `HTTP_PROXY` is asked
   to `CONNECT` for `http://` addresses too, not only for `https://` ones.
 - Building from source needs Rust 1.88 or newer (it was 1.87).
+- A rule key with a value of the wrong type (`"name": 5`, `"scope": ["model"]`) is an error; it was
+  ignored. So are two names of one key in a rule (`check` and `formula`, `if` and `when`,
+  `severity` and `level`). **A rule file that loaded before may now be refused.**
+- Rules have limits on the lists, regular expressions and workbooks they use: over one, the result
+  is an error. `convert()` knows `ac`, `yd2` and `yd3`.
+- Clash detection takes at most 1000 tests a request. A test with more than 20 million pairs of
+  elements near each other is not run: the report's `errors` say so (id 0), and `ifcnext clash`
+  exits with code 2. A `kind`, `name` or `ignore` of the wrong type is an error.
+- The writer and the editor refuse values they dropped or wrote wrongly before: `openings`,
+  `meshes`, `extrusions`, `holes`, `psets` and `quantities` of the wrong JSON type, a typed value
+  that does not fit its type (`{"type": "IfcLabel", "value": 5}`), a GlobalId set to `null`,
+  property sets on entities that cannot have them, openings in a space, and a raw `{"step"}` that
+  is not exactly one value.
+- `ifcnext write` refuses a glTF file in which a node has more than one parent, as glTF itself
+  does.
+- `validate` and `clash` on files accept `max_bytes`. In the browser module, geometry options that
+  are not a JSON object and a clash model without a handle are errors.
+
+### Security
+
+- `convert` with an `output` could write into the server's own `.ifcnext` folder: an API key with
+  write access to every project could replace the stored API keys. No operation writes or opens
+  models there now.
+- An API key revoked while the server was reading its keys worked again for a few seconds.
+- Some errors showed the server's folders (a damaged or too large `.ifc.gz`, the cache folder) or a
+  bucket's own error message, and `edit` told a key whether a model outside its scopes exists.
+- Files and requests made to do harm could stop the server or take all its memory: a date that
+  refers to itself (XER), styles that contain themselves, B-splines of an absurd degree, sweeps and
+  repeated shells past the triangle limit, and formulas that build very long texts or lists.
 
 ### Fixed
 
@@ -171,6 +200,54 @@ when the minor version goes up, and each one is listed here.
   server now stops. A model opened again after its file changed closed another model.
 - `compose.yaml` did not pass `AWS_SESSION_TOKEN` and `AZURE_STORAGE_BLOB_ENDPOINT` from `.env` to
   the server. `--memory-mb` takes `auto` (or an empty `IFCNEXT_MEMORY_MB`) for the default.
+- Editing changed bytes nobody asked to change: text that is not UTF-8 (Latin-1) in an edited
+  entity was replaced, and comments were lost. Every other byte now stays, and a comment no longer
+  shifts the attributes after it.
+- The editor sets properties and quantities of a type object in its `HasPropertySets`, writes a
+  fraction into an integer property as a real instead of rounding it, creates nothing when a
+  quantity is removed from a set that is not there, and keeps the placement and shape that an
+  IFC4X3 `IfcLinearElement` uses when another element is deleted.
+- The writer gives an unnamed storey a name not in use. A full disk during `create` is reported as
+  `io`, a refused `delete_element` as `bad_request`.
+- A SQLite file larger than 1 GiB was malformed.
+- XER: tasks of an IFC2X3 model are under their work schedule; a finish without a time is 17:00,
+  not 00:00; storeys with the same name in two buildings are no longer merged; large schedules with
+  repeated codes convert faster.
+- STEP ids above 2^53 are exact in the `id` column of tables (JSON and NDJSON still round them).
+- Clash detection left out two rooms of one storey that overlap (as parts of one assembly), missed
+  clearance clashes next to a mesh that is not closed, took two empty values of `ignore.same` as
+  equal, and mixed up selections past 32,768 tests.
+- Cutting a small solid far from the origin could run for ever; thin layers at the edge of an
+  opening are cut; placement chains longer than 64 are followed to the top; a B-spline trimmed by a
+  parameter and a point uses its knots; a mapped representation met first deep inside another no
+  longer comes out empty elsewhere (a product with maps nested more than 16 deep now reports an
+  error).
+- A solid that could not be subtracted, and a tapered solid whose end profile cannot be used, now
+  give a warning.
+- GLB files stay valid when a coordinate is beyond the range of a 32-bit number.
+- One entity with a broken GlobalId hid every entity of its type from queries and geometry.
+- Filters, selected fields and units find property sets with dots in their names
+  (`Acme.Common.IsExternal`), `props` lists the property sets of type objects, and an infinite
+  value no longer equals every number.
+- Files without line breaks open faster, and a saved index that lists an entity twice is made
+  again.
+- Rules: `round_up()` of a whole number no longer gives the next one; a result too large for a
+  number is an error (it equalled every number); `equals`, `not equals` and `in list` with a value
+  such as `30 min` also match a label with that text; `is_date()` accepts `-05:00` time zones and
+  refuses other text after the time; the text `#12` in a list stays text; a key with non-ASCII
+  letters or a very long mix of `or` and `xor` gives an error instead of stopping the program.
+- IDS: a measure in a project unit that cannot be converted is an error instead of being compared
+  as SI; acres, days, square yards and cubic yards are converted. Files with long enumerations
+  load.
+- `rules_file` over HTTP and MCP takes every format of rules, including `.xlsx`.
+- `serve`: a store that could not be read for a moment made the server replace its signing secret,
+  which ended every login (it now stops with an error at start-up); conversions that wait no longer
+  hold up other requests; the server's own files no longer count towards the 100,000 objects of a
+  bucket, a cut list has a `note`, and a project whose list is cut is not deleted as empty; a
+  second server on the same cache folder no longer deletes a model being unpacked; a disk error on
+  Linux is no longer reported as "file is in use"; the rate limiter holds with more than 10,000
+  callers.
+- `ifcnext mcp` answers a line that is not UTF-8 with a parse error instead of ending.
 
 ## [0.5.0] - 2026-12-14
 

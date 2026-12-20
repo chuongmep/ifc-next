@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="28eb34fd5e15">
+<meta name="ifcnext-source" content="6f8102d73903">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>常见问题与故障排除 · ifcnext 文档</title>
 <meta name="description" content="使用 ifcnext 时常见问题的解答。">
@@ -44,7 +44,7 @@
 <h3 id="why-is-storey-empty-for-some-elements">为什么有些构件的 <code>storey</code> 为空？</h3>
 <p>该构件没有直接或通过其父级包含在某个楼层中，例如直接挂在场地或建筑上的构件，或宿主未被包含的嵌套构件。<code>container</code> 显示最近的空间容器，不论其类型。</p>
 <h3 id="how-do-i-query-a-property-whose-name-contains-a-dot-or-spaces">如何查询名称中带点号或空格的属性？</h3>
-<p>给整个筛选条件加上引号：<code>-w "Identity Data.Type Mark=W1"</code>。第一个点号之前的文本是属性集，其余部分是属性名称。</p>
+<p>给整个筛选条件加上引号：<code>-w "Identity Data.Type Mark=W1"</code>。点号把属性集与属性名称分开。两者本身也可以含有点号（<code>Acme.Common.IsExternal</code>）：使用该构件所具有的最长的属性集名称。</p>
 
 <h2 id="performance">性能</h2>
 <h3 id="the-first-command-on-a-big-file-is-slow-the-next-ones-are-fast-why">在大文件上第一条命令很慢，之后的很快，为什么？</h3>

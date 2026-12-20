@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="f2493269478e">
+<meta name="ifcnext-source" content="b8041c864547">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>セルフホスティング · ifcnext ドキュメント</title>
 <meta name="description" content="チーム用に自前の ifcnext サーバーを動かす：バイナリ 1 つまたは Docker、HTTP API と MCP を 1 つのポートで、トークン認証、リバースプロキシ経由の TLS。">
@@ -77,7 +77,7 @@ docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
 <tr><th>変数</th><th>既定値</th><th>意味</th></tr>
 <tr><td><code>IFCNEXT_TOKEN</code></td><td>これ、または管理者ログイン</td><td>クライアントが送るベアラートークン（<a href="http-api.html#authorization">認可</a>）</td></tr>
 <tr><td><code>IFCNEXT_ADMIN_USER</code></td><td>なし</td><td>管理者のユーザー名。<code>POST /api/v1/auth/login</code> でログインに使います（<a href="http-api.html#login">管理者ログイン</a>）</td></tr>
-<tr><td><code>IFCNEXT_ADMIN_PASSWORD</code></td><td>なし</td><td>管理者のパスワード。12 文字以上</td></tr>
+<tr><td><code>IFCNEXT_ADMIN_PASSWORD</code></td><td>なし</td><td>管理者のパスワード。12 文字以上。 ログインとダウンロードリンクは、ストア内の <code>.ifcnext/login/secret.json</code> で署名されます。このファイルが壊れているとサーバーが報告したら、削除して起動し直してください。全員が再ログインし、以前のリンクは無効になります。</td></tr>
 <tr><td><code>IFCNEXT_VERSION</code></td><td><code>latest</code></td><td>イメージタグ</td></tr>
 <tr><td><code>IFCNEXT_PORT</code></td><td><code>8080</code></td><td>ホスト側のポート</td></tr>
 <tr><td><code>IFCNEXT_MODELS</code></td><td><code>./models</code></td><td><code>.ifc</code> ファイルのフォルダー。<code>/data</code> として配信されます</td></tr>

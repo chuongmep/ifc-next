@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="28eb34fd5e15">
+<meta name="ifcnext-source" content="6f8102d73903">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FAQ とトラブルシューティング · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext を使うときによくある質問と問題への回答。">
@@ -45,7 +45,7 @@ IfcOpenShell の Python 編集 API、BCF ツール、EXPRESS ルールのチェ�
 <h3 id="why-is-storey-empty-for-some-elements">一部の要素で <code>storey</code> が空なのはなぜですか？</h3>
 <p>その要素が、直接にも親を通しても階に含まれていないからです。たとえば敷地や建物に直接付いている要素や、ホストが含まれていない入れ子の要素です。<code>container</code> は、タイプにかかわらず最も近い空間コンテナーを示します。</p>
 <h3 id="how-do-i-query-a-property-whose-name-contains-a-dot-or-spaces">名前にドットや空白を含むプロパティはどうクエリしますか？</h3>
-<p>フィルター全体を引用符で囲みます：<code>-w "Identity Data.Type Mark=W1"</code>。最初のドットより前がプロパティセット、残りがプロパティ名です。</p>
+<p>フィルター全体を引用符で囲みます：<code>-w "Identity Data.Type Mark=W1"</code>。ドットがプロパティセットとプロパティ名を区切ります。どちらの名前にもドットを含められます（<code>Acme.Common.IsExternal</code>）。要素が持つ最も長いセット名が使われます。</p>
 
 <h2 id="performance">パフォーマンス</h2>
 <h3 id="the-first-command-on-a-big-file-is-slow-the-next-ones-are-fast-why">大きなファイルで最初のコマンドは遅く、次からは速いのはなぜですか？</h3>

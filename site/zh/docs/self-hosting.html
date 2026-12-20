@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="f2493269478e">
+<meta name="ifcnext-source" content="b8041c864547">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>自托管 · ifcnext 文档</title>
 <meta name="description" content="为团队运行自己的 ifcnext 服务器：单个二进制文件或 Docker，HTTP API 和 MCP 共用一个端口，令牌认证，通过反向代理提供 TLS。">
@@ -76,7 +76,7 @@ docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
 <tr><th>变量</th><th>默认值</th><th>含义</th></tr>
 <tr><td><code>IFCNEXT_TOKEN</code></td><td>此项，或管理员登录</td><td>客户端发送的 bearer 令牌（<a href="http-api.html#authorization">Authorization</a>）</td></tr>
 <tr><td><code>IFCNEXT_ADMIN_USER</code></td><td>无</td><td>管理员的用户名，用于 <code>POST /api/v1/auth/login</code> 登录（<a href="http-api.html#login">管理员登录</a>）</td></tr>
-<tr><td><code>IFCNEXT_ADMIN_PASSWORD</code></td><td>无</td><td>管理员的密码，至少 12 个字符</td></tr>
+<tr><td><code>IFCNEXT_ADMIN_PASSWORD</code></td><td>无</td><td>管理员的密码，至少 12 个字符。登录和下载链接使用存储中的 <code>.ifcnext/login/secret.json</code> 签名。若服务器报告该文件已损坏，请删除它并重新启动：所有人需要重新登录，之前生成的链接随之失效。</td></tr>
 <tr><td><code>IFCNEXT_VERSION</code></td><td><code>latest</code></td><td>镜像标签</td></tr>
 <tr><td><code>IFCNEXT_PORT</code></td><td><code>8080</code></td><td>主机上的端口</td></tr>
 <tr><td><code>IFCNEXT_MODELS</code></td><td><code>./models</code></td><td>存放 <code>.ifc</code> 文件的文件夹，以 <code>/data</code> 提供</td></tr>

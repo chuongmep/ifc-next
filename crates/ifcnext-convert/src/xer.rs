@@ -810,7 +810,7 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
         Activities::Tasks => {
             let s = read_schedule(m);
             if s.tasks.is_empty() {
-                return Err(Error::model("the model has no work schedule (no IfcTask): XER needs activities. Set activities to \"elements\" for one activity per element, grouped by storey"));
+                return Err(Error::model("the model has no work schedule (no IfcTask): XER needs activities. Set activities to \"elements\" for one activity per element, grouped by building and storey"));
             }
             // the earliest planned start is where undated activities start
             if let Some(first) = s.tasks.values().filter_map(|t| t.start.or(t.actual_start)).min() {

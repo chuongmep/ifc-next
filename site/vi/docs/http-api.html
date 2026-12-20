@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="7be5691ac00f">
+<meta name="ifcnext-source" content="f32f1cffda88">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · Tài liệu ifcnext</title>
 <meta name="description" content="REST API của ifcnext: một mẫu URL cho mọi thao tác, xác thực bằng bearer token, stream NDJSON, tải file lên, tạo và chỉnh sửa, cùng mã lỗi ổn định.">
@@ -286,7 +286,7 @@ nhận các đối số này, kèm <code>project_id</code>.</p>
  "pagination":{"total":7,"limit":2,"offset":0,"returned":2,"has_more":true,"next_offset":2},
  "filters_applied":{"project_id":"hospital","under":"block a","sort_by":"created_at","order":"desc"}}</code></pre>
 <p>Khi <code>has_more</code> là <code>false</code> thì không còn trang nào nữa. <code>GET /api/v1/models</code> (và công cụ MCP
-<code>ifc_list_models</code>) giữ tên cũ cho các mục, <code>models</code>, và mặc định liệt kê tới 1000 mục.</p>
+<code>ifc_list_models</code>) giữ tên cũ cho các mục, <code>models</code>, và mặc định liệt kê tới 1000 mục. Server đọc tối đa 100.000 object của một bucket: nếu có nhiều hơn, kết quả có thêm <code>note</code> cho biết danh sách bị cắt.</p>
 
 <h3 id="rate-limits">Giới hạn tốc độ</h3>
 <p>Mỗi API key được gửi <code>--rate-limit</code> yêu cầu mỗi phút (<code>IFCNEXT_RATE_LIMIT</code>,
@@ -353,7 +353,7 @@ luôn ổn định. Với một mô hình 1.09 GB, 2,220,001 bản ghi (139 MB N
 <p><code>POST /api/v1/clash</code> nhận các phép kiểm tra trong JSON body, giống <a href="cli.html#clash">ifcnext clash</a>, và
 trả về báo cáo va chạm. Truyền <code>"model"</code> cho một mô hình (<code>"name"</code> đặt tên cho nó trong báo cáo), hoặc
 <code>"models"</code> để kiểm tra nhiều mô hình cùng lúc: đường dẫn trong thư mục gốc, hoặc <code>{"path","name"}</code>; <code>a</code>
-và <code>b</code> của mỗi phép kiểm tra chọn mô hình theo tên.</p>
+và <code>b</code> của mỗi phép kiểm tra chọn mô hình theo tên. Một request nhận tối đa 1000 phép kiểm tra. Phép kiểm tra có hơn 20 triệu cặp phần tử ở gần nhau thì không chạy: khi đó <code>errors</code> có một mục với id <code>0</code> cho biết điều này.</p>
 <pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/api/v1/clash -H 'Content-Type: application/json' -d '{"model":"clash.ifc","tests":[{"kind":"duplicate"}]}'
 {"elements":5,"errors":[],"mesh_ms":…,"models":["clash"],"tests":[{"candidates":3,"checked":3,"clashes":[{"a":{"guid":"1imbKJ$rbU8vnC6J$fTCGl","id":36,"model":"clash","name":"Wall A","storey":"Level 1","type":"IFCWALL"},"b":{"guid":"0o_W5bz5zHfQHZwkLdRPL2","id":44,"model":"clash","name":"Wall A copy","storey":"Level 1","type":"IFCWALL"},"box":[[0.0,0.0,0.0],[4.0,0.2,3.0]],"distance":0.0,"key":"0o_W5bz5zHfQHZwkLdRPL2|1imbKJ$rbU8vnC6J$fTCGl","point":[2.0,0.1,1.5]}],"count":1,"listed":1,"ms":…,"test":{"a":{"models":[],"types":[],"where":[]},"b":null,"ignore":{"related":true,"same":[],"same_model":false},"kind":"duplicate","limit":10000,"name":"duplicate","tolerance":0.001}}],"triangles":60,"units":"m"}</code></pre>
 <pre data-lang="sh"><code>curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json"      -d '{"models":[{"path":"arch.ifc","name":"arch"},{"path":"mep/level2.ifc","name":"mep"}],
@@ -458,11 +458,11 @@ $ curl -s -w ' %{http_code}\n' 'http://localhost:8080/api/v1/info?model=../secre
 <tr><th>Status</th><th>Mã</th><th>Ý nghĩa</th><th>Thử lại?</th></tr>
 <tr><td>400</td><td><code>bad_request</code></td><td>Thiếu đối số, bộ lọc sai, body sai định dạng, tải lên chưa hoàn tất, tên file không hợp lệ</td><td>không, hãy sửa yêu cầu</td></tr>
 <tr><td>401</td><td><code>unauthorized</code></td><td>Token hoặc API key bị thiếu, sai, đã thu hồi hoặc đã hết hạn</td><td>không</td></tr>
-<tr><td>403</td><td><code>forbidden</code></td><td>Đường dẫn ngoài thư mục gốc hoặc có phần rỗng, <code>.</code> hay <code>..</code>, tải lên hoặc ghi đang tắt, <code>Host</code> / <code>Origin</code> lạ, mô hình nằm ngoài phạm vi hoặc quyền của key, quản lý dự án hoặc key mà không có admin key</td><td>không</td></tr>
+<tr><td>403</td><td><code>forbidden</code></td><td>Đường dẫn ngoài thư mục gốc hoặc có phần rỗng, <code>.</code> hay <code>..</code>, tải lên hoặc ghi đang tắt, <code>Host</code> / <code>Origin</code> lạ, mô hình nằm ngoài phạm vi hoặc quyền của key, quản lý dự án hoặc key mà không có admin key, đường dẫn trong thư mục <code>.ifcnext</code> của riêng server</td><td>không</td></tr>
 <tr><td>404</td><td><code>not_found</code>, <code>unknown_op</code></td><td>Không có mô hình đó, hoặc không có thao tác đó</td><td>không</td></tr>
 <tr><td>405</td><td><code>method_not_allowed</code></td><td>Sai method, ví dụ <code>GET /api/v1/edit</code></td><td>không</td></tr>
 <tr><td>409</td><td><code>exists</code></td><td>File đích đã tồn tại và không có <code>"overwrite": true</code></td><td>không</td></tr>
-<tr><td>409</td><td><code>conflict</code></td><td>File đang được dùng, hoặc đã thay đổi kể từ khi mở; không thể xóa một dự án vẫn còn mô hình</td><td>có</td></tr>
+<tr><td>409</td><td><code>conflict</code></td><td>File đang được dùng, hoặc đã thay đổi kể từ khi mở; không thể xóa một dự án vẫn còn mô hình, cũng như một dự án chưa liệt kê được hết mô hình</td><td>có</td></tr>
 <tr><td>412</td><td><code>precondition_failed</code></td><td>Điều kiện của request không thỏa: <code>If-None-Match: *</code> trên một đường dẫn đã có</td><td>không</td></tr>
 <tr><td>413</td><td><code>too_large</code></td><td>File tải lên hoặc body vượt giới hạn, hoặc mô hình vượt <code>--max-model-mb</code></td><td>không</td></tr>
 <tr><td>415</td><td><code>unsupported_media_type</code></td><td>Sai <code>Content-Type</code></td><td>không</td></tr>

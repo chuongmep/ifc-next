@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="28eb34fd5e15">
+<meta name="ifcnext-source" content="6f8102d73903">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Câu hỏi thường gặp &amp; xử lý sự cố · Tài liệu ifcnext</title>
 <meta name="description" content="Giải đáp các câu hỏi và vấn đề thường gặp khi dùng ifcnext.">
@@ -51,7 +51,7 @@ cũng phải kèm các thông báo giấy phép. Xem <a href="introduction.html#
 <p>Phần tử không nằm trong tầng nào, trực tiếp hay qua các phần tử cha, ví dụ phần tử gắn trực tiếp vào
 site hoặc building, hoặc phần tử lồng nhau mà phần tử chủ không nằm trong tầng. <code>container</code> cho biết container không gian gần nhất, bất kể kiểu của nó.</p>
 <h3 id="how-do-i-query-a-property-whose-name-contains-a-dot-or-spaces">Làm sao truy vấn một thuộc tính có tên chứa dấu chấm hoặc khoảng trắng?</h3>
-<p>Đặt toàn bộ bộ lọc trong dấu nháy: <code>-w "Identity Data.Type Mark=W1"</code>. Phần trước dấu chấm đầu tiên là bộ thuộc tính, phần còn lại là tên thuộc tính.</p>
+<p>Đặt toàn bộ bộ lọc trong dấu nháy: <code>-w "Identity Data.Type Mark=W1"</code>. Dấu chấm ngăn bộ thuộc tính với tên thuộc tính. Cả hai đều có thể chứa dấu chấm (<code>Acme.Common.IsExternal</code>): tên bộ thuộc tính dài nhất mà phần tử có sẽ được dùng.</p>
 
 <h2 id="performance">Hiệu năng</h2>
 <h3 id="the-first-command-on-a-big-file-is-slow-the-next-ones-are-fast-why">Lệnh đầu tiên trên file lớn chạy chậm, các lệnh sau thì nhanh. Vì sao?</h3>
