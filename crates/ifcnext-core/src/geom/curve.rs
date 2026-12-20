@@ -683,4 +683,63 @@ mod tests {
         let q = bspline_range(2, &[v3(1., 0., 0.), v3(1., 1., 0.), v3(0., 1., 0.)], Some(&w), &knots, None, 16);
         assert!(q.iter().all(|x| (x.len() - 1.0).abs() < 1e-9));
     }
+
+    fn curve_model(data: &str) -> crate::Model {
+        crate::Model::from_bytes(format!("ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n{data}ENDSEC;\nEND-ISO-10303-21;\n").into_bytes()).unwrap()
+    }
+
+    /// Points of curve `#id`, or the message of its error.
+    fn curve_points(m: &crate::Model, id: u64) -> std::result::Result<Vec<V3>, String> {
+        Kernel::new(m, super::super::Settings::default()).curve(id, &mut ItemContext::default()).map_err(|e| e.0)
+    }
+
+    const CONTROL_POINTS: &str = "#1=IFCCARTESIANPOINT((0.,0.));\n#2=IFCCARTESIANPOINT((10.,0.));\n#3=IFCCARTESIANPOINT((10.,10.));\n#4=IFCCARTESIANPOINT((2.,0.));\n";
+
+    #[test]
+    fn offset_curve_moves_to_the_left() {
+        let m = curve_model(&format!("{CONTROL_POINTS}#10=IFCPOLYLINE((#1,#2));\n#11=IFCOFFSETCURVE2D(#10,1.5,.F.);\n"));
+        assert_eq!(curve_points(&m, 11).unwrap(), [v3(0., 1.5, 0.), v3(10., 1.5, 0.)]);
+    }
+
+    #[test]
+    fn trimmed_line_by_parameter_and_by_point() {
+        let m = curve_model(&format!(
+            "{CONTROL_POINTS}#5=IFCDIRECTION((1.,0.));\n#6=IFCVECTOR(#5,2.);\n#10=IFCLINE(#1,#6);\n\
+            #11=IFCTRIMMEDCURVE(#10,(#4,IFCPARAMETERVALUE(3.)),(#2,IFCPARAMETERVALUE(4.)),.T.,.PARAMETER.);\n\
+            #12=IFCTRIMMEDCURVE(#10,(#4,IFCPARAMETERVALUE(3.)),(#2,IFCPARAMETERVALUE(4.)),.T.,.CARTESIAN.);\n\
+            #13=IFCTRIMMEDCURVE(#10,(#4),(),.T.,.CARTESIAN.);\n"
+        ));
+        assert_eq!(curve_points(&m, 11).unwrap(), [v3(6., 0., 0.), v3(8., 0., 0.)]);
+        assert_eq!(curve_points(&m, 12).unwrap(), [v3(2., 0., 0.), v3(10., 0., 0.)]);
+        assert_eq!(curve_points(&m, 13).unwrap_err(), "trimmed curve without trims");
+        assert_eq!(curve_points(&m, 10).unwrap_err(), "unbounded IfcLine");
+    }
+
+    #[test]
+    fn trimmed_spline_keeps_its_trim_points() {
+        // degree 1: the curve is the polyline through its control points, over [0, 4]
+        let m = curve_model(&format!(
+            "{CONTROL_POINTS}#10=IFCBSPLINECURVEWITHKNOTS(1,(#1,#2,#3),.UNSPECIFIED.,.F.,.F.,(2,1,2),(0.,2.,4.),.UNSPECIFIED.);\n\
+            #11=IFCTRIMMEDCURVE(#10,(IFCPARAMETERVALUE(1.)),(IFCPARAMETERVALUE(3.)),.T.,.PARAMETER.);\n\
+            #12=IFCTRIMMEDCURVE(#10,(#4),(IFCPARAMETERVALUE(3.)),.T.,.PARAMETER.);\n"
+        ));
+        let p = curve_points(&m, 11).unwrap();
+        let (first, last) = (p[0], p[p.len() - 1]);
+        assert!((first - v3(5., 0., 0.)).len() < 1e-9 && (last - v3(10., 5., 0.)).len() < 1e-9, "{first:?} {last:?}");
+        let p = curve_points(&m, 12).unwrap();
+        assert_eq!(p[0], v3(2., 0., 0.));
+        assert!((p[p.len() - 1] - v3(10., 5., 0.)).len() < 1e-9, "{p:?}");
+    }
+
+    #[test]
+    fn curve_errors_name_the_cause() {
+        let m = curve_model(
+            "#1=IFCCARTESIANPOINTLIST2D(((0.,0.),(1.,0.)));\n#2=IFCINDEXEDPOLYCURVE(#1,(IFCLINEINDEX((1,3))),$);\n#3=IFCCOMPOSITECURVE((#1),.F.);\n\
+            #4=IFCTRIMMEDCURVE(#2,(IFCPARAMETERVALUE(0.)),(IFCPARAMETERVALUE(1.)),.T.,.PARAMETER.);\n",
+        );
+        assert_eq!(curve_points(&m, 1).unwrap_err(), "unsupported curve IFCCARTESIANPOINTLIST2D");
+        assert_eq!(curve_points(&m, 2).unwrap_err(), "index 3 out of range in IfcIndexedPolyCurve");
+        assert_eq!(curve_points(&m, 4).unwrap_err(), "index 3 out of range in IfcIndexedPolyCurve");
+        assert_eq!(curve_points(&m, 3).unwrap_err(), "unsupported composite segment IFCCARTESIANPOINTLIST2D");
+    }
 }

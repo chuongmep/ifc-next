@@ -422,6 +422,18 @@ END-ISO-10303-21;
     }
 
     #[test]
+    fn monetary_units_by_enum_or_text_and_conversion_units() {
+        let s = "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n\
+            #1=IFCMONETARYUNIT(.EUR.);\n#2=IFCMONETARYUNIT('USD');\n#3=IFCMONETARYUNIT($);\n\
+            #4=IFCCONVERSIONBASEDUNIT($,.LENGTHUNIT.,'FOOT',$);\n#5=IFCCONVERSIONBASEDUNIT($,.LENGTHUNIT.,$,$);\n\
+            ENDSEC;\nEND-ISO-10303-21;\n";
+        let m = Model::from_bytes(s.as_bytes().to_vec()).unwrap();
+        let unit = |id: u64| named_unit(&m, id).map(|(_, symbol)| symbol);
+        assert_eq!((unit(1).as_deref(), unit(2).as_deref(), unit(3)), (Some("EUR"), Some("USD"), None));
+        assert_eq!((unit(4).as_deref(), unit(5)), (Some("ft"), None));
+    }
+
+    #[test]
     fn hostile_derived_units_are_rejected_fast() {
         let x40 = vec!["#5"; 40].join(",");
         let s = format!(
