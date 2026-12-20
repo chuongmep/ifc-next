@@ -1,7 +1,8 @@
 //! The overlay of edits on the mapped file: reading entities as they are
 //! after the edits, changing them, and running an operation atomically.
 
-use crate::{bail, Editor, Error, Result, Stmt, Txn};
+use crate::indexes::Change;
+use crate::{bail, Editor, Error, Result, Stmt, Transaction, UndoStep};
 use ifcnext::Value;
 use serde_json::{json, Number, Value as Json};
 
@@ -45,26 +46,34 @@ fn real_json(r: f64) -> Json {
     Number::from_f64(r).map_or(Json::Null, Json::Number)
 }
 
+/// What [`Editor::atomic`] runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Operation {
+    /// An edit of the file's entities.
+    Edit,
+    /// A writer operation; the writer session ends when it fails.
+    Writer,
+}
+
 impl Editor {
     /// Run `f` as one operation: when it fails, every change it made is
-    /// undone (all or nothing). `writer`: `f` runs writer operations, whose
-    /// session ends after a failure. Nested calls join the outer operation.
-    pub(crate) fn atomic<T>(&mut self, writer: bool, f: impl FnOnce(&mut Editor) -> Result<T>) -> Result<T> {
+    /// undone (all or nothing). Nested calls join the outer operation.
+    pub(crate) fn atomic<T>(&mut self, operation: Operation, f: impl FnOnce(&mut Editor) -> Result<T>) -> Result<T> {
         self.usable()?;
-        if self.txn.is_some() {
+        if self.transaction.is_some() {
             return f(self);
         }
-        if !writer {
+        if operation == Operation::Edit {
             // relationships of earlier writer operations are merged for good first
             self.flush()?;
         }
         let start = self.next;
-        self.txn = Some(Txn { undo: vec![], next: start, warnings: self.warnings.len() });
+        self.transaction = Some(Transaction { undo: vec![], next: start, warnings: self.warnings.len() });
         let res = f(self);
-        let t = self.txn.take().expect("begun");
+        let transaction = self.transaction.take().expect("begun");
         if res.is_err() {
-            self.rollback(t);
-            if writer {
+            self.rollback(transaction);
+            if operation == Operation::Writer {
                 // what the session recorded for this operation is gone; earlier
                 // operations keep their relationships
                 if let Err(e) = self.end_session(Some(start)) {
@@ -75,24 +84,20 @@ impl Editor {
         res
     }
 
-    pub(crate) fn rollback(&mut self, t: Txn) {
-        for (id, prev, was_deleted) in t.undo.into_iter().rev() {
-            match prev {
-                Some(s) => {
-                    self.over.insert(id, s);
-                }
-                None => {
-                    self.over.remove(&id);
-                }
-            }
-            if was_deleted {
-                self.deleted.insert(id);
+    fn rollback(&mut self, transaction: Transaction) {
+        for step in transaction.undo.into_iter().rev() {
+            match step.statement {
+                Some(statement) => self.overlay.insert(step.id, statement),
+                None => self.overlay.remove(&step.id),
+            };
+            if step.deleted {
+                self.deleted.insert(step.id);
             } else {
-                self.deleted.remove(&id);
+                self.deleted.remove(&step.id);
             }
         }
-        self.next = t.next;
-        self.warnings.truncate(t.warnings);
+        self.next = transaction.next;
+        self.warnings.truncate(transaction.warnings);
         // rebuilt on next use
         self.defined_by = None;
         self.members = None;
@@ -101,19 +106,19 @@ impl Editor {
 
     /// Remember the state of `#id` before the running operation changes it.
     pub(crate) fn record(&mut self, id: u64) {
-        if let Some(t) = self.txn.as_mut() {
-            t.undo.push((id, self.over.get(&id).cloned(), self.deleted.contains(&id)));
+        if let Some(transaction) = self.transaction.as_mut() {
+            transaction.undo.push(UndoStep { id, statement: self.overlay.get(&id).cloned(), deleted: self.deleted.contains(&id) });
         }
     }
 
     /// Whether `#id` exists after the edits.
     pub fn contains(&self, id: u64) -> bool {
-        self.over.contains_key(&id) || (!self.deleted.contains(&id) && self.model.contains(id))
+        self.overlay.contains_key(&id) || (!self.deleted.contains(&id) && self.model.contains(id))
     }
 
     /// Upper-case type of `#id` after the edits.
     pub fn type_of(&self, id: u64) -> Option<&str> {
-        match self.over.get(&id) {
+        match self.overlay.get(&id) {
             Some(s) => Some(&s.ty),
             None if self.deleted.contains(&id) => None,
             None => self.model.type_of(id),
@@ -122,7 +127,7 @@ impl Editor {
 
     /// Type and raw arguments (with parentheses) of `#id`.
     pub fn raw(&self, id: u64) -> Option<(&str, &[u8])> {
-        match self.over.get(&id) {
+        match self.overlay.get(&id) {
             Some(s) => Some((&s.ty, &s.args)),
             None if self.deleted.contains(&id) => None,
             None => self.model.get(id).map(|e| (e.type_name(), e.raw_args())),
@@ -139,7 +144,7 @@ impl Editor {
     pub fn ids_of(&self, ty: &str) -> Vec<u64> {
         let u = ty.to_ascii_uppercase();
         let mut v: Vec<u64> = self.model.by_type(&u).map(|e| e.id()).filter(|id| !self.deleted.contains(id)).collect();
-        let mut added: Vec<u64> = self.over.iter().filter(|(k, s)| **k >= self.first_new && s.ty == u).map(|(k, _)| *k).collect();
+        let mut added: Vec<u64> = self.overlay.iter().filter(|(k, s)| **k >= self.first_new && s.ty == u).map(|(k, _)| *k).collect();
         added.sort_unstable();
         v.extend(added);
         v
@@ -148,7 +153,7 @@ impl Editor {
     /// Type names present after the edits.
     pub(crate) fn type_names(&self) -> Vec<String> {
         let mut names: Vec<String> = self.model.type_names().to_vec();
-        for s in self.over.values() {
+        for s in self.overlay.values() {
             if !names.contains(&s.ty) {
                 names.push(s.ty.clone());
             }
@@ -183,10 +188,10 @@ impl Editor {
     /// Replace (or add) `#id`.
     pub(crate) fn put(&mut self, id: u64, ty: &str, args: impl Into<Vec<u8>>) {
         self.record(id);
-        self.index(id, -1);
-        self.over.insert(id, Stmt { ty: ty.to_ascii_uppercase(), args: args.into() });
+        self.update_indexes(id, Change::Remove);
+        self.overlay.insert(id, Stmt { ty: ty.to_ascii_uppercase(), args: args.into() });
         self.deleted.remove(&id);
-        self.index(id, 1);
+        self.update_indexes(id, Change::Add);
     }
 
     /// Replace the arguments of `#id`, keeping its type.
@@ -207,8 +212,8 @@ impl Editor {
     /// Delete `#id` (no clean-up).
     pub(crate) fn remove(&mut self, id: u64) {
         self.record(id);
-        self.index(id, -1);
-        self.over.remove(&id);
+        self.update_indexes(id, Change::Remove);
+        self.overlay.remove(&id);
         if id < self.first_new && self.model.contains(id) {
             self.deleted.insert(id);
         }

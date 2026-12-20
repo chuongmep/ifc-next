@@ -13,6 +13,7 @@
 //! | `save` | `path`? (default: in place, atomically), `overwrite`? | `{"path","bytes","entities","changed","added","deleted"}` |
 //! | writer ops | `storey`, `material`, `type`, `mesh`, `extrusion`, `element`, `opening`, `pset`, `wall`, `slab`, `space`, `column`, `beam`, `box` | as for writers |
 
+use crate::overlay::Operation;
 use crate::{Editor, Error, Result};
 use ifcnext_write::{args, QuantityKind};
 use serde_json::{json, Value as Json};
@@ -56,7 +57,10 @@ impl Editor {
                 self.usable()?;
                 self.call_op(op, req, bin)
             }
-            _ => self.atomic(WRITER_OPS.contains(&op), |ed| ed.call_op(op, req, bin)),
+            _ => {
+                let operation = if WRITER_OPS.contains(&op) { Operation::Writer } else { Operation::Edit };
+                self.atomic(operation, |ed| ed.call_op(op, req, bin))
+            }
         }
     }
 

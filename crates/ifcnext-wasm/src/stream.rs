@@ -38,12 +38,13 @@
 //! column-major, at `matrices`); `keys` are `u32` pairs (low, high) and
 //! `products` `u32` rows of the products table.
 
+use crate::buffer::{align4, start_buffer, Batch, OPAQUE_ALPHA};
+use crate::kernel_settings;
 use ifcnext::export::{color_of, ExportOptions};
-use ifcnext::geom::{Kernel, Settings, Shape};
+use ifcnext::geom::{Kernel, Shape};
 use ifcnext::math::{v3, Tf, V3};
 use ifcnext::mesh::Mesh;
 use ifcnext::{FxMap, FxSet, Model};
-use ifcnext_ops::args::str_list;
 use ifcnext_ops::OpError;
 use rayon::prelude::*;
 use serde_json::{json, Value as Json};
@@ -72,8 +73,6 @@ const MAX_STEP: usize = 16_384;
 const QUANT_MAX_STEP: f64 = 0.0005;
 /// Largest normalised `i16`.
 const Q: f64 = 32767.0;
-/// Colours with a lower alpha are transparent.
-const OPAQUE_ALPHA: f32 = 0.999;
 
 fn rank(ty: &str) -> u8 {
     if FIRST.contains(&ty) {
@@ -120,10 +119,7 @@ impl<'m> MeshStream<'m> {
     /// sent again. Returns the stream and `{"products": n, "offset": [x, y, z]}`
     /// (Y-up metres).
     pub fn begin(m: &'m Model, opts: &Json) -> Result<(MeshStream<'m>, Json), OpError> {
-        let mut settings = Settings { include: str_list(opts, "types")?.unwrap_or_default(), ..Settings::default() };
-        if let Some(ex) = str_list(opts, "exclude")? {
-            settings.exclude = ex;
-        }
+        let mut settings = kernel_settings(opts)?;
         settings.instancing = opts.get("instancing").and_then(Json::as_u64).map_or(DEFAULT_INSTANCING, |n| n as usize);
         let center = opts.get("center").and_then(Json::as_bool).unwrap_or(true);
         let quantize = opts.get("quantize").and_then(Json::as_bool).unwrap_or(true);
@@ -295,11 +291,7 @@ impl<'m> MeshStream<'m> {
             "rank": if t.count > 0 { chunk_rank } else { 1 },
         })
         .to_string();
-        let start = align4(4 + head.len());
-        let mut out = Vec::with_capacity(start + data.0.len());
-        out.extend_from_slice(&(head.len() as u32).to_le_bytes());
-        out.extend_from_slice(head.as_bytes());
-        out.resize(start, b' ');
+        let mut out = start_buffer(&head, data.0.len());
         out.extend_from_slice(&data.0);
         out
     }
@@ -339,18 +331,6 @@ struct Products {
 /// A 64-bit number as `u32` (low, high).
 fn split(v: u64) -> [u32; 2] {
     [v as u32, (v >> 32) as u32]
-}
-
-/// Positions are kept in f64 until written, so quantising loses nothing extra.
-#[derive(Default)]
-struct Batch {
-    pos: Vec<f64>,
-    col: Vec<u8>,
-    idx: Vec<u32>,
-}
-
-fn align4(n: usize) -> usize {
-    (n + 3) & !3
 }
 
 /// A transform as a column-major 4x4 `f32` matrix.

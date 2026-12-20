@@ -293,6 +293,54 @@ fn table_slot(ty: &str, n: &str, schema: Schema) -> Option<(usize, AttrKind)> {
     None
 }
 
+/// [`attribute`] for the attributes only spatial elements have.
+fn spatial_attribute(ty: &str, n: &str, schema: Schema) -> Option<(usize, AttrKind)> {
+    use AttrKind::*;
+    let ifc4 = schema == Schema::Ifc4;
+    let zone = ty == "IFCSPATIALZONE" || ty == "IFCEXTERNALSPATIALELEMENT";
+    match (ty, n) {
+        (_, "longname") => Some((7, Text)),
+        (_, "predefinedtype") if zone => Some((8, Enum)),
+        (_, "compositiontype") if !zone => Some((8, Enum)),
+        ("IFCBUILDINGSTOREY", "elevation") => Some((9, Real)),
+        ("IFCBUILDING", "elevationofrefheight") => Some((9, Real)),
+        ("IFCBUILDING", "elevationofterrain") => Some((10, Real)),
+        ("IFCSITE", "refelevation") => Some((11, Real)),
+        ("IFCSITE", "landtitlenumber") => Some((12, Text)),
+        ("IFCSPACE", "predefinedtype") if ifc4 => Some((9, Enum)),
+        ("IFCSPACE", "interiororexteriorspace") if !ifc4 => Some((9, Enum)),
+        ("IFCSPACE", "elevationwithflooring") => Some((10, Real)),
+        ("IFCBRIDGE" | "IFCROAD" | "IFCRAILWAY" | "IFCMARINEFACILITY", "predefinedtype") if ifc4 => Some((9, Enum)),
+        _ => None,
+    }
+}
+
+/// [`attribute`] for the attributes only type objects have.
+fn type_object_attribute(ty: &str, n: &str, schema: Schema) -> Option<(usize, AttrKind)> {
+    use AttrKind::*;
+    let process = matches!(ty, "IFCTASKTYPE" | "IFCEVENTTYPE" | "IFCPROCEDURETYPE");
+    let resource = ty.ends_with("RESOURCETYPE");
+    match n {
+        "applicableoccurrence" => Some((4, Text)),
+        _ if ty == "IFCTYPEOBJECT" => None,
+        "identification" if process || resource => Some((6, Text)),
+        "longdescription" if process || resource => Some((7, Text)),
+        "processtype" if process => Some((8, Text)),
+        "resourcetype" if resource => Some((8, Text)),
+        _ if process || resource => None,
+        "tag" => Some((7, Text)),
+        _ if ty == "IFCTYPEPRODUCT" => None,
+        "operationtype" if ty == "IFCDOORSTYLE" => Some((8, Enum)),
+        "constructiontype" if ty == "IFCDOORSTYLE" => Some((9, Enum)),
+        "constructiontype" if ty == "IFCWINDOWSTYLE" => Some((8, Enum)),
+        "operationtype" if ty == "IFCWINDOWSTYLE" => Some((9, Enum)),
+        _ if ty == "IFCDOORSTYLE" || ty == "IFCWINDOWSTYLE" => None,
+        "elementtype" => Some((8, Text)),
+        "predefinedtype" => table_slot(ty, n, schema),
+        _ => None,
+    }
+}
+
 /// Index and kind of the attribute `name` (any case, `_` ignored) of the
 /// upper-case entity `ty` of `family` (see [`family`]), or `None` when the
 /// entity has no such attribute (or it is not known by name).
@@ -320,52 +368,13 @@ pub fn attribute(ty: &str, family: Family, name: &str, schema: Schema) -> Option
             "phase" => Some((6, Text)),
             _ => None,
         },
-        F::Spatial => {
-            let zone = ty == "IFCSPATIALZONE" || ty == "IFCEXTERNALSPATIALELEMENT";
-            match (ty, n.as_str()) {
-                (_, "longname") => Some((7, Text)),
-                (_, "predefinedtype") if zone => Some((8, Enum)),
-                (_, "compositiontype") if !zone => Some((8, Enum)),
-                ("IFCBUILDINGSTOREY", "elevation") => Some((9, Real)),
-                ("IFCBUILDING", "elevationofrefheight") => Some((9, Real)),
-                ("IFCBUILDING", "elevationofterrain") => Some((10, Real)),
-                ("IFCSITE", "refelevation") => Some((11, Real)),
-                ("IFCSITE", "landtitlenumber") => Some((12, Text)),
-                ("IFCSPACE", "predefinedtype") if ifc4 => Some((9, Enum)),
-                ("IFCSPACE", "interiororexteriorspace") if !ifc4 => Some((9, Enum)),
-                ("IFCSPACE", "elevationwithflooring") => Some((10, Real)),
-                ("IFCBRIDGE" | "IFCROAD" | "IFCRAILWAY" | "IFCMARINEFACILITY", "predefinedtype") if ifc4 => Some((9, Enum)),
-                _ => None,
-            }
-        }
+        F::Spatial => spatial_attribute(ty, &n, schema),
         F::Element => match n.as_str() {
             "tag" => Some((7, Text)),
             "predefinedtype" | "overallheight" | "overallwidth" => table_slot(ty, &n, schema),
             _ => None,
         },
-        F::TypeObject => {
-            let process = matches!(ty, "IFCTASKTYPE" | "IFCEVENTTYPE" | "IFCPROCEDURETYPE");
-            let resource = ty.ends_with("RESOURCETYPE");
-            match n.as_str() {
-                "applicableoccurrence" => Some((4, Text)),
-                _ if ty == "IFCTYPEOBJECT" => None,
-                "identification" if process || resource => Some((6, Text)),
-                "longdescription" if process || resource => Some((7, Text)),
-                "processtype" if process => Some((8, Text)),
-                "resourcetype" if resource => Some((8, Text)),
-                _ if process || resource => None,
-                "tag" => Some((7, Text)),
-                _ if ty == "IFCTYPEPRODUCT" => None,
-                "operationtype" if ty == "IFCDOORSTYLE" => Some((8, Enum)),
-                "constructiontype" if ty == "IFCDOORSTYLE" => Some((9, Enum)),
-                "constructiontype" if ty == "IFCWINDOWSTYLE" => Some((8, Enum)),
-                "operationtype" if ty == "IFCWINDOWSTYLE" => Some((9, Enum)),
-                _ if ty == "IFCDOORSTYLE" || ty == "IFCWINDOWSTYLE" => None,
-                "elementtype" => Some((8, Text)),
-                "predefinedtype" => table_slot(ty, &n, schema),
-                _ => None,
-            }
-        }
+        F::TypeObject => type_object_attribute(ty, &n, schema),
         F::Property => match n.as_str() {
             "name" => Some((0, Text)),
             "description" | "specification" => Some((1, Text)),

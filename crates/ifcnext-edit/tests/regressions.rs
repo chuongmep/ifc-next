@@ -642,3 +642,34 @@ fn a_placement_shared_with_a_linear_element_stays() {
     let m = Model::from_bytes(ed.to_bytes().unwrap()).unwrap();
     assert!(dangling(&m).is_empty(), "{:?}", dangling(&m));
 }
+
+#[test]
+fn a_set_given_by_two_relationships_is_copied_for_one() {
+    // the wall and the port each get #38 by a relationship of their own
+    let ifc = BASE.replace("#55=", "#56=IFCRELDEFINESBYPROPERTIES('1YiFkWFuXTUBRCLPUq1M3r',#5,$,$,(#55),#38);\n#55=");
+    let mut ed = Editor::from_bytes(tmp("two_rels.ifc"), ifc.into_bytes()).unwrap();
+    let r = ed.call("set_property", &json!({"element": 55, "pset": "Pset_WallCommon", "name": "New", "value": 1}), &[]).unwrap();
+    assert_eq!(r, json!({"element": 55, "pset": 57, "created": false}));
+    let t = text(&mut ed);
+    // its relationship names the copy; no other relationship is made
+    assert!(line(&t, 56).ends_with("(#55),#57);"), "{t}");
+    assert!(line(&t, 39).ends_with("(#36),#38);"), "{t}");
+    assert!(line(&t, 38).ends_with("(#37));") && line(&t, 57).ends_with("(#37,#58));"), "{t}");
+    assert_eq!(t.matches("IFCRELDEFINESBYPROPERTIES").count(), 3, "{t}");
+}
+
+#[test]
+fn quantities_keep_or_change_their_type() {
+    let mut ed = base();
+    let mut set = |name: &str, value: Json| ed.call("set_quantity", &json!({"element": 36, "qto": "Qto_WallBaseQuantities", "quantities": {name: value}}), &[]).map(|_| text(&mut ed)).map_err(|e| e.0);
+    // same type: the quantity is changed in place
+    let t = set("Width", json!(0.3)).unwrap();
+    assert!(line(&t, 46).contains("IFCQUANTITYLENGTH('Width',$,$,0.3,$)"), "{t}");
+    // another type: a new quantity takes its place in the list
+    let t = set("Width", json!({"type": "count", "value": 2})).unwrap();
+    assert!(!t.contains("#46=") && line(&t, 56).contains("IFCQUANTITYCOUNT('Width',$,$,2.,$)"), "{t}");
+    assert!(line(&t, 47).ends_with("(#40,#41,#42,#43,#44,#45,#56));"), "{t}");
+    // a new one is added at the end, of the type its name tells
+    let t = set("GrossFootprintArea", json!(1)).unwrap();
+    assert!(line(&t, 57).contains("IFCQUANTITYAREA(") && line(&t, 47).ends_with(",#56,#57));"), "{t}");
+}
