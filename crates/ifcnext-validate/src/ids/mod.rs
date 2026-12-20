@@ -79,19 +79,76 @@ fn elements<'a, 'i: 'a>(n: Node<'a, 'i>, name: &'a str) -> impl Iterator<Item = 
     n.children().filter(move |c| c.is_element() && c.tag_name().name() == name)
 }
 
-use crate::table::{lit, message_template, shortened};
+use crate::table::{message_template, shortened, text_literal};
 
 /// The formula of one facet.
 fn formula(c: &Check) -> String {
-    format!("ids_facet({})", lit(&c.to_json().to_string()))
+    format!("ids_facet({})", text_literal(&c.to_json().to_string()))
 }
 
 /// A specification's rules: the rule, and a model rule for its cardinality.
 fn specification(spec: Node, id: &str) -> Result<Vec<J>, String> {
-    let name = spec.attribute("name").unwrap_or(id).to_string();
+    let name = spec.attribute("name").unwrap_or(id);
     let app = child(spec, "applicability").ok_or("no <applicability>")?;
+    let applicability = applicability(app)?;
+    let requirements = requirements(spec)?;
+    let mut rule = Map::new();
+    rule.insert("id".into(), J::from(id));
+    rule.insert("name".into(), J::from(name));
+    if let Some(d) = spec.attribute("description").or_else(|| spec.attribute("instructions")) {
+        rule.insert("description".into(), J::from(d));
+    }
+    if !applicability.types.is_empty() {
+        rule.insert("types".into(), J::from(applicability.types.clone()));
+    }
+    if !applicability.condition.is_empty() {
+        rule.insert("if".into(), J::from(applicability.condition.as_str()));
+    }
+    rule.insert("check".into(), J::from(requirements.check));
+    if let Some(message) = requirements.message {
+        rule.insert("message".into(), J::from(message));
+    }
+    rule.insert("tags".into(), json!(["ids"]));
+    let mut out = vec![J::Object(rule)];
+    // minOccurs="1" (required, the IDS default), "0" (optional), maxOccurs="0" (prohibited)
+    let min = app.attribute("minOccurs").or_else(|| spec.attribute("minOccurs")).unwrap_or("1");
+    let max = app.attribute("maxOccurs").or_else(|| spec.attribute("maxOccurs")).unwrap_or("unbounded");
+    let (test, what) = match (min, max) {
+        (_, "0") => ("== 0", "no element may match it"),
+        ("0", _) => return Ok(out),
+        _ => ("> 0", "an element must match it"),
+    };
+    let count = applicability.count_formula();
+    out.push(json!({
+        "id": format!("{id}-applies"),
+        "name": format!("{name}: {what}"),
+        "scope": "model",
+        "check": format!("{count} {test}"),
+        "message": format!("{{{count}}} element(s) match"),
+        "tags": ["ids"],
+    }));
+    Ok(out)
+}
+
+/// The elements a specification is about.
+struct Applicability {
+    types: Vec<String>,
+    /// Formula of what the types leave to check; may be empty.
+    condition: String,
+}
+
+impl Applicability {
+    /// The formula that counts the elements.
+    fn count_formula(&self) -> String {
+        let types = if self.types.is_empty() { "*".to_string() } else { self.types.join(", ") };
+        let test = if self.condition.is_empty() { String::new() } else { format!(", {}", self.condition) };
+        format!("count(elements({}{test}))", text_literal(&types))
+    }
+}
+
+fn applicability(app: Node) -> Result<Applicability, String> {
     let mut types: Vec<String> = Vec::new();
-    let mut conds: Vec<String> = Vec::new();
+    let mut conditions: Vec<String> = Vec::new();
     for f in app.children().filter(Node::is_element) {
         let facet = facet(f)?;
         if let Facet::Entity(e) = &facet {
@@ -105,68 +162,40 @@ fn specification(spec: Node, id: &str) -> Result<Vec<J>, String> {
             types.extend(types.clone().iter().filter_map(|t| check::occurrence_2x3(t)).map(str::to_string));
             types.dedup();
         }
-        conds.push(formula(&Check { facet, card: Card::Required }));
+        conditions.push(formula(&Check { facet, card: Card::Required }));
     }
+    Ok(Applicability { types, condition: conditions.join(" and ") })
+}
+
+/// What the elements must have.
+struct Requirements {
+    check: String,
+    /// What failed, in words, with the element's value.
+    message: Option<String>,
+}
+
+fn requirements(spec: Node) -> Result<Requirements, String> {
     let mut checks = Vec::new();
-    // per requirement: what failed, in words, with the element's value
     let mut says = Vec::new();
     let mut texts = Vec::new();
-    if let Some(req) = child(spec, "requirements") {
-        for f in req.children().filter(Node::is_element) {
-            let card = card(f)?;
-            let c = Check { facet: facet(f)?, card };
-            let check = formula(&c);
-            let (text, shown) = describe(&c);
-            let text = shortened(&text);
-            let said = match shown {
-                Some(v) => format!("{} & {v}", lit(&text)),
-                None => lit(&text),
-            };
-            says.push(format!("if(coalesce({check}, false), '', {said} & '; ')"));
-            checks.push(check);
-            texts.push(text);
-        }
+    for f in child(spec, "requirements").iter().flat_map(|r| r.children()).filter(Node::is_element) {
+        let card = card(f)?;
+        let c = Check { facet: facet(f)?, card };
+        let check = formula(&c);
+        let (text, shown) = describe(&c);
+        let text = shortened(&text);
+        let said = match shown {
+            Some(v) => format!("{} & {v}", text_literal(&text)),
+            None => text_literal(&text),
+        };
+        says.push(format!("if(coalesce({check}, false), '', {said} & '; ')"));
+        checks.push(check);
+        texts.push(text);
     }
-    let mut rule = Map::new();
-    rule.insert("id".into(), J::from(id));
-    rule.insert("name".into(), J::from(name.as_str()));
-    if let Some(d) = spec.attribute("description").or_else(|| spec.attribute("instructions")) {
-        rule.insert("description".into(), J::from(d));
+    if checks.is_empty() {
+        return Ok(Requirements { check: "true".to_string(), message: None });
     }
-    if !types.is_empty() {
-        rule.insert("types".into(), J::from(types.clone()));
-    }
-    let cond = conds.join(" and ");
-    if !conds.is_empty() {
-        rule.insert("if".into(), J::from(cond.as_str()));
-    }
-    rule.insert("check".into(), J::from(if checks.is_empty() { "true".to_string() } else { checks.join(" and ") }));
-    if !says.is_empty() {
-        rule.insert("message".into(), J::from(message_template(&says, &texts)));
-    }
-    rule.insert("tags".into(), json!(["ids"]));
-    let mut out = vec![J::Object(rule)];
-    // cardinality of the specification: minOccurs="1" (required, the IDS
-    // default), "0" (optional), maxOccurs="0" (prohibited)
-    let min = app.attribute("minOccurs").or_else(|| spec.attribute("minOccurs")).unwrap_or("1");
-    let max = app.attribute("maxOccurs").or_else(|| spec.attribute("maxOccurs")).unwrap_or("unbounded");
-    let count = format!("count(elements({}{}))", lit(&if types.is_empty() { "*".to_string() } else { types.join(", ") }), if cond.is_empty() { String::new() } else { format!(", {cond}") });
-    let card = match (min, max) {
-        (_, "0") => Some((format!("{count} == 0"), "no element may match it")),
-        ("0", _) => None,
-        _ => Some((format!("{count} > 0"), "an element must match it")),
-    };
-    if let Some((check, what)) = card {
-        out.push(json!({
-            "id": format!("{id}-applies"),
-            "name": format!("{name}: {what}"),
-            "scope": "model",
-            "check": check,
-            "message": format!("{} element(s) match", "{".to_string() + &count + "}"),
-            "tags": ["ids"],
-        }));
-    }
-    Ok(out)
+    Ok(Requirements { check: checks.join(" and "), message: Some(message_template(&says, &texts)) })
 }
 
 fn card(f: Node) -> Result<Card, String> {
@@ -259,55 +288,17 @@ fn facet(f: Node) -> Result<Facet, String> {
 /// for attributes and properties named exactly, a formula showing the
 /// element's value.
 fn describe(c: &Check) -> (String, Option<String>) {
-    let (what, x, value, unit): (String, Option<String>, Option<&Val>, Option<&str>) = match &c.facet {
-        Facet::Entity(e) => {
-            let mut s = format!("the class {}", say_names(&e.name));
-            if let Some(p) = &e.predefined {
-                s.push_str(&format!(" with PredefinedType {}", say_value(p, None)));
-            }
-            (s, None, None, None)
-        }
-        Facet::Attribute { name, value } => {
-            let x = name.simple().map(|n| format!("attr({})", lit(n)));
-            (format!("attribute {}", say_names(name)), x, value.as_ref(), name.simple().and_then(attr_unit))
-        }
-        Facet::Property { set, name, data_type, value } => {
-            let x = match (set.simple(), name.simple()) {
-                (Some(s), Some(n)) => Some(format!("prop({}, {})", lit(s), lit(n))),
-                _ => None,
-            };
-            let mut w = format!("{}.{}", say_names(set), say_names(name));
-            if let Some(d) = data_type {
-                w.push_str(&format!(" ({d})"));
-            }
-            (w, x, value.as_ref(), data_type.as_deref().and_then(si_unit))
-        }
-        Facet::Classification { system, value } => {
-            let mut s = "a classification".to_string();
-            if let Some(sys) = system {
-                s.push_str(&format!(" from {}", say_value(sys, None)));
-            }
-            (s, None, value.as_ref(), None)
-        }
-        Facet::Material { value } => ("a material".to_string(), None, value.as_ref(), None),
-        Facet::PartOf { relation, entity } => {
-            let mut of = say_names(&entity.name);
-            if let Some(p) = &entity.predefined {
-                of.push_str(&format!(" {}", say_value(p, None)));
-            }
-            (format!("part of {of}{}", relation.as_ref().map(|r| format!(" ({r})")).unwrap_or_default()), None, None, None)
-        }
-    };
-    let cond = value.map(|v| say_value(v, unit)).filter(|v| !v.is_empty());
-    let text = match (c.card, cond) {
+    let FacetWords { what, value, wanted, unit } = facet_words(&c.facet);
+    let wanted = wanted.map(|v| say_value(v, unit)).filter(|v| !v.is_empty());
+    let text = match (c.card, wanted) {
         (Card::Required, None) => format!("{what} is required"),
-        (Card::Required, Some(c)) => format!("{what} must be {c}"),
+        (Card::Required, Some(v)) => format!("{what} must be {v}"),
         (Card::Optional, None) => format!("{what} (optional)"),
-        (Card::Optional, Some(c)) => format!("{what}, when given, must be {c}"),
+        (Card::Optional, Some(v)) => format!("{what}, when given, must be {v}"),
         (Card::Prohibited, None) => format!("{what} is not allowed"),
-        (Card::Prohibited, Some(c)) => format!("{what} must not be {c}"),
+        (Card::Prohibited, Some(v)) => format!("{what} must not be {v}"),
     };
-    let shown = x.map(|x| {
+    let shown = value.map(|x| {
         let v = match unit {
             Some(u) => format!("text(round(convert({x}, '{u}'), 6)) & ' {u}'"),
             None => format!("text({x})"),
@@ -315,6 +306,55 @@ fn describe(c: &Check) -> (String, Option<String>) {
         format!("iferror(if(exists({x}), ' (is ' & {v} & ')', ' (missing)'), '')")
     });
     (text, shown)
+}
+
+/// The parts of a facet, for its description.
+struct FacetWords<'a> {
+    /// What it asks for (`attribute Name`).
+    what: String,
+    /// The formula of the element's value, when it has one name.
+    value: Option<String>,
+    /// The value it asks for.
+    wanted: Option<&'a Val>,
+    /// The SI unit of the value.
+    unit: Option<&'static str>,
+}
+
+fn facet_words(facet: &Facet) -> FacetWords<'_> {
+    match facet {
+        Facet::Entity(e) => {
+            let mut what = format!("the class {}", say_names(&e.name));
+            if let Some(p) = &e.predefined {
+                what.push_str(&format!(" with PredefinedType {}", say_value(p, None)));
+            }
+            FacetWords { what, value: None, wanted: None, unit: None }
+        }
+        Facet::Attribute { name, value } => FacetWords {
+            what: format!("attribute {}", say_names(name)),
+            value: name.simple().map(|n| format!("attr({})", text_literal(n))),
+            wanted: value.as_ref(),
+            unit: name.simple().and_then(attr_unit),
+        },
+        Facet::Property { set, name, data_type, value } => {
+            let names = set.simple().zip(name.simple());
+            FacetWords {
+                what: format!("{}.{}{}", say_names(set), say_names(name), data_type.as_ref().map(|d| format!(" ({d})")).unwrap_or_default()),
+                value: names.map(|(s, n)| format!("prop({}, {})", text_literal(s), text_literal(n))),
+                wanted: value.as_ref(),
+                unit: data_type.as_deref().and_then(si_unit),
+            }
+        }
+        Facet::Classification { system, value } => {
+            let from = system.as_ref().map(|s| format!(" from {}", say_value(s, None))).unwrap_or_default();
+            FacetWords { what: format!("a classification{from}"), value: None, wanted: value.as_ref(), unit: None }
+        }
+        Facet::Material { value } => FacetWords { what: "a material".to_string(), value: None, wanted: value.as_ref(), unit: None },
+        Facet::PartOf { relation, entity } => {
+            let predefined = entity.predefined.as_ref().map(|p| format!(" {}", say_value(p, None))).unwrap_or_default();
+            let relation = relation.as_ref().map(|r| format!(" ({r})")).unwrap_or_default();
+            FacetWords { what: format!("part of {}{predefined}{relation}", say_names(&entity.name)), value: None, wanted: None, unit: None }
+        }
+    }
 }
 
 /// Names in words: `Name`, `one of A, B`, `matching Foo.*`.
@@ -349,18 +389,9 @@ fn say_value(v: &Val, unit: Option<&str>) -> String {
     }
 }
 
-/// The SI unit of an IFC measure type, for those whose project unit can
-/// differ from SI (lengths in mm, angles in degrees, ...).
-fn si_unit(t: &str) -> Option<&'static str> {
-    Some(match t.to_ascii_uppercase().as_str() {
-        "IFCLENGTHMEASURE" | "IFCPOSITIVELENGTHMEASURE" | "IFCNONNEGATIVELENGTHMEASURE" => "m",
-        "IFCAREAMEASURE" => "m2",
-        "IFCVOLUMEMEASURE" => "m3",
-        "IFCPLANEANGLEMEASURE" | "IFCPOSITIVEPLANEANGLEMEASURE" => "rad",
-        "IFCMASSMEASURE" => "kg",
-        "IFCTIMEMEASURE" => "s",
-        _ => return None,
-    })
+/// The SI unit of an IFC measure type whose project unit can differ from SI.
+fn si_unit(ty: &str) -> Option<&'static str> {
+    check::measure_unit(&ty.to_ascii_uppercase()).map(|(si, _)| si)
 }
 
 /// The SI unit of the length attributes, to show values in it.

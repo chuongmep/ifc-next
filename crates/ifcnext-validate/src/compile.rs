@@ -85,9 +85,6 @@ pub struct Access {
     pub slot: usize,
 }
 
-/// Short name of [`BuiltinField`].
-pub type Fld = BuiltinField;
-
 /// How a regular expression is given.
 #[derive(Debug)]
 pub enum Pattern {
@@ -96,9 +93,6 @@ pub enum Pattern {
     /// A pattern (and flags) computed per element; compiled through a cache.
     Dynamic(Box<Expr>, Option<Box<Expr>>),
 }
-
-/// Short name of [`Pattern`].
-pub type Pat = Pattern;
 
 /// Aggregate kinds (over the elements of the rule's scope).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,44 +124,36 @@ pub struct Agg {
     pub exact: bool,
 }
 
-/// Short name of [`Function`].
-pub type F = Function;
-/// Short name of [`Function`], for the functions called by [`Expr::Lazy`].
-pub type L = Function;
-
 /// A compiled expression.
 #[derive(Debug)]
 pub enum Expr {
     Const(Value),
     /// A field of the current element.
-    Get(Box<Access>),
+    Field(Box<Access>),
     /// `[#n]`: attribute `n` (0-based) of the current element.
-    Raw(usize),
+    AttributeAt(usize),
     /// A relation of the current element.
     Rel(Rel),
     /// Evaluate the second with each element of the first as current.
-    On(Box<Expr>, Box<Expr>),
+    Follow(Box<Expr>, Box<Expr>),
     It,
     Outer,
     Un(UnOp, Box<Expr>),
     Bin(BinOp, Box<Expr>, Box<Expr>),
     /// `text =~ pattern` and the regex functions (`Function` gives which).
-    Re(Function, Box<Expr>, Pattern, Vec<Expr>),
+    Regex(Function, Box<Expr>, Pattern, Vec<Expr>),
     In(Box<Expr>, Box<Expr>, bool),
     Between(Box<Expr>, Box<Expr>, Box<Expr>, bool),
     Is(Box<Expr>, bool, bool),
     Call(Function, Vec<Expr>),
     /// A call of a list function: the arguments after the first are evaluated on each item.
-    Lazy(Function, Vec<Expr>),
+    PerItem(Function, Vec<Expr>),
     /// Aggregate number `.0` of the formula.
     Agg(usize),
     /// A part that does not depend on the element checked, such as
-    /// `count(elements('IfcSpace'))`: computed once per run (see [`hoist`]).
+    /// `count(elements('IfcSpace'))`: computed once per run (see [`cache_element_independent_parts`]).
     Once(Box<Expr>),
 }
-
-/// Short name of [`Expr`].
-pub type C = Expr;
 
 /// Edit distance, for "did you mean". A long text is no misspelled name: far from everything.
 pub(crate) fn distance(a: &str, b: &str) -> usize {
@@ -299,7 +285,7 @@ impl Formula {
         let ast = parse(src)?;
         let mut cx = Compiler { aggs: Vec::new(), accesses: Vec::new(), reads: Reads::default(), in_agg: false, pattern_size: 0 };
         let mut root = cx.node(&ast)?;
-        hoist(&mut root);
+        cache_element_independent_parts(&mut root);
         let mut shown = Vec::new();
         collect_shown(&ast, &mut shown);
         let mut cx2 = Compiler { aggs: Vec::new(), accesses: Vec::new(), reads: Reads::default(), in_agg: true, pattern_size: 0 };
@@ -318,7 +304,7 @@ impl Formula {
     /// Whether the formula gives the same value for every element: it reads
     /// no field of the element checked (`schema()`, `count(elements(...))`).
     pub fn is_model_level(&self) -> bool {
-        self.aggs.is_empty() && free(&self.root, false, false)
+        self.aggs.is_empty() && is_element_independent(&self.root, Bound::default())
     }
     /// The field names it reads.
     pub fn fields(&self) -> &[String] {
@@ -388,7 +374,7 @@ impl Compiler {
         if pset.is_none() {
             if let Some(n) = name.strip_prefix('#').and_then(|d| d.trim().parse::<usize>().ok()) {
                 self.reads.attrs = true;
-                return Expr::Raw(n);
+                return Expr::AttributeAt(n);
             }
         }
         if pset.is_none() && name.eq_ignore_ascii_case("predefinedtype") {
@@ -412,7 +398,7 @@ impl Compiler {
             None => name.to_string(),
         };
         self.accesses.push(shown);
-        Expr::Get(Box::new(Access { name: name.to_string(), lower: name.to_lowercase(), pset, builtin, slot }))
+        Expr::Field(Box::new(Access { name: name.to_string(), lower: name.to_lowercase(), pset, builtin, slot }))
     }
 
     fn rel(&mut self, r: Rel) -> Expr {
@@ -435,62 +421,61 @@ impl Compiler {
             NodeKind::Field(f) => self.field(f),
             NodeKind::It => Expr::It,
             NodeKind::Outer => Expr::Outer,
-            NodeKind::Path(base, name) => {
-                // `[Set].[Property]`: a base that is neither a relation nor a built-in field is a property set
-                if let NodeKind::Field(set) = &base.ex {
-                    if Rel::named(set).is_none() && BuiltinField::named(set).is_none() && !set.starts_with('#') {
-                        return Ok(self.access(name, Some((set.clone(), name.clone()))));
-                    }
-                    if BuiltinField::named(set).is_some_and(|f| f != BuiltinField::Id) && Rel::named(set).is_none() {
-                        return err(format!("[{set}] is text, not an element: \".[{name}]\" cannot follow it (relations are [Type], [Host], [Storey], [Materials], ...)"), n.span);
-                    }
-                }
-                // `[Type].[Set].[Property]`: the same on a related element
-                if let NodeKind::Path(inner_base, set) = &base.ex {
-                    if Rel::named(set).is_none() && BuiltinField::named(set).is_none() && !set.starts_with('#') {
-                        let b = self.node(inner_base)?;
-                        let inner = self.access(name, Some((set.clone(), name.clone())));
-                        return Ok(Expr::On(Box::new(b), Box::new(inner)));
-                    }
-                }
-                let b = self.node(base)?;
-                let inner = self.field(name);
-                Expr::On(Box::new(b), Box::new(inner))
-            }
+            NodeKind::Path(base, name) => self.path(base, name, n.span)?,
             NodeKind::List(items) => Expr::Call(Function::List, self.nodes(items)?),
             NodeKind::Un(op, x) => {
                 let x = self.node(x)?;
                 Expr::Un(*op, Box::new(x))
             }
-            NodeKind::Bin(op @ (BinOp::Match | BinOp::NotMatch), a, b) => {
-                let text = self.node(a)?;
-                let pat = self.pattern(b, None, false)?;
-                let re = Expr::Re(Function::Matches, Box::new(text), pat, Vec::new());
-                if *op == BinOp::NotMatch {
-                    Expr::Un(UnOp::Not, Box::new(re))
-                } else {
-                    re
-                }
-            }
-            NodeKind::Bin(op, a, b) => {
-                // `x == null` / `x != null`: what people mean is "is null"
-                if matches!(op, BinOp::Eq | BinOp::Ne) {
-                    for (x, other) in [(a, b), (b, a)] {
-                        if matches!(other.ex, NodeKind::Lit(Value::Null)) {
-                            let x = self.node(x)?;
-                            return Ok(Expr::Is(Box::new(x), false, *op == BinOp::Ne));
-                        }
-                    }
-                }
-                let (a, b) = (self.node(a)?, self.node(b)?);
-                Expr::Bin(*op, Box::new(a), Box::new(b))
-            }
+            NodeKind::Bin(op, a, b) => self.binary(*op, a, b)?,
             NodeKind::In(a, b, neg) => Expr::In(Box::new(self.node(a)?), Box::new(self.node(b)?), *neg),
             NodeKind::Between(a, l, h, neg) => Expr::Between(Box::new(self.node(a)?), Box::new(self.node(l)?), Box::new(self.node(h)?), *neg),
             NodeKind::Is { x, empty, negated } => Expr::Is(Box::new(self.node(x)?), *empty, *negated),
             NodeKind::Call(name, args) => self.call(name, args, n.span)?,
         };
         Ok(fold(c))
+    }
+
+    /// `[base].[name]`: a property of a set, or a field of a related element.
+    fn path(&mut self, base: &Node, name: &str, span: Span) -> Result<Expr, SyntaxError> {
+        // a base that is neither a relation nor a built-in field is a property set
+        let is_set = |name: &str| Rel::named(name).is_none() && BuiltinField::named(name).is_none() && !name.starts_with('#');
+        match &base.ex {
+            NodeKind::Field(set) if is_set(set) => return Ok(self.access(name, Some((set.clone(), name.to_string())))),
+            NodeKind::Field(field) if BuiltinField::named(field).is_some_and(|f| f != BuiltinField::Id) && Rel::named(field).is_none() => {
+                return err(format!("[{field}] is text, not an element: \".[{name}]\" cannot follow it (relations are [Type], [Host], [Storey], [Materials], ...)"), span);
+            }
+            // `[Type].[Set].[Property]`: the same on a related element
+            NodeKind::Path(element, set) if is_set(set) => {
+                let element = self.node(element)?;
+                let property = self.access(name, Some((set.clone(), name.to_string())));
+                return Ok(Expr::Follow(Box::new(element), Box::new(property)));
+            }
+            _ => {}
+        }
+        let base = self.node(base)?;
+        let field = self.field(name);
+        Ok(Expr::Follow(Box::new(base), Box::new(field)))
+    }
+
+    fn binary(&mut self, op: BinOp, a: &Node, b: &Node) -> Result<Expr, SyntaxError> {
+        if matches!(op, BinOp::Match | BinOp::NotMatch) {
+            let text = self.node(a)?;
+            let pattern = self.pattern(b, None, false)?;
+            let matches = Expr::Regex(Function::Matches, Box::new(text), pattern, Vec::new());
+            return Ok(if op == BinOp::NotMatch { Expr::Un(UnOp::Not, Box::new(matches)) } else { matches });
+        }
+        // `x == null` / `x != null`: what people mean is "is null"
+        if matches!(op, BinOp::Eq | BinOp::Ne) {
+            for (x, other) in [(a, b), (b, a)] {
+                if matches!(other.ex, NodeKind::Lit(Value::Null)) {
+                    let x = self.node(x)?;
+                    return Ok(Expr::Is(Box::new(x), false, op == BinOp::Ne));
+                }
+            }
+        }
+        let (a, b) = (self.node(a)?, self.node(b)?);
+        Ok(Expr::Bin(op, Box::new(a), Box::new(b)))
     }
 
     fn nodes(&mut self, nodes: &[Node]) -> Result<Vec<Expr>, SyntaxError> {
@@ -546,90 +531,93 @@ impl Compiler {
         }
         Ok(match f.kind() {
             Kind::Plain(_) | Kind::OfElement(_) => Expr::Call(f, self.nodes(args)?),
-            Kind::PerItem(_) => Expr::Lazy(f, self.nodes(args)?),
+            Kind::PerItem(_) => Expr::PerItem(f, self.nodes(args)?),
             Kind::Regex { extra, ignore_case, .. } => {
                 // the flags come after the extra arguments
                 let (extra, flags) = args[2..].split_at(extra.min(args.len() - 2));
                 let text = self.node(&args[0])?;
                 let pat = self.pattern(&args[1], flags.first(), ignore_case)?;
                 let extra = self.nodes(extra)?;
-                Expr::Re(f, Box::new(text), pat, extra)
+                Expr::Regex(f, Box::new(text), pat, extra)
             }
-            Kind::Aggregate(kind) => {
-                if self.in_agg {
-                    return err(format!("{}() cannot be used inside another aggregate or a list function's element test", f.name()), span);
-                }
-                self.in_agg = true;
-                let key = args.first().map(|a| self.node(a));
-                self.in_agg = false;
-                let key = key.transpose()?;
-                // a second argument `true`: text compared exactly; GlobalIds always are
-                let exact = match args.get(1).map(|a| &a.ex) {
-                    None => matches!(&key, Some(Expr::Get(a)) if a.builtin == Some(BuiltinField::Guid)),
-                    Some(NodeKind::Lit(Value::Bool(b))) => *b,
-                    Some(_) => return err(format!("the second argument of {}() is true (compare text exactly, case and spaces count) or false", f.name()), args[1].span),
-                };
-                // the key is evaluated on every element of the scope (pre-pass), then on this one
-                let slot = self.aggs.len();
-                self.aggs.push(Agg { kind, key, exact });
-                Expr::Agg(slot)
-            }
-            Kind::Field => {
-                let lit = |i: usize| match args.get(i).map(|a| &a.ex) {
-                    Some(NodeKind::Lit(Value::Str(s))) => Ok(s.to_string()),
-                    _ => err(format!("{}() takes constant text: prop('Pset_WallCommon', 'FireRating') or prop('Pset_WallCommon.FireRating')", f.name()), args.get(i).map_or(span, |a| a.span)),
-                };
-                if args.len() == 2 {
-                    let (s, p) = (lit(0)?, lit(1)?);
-                    self.access(&p, Some((s, p.clone())))
-                } else {
-                    let full = lit(0)?;
-                    self.access(&full, None)
-                }
-            }
+            Kind::Aggregate(kind) => self.aggregate(f, kind, args, span)?,
+            Kind::Field => self.field_by_name(f, args, span)?,
         })
+    }
+
+    /// An aggregate over the scope of the rule (`count_of([Mark])`).
+    fn aggregate(&mut self, f: Function, kind: AggKind, args: &[Node], span: Span) -> Result<Expr, SyntaxError> {
+        if self.in_agg {
+            return err(format!("{}() cannot be used inside another aggregate or a list function's element test", f.name()), span);
+        }
+        self.in_agg = true;
+        let key = args.first().map(|a| self.node(a));
+        self.in_agg = false;
+        let key = key.transpose()?;
+        // a second argument `true`: text compared exactly; GlobalIds always are
+        let exact = match args.get(1).map(|a| &a.ex) {
+            None => matches!(&key, Some(Expr::Field(a)) if a.builtin == Some(BuiltinField::Guid)),
+            Some(NodeKind::Lit(Value::Bool(b))) => *b,
+            Some(_) => return err(format!("the second argument of {}() is true (compare text exactly, case and spaces count) or false", f.name()), args[1].span),
+        };
+        // the key is evaluated on every element of the scope (pre-pass), then on this one
+        let slot = self.aggs.len();
+        self.aggs.push(Agg { kind, key, exact });
+        Ok(Expr::Agg(slot))
+    }
+
+    /// `attr('Name')`, `prop('Set', 'Name')`, `prop('Set.Name')`.
+    fn field_by_name(&mut self, f: Function, args: &[Node], span: Span) -> Result<Expr, SyntaxError> {
+        let text = |i: usize| match args.get(i).map(|a| &a.ex) {
+            Some(NodeKind::Lit(Value::Str(s))) => Ok(s.to_string()),
+            _ => err(format!("{}() takes constant text: prop('Pset_WallCommon', 'FireRating') or prop('Pset_WallCommon.FireRating')", f.name()), args.get(i).map_or(span, |a| a.span)),
+        };
+        let first = text(0)?;
+        if args.len() != 2 {
+            return Ok(self.access(&first, None));
+        }
+        let name = text(1)?;
+        Ok(self.access(&name, Some((first, name.clone()))))
     }
 }
 
-/// Fold operations on constants (`1 + 2`, `upper('a')`). Operations that can
-/// fail are left for the evaluator, which reports the error per element.
 /// Wrap the parts of `c` that read the model's elements (`elements(...)`)
 /// but not the element checked in [`Expr::Once`], so that a rule over 20 000
 /// walls does not list the walls 20 000 times.
-fn hoist(c: &mut Expr) {
-    if reads_elements(c) && free(c, false, false) {
-        hoist_tests(c);
+fn cache_element_independent_parts(c: &mut Expr) {
+    if reads_elements(c) && is_element_independent(c, Bound::default()) {
+        cache_parts_of_item_tests(c);
         let inner = std::mem::replace(c, Expr::Const(Value::Null));
         *c = Expr::Once(Box::new(inner));
         return;
     }
     for x in children_mut(c) {
-        hoist(x);
+        cache_element_independent_parts(x);
     }
 }
 
-/// [`hoist`] the parts of `c` that are evaluated once per item of a list.
-fn hoist_tests(c: &mut Expr) {
+/// [`cache_element_independent_parts`] of the tests in `c` that are evaluated once per item of a list.
+fn cache_parts_of_item_tests(c: &mut Expr) {
     let per_item = match c {
-        Expr::Lazy(_, args) => 1..args.len(),
+        Expr::PerItem(_, args) => 1..args.len(),
         _ => 0..0,
     };
     for (i, x) in children_mut(c).into_iter().enumerate() {
         if per_item.contains(&i) {
-            hoist(x);
+            cache_element_independent_parts(x);
         } else {
-            hoist_tests(x);
+            cache_parts_of_item_tests(x);
         }
     }
 }
 
 fn children_mut(c: &mut Expr) -> Vec<&mut Expr> {
     match c {
-        Expr::Const(_) | Expr::Get(_) | Expr::Raw(_) | Expr::Rel(_) | Expr::It | Expr::Outer | Expr::Agg(_) => Vec::new(),
-        Expr::On(a, b) | Expr::Bin(_, a, b) | Expr::In(a, b, _) => vec![&mut **a, &mut **b],
+        Expr::Const(_) | Expr::Field(_) | Expr::AttributeAt(_) | Expr::Rel(_) | Expr::It | Expr::Outer | Expr::Agg(_) => Vec::new(),
+        Expr::Follow(a, b) | Expr::Bin(_, a, b) | Expr::In(a, b, _) => vec![&mut **a, &mut **b],
         Expr::Un(_, a) | Expr::Is(a, _, _) | Expr::Once(a) => vec![&mut **a],
         Expr::Between(a, b, d, _) => vec![&mut **a, &mut **b, &mut **d],
-        Expr::Re(_, x, pat, extra) => {
+        Expr::Regex(_, x, pat, extra) => {
             let mut v = vec![&mut **x];
             if let Pattern::Dynamic(p, f) = pat {
                 v.push(&mut **p);
@@ -640,17 +628,17 @@ fn children_mut(c: &mut Expr) -> Vec<&mut Expr> {
             v.extend(extra.iter_mut());
             v
         }
-        Expr::Call(_, args) | Expr::Lazy(_, args) => args.iter_mut().collect(),
+        Expr::Call(_, args) | Expr::PerItem(_, args) => args.iter_mut().collect(),
     }
 }
 
 fn children(c: &Expr) -> Vec<&Expr> {
     match c {
-        Expr::Const(_) | Expr::Get(_) | Expr::Raw(_) | Expr::Rel(_) | Expr::It | Expr::Outer | Expr::Agg(_) => Vec::new(),
-        Expr::On(a, b) | Expr::Bin(_, a, b) | Expr::In(a, b, _) => vec![&**a, &**b],
+        Expr::Const(_) | Expr::Field(_) | Expr::AttributeAt(_) | Expr::Rel(_) | Expr::It | Expr::Outer | Expr::Agg(_) => Vec::new(),
+        Expr::Follow(a, b) | Expr::Bin(_, a, b) | Expr::In(a, b, _) => vec![&**a, &**b],
         Expr::Un(_, a) | Expr::Is(a, _, _) | Expr::Once(a) => vec![&**a],
         Expr::Between(a, b, d, _) => vec![&**a, &**b, &**d],
-        Expr::Re(_, x, pat, extra) => {
+        Expr::Regex(_, x, pat, extra) => {
             let mut v = vec![&**x];
             if let Pattern::Dynamic(p, f) = pat {
                 v.push(&**p);
@@ -661,35 +649,44 @@ fn children(c: &Expr) -> Vec<&Expr> {
             v.extend(extra.iter());
             v
         }
-        Expr::Call(_, args) | Expr::Lazy(_, args) => args.iter().collect(),
+        Expr::Call(_, args) | Expr::PerItem(_, args) => args.iter().collect(),
     }
 }
 
 fn reads_elements(c: &Expr) -> bool {
-    matches!(c, Expr::Lazy(Function::Elements, _)) || children(c).into_iter().any(reads_elements)
+    matches!(c, Expr::PerItem(Function::Elements, _)) || children(c).into_iter().any(reads_elements)
 }
 
-/// Whether `c` gives the same value for every element checked. `cur`: the
-/// current element is bound inside `c` (a test of `elements(...)`, the
-/// right side of `[Rel].[Field]`); `it`: the item is.
-fn free(c: &Expr, cur: bool, it: bool) -> bool {
+/// What is bound inside the expression itself, not by the element checked.
+#[derive(Clone, Copy, Default)]
+struct Bound {
+    /// The current element (in a test of `elements(...)`, the right side of `[Rel].[Field]`).
+    element: bool,
+    /// The item of a list function.
+    item: bool,
+}
+
+/// Whether `c` gives the same value for every element checked.
+fn is_element_independent(c: &Expr, bound: Bound) -> bool {
     match c {
         Expr::Const(_) | Expr::Once(_) => true,
-        Expr::Get(_) | Expr::Raw(_) | Expr::Rel(_) => cur,
-        Expr::It => it,
+        Expr::Field(_) | Expr::AttributeAt(_) | Expr::Rel(_) => bound.element,
+        Expr::It => bound.item,
         Expr::Outer | Expr::Agg(_) => false,
-        Expr::On(b, x) => free(b, cur, it) && free(x, true, it),
-        Expr::Call(f, args) if matches!(f.kind(), Kind::OfElement(_)) => cur && args.iter().all(|a| free(a, cur, it)),
-        Expr::Lazy(Function::Elements, args) => free(&args[0], cur, it) && args[1..].iter().all(|t| free(t, true, true)),
-        Expr::Lazy(_, args) => {
+        Expr::Follow(b, x) => is_element_independent(b, bound) && is_element_independent(x, Bound { element: true, ..bound }),
+        Expr::Call(f, args) if matches!(f.kind(), Kind::OfElement(_)) => bound.element && args.iter().all(|a| is_element_independent(a, bound)),
+        Expr::PerItem(Function::Elements, args) => is_element_independent(&args[0], bound) && args[1..].iter().all(|t| is_element_independent(t, Bound { element: true, item: true })),
+        Expr::PerItem(_, args) => {
             // the test reads each item; its fields are the item's when the items are elements
-            let elems = matches!(&args[0], Expr::Lazy(Function::Elements, _) | Expr::Once(_));
-            free(&args[0], cur, it) && args[1..].iter().all(|t| free(t, cur || elems, true))
+            let of_elements = matches!(&args[0], Expr::PerItem(Function::Elements, _) | Expr::Once(_));
+            is_element_independent(&args[0], bound) && args[1..].iter().all(|t| is_element_independent(t, Bound { element: bound.element || of_elements, item: true }))
         }
-        c => children(c).into_iter().all(|x| free(x, cur, it)),
+        c => children(c).into_iter().all(|x| is_element_independent(x, bound)),
     }
 }
 
+/// Fold operations on constants (`1 + 2`, `'a' & 'b'`). Operations that can
+/// fail are left for the evaluator, which reports the error per element.
 fn fold(c: Expr) -> Expr {
     match c {
         Expr::Un(UnOp::Neg, x) => match *x {
@@ -746,13 +743,13 @@ mod tests {
 
     #[test]
     fn names_resolve() {
-        assert!(matches!(ok("[Name]").root, C::Get(ref a) if a.builtin == Some(Fld::Name)));
-        assert!(matches!(ok("[GlobalId]").root, C::Get(ref a) if a.builtin == Some(Fld::Guid)));
-        assert!(matches!(ok("[Type]").root, C::Rel(Rel::Type)));
-        assert!(matches!(ok("[#8]").root, C::Raw(8)));
-        assert!(matches!(ok("[Identity Data].[Mark]").root, C::Get(ref a) if a.pset == Some(("Identity Data".into(), "Mark".into()))));
-        assert!(matches!(ok("[Type].[Mark]").root, C::On(..)));
-        assert!(matches!(ok("prop('Pset.With.Dots', 'P')").root, C::Get(ref a) if a.pset == Some(("Pset.With.Dots".into(), "P".into()))));
+        assert!(matches!(ok("[Name]").root, Expr::Field(ref a) if a.builtin == Some(BuiltinField::Name)));
+        assert!(matches!(ok("[GlobalId]").root, Expr::Field(ref a) if a.builtin == Some(BuiltinField::Guid)));
+        assert!(matches!(ok("[Type]").root, Expr::Rel(Rel::Type)));
+        assert!(matches!(ok("[#8]").root, Expr::AttributeAt(8)));
+        assert!(matches!(ok("[Identity Data].[Mark]").root, Expr::Field(ref a) if a.pset == Some(("Identity Data".into(), "Mark".into()))));
+        assert!(matches!(ok("[Type].[Mark]").root, Expr::Follow(..)));
+        assert!(matches!(ok("prop('Pset.With.Dots', 'P')").root, Expr::Field(ref a) if a.pset == Some(("Pset.With.Dots".into(), "P".into()))));
         assert_eq!(ok("[Mark] == [Type].[Mark] and [Pset_DoorCommon.IsExternal]").fields(), ["Mark", "Mark", "Pset_DoorCommon.IsExternal"]);
         let f = ok("[Mark] =~ '^D' and count([Ports], [x]) > 0 and [Type].[Mark] != ''");
         let shown: Vec<&str> = f.shown.iter().map(|s| s.0.as_str()).collect();
@@ -773,14 +770,14 @@ mod tests {
 
     #[test]
     fn regex_patterns_are_compiled_once() {
-        assert!(matches!(ok(r"[Mark] =~ '^D-\d{3}$'").root, C::Re(F::Matches, _, Pat::Fixed(_), _)));
-        assert!(matches!(ok(r"matches([Mark], [Pattern])").root, C::Re(F::Matches, _, Pat::Dynamic(..), _)));
-        assert!(matches!(ok(r"[Mark] !~ 'x'").root, C::Un(UnOp::Not, _)));
+        assert!(matches!(ok(r"[Mark] =~ '^D-\d{3}$'").root, Expr::Regex(Function::Matches, _, Pattern::Fixed(_), _)));
+        assert!(matches!(ok(r"matches([Mark], [Pattern])").root, Expr::Regex(Function::Matches, _, Pattern::Dynamic(..), _)));
+        assert!(matches!(ok(r"[Mark] !~ 'x'").root, Expr::Un(UnOp::Not, _)));
         assert!(bad(r"[Mark] =~ '(unclosed'").contains("bad regular expression"));
         assert!(bad(r"matches([Mark], 'a', 'q')").contains("unknown regex flag 'q'"));
         assert!(bad(r"[Mark] =~ '(a{1000}){1000}'").contains("too large"));
-        assert!(matches!(ok(r"capture([Mark], '(\d+)', 1, 'i')").root, C::Re(F::Capture, _, Pat::Fixed(_), ref e) if e.len() == 1));
-        assert!(matches!(ok(r"capture([Mark], '(\d+)')").root, C::Re(F::Capture, _, Pat::Fixed(_), ref e) if e.is_empty()));
+        assert!(matches!(ok(r"capture([Mark], '(\d+)', 1, 'i')").root, Expr::Regex(Function::Capture, _, Pattern::Fixed(_), ref e) if e.len() == 1));
+        assert!(matches!(ok(r"capture([Mark], '(\d+)')").root, Expr::Regex(Function::Capture, _, Pattern::Fixed(_), ref e) if e.is_empty()));
     }
 
     #[test]
@@ -802,12 +799,12 @@ mod tests {
 
     #[test]
     fn constants_fold() {
-        assert!(matches!(ok("1 + 2 * 3").root, C::Const(V::Num(n)) if n == 7.0));
-        assert!(matches!(ok("'a' & 'b'").root, C::Const(V::Str(ref s)) if &**s == "ab"));
-        assert!(matches!(ok("-(2)").root, C::Const(V::Num(n)) if n == -2.0));
-        assert!(matches!(ok("not true").root, C::Const(V::Bool(false))));
+        assert!(matches!(ok("1 + 2 * 3").root, Expr::Const(V::Num(n)) if n == 7.0));
+        assert!(matches!(ok("'a' & 'b'").root, Expr::Const(V::Str(ref s)) if &**s == "ab"));
+        assert!(matches!(ok("-(2)").root, Expr::Const(V::Num(n)) if n == -2.0));
+        assert!(matches!(ok("not true").root, Expr::Const(V::Bool(false))));
         assert!(ok("1 + 1 == 2").is_constant() || !ok("1 + 1 == 2").is_constant());
-        assert!(matches!(ok("[X] == null").root, C::Is(_, false, false)));
-        assert!(matches!(ok("null != [X]").root, C::Is(_, false, true)));
+        assert!(matches!(ok("[X] == null").root, Expr::Is(_, false, false)));
+        assert!(matches!(ok("null != [X]").root, Expr::Is(_, false, true)));
     }
 }

@@ -236,3 +236,24 @@ fn values_are_in_si_units() {
     let r = rule(DOOR, r#"<property dataType="IFCLENGTHMEASURE"><propertySet><simpleValue>Dims.v2</simpleValue></propertySet><baseName><simpleValue>Width</simpleValue></baseName><value><simpleValue>900</simpleValue></value></property>"#);
     assert_eq!(names(&r), ["D1", "D2", "D3", "D4"], "900 m is not 900 mm");
 }
+
+/// Each facet in words, in the message of the failure on the first wall.
+#[test]
+fn every_facet_says_what_it_asks() {
+    let s = |v: &str| format!("<simpleValue>{v}</simpleValue>");
+    let name = |v: &str| format!("<name>{}</name>", s(v));
+    for (facet, want) in [
+        (format!("<entity>{}<predefinedType>{}</predefinedType></entity>", name("IFCWALL"), s("SOLIDWALL")), "the class IFCWALL with PredefinedType 'SOLIDWALL' is required"),
+        (format!("<attribute>{}<value>{}</value></attribute>", name("Name"), s("X")), "attribute Name must be 'X' (is W1)"),
+        (format!(r#"<attribute cardinality="prohibited">{}</attribute>"#, name("Name")), "attribute Name is not allowed (is W1)"),
+        (
+            format!(r#"<property cardinality="optional" dataType="IFCLABEL"><propertySet>{}</propertySet><baseName>{}</baseName><value>{}</value></property>"#, s("Pset_WallCommon"), s("FireRating"), s("EI90")),
+            "Pset_WallCommon.FireRating (IFCLABEL), when given, must be 'EI90' (is EI60)",
+        ),
+        (format!("<classification><system>{}</system></classification>", s("Uniclass")), "a classification from 'Uniclass' is required"),
+        (format!("<material><value>{}</value></material>", s("Wood")), "a material must be 'Wood'"),
+        (format!(r#"<partOf relation="IFCRELNESTS"><entity>{}</entity></partOf>"#, name("IFCWALL")), "part of IFCWALL (IFCRELNESTS) is required"),
+    ] {
+        assert_eq!(rule(WALL, &facet).failures[0].message, want, "{facet}");
+    }
+}

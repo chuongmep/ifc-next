@@ -14,10 +14,10 @@ use crate::graph::Graph;
 use crate::report::{Failure, Outcome, Report, RuleReport, Status};
 use crate::rule::{Part, Rule, RuleSet, Scope, Severity};
 use crate::value::{Key, Value};
-use ifcnext::query::{Index, Need};
-use ifcnext::{FxMap, Model};
+use ifcnext::query::{Filter, Index, Need};
+use ifcnext::{FxMap, FxSet, Model};
 use rayon::prelude::*;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Options of a run.
 #[derive(Clone, Debug, Default)]
@@ -53,24 +53,6 @@ fn flags(f: &Formula) -> Vec<AtomicBool> {
     (0..f.accesses.len()).map(|_| AtomicBool::new(false)).collect()
 }
 
-fn formulas(r: &Rule) -> impl Iterator<Item = &Formula> {
-    r.when.iter().chain(std::iter::once(&r.check)).chain(r.message.iter().flatten().filter_map(|p| match p {
-        Part::Expr(f) => Some(f),
-        Part::Text(_) => None,
-    }))
-}
-
-fn message_formulas(r: &Rule) -> Vec<&Formula> {
-    r.message
-        .iter()
-        .flatten()
-        .filter_map(|p| match p {
-            Part::Expr(f) => Some(f),
-            Part::Text(_) => None,
-        })
-        .collect()
-}
-
 /// Running totals of one aggregate.
 #[derive(Default, Clone)]
 struct Acc {
@@ -100,18 +82,34 @@ impl Acc {
     }
 }
 
-/// Whether element `id` of type `ty` is in the scope of `rule` (types and
-/// `where` filters).
-fn in_scope(cx: &Ctx, env: &Env, rule: &Rule, ty: &str, id: u64) -> bool {
-    if !rule.types.is_empty() && !rule.types.iter().any(|t| type_glob(ty, t)) {
+/// An element, with its entity type.
+#[derive(Clone, Copy)]
+struct Element<'m> {
+    id: u64,
+    ty: &'m str,
+}
+
+impl<'m> Element<'m> {
+    fn of(m: &'m Model, id: u64) -> Element<'m> {
+        Element { id, ty: m.type_of(id).unwrap_or("") }
+    }
+}
+
+/// Whether the entity type `ty` matches one of `globs`; without globs every type does.
+fn is_of_types(ty: &str, globs: &[String]) -> bool {
+    globs.is_empty() || globs.iter().any(|glob| type_glob(ty, glob))
+}
+
+/// Whether `element` is of one of `types` and passes `filters`.
+fn in_scope(env: &Env, types: &[String], filters: &[Filter], element: Element) -> bool {
+    if !is_of_types(element.ty, types) {
         return false;
     }
-    if rule.filters.is_empty() {
+    if filters.is_empty() {
         return true;
     }
-    let _ = cx;
-    match env.record(id) {
-        Ok(r) => rule.filters.iter().all(|f| f.matches(&r)),
+    match env.record(element.id) {
+        Ok(r) => filters.iter().all(|f| f.matches(&r)),
         Err(_) => false,
     }
 }
@@ -126,7 +124,7 @@ fn aggregate(cx: &Ctx, f: &Formula, scope: &[u64]) -> Vec<AggData> {
         .fold(
             || (vec![Acc::default(); f.aggs.len()], Cache::default()),
             |(mut accs, cache), &id| {
-                let env = Env { cx, cache: &cache, cur: Some(id), it: None, outer: None, aggs: &[], agg_data: &[], found: None };
+                let env = Env::new(cx, &cache, Some(id));
                 for (a, acc) in f.aggs.iter().zip(accs.iter_mut()) {
                     let Some(key) = &a.key else {
                         acc.n += 1;
@@ -210,12 +208,13 @@ fn verdict(v: Result<Value, String>) -> (Outcome, Option<String>) {
     }
 }
 
-/// The failure message: the rule's template, else a default.
-fn message(env: &Env, p: &Prepared, outcome: Outcome, error: Option<&str>) -> String {
+/// The failure message: the rule's template (`aggs`: the aggregates of its
+/// formulas), else a default.
+fn message(env: &Env, rule: &Rule, aggs: &[Vec<AggData>], outcome: Outcome, error: Option<&str>) -> String {
     if let Some(e) = error {
         return e.to_string();
     }
-    match &p.rule.message {
+    match &rule.message {
         Some(parts) => {
             let mut s = String::new();
             let mut k = 0;
@@ -223,7 +222,7 @@ fn message(env: &Env, p: &Prepared, outcome: Outcome, error: Option<&str>) -> St
                 match part {
                     Part::Text(t) => s.push_str(t),
                     Part::Expr(f) => {
-                        let e = Env { aggs: &f.aggs, agg_data: p.msg_aggs.get(k).map_or(&[][..], |v| v.as_slice()), found: None, ..env.clone() };
+                        let e = Env { aggs: &f.aggs, agg_data: aggs.get(k).map_or(&[][..], |v| v.as_slice()), found: None, ..env.clone() };
                         k += 1;
                         match e.eval(&f.root) {
                             Ok(v) => s.push_str(&e.text(&v)),
@@ -241,244 +240,288 @@ fn message(env: &Env, p: &Prepared, outcome: Outcome, error: Option<&str>) -> St
     }
 }
 
-/// Check rule `p` on element `id`; `false` when the element is outside its scope.
-fn check(env: &Env, p: &Prepared, id: u64, ty: &str, t: &mut Tally, cap: Option<usize>, values: bool) {
-    let r = p.rule;
-    if !in_scope(env.cx, env, r, ty, id) {
+/// Check rule `p` on `element`; nothing is counted when the element is outside its scope.
+fn check(env: &Env, p: &Prepared, element: Element, tally: &mut Tally, options: &Options) {
+    let rule = p.rule;
+    if !in_scope(env, &rule.types, &rule.filters, element) {
         return;
     }
-    t.scope += 1;
+    tally.scope += 1;
     let mut error = None;
-    if let Some(w) = &r.when {
-        let e = Env { aggs: &w.aggs, agg_data: &p.when_aggs, found: Some(&p.when_found), ..env.clone() };
-        match e.eval(&w.root).and_then(|v| v.truth()) {
+    if let Some(when) = &rule.when {
+        let env = Env { aggs: &when.aggs, agg_data: &p.when_aggs, found: Some(&p.when_found), ..env.clone() };
+        match env.eval(&when.root).and_then(|v| v.truth()) {
             Ok(Some(true)) => {}
             Ok(_) => return,
             Err(msg) => error = Some(format!("in \"if\": {msg}")),
         }
     }
-    t.applicable += 1;
-    let e = Env { aggs: &r.check.aggs, agg_data: &p.check_aggs, found: Some(&p.check_found), ..env.clone() };
-    let (outcome, err) = match error {
-        Some(m) => (Outcome::Error, Some(m)),
-        None => verdict(e.eval(&r.check.root)),
+    tally.applicable += 1;
+    let check_env = Env { aggs: &rule.check.aggs, agg_data: &p.check_aggs, found: Some(&p.check_found), ..env.clone() };
+    let (outcome, error) = match error {
+        Some(e) => (Outcome::Error, Some(e)),
+        None => verdict(check_env.eval(&rule.check.root)),
     };
     match outcome {
         Outcome::Pass => {
-            t.passed += 1;
+            tally.passed += 1;
             return;
         }
-        Outcome::Fail => t.failed += 1,
-        Outcome::Missing => t.missing += 1,
-        Outcome::Error => t.errors += 1,
+        Outcome::Fail => tally.failed += 1,
+        Outcome::Missing => tally.missing += 1,
+        Outcome::Error => tally.errors += 1,
     }
-    if cap.is_some_and(|c| t.failures.len() >= c) {
+    if options.max_failures.is_some_and(|max| tally.failures.len() >= max) {
         return;
     }
-    let rec = env.record(id).ok();
-    let field = |k: &str| rec.as_ref().and_then(|r| r.get(k)).map(|v| v.to_text()).filter(|s| !s.is_empty());
-    let shown = if values {
-        let e = Env { found: None, ..e.clone() };
-        r.check.shown.iter().map(|(label, c)| (label.clone(), e.eval(c).map(|v| e.named(v)).unwrap_or(Value::Null))).collect()
-    } else {
-        Vec::new()
-    };
-    t.failures.push(Failure {
-        id,
+    let record = env.record(element.id).ok();
+    let field = |name: &str| record.as_ref().and_then(|r| r.get(name)).map(|v| v.to_text()).filter(|s| !s.is_empty());
+    tally.failures.push(Failure {
+        id: element.id,
         guid: field("guid"),
-        class: ty.to_string(),
+        class: element.ty.to_string(),
         name: field("name"),
         outcome,
-        message: message(env, p, outcome, err.as_deref()),
-        values: shown,
+        message: message(env, rule, &p.msg_aggs, outcome, error.as_deref()),
+        values: if options.no_values { Vec::new() } else { values_read(&check_env, &rule.check) },
     });
+}
+
+/// The values of the fields `check` reads, with their names.
+fn values_read(env: &Env, check: &Formula) -> Vec<(String, Value)> {
+    // showing a value is no use of the field by the check
+    let env = Env { found: None, ..env.clone() };
+    check.shown.iter().map(|(label, c)| (label.clone(), env.eval(c).map(|v| env.named(v)).unwrap_or(Value::Null))).collect()
 }
 
 /// Run `set` on `m`.
 pub fn validate(m: &Model, set: &RuleSet, o: &Options) -> Report {
     let clock = Clock::start();
-    let rules: Vec<&Rule> = set
-        .rules
+    let rules = selected_rules(set, o);
+    let mut reads = Reads::default();
+    for rule in &rules {
+        reads = rule.formulas().fold(reads, |reads, f| reads.or(f.reads));
+        add_filter_reads(&mut reads, &rule.filters);
+    }
+    let cx = context(m, reads);
+
+    let element_rules: Vec<&Rule> = rules.iter().copied().filter(|r| r.scope == Scope::Elements).collect();
+    let types = types_to_check(&cx, &element_rules);
+    let ids = elements_to_check(m, &types, o.ids.as_deref());
+    let prepared: Vec<Prepared> = element_rules.iter().map(|r| prepare(&cx, r, &ids)).collect();
+    let tallies = check_elements(&cx, &types, &ids, &prepared, o);
+
+    // reports, in rule set order
+    let mut results = prepared.iter().zip(tallies);
+    let reports = rules
+        .iter()
+        .map(|rule| match rule.scope {
+            Scope::Model => model_rule_report(&cx, rule),
+            Scope::Elements => {
+                let (prepared, tally) = results.next().expect("one result per element rule");
+                element_rule_report(&cx, prepared, tally)
+            }
+        })
+        .collect();
+    Report { name: set.name.clone(), schema: cx.schema.clone(), elements: ids.len(), rules: reports, ms: clock.ms() }
+}
+
+/// The rules of the set that the options leave in.
+fn selected_rules<'r>(set: &'r RuleSet, o: &Options) -> Vec<&'r Rule> {
+    set.rules
         .iter()
         .filter(|r| o.only.as_ref().is_none_or(|ids| ids.iter().any(|i| i.eq_ignore_ascii_case(&r.id))))
         .filter(|r| o.min_severity.is_none_or(|s| r.severity >= s))
-        .collect();
-    // what the rules read
-    let mut reads = Reads { attrs: true, ..Reads::default() };
-    for r in &rules {
-        for f in formulas(r) {
-            reads = reads.or(f.reads);
-        }
-        let n = Need::for_fields(Some(r.filters.iter().map(|f| f.field.as_str())));
-        reads.props |= n.props;
-        reads.spatial |= n.spatial;
-        reads.types |= n.types;
-        reads.material |= n.material;
-    }
+        .collect()
+}
+
+/// Add the fields that `filters` read.
+fn add_filter_reads(reads: &mut Reads, filters: &[Filter]) {
+    let need = Need::for_fields(Some(filters.iter().map(|f| f.field.as_str())));
+    reads.props |= need.props;
+    reads.spatial |= need.spatial;
+    reads.types |= need.types;
+    reads.material |= need.material;
+}
+
+/// The model with the indices for what is read.
+fn context(m: &Model, reads: Reads) -> Ctx<'_> {
     let need = Need { attrs: true, props: reads.props, spatial: reads.spatial, types: reads.types, material: reads.material };
     let cx = Ctx::new(m, Index::new(m, need), Graph::build(m, reads.graph));
     cx.warm(reads);
-    let cap = o.max_failures;
-    let values = !o.no_values;
+    cx
+}
 
-    // elements: every object of a type some element rule selects
-    let elem_rules: Vec<&Rule> = rules.iter().copied().filter(|r| r.scope == Scope::Elements).collect();
-    let all_types = cx.types_for(elem_rules.iter().flat_map(|r| r.types.iter().map(String::as_str)));
-    let types: Vec<String> = all_types.iter().filter(|t| elem_rules.iter().any(|r| r.types.is_empty() || r.types.iter().any(|p| type_glob(t, p)))).cloned().collect();
+/// The entity types of the model that some rule selects.
+fn types_to_check(cx: &Ctx, rules: &[&Rule]) -> Vec<String> {
+    let mut types = cx.types_for(rules.iter().flat_map(|r| r.types.iter().map(String::as_str)));
+    types.retain(|t| rules.iter().any(|r| is_of_types(t, &r.types)));
+    types
+}
+
+/// The elements of `types`, of those in `only` when given, by id.
+fn elements_to_check(m: &Model, types: &[String], only: Option<&[u64]>) -> Vec<u64> {
     let mut ids: Vec<u64> = types.iter().flat_map(|t| m.by_type(t).map(|e| e.id())).collect();
-    if let Some(only) = &o.ids {
-        let keep: ifcnext::FxSet<u64> = only.iter().copied().collect();
+    if let Some(only) = only {
+        let keep: FxSet<u64> = only.iter().copied().collect();
         ids.retain(|i| keep.contains(i));
     }
     ids.par_sort_unstable();
     ids.dedup();
+    ids
+}
 
-    // pre-pass: aggregates over each rule's scope
-    let mut prepared: Vec<Prepared> = Vec::with_capacity(elem_rules.len());
-    for r in &elem_rules {
-        let mut p = Prepared { rule: r, when_aggs: Vec::new(), check_aggs: Vec::new(), msg_aggs: Vec::new(), when_found: r.when.as_ref().map(flags).unwrap_or_default(), check_found: flags(&r.check) };
-        if formulas(r).any(Formula::has_aggregates) {
-            let scope: Vec<u64> = ids
-                .par_iter()
-                .copied()
-                .fold(
-                    || (Vec::new(), Cache::default()),
-                    |(mut v, cache), id| {
-                        let env = Env { cx: &cx, cache: &cache, cur: Some(id), it: None, outer: None, aggs: &[], agg_data: &[], found: None };
-                        if in_scope(&cx, &env, r, m.type_of(id).unwrap_or(""), id) {
-                            v.push(id);
-                        }
-                        cache.trim();
-                        (v, cache)
-                    },
-                )
-                .map(|x| x.0)
-                .reduce(Vec::new, |mut a, b| {
-                    a.extend(b);
-                    a
-                });
-            if let Some(w) = &r.when {
-                p.when_aggs = aggregate(&cx, w, &scope);
-            }
-            p.check_aggs = aggregate(&cx, &r.check, &scope);
-            p.msg_aggs = message_formulas(r).into_iter().map(|f| aggregate(&cx, f, &scope)).collect();
+/// Prepare `rule`: a pre-pass over its scope when it has aggregates.
+fn prepare<'r>(cx: &Ctx, rule: &'r Rule, ids: &[u64]) -> Prepared<'r> {
+    let mut p = Prepared {
+        rule,
+        when_aggs: Vec::new(),
+        check_aggs: Vec::new(),
+        msg_aggs: Vec::new(),
+        when_found: rule.when.as_ref().map(flags).unwrap_or_default(),
+        check_found: flags(&rule.check),
+    };
+    if rule.formulas().any(Formula::has_aggregates) {
+        let scope = rule_scope(cx, rule, ids);
+        if let Some(when) = &rule.when {
+            p.when_aggs = aggregate(cx, when, &scope);
         }
-        prepared.push(p);
+        p.check_aggs = aggregate(cx, &rule.check, &scope);
+        p.msg_aggs = rule.message_formulas().map(|f| aggregate(cx, f, &scope)).collect();
     }
+    p
+}
 
-    // rules per entity type
-    let mut by_type: FxMap<&str, Vec<usize>> = FxMap::default();
-    for t in &types {
-        let v: Vec<usize> = prepared.iter().enumerate().filter(|(_, p)| p.rule.types.is_empty() || p.rule.types.iter().any(|g| type_glob(t, g))).map(|(i, _)| i).collect();
-        by_type.insert(t.as_str(), v);
+/// The elements of `ids` in the scope of `rule`.
+fn rule_scope(cx: &Ctx, rule: &Rule, ids: &[u64]) -> Vec<u64> {
+    ids.par_iter()
+        .fold(
+            || (Vec::new(), Cache::default()),
+            |(mut scope, cache), &id| {
+                if in_scope(&Env::new(cx, &cache, Some(id)), &rule.types, &rule.filters, Element::of(cx.model, id)) {
+                    scope.push(id);
+                }
+                cache.trim();
+                (scope, cache)
+            },
+        )
+        .map(|(scope, _)| scope)
+        .reduce(Vec::new, |mut a, b| {
+            a.extend(b);
+            a
+        })
+}
+
+/// The main pass: every rule on every element of its types.
+fn check_elements(cx: &Ctx, types: &[String], ids: &[u64], prepared: &[Prepared], options: &Options) -> Vec<Tally> {
+    let empty_tallies = || -> Vec<Tally> { prepared.iter().map(|_| Tally::default()).collect() };
+    let add = |totals: &mut [Tally], part: Vec<Tally>| {
+        for (total, tally) in totals.iter_mut().zip(part) {
+            total.merge(tally, options.max_failures);
+        }
+    };
+    // the rules (their places in `prepared`) of each entity type
+    let mut rules_of_type: FxMap<&str, Vec<usize>> = FxMap::default();
+    for ty in types {
+        rules_of_type.insert(ty, (0..prepared.len()).filter(|i| is_of_types(ty, &prepared[*i].rule.types)).collect());
     }
-
-    // main pass
-    let n = prepared.len();
-    let mut totals: Vec<Tally> = (0..n).map(|_| Tally::default()).collect();
-    for chunk in ids.chunks(BATCH) {
-        let part = chunk
+    let mut totals = empty_tallies();
+    for batch in ids.chunks(BATCH) {
+        let part = batch
             .par_iter()
             .fold(
-                || ((0..n).map(|_| Tally::default()).collect::<Vec<_>>(), Cache::default()),
+                || (empty_tallies(), Cache::default()),
                 |(mut tallies, cache), &id| {
-                    let ty = m.type_of(id).unwrap_or("");
-                    let env = Env { cx: &cx, cache: &cache, cur: Some(id), it: None, outer: None, aggs: &[], agg_data: &[], found: None };
-                    for &ri in by_type.get(ty).map(|v| v.as_slice()).unwrap_or(&[]) {
-                        check(&env, &prepared[ri], id, ty, &mut tallies[ri], cap, values);
+                    let element = Element::of(cx.model, id);
+                    let env = Env::new(cx, &cache, Some(id));
+                    for &i in rules_of_type.get(element.ty).map(|v| v.as_slice()).unwrap_or(&[]) {
+                        check(&env, &prepared[i], element, &mut tallies[i], options);
                     }
                     cache.trim();
                     (tallies, cache)
                 },
             )
-            .map(|x| x.0)
-            .reduce(
-                || (0..n).map(|_| Tally::default()).collect(),
-                |mut a, b| {
-                    for (x, y) in a.iter_mut().zip(b) {
-                        x.merge(y, cap);
-                    }
-                    a
-                },
-            );
-        for (x, y) in totals.iter_mut().zip(part) {
-            x.merge(y, cap);
-        }
+            .map(|(tallies, _)| tallies)
+            .reduce(empty_tallies, |mut a, b| {
+                add(&mut a, b);
+                a
+            });
+        add(&mut totals, part);
     }
+    totals
+}
 
-    // reports, in rule set order
-    let mut out = Vec::with_capacity(rules.len());
-    let mut elem_iter = prepared.iter().zip(totals);
-    for r in &rules {
-        if r.scope == Scope::Model {
-            let cache = Cache::default();
-            let env = Env { cx: &cx, cache: &cache, cur: None, it: None, outer: None, aggs: &[], agg_data: &[], found: None };
-            let (outcome, err) = verdict(env.eval(&r.check.root));
-            let mut rep = RuleReport::new(r);
-            rep.scope = 1;
-            rep.applicable = 1;
-            match outcome {
-                Outcome::Pass => rep.passed = 1,
-                Outcome::Fail => rep.failed = 1,
-                Outcome::Missing => rep.missing = 1,
-                Outcome::Error => rep.errors = 1,
-            }
-            if outcome != Outcome::Pass {
-                let p = Prepared { rule: r, when_aggs: vec![], check_aggs: vec![], msg_aggs: vec![], when_found: vec![], check_found: vec![] };
-                rep.failures.push(Failure { id: 0, guid: None, class: String::new(), name: None, outcome, message: message(&env, &p, outcome, err.as_deref()), values: Vec::new() });
-            }
-            rep.status = if rep.passed == 1 { Status::Passed } else if rep.errors == 1 { Status::Error } else { Status::Failed };
-            out.push(rep);
-            continue;
+/// Run a rule on the model as a whole.
+fn model_rule_report(cx: &Ctx, rule: &Rule) -> RuleReport {
+    let cache = Cache::default();
+    let env = Env::new(cx, &cache, None);
+    let (outcome, error) = verdict(env.eval(&rule.check.root));
+    let mut report = RuleReport::new(rule);
+    report.scope = 1;
+    report.applicable = 1;
+    match outcome {
+        Outcome::Pass => {
+            report.passed = 1;
+            return report;
         }
-        let (p, t) = elem_iter.next().expect("one prepared rule per element rule");
-        let mut rep = RuleReport::new(r);
-        rep.scope = t.scope;
-        rep.applicable = t.applicable;
-        rep.passed = t.passed;
-        rep.failed = t.failed;
-        rep.missing = t.missing;
-        rep.errors = t.errors;
-        rep.truncated = t.failed + t.missing + t.errors > t.failures.len();
-        rep.failures = t.failures;
-        // a field written several times (coalesce(a, b, [F]), both sides of an
-        // `or`) counts as found when any of its uses found a value: a use that
-        // was never evaluated says nothing about the model
-        let unfound = |f: &Formula, found: &[AtomicBool]| -> Vec<String> {
-            let seen: Vec<&String> = f.accesses.iter().zip(found).filter(|(_, x)| x.load(std::sync::atomic::Ordering::Relaxed)).map(|(n, _)| n).collect();
-            let mut v: Vec<String> = Vec::new();
-            for name in &f.accesses {
-                if !seen.contains(&name) && !v.contains(name) {
-                    v.push(name.clone());
-                }
-            }
-            v
-        };
-        if t.applicable > 0 {
-            rep.fields_without_value = unfound(&r.check, &p.check_found);
-        }
-        if let (Some(w), true) = (&r.when, t.scope > 0) {
-            for name in unfound(w, &p.when_found) {
-                if !rep.fields_without_value.contains(&name) {
-                    rep.fields_without_value.push(name);
-                }
-            }
-        }
-        rep.hints = hints(&cx, r, t.scope, &rep.fields_without_value);
-        rep.status = if t.scope == 0 {
-            Status::Empty
-        } else if t.applicable == 0 {
-            Status::NotApplicable
-        } else if t.failed + t.missing > 0 {
-            Status::Failed
-        } else if t.errors > 0 {
-            Status::Error
-        } else {
-            Status::Passed
-        };
-        out.push(rep);
+        Outcome::Fail => report.failed = 1,
+        Outcome::Missing => report.missing = 1,
+        Outcome::Error => report.errors = 1,
     }
-    Report { name: set.name.clone(), schema: cx.schema.clone(), elements: ids.len(), rules: out, ms: clock.ms() }
+    report.status = if outcome == Outcome::Error { Status::Error } else { Status::Failed };
+    report.failures.push(Failure { id: 0, guid: None, class: String::new(), name: None, outcome, message: message(&env, rule, &[], outcome, error.as_deref()), values: Vec::new() });
+    report
+}
+
+/// The report of a rule checked on elements.
+fn element_rule_report(cx: &Ctx, p: &Prepared, tally: Tally) -> RuleReport {
+    let mut report = RuleReport::new(p.rule);
+    report.scope = tally.scope;
+    report.applicable = tally.applicable;
+    report.passed = tally.passed;
+    report.failed = tally.failed;
+    report.missing = tally.missing;
+    report.errors = tally.errors;
+    report.truncated = tally.failed + tally.missing + tally.errors > tally.failures.len();
+    report.failures = tally.failures;
+    if tally.applicable > 0 {
+        report.fields_without_value = fields_not_found(&p.rule.check, &p.check_found);
+    }
+    if let (Some(when), true) = (&p.rule.when, tally.scope > 0) {
+        for name in fields_not_found(when, &p.when_found) {
+            if !report.fields_without_value.contains(&name) {
+                report.fields_without_value.push(name);
+            }
+        }
+    }
+    report.hints = hints(cx, p.rule, tally.scope, &report.fields_without_value);
+    report.status = if tally.scope == 0 {
+        Status::Empty
+    } else if tally.applicable == 0 {
+        Status::NotApplicable
+    } else if tally.failed + tally.missing > 0 {
+        Status::Failed
+    } else if tally.errors > 0 {
+        Status::Error
+    } else {
+        Status::Passed
+    };
+    report
+}
+
+/// The fields of `f` that had no value on any element.
+fn fields_not_found(f: &Formula, found: &[AtomicBool]) -> Vec<String> {
+    // a field written several times (coalesce(a, b, [F]), both sides of an
+    // `or`) counts as found when any of its uses found a value: a use that
+    // was never evaluated says nothing about the model
+    let seen: Vec<&String> = f.accesses.iter().zip(found).filter(|(_, x)| x.load(Ordering::Relaxed)).map(|(n, _)| n).collect();
+    let mut names: Vec<String> = Vec::new();
+    for name in &f.accesses {
+        if !seen.contains(&name) && !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
+    names
 }
 
 /// Milliseconds since a run started; 0 where there is no clock (the plain
@@ -540,14 +583,14 @@ fn hints(cx: &Ctx, r: &Rule, scope: usize, unfound: &[String]) -> Vec<String> {
     // the property names of (some of) the rule's elements
     let mut names: Vec<String> = Vec::new();
     let mut seen = 0;
-    'types: for ty in have.iter().filter(|t| r.types.is_empty() || r.types.iter().any(|p| type_glob(t, p))) {
+    'types: for ty in have.iter().filter(|t| is_of_types(t, &r.types)) {
         for a in crate::eval::known_attrs(ty, &cx.schema) {
             if !names.iter().any(|n| n == a) {
                 names.push(a.to_string());
             }
         }
-        for e in cx.m.by_type(ty) {
-            let rec = cx.ix.record(&e);
+        for e in cx.model.by_type(ty) {
+            let rec = cx.index.record(&e);
             for (set, p, _) in &rec.props {
                 for n in [format!("{set}.{p}"), p.clone()] {
                     if !names.contains(&n) {
@@ -573,43 +616,23 @@ fn hints(cx: &Ctx, r: &Rule, scope: usize, unfound: &[String]) -> Vec<String> {
 /// Evaluate `formula` on the elements of `types` (globs; empty: every
 /// object) that pass `filters`, at most `limit` of them, with aggregates
 /// over those elements. Elements are rendered by name.
-pub fn evaluate(m: &Model, formula: &Formula, types: &[String], filters: &[ifcnext::query::Filter], limit: usize) -> Vec<Evaluation> {
+pub fn evaluate(m: &Model, formula: &Formula, types: &[String], filters: &[Filter], limit: usize) -> Vec<Evaluation> {
     let types: Vec<String> = types.iter().map(|t| t.to_ascii_uppercase()).collect();
     let mut reads = formula.reads;
-    let n = Need::for_fields(Some(filters.iter().map(|f| f.field.as_str())));
-    reads.props |= n.props;
-    reads.spatial |= n.spatial;
-    let need = Need { attrs: true, props: reads.props, spatial: reads.spatial, types: reads.types || n.types, material: reads.material || n.material };
-    let cx = Ctx::new(m, Index::new(m, need), Graph::build(m, reads.graph));
-    cx.warm(reads);
+    add_filter_reads(&mut reads, filters);
+    let cx = context(m, reads);
     let cache = Cache::default();
-    let base = Env { cx: &cx, cache: &cache, cur: None, it: None, outer: None, aggs: &[], agg_data: &[], found: None };
     // a formula about the model (`schema()`, `count(elements(...))`): one value
     if formula.is_constant() || (formula.is_model_level() && types.is_empty() && filters.is_empty()) {
-        if let Ok(v) = base.eval(&formula.root) {
-            return vec![Evaluation { id: 0, class: String::new(), name: None, value: Ok(base.named(v)) }];
+        let env = Env::new(&cx, &cache, None);
+        if let Ok(v) = env.eval(&formula.root) {
+            return vec![Evaluation { id: 0, class: String::new(), name: None, value: Ok(env.named(v)) }];
         }
     }
-    let rule = Rule {
-        id: String::new(),
-        name: String::new(),
-        description: String::new(),
-        severity: Severity::Info,
-        scope: Scope::Elements,
-        types: types.clone(),
-        filters: filters.to_vec(),
-        where_src: Vec::new(),
-        when: None,
-        check: Formula::compile("true").expect("constant"),
-        message: None,
-        message_src: None,
-        tags: Vec::new(),
-    };
-    let mut scope: Vec<u64> = cx.types_for(types.iter().map(|t| t.as_ref())).iter().filter(|t| types.is_empty() || types.iter().any(|p| type_glob(t, p))).flat_map(|t| m.by_type(t).map(|e| e.id())).collect();
+    let mut scope: Vec<u64> = cx.types_for(types.iter().map(|t| t.as_ref())).iter().filter(|t| is_of_types(t, &types)).flat_map(|t| m.by_type(t).map(|e| e.id())).collect();
     scope.sort_unstable();
     scope.retain(|&id| {
-        let env = Env { cur: Some(id), ..base.clone() };
-        let ok = in_scope(&cx, &env, &rule, m.type_of(id).unwrap_or(""), id);
+        let ok = in_scope(&Env::new(&cx, &cache, Some(id)), &types, filters, Element::of(m, id));
         cache.trim();
         ok
     });
@@ -618,11 +641,11 @@ pub fn evaluate(m: &Model, formula: &Formula, types: &[String], filters: &[ifcne
         .iter()
         .take(limit)
         .map(|&id| {
-            let env = Env { cur: Some(id), aggs: &formula.aggs, agg_data: &aggs, ..base.clone() };
+            let env = Env { aggs: &formula.aggs, agg_data: &aggs, ..Env::new(&cx, &cache, Some(id)) };
             let r = env.record(id).ok();
             let value = env.eval(&formula.root).map(|v| env.named(v));
             cache.trim();
-            Evaluation { id, class: m.type_of(id).unwrap_or("").to_string(), name: r.and_then(|r| r.get("name").map(|v| v.to_text())).filter(|s| !s.is_empty()), value }
+            Evaluation { id, class: Element::of(m, id).ty.to_string(), name: r.and_then(|r| r.get("name").map(|v| v.to_text())).filter(|s| !s.is_empty()), value }
         })
         .collect()
 }

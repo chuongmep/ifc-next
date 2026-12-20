@@ -1,7 +1,7 @@
 //! The model's units and schema, and the type, property sets and attributes
 //! of an element.
 
-use super::math::num_v;
+use super::math::finite_number;
 use super::{Env, EvalResult};
 use crate::compile::Expr;
 use crate::units;
@@ -30,7 +30,7 @@ pub(crate) fn convert(env: &Env, args: &[Expr]) -> EvalResult {
         let (dim, _) = units::unit(&unit).ok_or_else(|| format!("unknown unit {unit:?}"))?;
         (env.cx.units.symbol(dim.ifc_unit_type()).unwrap_or(si_symbol(dim)).to_string(), unit)
     };
-    num_v(units::convert(x, &from, &to)?)
+    finite_number(units::convert(x, &from, &to)?)
 }
 
 pub(crate) fn unit(env: &Env, args: &[Expr]) -> EvalResult {
@@ -45,9 +45,9 @@ pub(crate) fn schema(env: &Env, _args: &[Expr]) -> EvalResult {
 }
 
 pub(crate) fn is_a(env: &Env, args: &[Expr]) -> EvalResult {
-    let (id, pat) = if args.len() == 2 { (env.arg_elem(args, 0)?, env.arg_text(args, 1)?) } else { (Some(env.cur()?), env.arg_text(args, 0)?) };
+    let (id, pat) = if args.len() == 2 { (env.arg_elem(args, 0)?, env.arg_text(args, 1)?) } else { (Some(env.required_element()?), env.arg_text(args, 0)?) };
     let (Some(id), Some(pat)) = (id, pat) else { return Ok(Value::Null) };
-    let ty = env.cx.m.type_of(id).unwrap_or("");
+    let ty = env.cx.model.type_of(id).unwrap_or("");
     Ok(Value::Bool(pat.split(',').any(|p| wildcard(ty, &p.trim().to_ascii_uppercase()))))
 }
 
@@ -87,7 +87,7 @@ pub(crate) fn attr(env: &Env, args: &[Expr]) -> EvalResult {
 }
 
 pub(crate) fn ids_facet(env: &Env, args: &[Expr]) -> EvalResult {
-    let id = env.cur()?;
+    let id = env.required_element()?;
     let Some(src) = env.arg_text(args, 0)? else { return Ok(Value::Null) };
     let check = crate::ids::check::parsed(&src)?;
     crate::ids::check::evaluate(env.cx, id, &check).map(Value::Bool)
