@@ -267,3 +267,69 @@ fn export_center_uses_all_corners() {
     let want = (lo + hi) * 0.5;
     assert!((c - want).len() < 1e-9, "center {c:?}, want {want:?}");
 }
+
+// ------------------------------------------------- skipped work is reported
+
+#[test]
+fn a_difference_with_an_open_operand_says_so() {
+    let data = format!(
+        "{}#200=IFCBOOLEANRESULT(.DIFFERENCE.,#201,#202);
+#201=IFCBLOCK(#21,1.,1.,1.);
+#202=IFCSHELLBASEDSURFACEMODEL((#203));
+#203=IFCOPENSHELL((#204));
+#204=IFCFACE((#205));
+#205=IFCFACEOUTERBOUND(#206,.T.);
+#206=IFCPOLYLOOP((#207,#208,#209));
+#207=IFCCARTESIANPOINT((-1.,-1.,0.5));
+#208=IFCCARTESIANPOINT((3.,-1.,0.5));
+#209=IFCCARTESIANPOINT((-1.,3.,0.5));
+",
+        proxy(100, 200)
+    );
+    let m = model(&data);
+    let (k, s) = shapes(&m);
+    assert!((mesh(&k, &s, 100).volume() - 1.0).abs() < 1e-9, "the first operand is kept");
+    assert_eq!(s[0].warnings, ["#200: operand #202 is not a closed solid; not subtracted"]);
+}
+
+#[test]
+fn an_end_profile_that_cannot_be_used_is_reported() {
+    let common = "#201=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,1.,1.);
+#202=IFCCIRCLEPROFILEDEF(.AREA.,$,$,0.2);
+#203=IFCAXIS1PLACEMENT(#204,#205);
+#204=IFCCARTESIANPOINT((5.,0.,0.));
+#205=IFCDIRECTION((0.,1.,0.));
+";
+    let tapers = [
+        ("#200=IFCEXTRUDEDAREASOLIDTAPERED(#201,$,#23,1.,#202);\n", "does not match"),
+        ("#200=IFCEXTRUDEDAREASOLIDTAPERED(#201,$,#23,1.,#999);\n", "dangling reference"),
+        ("#200=IFCREVOLVEDAREASOLIDTAPERED(#201,$,#203,1.,#202);\n", "does not match"),
+        ("#200=IFCREVOLVEDAREASOLIDTAPERED(#201,$,#203,1.,#999);\n", "dangling reference"),
+    ];
+    for (solid, why) in tapers {
+        let m = model(&format!("{}{common}{solid}", proxy(100, 200)));
+        let (_, s) = shapes(&m);
+        assert!(s[0].triangle_count() > 0);
+        assert!(matches!(&s[0].warnings[..], [w] if w.contains("end profile") && w.contains(why)), "{solid}: {:?}", s[0].warnings);
+    }
+}
+
+#[test]
+fn a_spline_trimmed_by_a_parameter_and_a_point_uses_its_knots() {
+    // a straight spline from x 0 to 10 over the knots 0 to 100, kept from
+    // parameter 50 to the point at x 10: 5 long, 2 wide
+    let data = format!(
+        "{}#200=IFCSURFACECURVESWEPTAREASOLID(#201,$,#202,$,$,$);
+#201=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,1.,2.);
+#202=IFCTRIMMEDCURVE(#203,(IFCPARAMETERVALUE(50.)),(#205),.T.,.PARAMETER.);
+#203=IFCBSPLINECURVEWITHKNOTS(1,(#204,#205),.UNSPECIFIED.,.F.,.F.,(2,2),(0.,100.),.UNSPECIFIED.);
+#204=IFCCARTESIANPOINT((0.,0.,0.));
+#205=IFCCARTESIANPOINT((10.,0.,0.));
+",
+        proxy(100, 200)
+    );
+    let m = model(&data);
+    let (k, s) = shapes(&m);
+    let volume = mesh(&k, &s, 100).volume();
+    assert!((volume - 10.0).abs() < 1e-6, "{volume}");
+}

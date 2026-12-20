@@ -219,6 +219,8 @@ pub(crate) struct ItemContext {
     curves: FxMap<u64, Vec<V3>>,
     profiles: FxMap<u64, Vec<Profile>>,
     points: usize,
+    /// Parts of the item that were left out, and why.
+    warnings: Vec<String>,
 }
 
 impl ItemContext {

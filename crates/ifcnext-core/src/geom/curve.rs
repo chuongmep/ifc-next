@@ -226,7 +226,7 @@ fn trim_pieces(pieces: &[Piece], t1: f64, t2: f64, sense: bool, segs: usize) -> 
 /// curve's domain; it may run backwards).
 pub fn bspline_range(deg: usize, ctrl: &[V3], weights: Option<&[f64]>, knots: &[f64], range: Option<(f64, f64)>, samples: usize) -> Vec<V3> {
     let n = ctrl.len();
-    if n == 0 || deg == 0 || n.checked_add(deg).and_then(|x| x.checked_add(1)) != Some(knots.len()) {
+    if deg == 0 || deg >= n || n + deg + 1 != knots.len() || !knots.is_sorted() {
         return ctrl.to_vec();
     }
     let w = |i: usize| weights.and_then(|w| w.get(i).copied()).unwrap_or(1.0);
@@ -259,6 +259,35 @@ pub fn bspline_range(deg: usize, ctrl: &[V3], weights: Option<&[f64]>, knots: &[
             p * (1.0 / if wt.abs() < 1e-300 { 1.0 } else { wt })
         })
         .collect()
+}
+
+/// Degree of an IfcBSplineCurveWithKnots (its attributes `a`).
+fn bspline_degree(a: &[Value]) -> usize {
+    a.at(0).as_int().unwrap_or(1).max(1) as usize
+}
+
+/// Knots of an IfcBSplineCurveWithKnots with `n` control points, each repeated
+/// as its multiplicity says. Empty when the degree needs more control points.
+fn bspline_knots(a: &[Value], deg: usize, n: usize) -> Vec<f64> {
+    if deg >= n {
+        return vec![];
+    }
+    let mults: Vec<i64> = a.at(5).as_list().unwrap_or(&[]).iter().filter_map(|v| v.as_int()).collect();
+    let kv = a.at(6).as_f64s().unwrap_or_default();
+    // a valid knot vector has n + deg + 1 entries: capping absurd
+    // multiplicities keeps an invalid one invalid without allocating gigabytes
+    let cap = n + deg + 2;
+    kv.iter().zip(&mults).flat_map(|(k, &m)| std::iter::repeat_n(*k, usize::try_from(m).unwrap_or(0).min(cap))).take(cap).collect()
+}
+
+/// First and last parameter of an IfcBSplineCurveWithKnots; `None` when its knots are invalid.
+fn bspline_domain(a: &[Value]) -> Option<(f64, f64)> {
+    let (deg, n) = (bspline_degree(a), a.at(1).as_refs().len());
+    let knots = bspline_knots(a, deg, n);
+    if knots.len() != n + deg + 1 || !knots.is_sorted() {
+        return None;
+    }
+    Some((knots[deg], knots[n]))
 }
 
 enum Trim {
@@ -423,8 +452,13 @@ impl Kernel<'_> {
                         if pieces.is_empty() {
                             bail!("degenerate basis curve");
                         }
+                        let spline = if bty.contains("BSPLINECURVE") { bspline_domain(&ba) } else { None };
                         let param = |s: &Trim| match s {
-                            Trim::Param(t) => *t,
+                            Trim::Param(t) => match spline {
+                                // a spline's pieces are equal steps over its domain
+                                Some((first, last)) => (t - first) / (last - first) * pieces.len() as f64,
+                                None => *t,
+                            },
                             Trim::Point(p) => param_of(&pieces, *p),
                         };
                         let (t1, t2) = (param(&s1), param(&s2));
@@ -556,19 +590,9 @@ impl Kernel<'_> {
     /// Sampled IfcBSplineCurveWithKnots (rational or not), optionally over a
     /// parameter range.
     fn bspline_curve(&self, a: &[Value], range: Option<(f64, f64)>) -> Result<Vec<V3>> {
-        let deg = a.at(0).as_int().unwrap_or(1).max(1) as usize;
+        let deg = bspline_degree(a);
         let ctrl: Vec<V3> = a.at(1).as_refs().into_iter().map(|r| self.point(&Value::Ref(r))).collect::<Result<_>>()?;
-        let mults: Vec<i64> = a.at(5).as_list().unwrap_or(&[]).iter().filter_map(|v| v.as_int()).collect();
-        let kv = a.at(6).as_f64s().unwrap_or_default();
-        // a valid knot vector has ctrl + deg + 1 entries: capping absurd
-        // multiplicities keeps an invalid one invalid without allocating gigabytes
-        let cap = ctrl.len().saturating_add(deg).saturating_add(2);
-        let knots: Vec<f64> = kv
-            .iter()
-            .zip(&mults)
-            .flat_map(|(k, &m)| std::iter::repeat_n(*k, usize::try_from(m).unwrap_or(0).min(cap)))
-            .take(cap)
-            .collect();
+        let knots = bspline_knots(a, deg, ctrl.len());
         let weights = a.at(8).as_f64s();
         let n = ((ctrl.len().saturating_sub(deg)) * self.settings.segments / 4).clamp(8, 1024);
         Ok(bspline_range(deg, &ctrl, weights.as_deref(), &knots, range, n))

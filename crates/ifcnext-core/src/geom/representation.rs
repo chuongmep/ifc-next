@@ -222,7 +222,7 @@ impl Kernel<'_> {
             }
             return Ok(());
         }
-        let mut m = self.solid(id)?;
+        let mut m = self.solid(id, warnings)?;
         if m.is_empty() {
             return Ok(());
         }

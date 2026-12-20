@@ -51,6 +51,31 @@ fn lift(p: &Profile, f: impl Fn(P2) -> V3) -> Vec<V3> {
     p.rings().flatten().map(|q| f(*q)).collect()
 }
 
+/// Whether the profiles `a` and `b` have the same rings, point for point.
+fn same_rings(a: &[Profile], b: &[Profile]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.rings().map(|r| r.len()).eq(b.rings().map(|r| r.len())))
+}
+
+/// Fail if sweeping `profiles` over `spans` steps makes more than
+/// [`TRIANGLES_MAX`] triangles: checked first, as the mesh would fill the memory.
+fn check_sweep_size(profiles: &[Profile], spans: usize) -> Result<()> {
+    let points: usize = profiles.iter().flat_map(|p| p.rings()).map(|r| r.len()).sum();
+    if points.saturating_mul(spans).saturating_mul(2) > TRIANGLES_MAX {
+        bail!("a sweep of {points} profile points over {spans} steps exceeds the limit of {TRIANGLES_MAX} triangles");
+    }
+    Ok(())
+}
+
+/// Append `more` to `m`, or fail if that makes more than [`TRIANGLES_MAX`]
+/// triangles: a list may name the same part any number of times.
+fn append_limited(m: &mut Mesh, more: &Mesh) -> Result<()> {
+    if m.tri.len() + more.tri.len() > TRIANGLES_MAX {
+        bail!("the parts together exceed the limit of {TRIANGLES_MAX} triangles");
+    }
+    m.append(more);
+    Ok(())
+}
+
 /// Linear extrusion of profiles (in the XY plane) along `dir`.
 pub fn extrude(profiles: &[Profile], dir: V3) -> Mesh {
     let mut m = Mesh::default();
@@ -190,7 +215,7 @@ fn revolve(profiles: &[Profile], end: Option<&[Profile]>, o: V3, axis: V3, angle
     let mut m = Mesh::default();
     // a tapered end profile needs matching rings; otherwise it is ignored
     let ends: Option<Vec<Vec<V3>>> = end
-        .filter(|e| e.len() == profiles.len() && e.iter().zip(profiles).all(|(e, p)| e.rings().map(|r| r.len()).eq(p.rings().map(|r| r.len()))))
+        .filter(|e| same_rings(e, profiles))
         .map(|e| e.iter().map(|p| lift(p, |q| v3(q[0], q[1], 0.0))).collect());
     for (pi, p) in profiles.iter().enumerate() {
         let target = ends.as_ref().map(|e| &e[pi]);
@@ -432,8 +457,11 @@ pub(crate) enum PostProcess {
 }
 
 impl Kernel<'_> {
-    pub(crate) fn solid(&self, id: u64) -> Result<Mesh> {
-        let (mut m, post) = self.solid_d(id, 0, &mut ItemContext::default())?;
+    /// Mesh of a solid / surface item; what had to be left out of it goes to `warnings`.
+    pub(crate) fn solid(&self, id: u64, warnings: &mut Vec<String>) -> Result<Mesh> {
+        let mut cx = ItemContext::default();
+        let (mut m, post) = self.solid_d(id, 0, &mut cx)?;
+        warnings.append(&mut cx.warnings);
         if post == PostProcess::Repair {
             repair(&mut m);
         }
@@ -457,13 +485,13 @@ impl Kernel<'_> {
         }
         let (ty, a) = self.ent(id)?;
         let (mut m, post) = match ty {
-            "IFCEXTRUDEDAREASOLID" | "IFCEXTRUDEDAREASOLIDTAPERED" => self.extruded(ty, &a, cx)?,
-            "IFCREVOLVEDAREASOLID" | "IFCREVOLVEDAREASOLIDTAPERED" => self.revolved(ty, &a, cx)?,
+            "IFCEXTRUDEDAREASOLID" | "IFCEXTRUDEDAREASOLIDTAPERED" => self.extruded(id, ty, &a, cx)?,
+            "IFCREVOLVEDAREASOLID" | "IFCREVOLVEDAREASOLIDTAPERED" => self.revolved(id, ty, &a, cx)?,
             "IFCSWEPTDISKSOLID" | "IFCSWEPTDISKSOLIDPOLYGONAL" => self.swept_disk(ty, &a, cx)?,
             "IFCFIXEDREFERENCESWEPTAREASOLID" | "IFCSURFACECURVESWEPTAREASOLID" | "IFCDIRECTRIXCURVESWEPTAREASOLID" => self.swept_area(ty, &a, cx)?,
             "IFCBLOCK" | "IFCRECTANGULARPYRAMID" | "IFCRIGHTCIRCULARCYLINDER" | "IFCRIGHTCIRCULARCONE" | "IFCSPHERE" => self.primitive(ty, &a)?,
             "IFCCSGSOLID" => (self.solid_d(a.reference(0)?, depth + 1, cx)?.0, PostProcess::Repair),
-            "IFCBOOLEANRESULT" | "IFCBOOLEANCLIPPINGRESULT" => self.boolean_result(&a, depth, cx)?,
+            "IFCBOOLEANRESULT" | "IFCBOOLEANCLIPPINGRESULT" => self.boolean_result(id, &a, depth, cx)?,
             "IFCFACETEDBREP" | "IFCADVANCEDBREP" | "IFCFACETEDBREPWITHVOIDS" | "IFCADVANCEDBREPWITHVOIDS" => self.brep(ty, &a, cx)?,
             "IFCCLOSEDSHELL" | "IFCOPENSHELL" | "IFCCONNECTEDFACESET" | "IFCSHELLBASEDSURFACEMODEL" | "IFCFACEBASEDSURFACEMODEL" | "IFCFACE" | "IFCFACESURFACE" | "IFCADVANCEDFACE" => {
                 self.face_model(id, ty, &a, cx)?
@@ -492,8 +520,20 @@ impl Kernel<'_> {
         Ok((m, post))
     }
 
+    /// The end profiles of tapered solid `id`: `None`, with a warning, when they
+    /// fail or their rings do not match those of the start `profiles`.
+    fn end_profile(&self, id: u64, a: &[Value], profiles: &[Profile], cx: &mut ItemContext) -> Option<Vec<Profile>> {
+        let problem = match a.reference(4).and_then(|end| self.profile(end, cx)) {
+            Ok(end) if same_rings(&end, profiles) => return Some(end),
+            Ok(_) => "it does not match the start profile".to_string(),
+            Err(e) => e.to_string(),
+        };
+        cx.warnings.push(format!("#{id}: end profile ignored, the solid is not tapered: {problem}"));
+        None
+    }
+
     /// IfcExtrudedAreaSolid(Tapered).
-    fn extruded(&self, ty: &str, a: &[Value], cx: &mut ItemContext) -> Result<(Mesh, PostProcess)> {
+    fn extruded(&self, id: u64, ty: &str, a: &[Value], cx: &mut ItemContext) -> Result<(Mesh, PostProcess)> {
         let profiles = self.profile(a.reference(0)?, cx)?;
         let mut dir = self.direction(a.at(2)).unwrap_or(V3::Z);
         let mut d = a.number(3)?;
@@ -506,26 +546,27 @@ impl Kernel<'_> {
         }
         let v = dir * d;
         let mut m = Mesh::default();
-        let end = if ty.ends_with("TAPERED") { self.profile(a.reference(4)?, cx).ok() } else { None };
+        let end = if ty.ends_with("TAPERED") { self.end_profile(id, a, &profiles, cx) } else { None };
         match end {
-            Some(end) if end.len() == profiles.len() && end.iter().zip(&profiles).all(|(e, p)| e.rings().map(|r| r.len()).eq(p.rings().map(|r| r.len()))) => {
+            Some(end) => {
                 for (p, e) in profiles.iter().zip(&end) {
                     m.append(&loft(p, &[lift(p, |q| v3(q[0], q[1], 0.0)), lift(e, |q| v3(q[0], q[1], 0.0) + v)], false));
                 }
             }
-            _ => m = extrude(&profiles, v),
+            None => m = extrude(&profiles, v),
         }
         Ok((m.transformed(&self.placement(a.at(1))?), PostProcess::None))
     }
 
     /// IfcRevolvedAreaSolid(Tapered).
-    fn revolved(&self, ty: &str, a: &[Value], cx: &mut ItemContext) -> Result<(Mesh, PostProcess)> {
+    fn revolved(&self, id: u64, ty: &str, a: &[Value], cx: &mut ItemContext) -> Result<(Mesh, PostProcess)> {
         let profiles = self.profile(a.reference(0)?, cx)?;
         let (_, ax) = self.ent(a.reference(2)?)?;
         let o = self.point(ax.at(0))?;
         let dir = self.direction(ax.at(1)).unwrap_or(V3::Z);
         let angle = self.angle(a.number(3)?).clamp(-TAU, TAU);
-        let end = if ty.ends_with("TAPERED") { self.profile(a.reference(4)?, cx).ok() } else { None };
+        let end = if ty.ends_with("TAPERED") { self.end_profile(id, a, &profiles, cx) } else { None };
+        check_sweep_size(&profiles, tess::segments_for(angle, self.settings.segments))?;
         let m = revolve(&profiles, end.as_deref(), o, dir, angle, self.settings.segments).transformed(&self.placement(a.at(1))?);
         Ok((m, PostProcess::None))
     }
@@ -544,7 +585,9 @@ impl Kernel<'_> {
         if let Some(ri) = a.opt_number(2).filter(|ri| *ri > 0.0 && *ri < r) {
             p.holes.push(circle(ri, segs.max(8)).into_iter().rev().collect());
         }
-        Ok((sweep(&[p], &path, None), PostProcess::None))
+        let profiles = [p];
+        check_sweep_size(&profiles, path.len())?;
+        Ok((sweep(&profiles, &path, None), PostProcess::None))
     }
 
     /// Profiles swept along a directrix: IfcFixedReferenceSweptAreaSolid,
@@ -560,6 +603,7 @@ impl Kernel<'_> {
             }),
             _ => None,
         };
+        check_sweep_size(&profiles, path.len())?;
         Ok((sweep(&profiles, &path, reference).transformed(&self.placement(a.at(1))?), PostProcess::None))
     }
 
@@ -588,7 +632,7 @@ impl Kernel<'_> {
     }
 
     /// IfcBooleanResult / IfcBooleanClippingResult.
-    fn boolean_result(&self, a: &[Value], depth: usize, cx: &mut ItemContext) -> Result<(Mesh, PostProcess)> {
+    fn boolean_result(&self, id: u64, a: &[Value], depth: usize, cx: &mut ItemContext) -> Result<(Mesh, PostProcess)> {
         let op = match a.at(0).as_enum() {
             Some("UNION") => Op::Union,
             Some("INTERSECTION") => Op::Intersection,
@@ -615,6 +659,7 @@ impl Kernel<'_> {
         }
         let m = if op == Op::Difference && !second.is_closed() {
             // an open cutter cannot be classified: keep the first operand
+            cx.warnings.push(format!("#{id}: operand #{second_id} is not a closed solid; not subtracted"));
             first
         } else {
             boolean(&first, &second, op)
@@ -630,7 +675,7 @@ impl Kernel<'_> {
             let mut void = self.shell(v, &mut cache, cx)?;
             void.orient_outward();
             void.flip();
-            m.append(&void);
+            append_limited(&mut m, &void)?;
         }
         let post = if ty.ends_with("WITHVOIDS") { PostProcess::None } else { PostProcess::Orient };
         Ok((m, post))
@@ -645,7 +690,7 @@ impl Kernel<'_> {
                 let mut cache = FxMap::default();
                 let mut m = Mesh::default();
                 for s in a.at(0).as_refs() {
-                    m.append(&self.shell(s, &mut cache, cx)?);
+                    append_limited(&mut m, &self.shell(s, &mut cache, cx)?)?;
                 }
                 (m, PostProcess::None)
             }
@@ -1255,5 +1300,16 @@ END-ISO-10303-21;
         let p = Profile::new(vec![[0., 0.], [2., 0.], [2., 2.], [0., 2.]]);
         let pyr = loft(&p, &[lift(&p, |q| v3(q[0], q[1], 0.0)), vec![v3(1., 1., 3.); 4]], false);
         assert!((pyr.volume() - 4.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn repeated_parts_stop_at_the_triangle_limit() {
+        // untouched zeroed memory: the triangles are never read
+        let mut m = Mesh { pos: vec![V3::ZERO], tri: vec![[0; 3]; TRIANGLES_MAX - 1] };
+        let one = Mesh { pos: vec![], tri: vec![[0; 3]] };
+        let two = Mesh { pos: vec![], tri: vec![[0; 3]; 2] };
+        assert!(append_limited(&mut m, &two).is_err());
+        assert_eq!(m.tri.len(), TRIANGLES_MAX - 1, "checked before copying");
+        assert!(append_limited(&mut Mesh::default(), &one).is_ok());
     }
 }
