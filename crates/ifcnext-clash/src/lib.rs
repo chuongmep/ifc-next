@@ -305,10 +305,10 @@ pub struct Item {
 }
 
 /// An element's geometry, in metres.
-struct Geo {
-    bb: Aabb,
+struct ElementGeometry {
+    bounds: Aabb,
     /// Distinct vertices (for the inside test).
-    verts: Vec<V3>,
+    vertices: Vec<V3>,
     volume: f64,
     closed: bool,
     bvh: Bvh,
@@ -388,7 +388,7 @@ impl Cache {
     pub fn is_full(&self) -> bool {
         self.triangles >= self.budget
     }
-    fn put(&mut self, id: u64, g: &Meshed) {
+    fn keep_if_room(&mut self, id: u64, g: &Meshed) {
         let n = match g {
             Ok(Some(g)) => g.bvh.tris.len(),
             _ => 0,
@@ -425,9 +425,9 @@ pub fn prepare(model: &Model, cache: &mut Cache) -> usize {
         if cache.is_full() {
             break;
         }
-        let meshed: Vec<(u64, Meshed)> = batch.par_iter().map(|&id| (id, mesh(&kernel, id))).collect();
+        let meshed: Vec<(u64, Meshed)> = batch.par_iter().map(|&id| (id, mesh_product(&kernel, id))).collect();
         for (id, g) in &meshed {
-            cache.put(*id, g);
+            cache.keep_if_room(*id, g);
         }
         n += meshed.len();
     }
@@ -435,11 +435,11 @@ pub fn prepare(model: &Model, cache: &mut Cache) -> usize {
 }
 
 /// One product's geometry, for the checks.
-fn mesh(kernel: &Kernel, id: u64) -> Meshed {
+fn mesh_product(kernel: &Kernel, id: u64) -> Meshed {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| kernel.shape(id)))
         .map_err(|_| "internal panic while meshing".to_string())
         .and_then(|r| r.map_err(|e| e.0))
-        .map(|s| s.and_then(|s| geo_of(&s.world_mesh(kernel.length_unit))).map(Arc::new))
+        .map(|s| s.and_then(|s| element_geometry(&s.world_mesh(kernel.length_unit))).map(Arc::new))
 }
 
 /// Fields every item carries, whatever the tests filter on.
@@ -463,9 +463,9 @@ pub fn run_cached(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &[Te
     };
     let t0 = Clock::start();
     let mut items: Vec<Item> = vec![];
-    let mut geos: Vec<Arc<Geo>> = vec![];
+    let mut geos: Vec<Arc<ElementGeometry>> = vec![];
     // per item: (test, side) membership, as test * 2 + side
-    let mut member: Vec<Vec<usize>> = vec![];
+    let mut sides_of_item: Vec<Vec<usize>> = vec![];
     let mut errors = vec![];
     // related pairs and assembly parent, by (model, id)
     let mut related: Related = HashSet::new();
@@ -503,13 +503,13 @@ pub fn run_cached(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &[Te
                 if let Some(g) = kept.and_then(|c| c.geos.get(&id)) {
                     return (id, rec, on, g.clone(), false);
                 }
-                (id, rec, on, mesh(&kernel, id), true)
+                (id, rec, on, mesh_product(&kernel, id), true)
             })
             .collect();
         if let Some(c) = cache.as_deref_mut() {
             for (id, _, _, g, new) in &meshed {
                 if *new {
-                    c.put(*id, g);
+                    c.keep_if_room(*id, g);
                 }
             }
         }
@@ -527,7 +527,7 @@ pub fn run_cached(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &[Te
                         same: same_fields.iter().map(|f| text(f).filter(|v| !v.is_empty())).collect(),
                     });
                     geos.push(g);
-                    member.push(on);
+                    sides_of_item.push(on);
                 }
                 Ok(None) => {}
                 Err(e) => errors.push((mi, id, e)),
@@ -540,38 +540,38 @@ pub fn run_cached(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &[Te
     let mesh_ms = t0.ms();
     let triangles = geos.iter().map(|g| g.bvh.tris.len()).sum();
 
-    let ctx = Ctx { items: &items, geos: &geos, related: &related, parent: &parent, same_fields: &same_fields, max_candidates: MAX_CANDIDATES };
+    let clash_run = ClashRun { items: &items, geos: &geos, related: &related, parent: &parent, same_fields: &same_fields, max_candidates: MAX_CANDIDATES };
     let results = tests
         .iter()
         .enumerate()
         .map(|(ti, t)| {
-            let side = |s: usize| -> Vec<usize> { (0..items.len()).filter(|&i| member[i].contains(&s)).collect() };
+            let side = |s: usize| -> Vec<usize> { (0..items.len()).filter(|&i| sides_of_item[i].contains(&s)).collect() };
             let a = side(ti * 2);
             let b = if t.b.is_some() { side(ti * 2 + 1) } else { a.clone() };
-            ctx.test(t, &a, &b, &mut errors)
+            clash_run.run_test(t, &a, &b, &mut errors)
         })
         .collect();
     Report { models: models.iter().map(|m| m.0.to_string()).collect(), items, tests: results, errors, mesh_ms, triangles }
 }
 
-fn geo_of(m: &ifcnext::mesh::Mesh) -> Option<Geo> {
+fn element_geometry(m: &ifcnext::mesh::Mesh) -> Option<ElementGeometry> {
     if m.tri.is_empty() {
         return None;
     }
     let tris: Vec<[V3; 3]> = m.tri.iter().map(|t| [m.pos[t[0] as usize], m.pos[t[1] as usize], m.pos[t[2] as usize]]).collect();
     let bvh = Bvh::new(tris);
-    let bb = bvh.bbox();
-    if bb.is_empty() || !bb.lo.is_finite() || !bb.hi.is_finite() {
+    let bounds = bvh.bbox();
+    if bounds.is_empty() || !bounds.lo.is_finite() || !bounds.hi.is_finite() {
         return None;
     }
-    let mut verts = m.pos.clone();
-    verts.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)).then(a.z.total_cmp(&b.z)));
-    verts.dedup();
-    Some(Geo { bb, verts, volume: m.volume().abs(), closed: m.is_closed(), bvh })
+    let mut vertices = m.pos.clone();
+    vertices.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)).then(a.z.total_cmp(&b.z)));
+    vertices.dedup();
+    Some(ElementGeometry { bounds, vertices, volume: m.volume().abs(), closed: m.is_closed(), bvh })
 }
 
 /// A product's geometry: none for a product without any, or why meshing failed.
-type Meshed = Result<Option<Arc<Geo>>, String>;
+type Meshed = Result<Option<Arc<ElementGeometry>>, String>;
 /// Pairs of `(model, STEP id)` that belong together.
 type Related = HashSet<((usize, u64), (usize, u64))>;
 
@@ -614,7 +614,7 @@ fn read_relations(model: &Model, mi: usize, related: &mut Related, parent: &mut 
     for e in model.by_type("IFCRELFILLSELEMENT") {
         if let (Some(o), Some(f)) = (one(&e, 4), one(&e, 5)) {
             if let Some(&h) = host.get(&o) {
-                related.insert(key((mi, h), (mi, f)));
+                related.insert(ordered_pair((mi, h), (mi, f)));
             }
         }
     }
@@ -626,14 +626,14 @@ fn read_relations(model: &Model, mi: usize, related: &mut Related, parent: &mut 
                     if assembly {
                         parent.insert((mi, c), p);
                     }
-                    related.insert(key((mi, p), (mi, c)));
+                    related.insert(ordered_pair((mi, p), (mi, c)));
                 }
             }
         }
     }
 }
 
-fn key<T: Ord>(a: T, b: T) -> (T, T) {
+fn ordered_pair<T: Ord>(a: T, b: T) -> (T, T) {
     if a <= b {
         (a, b)
     } else {
@@ -641,9 +641,9 @@ fn key<T: Ord>(a: T, b: T) -> (T, T) {
     }
 }
 
-struct Ctx<'a> {
+struct ClashRun<'a> {
     items: &'a [Item],
-    geos: &'a [Arc<Geo>],
+    geos: &'a [Arc<ElementGeometry>],
     related: &'a Related,
     parent: &'a HashMap<(usize, u64), u64>,
     same_fields: &'a [String],
@@ -651,9 +651,9 @@ struct Ctx<'a> {
     max_candidates: usize,
 }
 
-impl Ctx<'_> {
+impl ClashRun<'_> {
     /// Run one test. One with too many candidates finds nothing and says so in `errors`.
-    fn test(&self, t: &Test, a: &[usize], b: &[usize], errors: &mut Vec<(usize, u64, String)>) -> TestResult {
+    fn run_test(&self, t: &Test, a: &[usize], b: &[usize], errors: &mut Vec<(usize, u64, String)>) -> TestResult {
         let t0 = Clock::start();
         let pad = match t.kind {
             Kind::Hard => 0.0,
@@ -665,9 +665,9 @@ impl Ctx<'_> {
             return TestResult { test: t.clone(), clashes: vec![], candidates: max, checked: 0, dropped: 0, ms: t0.ms() };
         };
         let candidates = pairs.len();
-        let pairs: Vec<(usize, usize)> = pairs.into_iter().filter(|&(i, j)| !self.ignored(t, i, j)).collect();
+        let pairs: Vec<(usize, usize)> = pairs.into_iter().filter(|&(i, j)| !self.is_ignored(t, i, j)).collect();
         let checked = pairs.len();
-        let mut clashes: Vec<Clash> = pairs.par_iter().filter_map(|&(i, j)| self.check(t, i, j)).collect();
+        let mut clashes: Vec<Clash> = pairs.par_iter().filter_map(|&(i, j)| self.check_pair(t, i, j)).collect();
         clashes.sort_by(|x, y| x.distance.total_cmp(&y.distance).then(x.a.cmp(&y.a)).then(x.b.cmp(&y.b)));
         let dropped = clashes.len().saturating_sub(t.limit);
         clashes.truncate(t.limit);
@@ -681,20 +681,20 @@ impl Ctx<'_> {
         let in_a: HashSet<usize> = a.iter().copied().collect();
         let in_b: HashSet<usize> = b.iter().copied().collect();
         let mut all: Vec<usize> = in_a.union(&in_b).copied().collect();
-        all.sort_by(|&i, &j| self.geos[i].bb.lo.x.total_cmp(&self.geos[j].bb.lo.x));
+        all.sort_by(|&i, &j| self.geos[i].bounds.lo.x.total_cmp(&self.geos[j].bounds.lo.x));
         let mut active: Vec<usize> = vec![];
         // each pair is met once, when its second element is reached
         let mut out = vec![];
         for &i in &all {
             let gi = &self.geos[i];
-            active.retain(|&j| self.geos[j].bb.hi.x + pad >= gi.bb.lo.x);
+            active.retain(|&j| self.geos[j].bounds.hi.x + pad >= gi.bounds.lo.x);
             for &j in &active {
                 let cross = (in_a.contains(&i) && in_b.contains(&j)) || (in_b.contains(&i) && in_a.contains(&j));
-                if cross && gi.bb.overlaps(&self.geos[j].bb, pad) {
+                if cross && gi.bounds.overlaps(&self.geos[j].bounds, pad) {
                     if out.len() == self.max_candidates {
                         return None;
                     }
-                    out.push(key(i, j));
+                    out.push(ordered_pair(i, j));
                 }
             }
             active.push(i);
@@ -703,14 +703,14 @@ impl Ctx<'_> {
         Some(out)
     }
 
-    fn ignored(&self, t: &Test, i: usize, j: usize) -> bool {
+    fn is_ignored(&self, t: &Test, i: usize, j: usize) -> bool {
         let (x, y) = (&self.items[i], &self.items[j]);
         if t.ignore.same_model && x.model == y.model {
             return true;
         }
         if t.ignore.related {
             let (kx, ky) = ((x.model, x.id), (y.model, y.id));
-            if self.related.contains(&key(kx, ky)) {
+            if self.related.contains(&ordered_pair(kx, ky)) {
                 return true;
             }
             if let (Some(p), Some(q)) = (self.parent.get(&kx), self.parent.get(&ky)) {
@@ -730,15 +730,15 @@ impl Ctx<'_> {
         self.same_fields.iter().position(|x| x == f).unwrap_or(usize::MAX)
     }
 
-    fn check(&self, t: &Test, i: usize, j: usize) -> Option<Clash> {
+    fn check_pair(&self, t: &Test, i: usize, j: usize) -> Option<Clash> {
         let (a, b) = (&self.geos[i], &self.geos[j]);
         match t.kind {
-            Kind::Duplicate => duplicate(a, b, t.tolerance).then(|| Clash { a: i, b: j, distance: 0.0, point: a.bb.center(), region: a.bb }),
+            Kind::Duplicate => is_duplicate(a, b, t.tolerance).then(|| Clash { a: i, b: j, distance: 0.0, point: a.bounds.center(), region: a.bounds }),
             Kind::Hard => overlap(a, b).filter(|(d, _)| *d > t.tolerance).map(|(d, r)| Clash { a: i, b: j, distance: -d, point: r.center(), region: r }),
             Kind::Clearance => {
                 // an element inside another is closer than any gap, though its faces are not
                 // (only a closed mesh has an inside)
-                let inside = (b.closed && b.bb.contains(a.verts[0]) && b.bvh.inside(a.verts[0])) || (a.closed && a.bb.contains(b.verts[0]) && a.bvh.inside(b.verts[0]));
+                let inside = (b.closed && b.bounds.contains(a.vertices[0]) && b.bvh.inside(a.vertices[0])) || (a.closed && a.bounds.contains(b.vertices[0]) && a.bvh.inside(b.vertices[0]));
                 let near = if inside { None } else { a.bvh.distance(&b.bvh, t.tolerance) };
                 // nothing nearer than the tolerance: apart. Not so with a tolerance of
                 // about 0: `distance` finds nothing below 0, so look for an overlap
@@ -768,8 +768,8 @@ impl Ctx<'_> {
 /// have to move to clear the other. A pipe through a wall gives the wall's
 /// thickness, a beam pushed into a column how far it goes in, a roof cutting
 /// a wall on a slope the roof's thickness, not the length of the cut.
-fn overlap(a: &Geo, b: &Geo) -> Option<(f64, Aabb)> {
-    if !a.bb.overlaps(&b.bb, 0.0) {
+fn overlap(a: &ElementGeometry, b: &ElementGeometry) -> Option<(f64, Aabb)> {
+    if !a.bounds.overlaps(&b.bounds, 0.0) {
         return None;
     }
     // each thread keeps its sample buffer: in the browser every large allocation
@@ -778,7 +778,7 @@ fn overlap(a: &Geo, b: &Geo) -> Option<(f64, Aabb)> {
     PTS.with(|pts| {
         let mut pts = pts.borrow_mut();
         pts.clear();
-        let r = overlap_in(a, b, &mut pts);
+        let r = sample_overlap(a, b, &mut pts);
         if pts.capacity() > 1 << 16 {
             *pts = Vec::new();
         }
@@ -786,7 +786,7 @@ fn overlap(a: &Geo, b: &Geo) -> Option<(f64, Aabb)> {
     })
 }
 
-fn overlap_in(a: &Geo, b: &Geo, pts: &mut Vec<V3>) -> Option<(f64, Aabb)> {
+fn sample_overlap(a: &ElementGeometry, b: &ElementGeometry, pts: &mut Vec<V3>) -> Option<(f64, Aabb)> {
     let mut normals: Vec<V3> = vec![V3::X, V3::Y, V3::Z];
     a.bvh.pairs(&b.bvh, 0.0, |i, j| {
         let (t, u) = (&a.bvh.tris[i], &b.bvh.tris[j]);
@@ -801,7 +801,7 @@ fn overlap_in(a: &Geo, b: &Geo, pts: &mut Vec<V3>) -> Option<(f64, Aabb)> {
         }
         pts.len() < 50_000
     });
-    let common = a.bb.intersect(&b.bb, 0.0);
+    let common = a.bounds.intersect(&b.bounds, 0.0);
     let crossed = !pts.is_empty();
     for (from, into) in [(a, b), (b, a)] {
         if !into.closed {
@@ -810,17 +810,17 @@ fn overlap_in(a: &Geo, b: &Geo, pts: &mut Vec<V3>) -> Option<(f64, Aabb)> {
         if !crossed {
             // no faces cross: the elements are apart, or one lies wholly inside
             // the other, which one of its vertices tells
-            let Some(&v) = from.verts.iter().find(|&&v| common.contains(v)) else { continue };
+            let Some(&v) = from.vertices.iter().find(|&&v| common.contains(v)) else { continue };
             if !into.bvh.inside(v) {
                 continue;
             }
-            let step = (from.verts.len() / 256).max(1);
-            pts.extend(from.verts.iter().step_by(step).copied());
+            let step = (from.vertices.len() / 256).max(1);
+            pts.extend(from.vertices.iter().step_by(step).copied());
             continue;
         }
         // the vertices of each inside the other give the depth where faces cross:
         // a budget of inside tests per element, spread over its vertices in the overlap
-        let inner = || from.verts.iter().copied().filter(|&v| common.contains(v));
+        let inner = || from.vertices.iter().copied().filter(|&v| common.contains(v));
         let step = (inner().count() / 256).max(1);
         pts.extend(inner().step_by(step).filter(|&v| into.bvh.inside(v)));
     }
@@ -840,9 +840,9 @@ fn overlap_in(a: &Geo, b: &Geo, pts: &mut Vec<V3>) -> Option<(f64, Aabb)> {
     Some((depth, Aabb::of(pts)))
 }
 
-fn duplicate(a: &Geo, b: &Geo, tol: f64) -> bool {
+fn is_duplicate(a: &ElementGeometry, b: &ElementGeometry, tol: f64) -> bool {
     let close = |p: V3, q: V3| (p.x - q.x).abs() <= tol && (p.y - q.y).abs() <= tol && (p.z - q.z).abs() <= tol;
-    if !close(a.bb.lo, b.bb.lo) || !close(a.bb.hi, b.bb.hi) {
+    if !close(a.bounds.lo, b.bounds.lo) || !close(a.bounds.hi, b.bounds.hi) {
         return false;
     }
     let (va, vb) = (a.volume, b.volume);
@@ -857,8 +857,8 @@ impl Report {
 
     /// `{"units":"m","models","mesh_ms","elements","triangles","errors","tests":[..]}`.
     pub fn to_json(&self) -> Json {
-        let r3 = |x: f64| (x * 1e6).round() / 1e6;
-        let p = |v: V3| json!([r3(v.x), r3(v.y), r3(v.z)]);
+        let round_micro = |x: f64| (x * 1e6).round() / 1e6;
+        let p = |v: V3| json!([round_micro(v.x), round_micro(v.y), round_micro(v.z)]);
         let tests: Vec<Json> = self
             .tests
             .iter()
@@ -871,7 +871,7 @@ impl Report {
                         json!({
                             "key": clash_key(x, y),
                             "a": self.item_json(c.a), "b": self.item_json(c.b),
-                            "distance": r3(c.distance), "point": p(c.point), "box": [p(c.region.lo), p(c.region.hi)],
+                            "distance": round_micro(c.distance), "point": p(c.point), "box": [p(c.region.lo), p(c.region.hi)],
                         })
                     })
                     .collect();
@@ -894,7 +894,7 @@ impl Report {
 /// GlobalIds, in order), so a later run can tell new clashes from old ones.
 pub fn clash_key(x: &Item, y: &Item) -> String {
     let id = |i: &Item| if i.guid.is_empty() { format!("#{}", i.id) } else { i.guid.clone() };
-    let (p, q) = key(id(x), id(y));
+    let (p, q) = ordered_pair(id(x), id(y));
     format!("{p}|{q}")
 }
 
@@ -907,14 +907,14 @@ mod tests {
     #[test]
     fn a_test_with_too_many_candidates_is_refused() {
         // three boxes that all overlap: three pairs
-        let boxes = [0.0, 0.1, 0.2].map(|x| Arc::new(geo_of(&Mesh::cuboid(v3(x, 0., 0.), v3(x + 1., 1., 1.))).unwrap()));
+        let boxes = [0.0, 0.1, 0.2].map(|x| Arc::new(element_geometry(&Mesh::cuboid(v3(x, 0., 0.), v3(x + 1., 1., 1.))).unwrap()));
         let item = |id: u64| Item { model: 0, id, guid: String::new(), ty: "IFCWALL".into(), name: String::new(), storey: String::new(), same: vec![] };
         let items = [item(1), item(2), item(3)];
         let t = Test::from_json(&json!({"name": "all"})).unwrap();
         let run = |max_candidates: usize| {
-            let ctx = Ctx { items: &items, geos: &boxes, related: &HashSet::new(), parent: &HashMap::new(), same_fields: &[], max_candidates };
+            let clash_run = ClashRun { items: &items, geos: &boxes, related: &HashSet::new(), parent: &HashMap::new(), same_fields: &[], max_candidates };
             let mut errors = vec![];
-            let result = ctx.test(&t, &[0, 1, 2], &[0, 1, 2], &mut errors);
+            let result = clash_run.run_test(&t, &[0, 1, 2], &[0, 1, 2], &mut errors);
             (result.clashes.len(), result.candidates, errors)
         };
         assert_eq!(run(3), (3, 3, vec![]));
