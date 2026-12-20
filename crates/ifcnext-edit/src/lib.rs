@@ -113,7 +113,7 @@ pub struct Editor {
     /// Notes for the caller (e.g. relationships merged), from the writer.
     warnings: Vec<String>,
     /// The operation running (see [`Editor::atomic`]): how to undo it.
-    txn: Option<Txn>,
+    transaction: Option<Transaction>,
     /// Paths locked while the editor lives (see [`Editor::open_locked`]).
     locks: Vec<atomic::PathLock>,
     /// Modification time and size of the opened file, to detect a file that
@@ -124,12 +124,20 @@ pub struct Editor {
     broken: Option<String>,
 }
 
-/// How to undo the operation running: (id, its previous overlay statement,
-/// whether it was deleted), in order, plus the counters before it.
-struct Txn {
-    undo: Vec<(u64, Option<Stmt>, bool)>,
+/// How to undo the operation running: the state of what it changed, in order,
+/// and the counters before it.
+struct Transaction {
+    undo: Vec<UndoStep>,
     next: u64,
     warnings: usize,
+}
+
+/// An entity before a change.
+struct UndoStep {
+    id: u64,
+    /// Its statement in the overlay, if it had one.
+    statement: Option<Stmt>,
+    deleted: bool,
 }
 
 impl Editor {
@@ -185,7 +193,7 @@ impl Editor {
             guids: None,
             session: None,
             warnings: vec![],
-            txn: None,
+            transaction: None,
             locks: vec![],
             stamp: None,
             broken: None,

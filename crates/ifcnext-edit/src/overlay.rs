@@ -2,7 +2,7 @@
 //! after the edits, changing them, and running an operation atomically.
 
 use crate::indexes::Change;
-use crate::{bail, Editor, Error, Result, Stmt, Txn};
+use crate::{bail, Editor, Error, Result, Stmt, Transaction, UndoStep};
 use ifcnext::Value;
 use serde_json::{json, Number, Value as Json};
 
@@ -46,26 +46,34 @@ fn real_json(r: f64) -> Json {
     Number::from_f64(r).map_or(Json::Null, Json::Number)
 }
 
+/// What [`Editor::atomic`] runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Operation {
+    /// An edit of the file's entities.
+    Edit,
+    /// A writer operation; the writer session ends when it fails.
+    Writer,
+}
+
 impl Editor {
     /// Run `f` as one operation: when it fails, every change it made is
-    /// undone (all or nothing). `writer`: `f` runs writer operations, whose
-    /// session ends after a failure. Nested calls join the outer operation.
-    pub(crate) fn atomic<T>(&mut self, writer: bool, f: impl FnOnce(&mut Editor) -> Result<T>) -> Result<T> {
+    /// undone (all or nothing). Nested calls join the outer operation.
+    pub(crate) fn atomic<T>(&mut self, operation: Operation, f: impl FnOnce(&mut Editor) -> Result<T>) -> Result<T> {
         self.usable()?;
-        if self.txn.is_some() {
+        if self.transaction.is_some() {
             return f(self);
         }
-        if !writer {
+        if operation == Operation::Edit {
             // relationships of earlier writer operations are merged for good first
             self.flush()?;
         }
         let start = self.next;
-        self.txn = Some(Txn { undo: vec![], next: start, warnings: self.warnings.len() });
+        self.transaction = Some(Transaction { undo: vec![], next: start, warnings: self.warnings.len() });
         let res = f(self);
-        let t = self.txn.take().expect("begun");
+        let transaction = self.transaction.take().expect("begun");
         if res.is_err() {
-            self.rollback(t);
-            if writer {
+            self.rollback(transaction);
+            if operation == Operation::Writer {
                 // what the session recorded for this operation is gone; earlier
                 // operations keep their relationships
                 if let Err(e) = self.end_session(Some(start)) {
@@ -76,24 +84,20 @@ impl Editor {
         res
     }
 
-    pub(crate) fn rollback(&mut self, t: Txn) {
-        for (id, prev, was_deleted) in t.undo.into_iter().rev() {
-            match prev {
-                Some(s) => {
-                    self.overlay.insert(id, s);
-                }
-                None => {
-                    self.overlay.remove(&id);
-                }
-            }
-            if was_deleted {
-                self.deleted.insert(id);
+    fn rollback(&mut self, transaction: Transaction) {
+        for step in transaction.undo.into_iter().rev() {
+            match step.statement {
+                Some(statement) => self.overlay.insert(step.id, statement),
+                None => self.overlay.remove(&step.id),
+            };
+            if step.deleted {
+                self.deleted.insert(step.id);
             } else {
-                self.deleted.remove(&id);
+                self.deleted.remove(&step.id);
             }
         }
-        self.next = t.next;
-        self.warnings.truncate(t.warnings);
+        self.next = transaction.next;
+        self.warnings.truncate(transaction.warnings);
         // rebuilt on next use
         self.defined_by = None;
         self.members = None;
@@ -102,8 +106,8 @@ impl Editor {
 
     /// Remember the state of `#id` before the running operation changes it.
     pub(crate) fn record(&mut self, id: u64) {
-        if let Some(t) = self.txn.as_mut() {
-            t.undo.push((id, self.overlay.get(&id).cloned(), self.deleted.contains(&id)));
+        if let Some(transaction) = self.transaction.as_mut() {
+            transaction.undo.push(UndoStep { id, statement: self.overlay.get(&id).cloned(), deleted: self.deleted.contains(&id) });
         }
     }
 

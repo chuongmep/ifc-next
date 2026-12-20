@@ -3,12 +3,26 @@
 
 use crate::attr::{ASSIGNED_UNITS, CONTEXT_IDENTIFIER, CONTEXT_TYPE, CONVERSION_NAME, NAME, PRODUCT_PLACEMENT, PROJECT_UNITS, REL_DEFS, REL_OBJECTS, REL_RELATED, REL_RELATING, ROOT_NAME, SI_PREFIX, UNIT_TYPE};
 use crate::edits::can_have_sets;
+use crate::overlay::Operation;
 use crate::{bail, raw, Editor, Error, Result};
 use ifcnext::Value;
 use ifcnext_write::json::{NameKind, Session};
 use ifcnext_write::{layout, schema, Base, BaseStorey, LengthUnit, Options, Role};
 use std::collections::HashSet;
 use std::convert::Infallible;
+
+/// A relationship the writer's are merged into: one relating object and a
+/// list, at these arguments.
+struct RelationKind {
+    entity: &'static str,
+    relating_at: usize,
+    list_at: usize,
+}
+
+const CONTAINED: RelationKind = RelationKind { entity: "IFCRELCONTAINEDINSPATIALSTRUCTURE", relating_at: REL_DEFS, list_at: REL_OBJECTS };
+const AGGREGATES: RelationKind = RelationKind { entity: "IFCRELAGGREGATES", relating_at: REL_RELATING, list_at: REL_RELATED };
+const OF_TYPE: RelationKind = RelationKind { entity: "IFCRELDEFINESBYTYPE", relating_at: REL_DEFS, list_at: REL_OBJECTS };
+const OF_MATERIAL: RelationKind = RelationKind { entity: "IFCRELASSOCIATESMATERIAL", relating_at: REL_DEFS, list_at: REL_OBJECTS };
 
 impl Editor {
     /// Tells the writer which GlobalIds the file uses now, so that new
@@ -171,7 +185,7 @@ impl Editor {
         if matches!(op, "finish" | "status") {
             bail!("{op:?} is a writer operation; editors use \"save\" and \"status\"");
         }
-        self.atomic(true, |ed| {
+        self.atomic(Operation::Writer, |ed| {
             let res = ed.session()?.call(op, req, bin);
             // what was written joins the overlay (undone by `atomic` on an error)
             let s = ed.session.as_mut().expect("started");
@@ -197,7 +211,7 @@ impl Editor {
         let Some(mut s) = self.session.take() else { return Ok(()) };
         let Some(mut w) = s.take_writer() else { return Ok(()) };
         let rels = w.take_relations();
-        let oh = w.owner_history_id();
+        let owner_history = w.owner_history_id();
         self.warnings.extend(w.summary().warnings);
         let keep = |id: u64| keep_below.is_none_or(|k| id < k);
         let bytes = w.drain()?;
@@ -210,54 +224,51 @@ impl Editor {
                 }
             }
         }
-        if !keep(oh) {
+        if !keep(owner_history) {
             return Ok(());
         }
-        let oh = format!("#{oh}");
-        let kept = |list: Vec<(u64, Vec<u64>)>| -> Vec<(u64, Vec<u64>)> {
-            list.into_iter().filter(|(r, _)| keep(*r)).map(|(r, items)| (r, items.into_iter().filter(|&i| keep(i)).collect())).collect()
-        };
-        for (relating, items) in kept(rels.contained) {
-            self.add_to_relationship("IFCRELCONTAINEDINSPATIALSTRUCTURE", REL_DEFS, REL_OBJECTS, relating, &items, &oh);
-        }
-        for (relating, items) in kept(rels.aggregates) {
-            self.add_to_relationship("IFCRELAGGREGATES", REL_RELATING, REL_RELATED, relating, &items, &oh);
-        }
-        for (relating, items) in kept(rels.types) {
-            self.add_to_relationship("IFCRELDEFINESBYTYPE", REL_DEFS, REL_OBJECTS, relating, &items, &oh);
-        }
-        for (relating, items) in kept(rels.materials) {
-            self.add_to_relationship("IFCRELASSOCIATESMATERIAL", REL_DEFS, REL_OBJECTS, relating, &items, &oh);
+        let owner_history = format!("#{owner_history}");
+        for (kind, relationships) in [(CONTAINED, rels.contained), (AGGREGATES, rels.aggregates), (OF_TYPE, rels.types), (OF_MATERIAL, rels.materials)] {
+            for (relating, items) in relationships.into_iter().filter(|(relating, _)| keep(*relating)) {
+                let items: Vec<u64> = items.into_iter().filter(|&id| keep(id)).collect();
+                self.add_to_relationship(&kind, relating, &items, &owner_history);
+            }
         }
         Ok(())
     }
 
-    /// Add `items` to the relationship of type `ty` whose argument `one`
-    /// is `relating` (its list is argument `many`), or create one.
-    pub(crate) fn add_to_relationship(&mut self, ty: &str, one: usize, many: usize, relating: u64, items: &[u64], oh: &str) {
+    /// Add `items` to the relationship of this `kind` that has `relating`, or
+    /// create one.
+    fn add_to_relationship(&mut self, kind: &RelationKind, relating: u64, items: &[u64], owner_history: &str) {
         if relating == 0 || items.is_empty() {
             return;
         }
-        let target = format!("#{relating}");
-        for r in self.ids_of(ty) {
-            let Some((_, raw)) = self.raw(r) else { continue };
-            let Ok(a) = raw::split(raw) else { continue };
-            if a.get(one).map(|x| *x == target.as_bytes()) != Some(true) {
-                continue;
+        let relating = format!("#{relating}");
+        let items: Vec<String> = items.iter().map(|id| format!("#{id}")).collect();
+        for rel in self.ids_of(kind.entity) {
+            if let Some(args) = self.extended_relationship(rel, kind, &relating, &items) {
+                self.put(rel, kind.entity, args);
+                return;
             }
-            let Some(Ok(list)) = a.get(many).map(|l| raw::split(l)) else { continue };
-            let mut v: Vec<Vec<u8>> = list.iter().map(|x| x.to_vec()).collect();
-            v.extend(items.iter().map(|i| format!("#{i}").into_bytes()));
-            let mut a: Vec<Vec<u8>> = a.iter().map(|x| x.to_vec()).collect();
-            a[many] = raw::join_bytes(&v);
-            let args = raw::join_bytes(&a);
-            self.put(r, ty, args);
-            return;
         }
-        let list = raw::join(&items.iter().map(|i| format!("#{i}")).collect::<Vec<_>>());
-        let (a, b) = if one < many { (target, list) } else { (list, target) };
-        let g = ifcnext_write::guid::new();
-        self.add(ty, layout::rel(&g, oh, &a, &b));
+        let list = raw::join(&items);
+        let (a, b) = if kind.relating_at < kind.list_at { (relating, list) } else { (list, relating) };
+        self.add(kind.entity, layout::rel(&ifcnext_write::guid::new(), owner_history, &a, &b));
+    }
+
+    /// The arguments of `#rel` with `items` added to its list; `None` when it
+    /// does not have `relating` (or cannot be read).
+    fn extended_relationship(&self, rel: u64, kind: &RelationKind, relating: &str, items: &[String]) -> Option<Vec<u8>> {
+        let (_, args) = self.raw(rel)?;
+        let mut args = raw::split(args).ok()?;
+        if *args.get(kind.relating_at)? != relating.as_bytes() {
+            return None;
+        }
+        let mut list = raw::split(args.get(kind.list_at)?).ok()?;
+        list.extend(items.iter().map(String::as_bytes));
+        let list = raw::join_bytes(&list);
+        args[kind.list_at] = &list;
+        Some(raw::join_bytes(&args))
     }
 
     /// `#oh` for new rooted entities (`$` in IFC4 files that have none).
