@@ -37,8 +37,8 @@ impl Session {
                 m.remove(k);
             }
         }
-        let tmp = self.files.temp(st).map_err(|e| self.root.hide(e))?;
-        let out = ops::write::create_at(&tmp, &spec, true).map_err(|e| self.root.hide(e));
+        let tmp = self.files.temp(st).map_err(|e| self.hide(e))?;
+        let out = ops::write::create_at(&tmp, &spec, true).map_err(|e| self.hide(e));
         self.add_written(st, &path, tmp, out, !overwrite)
     }
 
@@ -55,7 +55,8 @@ impl Session {
         let received = self.files.received(st, tmp.clone()).inspect_err(|_| {
             let _ = fs::remove_file(&tmp);
         });
-        let meta = self.files.add(st, path, received?, only_new).map_err(|e| self.root.hide(e))?;
+        let received = received.map_err(|e| self.hide(e))?;
+        let meta = self.files.add(st, path, received, only_new).map_err(|e| self.hide(e))?;
         out["path"] = json!(meta.path);
         out["model"] = json!(meta.path);
         out["id"] = json!(meta.id);
@@ -68,7 +69,7 @@ impl Session {
     pub(super) fn refuse_existing(&self, path: &str, how: &str) -> OpResult<()> {
         let st = self.root.store_for("writing models")?;
         let plain = !self.root.is_remote() && self.root.resolve(path).is_ok();
-        if plain || self.files.find(st, path)?.is_some() {
+        if plain || self.files.find(st, path).map_err(|e| self.hide(e))?.is_some() {
             return Err(OpError::new(ErrorCode::Exists, format!("{path} exists; {how} to add a new version")));
         }
         Ok(())
@@ -87,10 +88,10 @@ impl Session {
         if !files::is_id(rel) {
             self.caller.check(rel, Need::Read)?;
         }
-        let (input, path) = match self.files.find(st, rel)? {
+        let (input, path) = match self.files.find(st, rel).map_err(|e| self.hide(e))? {
             Some(m) => {
                 self.caller.check(&m.path, Need::Read)?;
-                (self.files.local(st, &m).map_err(|e| self.root.hide(e))?, m.path)
+                (self.files.local(st, &m).map_err(|e| self.hide(e))?, m.path)
             }
             None if self.root.is_remote() => return Err(OpError::new(ErrorCode::BadRequest, format!("{rel}: only models added through the API (an upload, create or edit) can be edited in {}", self.root.display()))),
             None => (self.root.resolve(rel)?, client_path(rel)),
@@ -104,6 +105,8 @@ impl Session {
         let (path, only_new) = match args.get("output").and_then(Json::as_str) {
             Some(o) => {
                 let o = model_path(o)?;
+                // first: whether a model out of its scope exists is not the caller's to know
+                self.caller.check(&o, Need::Write)?;
                 let only_new = !args.get("overwrite").and_then(Json::as_bool).unwrap_or(false);
                 if only_new {
                     self.refuse_existing(&o, "pass \"overwrite\": true")?;
@@ -113,8 +116,8 @@ impl Session {
             None => (path, false),
         };
         self.caller.check(&path, Need::Write)?;
-        let tmp = self.files.temp(st).map_err(|e| self.root.hide(e))?;
-        let out = ops::edit::edit_at(&input, Some(&tmp), args, true).map_err(|e| self.root.hide(e));
+        let tmp = self.files.temp(st).map_err(|e| self.hide(e))?;
+        let out = ops::edit::edit_at(&input, Some(&tmp), args, true).map_err(|e| self.hide(e));
         self.add_written(st, &path, tmp, out, only_new)
     }
 }

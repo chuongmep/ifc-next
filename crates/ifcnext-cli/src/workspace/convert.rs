@@ -8,8 +8,16 @@ use serde_json::{json, Value as Json};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-/// Held while a model is converted (see [`Session::convert`]).
-static CONVERTING: Mutex<()> = Mutex::new(());
+/// Held while a model is converted (see [`Session::convert`]). The HTTP
+/// server waits for its turn before (see `http::conversion_turn`), so that a
+/// conversion that waits here holds none of its workers.
+pub(crate) static CONVERTING: Mutex<()> = Mutex::new(());
+
+/// Whether `convert` is only asked for the list of formats (`formats=true`
+/// in a query string is text).
+pub fn asks_for_formats(req: &Json) -> bool {
+    matches!(req.get("formats"), Some(Json::Bool(true))) || req.get("formats").and_then(Json::as_str).is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "true" | "1" | "yes" | ""))
+}
 
 impl Session {
     /// `convert`: the model `model` (relative to the root) to another format
@@ -21,8 +29,8 @@ impl Session {
     /// (`IFCNEXT_DUCKDB` or the `PATH`): a client cannot name one.
     pub fn convert(&self, args: &Json) -> OpResult<ifcnext_ops::Out> {
         let mut req = convert_args(args)?;
-        // the formats need no model (`formats=true` in a query string is text)
-        if matches!(req.get("formats"), Some(Json::Bool(true))) || req.get("formats").and_then(Json::as_str).is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "")) {
+        // the formats need no model
+        if asks_for_formats(&req) {
             return Ok(ifcnext_ops::Out::json(json!({"formats": ifcnext_convert::json::formats_json()})));
         }
         let out_rel = match req.get("output") {
@@ -37,7 +45,7 @@ impl Session {
         let _one = CONVERTING.lock().unwrap_or_else(|e| e.into_inner());
         let Some(out_rel) = out_rel else {
             let obj = self.model(model_arg(&req)?)?;
-            return obj.call("convert", &req, &[]).map_err(|e| self.root.hide(e));
+            return obj.call("convert", &req, &[]).map_err(|e| self.hide(e));
         };
         self.require_writable("converting to")?;
         if self.root.is_remote() {
@@ -55,7 +63,7 @@ impl Session {
         // messages name the output as the client does: relative, with `/`
         let os_parent = dest.parent().and_then(|p| p.strip_prefix(self.root.folder()).ok()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let client_names = |mut e: OpError| {
-            e = self.root.hide(in_use(e));
+            e = self.hide(in_use(e));
             if !os_parent.is_empty() {
                 e.message = e.message.replace(&format!("{os_parent}{}", std::path::MAIN_SEPARATOR), &format!("{}/", client_path(&os_parent)));
             }

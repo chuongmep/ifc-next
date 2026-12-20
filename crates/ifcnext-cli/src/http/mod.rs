@@ -94,7 +94,7 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::task::{Context, Poll};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, SemaphorePermit};
 use tower_service::Service;
 
 pub struct Config {
@@ -223,6 +223,14 @@ impl App {
         })
         .await
     }
+}
+
+/// The turn of a conversion: one at a time in the server, whatever the
+/// environment. Taken before a worker's permit: conversions that wait leave
+/// the workers to other requests.
+async fn conversion_turn() -> OpResult<SemaphorePermit<'static>> {
+    static TURN: Semaphore = Semaphore::const_new(1);
+    TURN.acquire().await.map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))
 }
 
 /// Run `f`, which may block (a disk, a bucket, a long computation), on a
@@ -392,7 +400,7 @@ async fn identify(app: &App, req: &Parts) -> Result<Identity, OpError> {
         let path = req.extensions.get::<RoutePath>().map(|p| p.0.clone()).unwrap_or_default();
         let readable = matches!(req.method, Method::GET | Method::HEAD) && path.ends_with("/content");
         let (app, expires, sig) = (app.clone(), expires.to_string(), sig.to_string());
-        let valid = readable && blocking(move || Ok(app.cfg.links.get(app.ws.store(), false).is_some_and(|l| l.verify(&path, &expires, &sig)))).await?;
+        let valid = readable && blocking(move || Ok(app.cfg.links.get(app.ws.store(), false).map_err(|e| no_secret(&e))?.is_some_and(|l| l.verify(&path, &expires, &sig)))).await?;
         return if valid { Ok((Caller::Token, None)) } else { Err(OpError::new(ErrorCode::Unauthorized, "expired or invalid download link: ask for a new one (GET .../link)")) };
     }
     let ip = request_ip(&req.headers, &req.extensions);
@@ -402,6 +410,13 @@ async fn identify(app: &App, req: &Parts) -> Result<Identity, OpError> {
         return blocking(move || caller_of(&app.ws, &app.cfg, given.as_deref(), &ip)).await;
     }
     caller_of(&app.ws, &app.cfg, given, &ip)
+}
+
+/// The secret of links cannot be read: the store's own message is for the log,
+/// anyone can send a link.
+fn no_secret(e: &OpError) -> OpError {
+    log::error!(target: "ifcnext::http", "the signing secret cannot be read: {}", e.message);
+    OpError::new(ErrorCode::Io, "the server cannot read its signing secret now: retry")
 }
 
 /// The address of the client that sent a request.

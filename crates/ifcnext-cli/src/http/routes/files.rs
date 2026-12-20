@@ -5,7 +5,7 @@ use crate::http::checks::uploads_allowed;
 use crate::http::content::wants_gzip;
 use crate::http::reply::{json, Answer, Made};
 use crate::http::request::{body_length, header, percent_encode_segment, BodyReader, Query};
-use crate::http::{blocking, App};
+use crate::http::{blocking, no_secret, App};
 use crate::login::{LINK_MAX_SECS, LINK_SECS};
 use crate::workspace::{in_use, Session};
 use axum::body::Body;
@@ -63,7 +63,7 @@ pub(super) fn signed_link(app: &App, session: &Session, target: &str, q: &Map<St
     };
     let id = session.link_target(target)?;
     let expires = crate::login::unix_now() + secs;
-    let links = app.cfg.links.get(session.store(), true).ok_or_else(|| OpError::new(ErrorCode::Internal, "no signing secret"))?;
+    let links = app.cfg.links.get(session.store(), true).map_err(|e| no_secret(&e))?.ok_or_else(|| OpError::new(ErrorCode::Internal, "no signing secret"))?;
     let sig = links.sign(&format!("/v1/files/{id}/content"), expires);
     let encoded: Vec<String> = id.split('/').map(percent_encode_segment).collect();
     let path = format!("/api/v1/files/{}/content?expires={expires}&sig={sig}", encoded.join("/"));

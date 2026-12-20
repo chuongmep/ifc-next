@@ -10,7 +10,22 @@ use std::sync::Mutex;
 /// many at once (a burst) after a quiet minute.
 #[derive(Default)]
 pub(super) struct Limiter {
-    buckets: Mutex<std::collections::HashMap<String, (f64, std::time::Instant)>>,
+    buckets: Mutex<std::collections::HashMap<String, Bucket>>,
+}
+
+struct Bucket {
+    tokens: f64,
+    /// When `tokens` were counted.
+    at: std::time::Instant,
+    limit: u32,
+}
+
+impl Bucket {
+    /// The requests left at `now`.
+    fn left(&self, now: std::time::Instant) -> f64 {
+        let limit = f64::from(self.limit);
+        (self.tokens + now.duration_since(self.at).as_secs_f64() * limit / 60.0).min(limit)
+    }
 }
 
 /// Callers counted at once; past it the full buckets (quiet callers) are dropped.
@@ -20,20 +35,20 @@ impl Limiter {
     /// Count one request of `who`: `Ok(remaining)`, or `Err(seconds to wait)`.
     fn take(&self, who: &str, limit: u32) -> Result<u32, u64> {
         let now = std::time::Instant::now();
-        let per_sec = f64::from(limit) / 60.0;
-        let full = f64::from(limit);
         let mut b = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
         if b.len() >= MAX_BUCKETS && !b.contains_key(who) {
-            b.retain(|_, (tokens, at)| *tokens + now.duration_since(*at).as_secs_f64() * per_sec < full);
+            b.retain(|_, bucket| bucket.left(now) < f64::from(bucket.limit));
         }
-        let (tokens, at) = b.entry(who.to_string()).or_insert((full, now));
-        *tokens = (*tokens + now.duration_since(*at).as_secs_f64() * per_sec).min(full);
-        *at = now;
-        if *tokens >= 1.0 {
-            *tokens -= 1.0;
-            Ok(*tokens as u32)
+        let bucket = b.entry(who.to_string()).or_insert(Bucket { tokens: f64::from(limit), at: now, limit });
+        // a key's limit may have changed
+        bucket.limit = limit;
+        bucket.tokens = bucket.left(now);
+        bucket.at = now;
+        if bucket.tokens >= 1.0 {
+            bucket.tokens -= 1.0;
+            Ok(bucket.tokens as u32)
         } else {
-            Err(((1.0 - *tokens) / per_sec).ceil().max(1.0) as u64)
+            Err(((1.0 - bucket.tokens) * 60.0 / f64::from(limit)).ceil().max(1.0) as u64)
         }
     }
 }
@@ -86,5 +101,26 @@ impl Held {
 impl Drop for Held {
     fn drop(&mut self) {
         BODIES.fetch_sub(self.0, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A caller with a small limit does not give the others theirs back.
+    #[test]
+    fn full_tables_drop_only_quiet_callers() {
+        let limiter = Limiter::default();
+        // 400 of 1000 requests used: not quiet, though more are left than 10
+        for _ in 0..400 {
+            limiter.take("key:busy", 1000).unwrap();
+        }
+        for i in 1..MAX_BUCKETS {
+            limiter.take(&format!("ip:{i}"), 10).unwrap();
+        }
+        limiter.take("login:new", 10).unwrap();
+        let left = limiter.take("key:busy", 1000).unwrap();
+        assert!(left < 900, "{left}");
     }
 }
