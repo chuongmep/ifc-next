@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="ec4247fe19c5">
+<meta name="ifcnext-source" content="d57239f59678">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI リファレンス · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。">
@@ -235,7 +235,7 @@ elements: 1 rows, 14 columns
 一体のもの（壁の中のドア、アセンブリの部品）、<code>--ignore-same</code> のフィールドが共通のもの、
 <code>--cross</code> 指定時は同じモデルのものであればスキップされます。 同じ階の部屋はアセンブリの部品ではないため、重なる部屋は報告されます。近接する要素のペアが 2000 万を超えるテストは実行されず、エラー（終了コード 2）になります。選ぶ要素を減らしてください。</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext clash crates/ifcnext-core/tests/data/geometry.ifc -k duplicate -l 2
-19 elements, 1460 triangles, meshed in … ms
+19 elements, 7060 triangles, meshed in … ms
 
 duplicate (duplicate, tolerance 0.001 m): 4 clashes (136 pairs checked, … ms)
      0.000 m  #200 IFCFURNISHINGELEMENT "Mapped2x"  x  #400 IFCBUILDINGELEMENTPROXY "TFS"  at (1.00, 1.00, 1.00)

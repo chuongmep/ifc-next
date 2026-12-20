@@ -152,7 +152,7 @@ and openings are cut from walls and slabs.</p>
 IFC is. <code>--y-up</code> / <code>--z-up</code> change the axis, and <code>--center</code> moves a georeferenced model to the
 origin. All geometry options and the coverage of IFC geometry are on <a href="geometry.html">Geometry</a>.</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
-19 products, 1460 triangles, 0 failed, 0 warnings
+19 products, 7060 triangles, 0 failed, 0 warnings
 … bytes in model.usda | parse …</code></pre>
 
 <h2 id="options">Options</h2>
@@ -169,7 +169,7 @@ origin. All geometry options and the coverage of IFC geometry are on <a href="ge
 <tr><td><code>--activities</code></td><td><code>activities</code></td><td><code>tasks</code></td><td>XER: the model's tasks, or one activity per element</td></tr>
 <tr><td><code>--exclude T,…</code></td><td><code>exclude</code></td><td><code>IfcOpeningElement,IfcSpace</code></td><td>3D: classes to leave out</td></tr>
 <tr><td><code>--no-openings</code></td><td><code>openings</code></td><td><code>true</code></td><td>3D: cut openings from their hosts</td></tr>
-<tr><td><code>--segments N</code></td><td><code>segments</code></td><td>24</td><td>3D: segments per full circle</td></tr>
+<tr><td><code>--segments N</code></td><td><code>segments</code></td><td>24</td><td>3D: fewest segments per full circle; large radii get more, to stay within 1 mm</td></tr>
 <tr><td><code>--y-up</code> / <code>--z-up</code></td><td><code>y_up</code></td><td>Y-up for glTF and GLB</td><td>3D: the up axis</td></tr>
 <tr><td><code>--center</code></td><td><code>center</code></td><td>off</td><td>3D: move the model's centre to the origin</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td><code>split_mb</code></td><td>1536</td><td>GLB: start a new <code>.partN.glb</code> past this size (a GLB is limited to 4 GiB)</td></tr>

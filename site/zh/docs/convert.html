@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="89da5c376729">
+<meta name="ifcnext-source" content="091a3c7f869a">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>转换：表格、进度计划、3D · ifcnext 文档</title>
 <meta name="description" content="用 ifcnext 将 IFC 模型转换为 CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL 和 USD，可通过命令行、SDK、HTTP、MCP 或浏览器完成。">
@@ -148,7 +148,7 @@ TASKPRED: 0 rows, 11 columns
 <code>--y-up</code> / <code>--z-up</code> 可更改向上轴，<code>--center</code> 把带地理坐标的模型移到原点。
 所有几何选项以及对 IFC 几何的支持范围见 <a href="geometry.html">几何</a>。</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
-19 products, 1460 triangles, 0 failed, 0 warnings
+19 products, 7060 triangles, 0 failed, 0 warnings
 … bytes in model.usda | parse …</code></pre>
 
 <h2 id="options">选项</h2>
@@ -165,7 +165,7 @@ TASKPRED: 0 rows, 11 columns
 <tr><td><code>--activities</code></td><td><code>activities</code></td><td><code>tasks</code></td><td>XER：使用模型中的任务，或每个构件一个作业</td></tr>
 <tr><td><code>--exclude T,…</code></td><td><code>exclude</code></td><td><code>IfcOpeningElement,IfcSpace</code></td><td>3D：不导出的类</td></tr>
 <tr><td><code>--no-openings</code></td><td><code>openings</code></td><td><code>true</code></td><td>3D：从宿主构件中切出洞口</td></tr>
-<tr><td><code>--segments N</code></td><td><code>segments</code></td><td>24</td><td>3D：每整圆的分段数</td></tr>
+<tr><td><code>--segments N</code></td><td><code>segments</code></td><td>24</td><td>3D：每整圆的最少分段数；半径大时分段更多，误差保持在 1 mm 以内</td></tr>
 <tr><td><code>--y-up</code> / <code>--z-up</code></td><td><code>y_up</code></td><td>glTF 和 GLB 为 Y 轴向上</td><td>3D：向上轴</td></tr>
 <tr><td><code>--center</code></td><td><code>center</code></td><td>关闭</td><td>3D：把模型中心移到原点</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td><code>split_mb</code></td><td>1536</td><td>GLB：超过此大小时开始写新的 <code>.partN.glb</code>（GLB 上限为 4 GiB）</td></tr>

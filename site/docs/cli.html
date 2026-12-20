@@ -235,7 +235,7 @@ elements with the same box and volume. Distances are metres: negative is an over
 skipped when they belong together (a door in its wall, the parts of an assembly), when they share the fields of
 <code>--ignore-same</code>, or, with <code>--cross</code>, when they come from the same model. The rooms of a storey are not parts of an assembly, so two that overlap are reported. A test with more than 20 million pairs of elements near each other is not run and is an error (exit code 2): select fewer elements.</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext clash crates/ifcnext-core/tests/data/geometry.ifc -k duplicate -l 2
-19 elements, 1460 triangles, meshed in … ms
+19 elements, 7060 triangles, meshed in … ms
 
 duplicate (duplicate, tolerance 0.001 m): 4 clashes (136 pairs checked, … ms)
      0.000 m  #200 IFCFURNISHINGELEMENT "Mapped2x"  x  #400 IFCBUILDINGELEMENTPROXY "TFS"  at (1.00, 1.00, 1.00)

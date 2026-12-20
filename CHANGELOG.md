@@ -183,6 +183,18 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
+- Curved geometry with a large radius was too coarse: every circle had 24 segments, which is 43 mm
+  off at a radius of 5 m, and a thin curved wall lost up to 28 % of its volume. Arcs, circles,
+  ellipses, fillets and revolved solids now stay within 1 mm (`Settings::chord_tolerance` in Rust),
+  up to 1024 segments per circle. `segments` is the fewest a circle gets.
+- An opening in an element made of parts (`IfcRelAggregates`) is cut out of the parts too.
+- One operand of a boolean that could not be built (a cutter of zero depth, say) no longer loses the
+  whole product: it is left out with a warning.
+- A product whose whole body cannot be built is reported as an error. It was dropped in silence.
+- Checking whether a wall already has an opening cut out of it, as Revit exports do, no longer tests
+  every edge of the wall against every face of the opening.
+- The synthetic benchmark model (`cargo run --example gen`) was not valid STEP: its slabs had an
+  inline `IFCDIRECTION`. `bench/COMPARISON.md` blamed IFClite for the slabs it did not mesh.
 - Requests that asked at once for a model not open yet each opened their own copy: eight requests
   for a 150 MB `.ifc.gz` took 1.8 GB. They now share one.
 - An unknown id in `model=` read the store's whole listing every time (many LIST calls in a

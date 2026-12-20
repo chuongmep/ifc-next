@@ -3,8 +3,9 @@
 use super::{boolean, boxcut, trim, ArgsExt, Kernel, Op, Part};
 use crate::math::{v3, Tf, V3};
 use crate::mesh::Mesh;
-use crate::Result;
+use crate::{FxMap, FxSet, Result};
 use rayon::prelude::*;
+use std::sync::Arc;
 
 /// A part while its product is being built.
 pub(super) struct WorkPart {
@@ -14,6 +15,14 @@ pub(super) struct WorkPart {
     /// Whether the welded mesh was closed, decided by the first opening that
     /// reaches it (an open surface is trimmed instead of subtracted from).
     pub(super) closed: Option<bool>,
+}
+
+/// The closed body parts of an opening that several products are cut by, in
+/// the opening's own coordinates, and the problems met while building them.
+#[derive(Default)]
+pub(super) struct SharedOpening {
+    solids: Vec<Mesh>,
+    warnings: Vec<String>,
 }
 
 impl Kernel<'_> {
@@ -30,6 +39,53 @@ impl Kernel<'_> {
         for (host, op) in pairs {
             self.openings.entry(host).or_default().push(op);
         }
+        self.inherit_openings();
+    }
+
+    /// An opening in an element also goes through the parts the element is
+    /// made of (IfcRelAggregates, at any depth): a slab split into parts, a
+    /// wall of layers, whose bodies are written whole.
+    fn inherit_openings(&mut self) {
+        if self.openings.is_empty() {
+            return;
+        }
+        let rels: Vec<_> = self.model.by_type("IFCRELAGGREGATES").collect();
+        let groups: Vec<(u64, Vec<u64>)> = rels.par_iter().filter_map(|e| e.args().ok().and_then(|a| Some((a.opt_reference(4)?, a.at(5).as_refs())))).collect();
+        let mut parts: FxMap<u64, Vec<u64>> = FxMap::default();
+        for (whole, p) in groups {
+            parts.entry(whole).or_default().extend(p);
+        }
+        let hosts: Vec<u64> = self.openings.keys().copied().filter(|h| parts.contains_key(h)).collect();
+        if hosts.is_empty() {
+            return;
+        }
+        // a door or window in the opening is not cut by it, nor are its own parts
+        let fillings: FxSet<u64> = self.model.by_type("IFCRELFILLSELEMENT").filter_map(|e| e.args().ok()?.opt_reference(5)).collect();
+        let mut inherited: FxMap<u64, Vec<u64>> = FxMap::default();
+        for host in hosts {
+            let ops = &self.openings[&host];
+            let mut seen: FxSet<u64> = [host].into_iter().collect();
+            let mut todo = vec![host];
+            while let Some(whole) = todo.pop() {
+                for &p in parts.get(&whole).into_iter().flatten() {
+                    if !fillings.contains(&p) && seen.insert(p) {
+                        inherited.entry(p).or_default().extend(ops);
+                        todo.push(p);
+                    }
+                }
+            }
+        }
+        for (part, mut ops) in inherited {
+            // in one order, whatever that of the hash map
+            ops.sort_unstable();
+            for op in ops {
+                self.shared_openings.entry(op).or_default();
+                let own = self.openings.entry(part).or_default();
+                if !own.contains(&op) {
+                    own.push(op);
+                }
+            }
+        }
     }
 
     /// Subtract the openings voiding product `id` (placed at `placement`) from its parts.
@@ -38,8 +94,9 @@ impl Kernel<'_> {
         let inv = placement.inverse().unwrap_or(Tf::IDENTITY);
         // all cutters first, so that each part can take the exact box path
         let mut cutters = vec![];
+        let reach = parts.iter().filter_map(|w| w.part.mesh.bbox()).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
         for &op in ops {
-            if let Err(er) = self.opening_cutters(op, &inv, weld_eps, &mut cutters, warnings) {
+            if let Err(er) = self.opening_cutters(op, &inv, reach, weld_eps, &mut cutters, warnings) {
                 warnings.push(format!("opening #{op}: {er}"));
             }
         }
@@ -67,13 +124,33 @@ impl Kernel<'_> {
     }
 
     /// Push the body parts of opening `op` to `cutters`, in the host's
-    /// object coordinates (`inv` maps world coordinates to them).
-    fn opening_cutters(&self, op: u64, inv: &Tf, weld_eps: f64, cutters: &mut Vec<boxcut::Cutter>, warnings: &mut Vec<String>) -> Result<()> {
+    /// object coordinates (`inv` maps world coordinates to them). An opening
+    /// shared by several products is built once, and left out where it is
+    /// away from the product's bounding box `reach`.
+    fn opening_cutters(&self, op: u64, inv: &Tf, reach: Option<(V3, V3)>, weld_eps: f64, cutters: &mut Vec<boxcut::Cutter>, warnings: &mut Vec<String>) -> Result<()> {
         let oa = self.ent(op)?.1;
         if let Some(issue) = self.placement_issue(oa.opt_reference(5)) {
             warnings.push(format!("opening #{op}: {issue}"));
         }
         let rel = inv.mul(&oa.opt_reference(5).map(|p| self.object_transform(p)).unwrap_or(Tf::IDENTITY));
+        if let Some(shared) = self.shared_openings.get(&op) {
+            let shared = shared.get_or_init(|| Arc::new(self.shared_opening(op, &oa, weld_eps)));
+            let mut used = false;
+            for m in &shared.solids {
+                let m = m.clone().transformed(&rel);
+                let (Some((lo, hi)), Some((rlo, rhi))) = (m.bbox(), reach) else { continue };
+                let apart = lo.x > rhi.x || lo.y > rhi.y || lo.z > rhi.z || hi.x < rlo.x || hi.y < rlo.y || hi.z < rlo.z;
+                if !apart {
+                    used = true;
+                    cutters.push(boxcut::Cutter::new(m, weld_eps));
+                }
+            }
+            // once per product it could have cut, not for every part of a large slab
+            if used || shared.solids.is_empty() {
+                warnings.extend_from_slice(&shared.warnings);
+            }
+            return Ok(());
+        }
         for p in self.body_parts(&oa, warnings)? {
             // `resolved`: an opening placed as a mapped item has its triangles in the instance
             let mut cutter = p.resolved().into_owned().transformed(&rel);
@@ -86,6 +163,26 @@ impl Kernel<'_> {
             cutters.push(boxcut::Cutter::new(cutter, weld_eps));
         }
         Ok(())
+    }
+
+    /// The solids of opening `op` (arguments `oa`) in its own coordinates.
+    fn shared_opening(&self, op: u64, oa: &[crate::Value], weld_eps: f64) -> SharedOpening {
+        let mut out = SharedOpening::default();
+        let parts = self.body_parts(oa, &mut out.warnings).unwrap_or_else(|e| {
+            out.warnings.push(format!("opening #{op}: {e}"));
+            vec![]
+        });
+        for p in parts {
+            let mut m = p.resolved().into_owned();
+            m.weld(weld_eps);
+            if m.is_closed() {
+                m.orient_outward();
+                out.solids.push(m);
+            } else {
+                out.warnings.push(format!("opening #{op} is not a closed solid; skipped"));
+            }
+        }
+        out
     }
 }
 
@@ -137,8 +234,26 @@ fn cut_needed(c: &boxcut::Cutter, m: &Mesh, closed: bool, eps: f64) -> bool {
 /// Whether triangle `t` meets the closed mesh `k`: an edge of one crosses
 /// a face of the other, or `t` lies inside `k`. Faces in one plane do not count.
 fn triangle_meets_solid(t: [V3; 3], k: &Mesh) -> bool {
-    let faces = || k.tri.iter().map(|f| f.map(|i| k.pos[i as usize]));
-    for f in faces() {
+    // nearly every face of a wall ends here: the solid is on one side of it
+    let n = (t[1] - t[0]).cross(t[2] - t[0]);
+    let (mut above, mut below) = (false, false);
+    for &p in &k.pos {
+        let d = n.dot(p - t[0]);
+        above |= d >= 0.0;
+        below |= d <= 0.0;
+        if above && below {
+            break;
+        }
+    }
+    if !(above && below) {
+        return false;
+    }
+    let (tlo, thi) = (t[0].min(t[1]).min(t[2]), t[0].max(t[1]).max(t[2]));
+    for f in k.tri.iter().map(|f| f.map(|i| k.pos[i as usize])) {
+        let (flo, fhi) = (f[0].min(f[1]).min(f[2]), f[0].max(f[1]).max(f[2]));
+        if flo.x > thi.x || flo.y > thi.y || flo.z > thi.z || fhi.x < tlo.x || fhi.y < tlo.y || fhi.z < tlo.z {
+            continue;
+        }
         for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
             if segment_hits_triangle(a, b, f[0], f[1], f[2]) {
                 return true;
@@ -306,6 +421,35 @@ mod voided_tests {
         let inner = Mesh { pos: vec![v3(0.3, 0.3, -1.0), v3(0.5, 0.3, 2.0), v3(0.3, 0.5, 2.0)], tri: vec![[0, 1, 2]] };
         assert!(!cut_needed(&w, &corner, false, eps));
         assert!(cut_needed(&w, &inner, false, eps));
+    }
+
+    /// The early exits of `triangle_meets_solid` must not change its answer.
+    #[test]
+    fn triangle_meets_solid_is_exact() {
+        let k = Mesh::cuboid(v3(-1.0, -1.0, -1.0), v3(1.0, 1.0, 1.0)).transformed(&Tf::rotate(V3::ZERO, v3(1.0, 2.0, 3.0).norm().unwrap(), 0.7));
+        let every_pair = |t: [V3; 3]| {
+            let edges = |q: [V3; 3]| [(q[0], q[1]), (q[1], q[2]), (q[2], q[0])];
+            k.tri.iter().map(|f| f.map(|i| k.pos[i as usize])).any(|f| {
+                edges(t).iter().any(|&(a, b)| segment_hits_triangle(a, b, f[0], f[1], f[2])) || edges(f).iter().any(|&(a, b)| segment_hits_triangle(a, b, t[0], t[1], t[2]))
+            }) || inside(&k, (t[0] + t[1] + t[2]) * (1.0 / 3.0))
+        };
+        let mut seed = 1u64;
+        let mut coord = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as f64 / (1u64 << 31) as f64 * 5.0 - 2.5
+        };
+        let mut hits = 0;
+        for i in 0..4000 {
+            let a = v3(coord(), coord(), coord());
+            // large and small triangles
+            let size = if i % 2 == 0 { 1.0 } else { 0.2 };
+            let mut corner = || a + v3(coord(), coord(), coord()) * size;
+            let t = [a, corner(), corner()];
+            let want = every_pair(t);
+            assert_eq!(triangle_meets_solid(t, &k), want, "{t:?}");
+            hits += want as usize;
+        }
+        assert!((500..3500).contains(&hits), "{hits}");
     }
 
     #[test]

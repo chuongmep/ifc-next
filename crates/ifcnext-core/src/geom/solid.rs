@@ -4,7 +4,7 @@
 use super::{boolean, repair, tol, v3_from, zero_based, ArgsExt, ItemContext, Kernel, Op, Profile, TRIANGLES_MAX};
 use crate::math::{frame, unwrap_angle, unwrap_angles, v3, wrap_pi, Tf, V3};
 use crate::mesh::Mesh;
-use crate::tess::{self, area2, triangulate, P2};
+use crate::tess::{self, area2, triangulate, Sampling, P2};
 use crate::step::{Scan, Tok};
 use crate::{bail, FxMap, Result, Value};
 use std::f64::consts::{PI, TAU};
@@ -254,6 +254,14 @@ fn revolve(profiles: &[Profile], end: Option<&[Profile]>, o: V3, axis: V3, angle
     m
 }
 
+/// The largest distance of a point of `profiles` (in the XY plane) from the
+/// axis through `o` along `axis`: the radius of the widest circle it runs when revolved.
+fn revolve_radius<'a>(profiles: impl IntoIterator<Item = &'a Profile>, o: V3, axis: V3) -> f64 {
+    let d = axis.norm().unwrap_or(V3::Z);
+    let points = profiles.into_iter().flat_map(|p| &p.outer);
+    points.map(|q| (v3(q[0], q[1], 0.0) - o).cross(d).len()).fold(0.0, f64::max)
+}
+
 /// Split a closed profile along the revolution axis (which lies in the
 /// profile plane). Profiles on one side are returned unchanged.
 fn split_at_axis(p: &Profile, o: V3, axis: V3) -> Vec<Profile> {
@@ -459,7 +467,7 @@ pub(crate) enum PostProcess {
 impl Kernel<'_> {
     /// Mesh of a solid / surface item; what had to be left out of it goes to `warnings`.
     pub(crate) fn solid(&self, id: u64, warnings: &mut Vec<String>) -> Result<Mesh> {
-        let mut cx = ItemContext::default();
+        let mut cx = ItemContext::new(self.sampling());
         let (mut m, post) = self.solid_d(id, 0, &mut cx)?;
         warnings.append(&mut cx.warnings);
         if post == PostProcess::Repair {
@@ -480,7 +488,8 @@ impl Kernel<'_> {
         if depth > 128 {
             bail!("solid nesting too deep");
         }
-        if let Some(r) = cx.solids.get(&id) {
+        let key = (id, cx.subtracted);
+        if let Some(r) = cx.solids.get(&key) {
             return Ok(r.clone());
         }
         let (ty, a) = self.ent(id)?;
@@ -515,26 +524,51 @@ impl Kernel<'_> {
         }
         // the item itself is not memoised: only operands can be met again
         if depth > 0 {
-            cx.solids.insert(id, (m.clone(), post));
+            cx.solids.insert(key, (m.clone(), post));
         }
         Ok((m, post))
     }
 
-    /// The end profiles of tapered solid `id`: `None`, with a warning, when they
-    /// fail or their rings do not match those of the start `profiles`.
-    fn end_profile(&self, id: u64, a: &[Value], profiles: &[Profile], cx: &mut ItemContext) -> Option<Vec<Profile>> {
-        let problem = match a.reference(4).and_then(|end| self.profile(end, cx)) {
-            Ok(end) if same_rings(&end, profiles) => return Some(end),
-            Ok(_) => "it does not match the start profile".to_string(),
+    /// The start profiles of sweep `id` (type `ty`, arguments `a`) and, when it is
+    /// tapered, its end profiles: left out, with a warning, when they fail or
+    /// their rings do not match those of the start.
+    fn start_and_end_profiles(&self, id: u64, ty: &str, a: &[Value], cx: &mut ItemContext) -> Result<(Vec<Profile>, Option<Vec<Profile>>)> {
+        let start_id = a.reference(0)?;
+        let start = self.profile(start_id, cx)?;
+        if !ty.ends_with("TAPERED") {
+            return Ok((start, None));
+        }
+        let end_id = a.reference(4);
+        let problem = match end_id.and_then(|e| Ok((e, self.profile(e, cx)?))) {
+            Ok((_, end)) if same_rings(&end, &start) => return Ok((start, Some(end))),
+            Ok((end_id, end)) => {
+                // arcs of different radii are divided differently: both again, all circles alike
+                let finest = start.iter().chain(&end).flat_map(|p| p.rings()).map(|r| r.len()).max().unwrap_or(0);
+                let same = Sampling::fixed(finest.clamp(cx.sampling.min, Sampling::MAX.max(cx.sampling.min)));
+                match self.with_sampling(same, cx, |cx| Ok((self.profile(start_id, cx)?, self.profile(end_id, cx)?))) {
+                    Ok((s, e)) if same_rings(&s, &e) => return Ok((s, Some(e))),
+                    Ok(_) => "it does not match the start profile".to_string(),
+                    Err(e) => e.to_string(),
+                }
+            }
             Err(e) => e.to_string(),
         };
         cx.warnings.push(format!("#{id}: end profile ignored, the solid is not tapered: {problem}"));
-        None
+        Ok((start, None))
+    }
+
+    /// Run `f` with circles divided as `sampling` says (the curves and profiles
+    /// built meanwhile are not kept: others use the item's own sampling).
+    fn with_sampling<T>(&self, sampling: Sampling, cx: &mut ItemContext, f: impl FnOnce(&mut ItemContext) -> Result<T>) -> Result<T> {
+        let kept = (std::mem::replace(&mut cx.sampling, sampling), std::mem::take(&mut cx.curves), std::mem::take(&mut cx.profiles));
+        let r = f(cx);
+        (cx.sampling, cx.curves, cx.profiles) = kept;
+        r
     }
 
     /// IfcExtrudedAreaSolid(Tapered).
     fn extruded(&self, id: u64, ty: &str, a: &[Value], cx: &mut ItemContext) -> Result<(Mesh, PostProcess)> {
-        let profiles = self.profile(a.reference(0)?, cx)?;
+        let (profiles, end) = self.start_and_end_profiles(id, ty, a, cx)?;
         let mut dir = self.direction(a.at(2)).unwrap_or(V3::Z);
         let mut d = a.number(3)?;
         if d < 0.0 {
@@ -546,7 +580,6 @@ impl Kernel<'_> {
         }
         let v = dir * d;
         let mut m = Mesh::default();
-        let end = if ty.ends_with("TAPERED") { self.end_profile(id, a, &profiles, cx) } else { None };
         match end {
             Some(end) => {
                 for (p, e) in profiles.iter().zip(&end) {
@@ -560,30 +593,30 @@ impl Kernel<'_> {
 
     /// IfcRevolvedAreaSolid(Tapered).
     fn revolved(&self, id: u64, ty: &str, a: &[Value], cx: &mut ItemContext) -> Result<(Mesh, PostProcess)> {
-        let profiles = self.profile(a.reference(0)?, cx)?;
+        let (profiles, end) = self.start_and_end_profiles(id, ty, a, cx)?;
         let (_, ax) = self.ent(a.reference(2)?)?;
         let o = self.point(ax.at(0))?;
         let dir = self.direction(ax.at(1)).unwrap_or(V3::Z);
         let angle = self.angle(a.number(3)?).clamp(-TAU, TAU);
-        let end = if ty.ends_with("TAPERED") { self.end_profile(id, a, &profiles, cx) } else { None };
-        check_sweep_size(&profiles, tess::segments_for(angle, self.settings.segments))?;
-        let m = revolve(&profiles, end.as_deref(), o, dir, angle, self.settings.segments).transformed(&self.placement(a.at(1))?);
+        let segs = cx.sampling.at(revolve_radius(profiles.iter().chain(end.iter().flatten()), o, dir));
+        check_sweep_size(&profiles, tess::segments_for(angle, segs))?;
+        let m = revolve(&profiles, end.as_deref(), o, dir, angle, segs).transformed(&self.placement(a.at(1))?);
         Ok((m, PostProcess::None))
     }
 
     /// IfcSweptDiskSolid(Polygonal).
     fn swept_disk(&self, ty: &str, a: &[Value], cx: &mut ItemContext) -> Result<(Mesh, PostProcess)> {
-        let segs = self.settings.segments;
+        let segs = cx.sampling;
         let mut path = self.directrix(a.reference(0)?, sweep_param(a, 3), sweep_param(a, 4), cx)?;
         if ty == "IFCSWEPTDISKSOLIDPOLYGONAL" {
             if let Some(fr) = a.opt_number(5).filter(|f| *f > 0.0) {
-                path = fillet_path(&path, fr, segs);
+                path = fillet_path(&path, fr, segs.at(fr));
             }
         }
         let r = a.number(1)?;
-        let mut p = Profile::new(circle(r, segs.max(8)));
+        let mut p = Profile::new(circle(r, segs.at(r).max(8)));
         if let Some(ri) = a.opt_number(2).filter(|ri| *ri > 0.0 && *ri < r) {
-            p.holes.push(circle(ri, segs.max(8)).into_iter().rev().collect());
+            p.holes.push(circle(ri, segs.at(ri).max(8)).into_iter().rev().collect());
         }
         let profiles = [p];
         check_sweep_size(&profiles, path.len())?;
@@ -610,7 +643,8 @@ impl Kernel<'_> {
     /// CSG primitives: IfcBlock, IfcRectangularPyramid,
     /// IfcRightCircularCylinder, IfcRightCircularCone, IfcSphere.
     fn primitive(&self, ty: &str, a: &[Value]) -> Result<(Mesh, PostProcess)> {
-        let segs = self.settings.segments;
+        let segs = self.sampling();
+        let round = |r: f64| circle(r, segs.at(r));
         let m = match ty {
             "IFCBLOCK" => Mesh::cuboid(V3::ZERO, v3(a.number(1)?, a.number(2)?, a.number(3)?)),
             "IFCRECTANGULARPYRAMID" => {
@@ -619,13 +653,17 @@ impl Kernel<'_> {
                 let apex = v3(x / 2.0, y / 2.0, h);
                 loft(&p, &[lift(&p, |q| v3(q[0], q[1], 0.0)), vec![apex; 4]], false)
             }
-            "IFCRIGHTCIRCULARCYLINDER" => extrude(&[Profile::new(circle(a.number(2)?, segs))], v3(0., 0., a.number(1)?)),
+            "IFCRIGHTCIRCULARCYLINDER" => extrude(&[Profile::new(round(a.number(2)?))], v3(0., 0., a.number(1)?)),
             "IFCRIGHTCIRCULARCONE" => {
-                let p = Profile::new(circle(a.number(2)?, segs));
+                let p = Profile::new(round(a.number(2)?));
                 let n = p.outer.len();
                 loft(&p, &[lift(&p, |q| v3(q[0], q[1], 0.0)), vec![v3(0., 0., a.number(1)?); n]], false)
             }
-            "IFCSPHERE" => sphere(a.number(1)?, segs),
+            // curved both ways: the triangles grow with the square of the segments
+            "IFCSPHERE" => {
+                let r = a.number(1)?;
+                sphere(r, segs.at(r).min(segs.min.max(256)))
+            }
             _ => bail!("{ty} is not a CSG primitive"),
         };
         Ok((m.transformed(&self.placement(a.at(0))?), PostProcess::None))
@@ -643,28 +681,44 @@ impl Kernel<'_> {
         // chain is repaired once in `solid`
         let (first, _) = self.solid_d(a.reference(1)?, depth + 1, cx)?;
         let second_id = a.reference(2)?;
-        let sty = self.model.type_of(second_id).unwrap_or("");
-        let (mut second, post) = if sty.contains("HALFSPACE") {
+        // what is taken away from a solid that is itself taken away is put back
+        let outer = cx.subtracted;
+        cx.subtracted ^= op == Op::Difference;
+        let second = self.second_operand(second_id, &first, depth, cx);
+        cx.subtracted = outer;
+        let problem = match second {
+            // an open cutter cannot be classified
+            Ok(m) if op == Op::Difference && !m.is_closed() => format!("#{id}: operand #{second_id} is not a closed solid; not subtracted"),
+            Ok(m) => return Ok((boolean(&first, &m, op), PostProcess::Repair)),
+            // what both operands share is not known without one of them
+            Err(e) if op == Op::Intersection => return Err(e),
+            Err(e) => format!("#{id}: operand #{second_id} left out: {e}"),
+        };
+        // one bad operand does not lose the product: the first is kept without
+        // it, unless that would make a solid to subtract larger than it is
+        if op == Op::Difference && cx.subtracted {
+            bail!("{problem}");
+        }
+        cx.warnings.push(problem);
+        Ok((first, PostProcess::Repair))
+    }
+
+    /// Second operand `id` of a boolean, ready to be combined with `first`.
+    fn second_operand(&self, id: u64, first: &Mesh, depth: usize, cx: &mut ItemContext) -> Result<Mesh> {
+        let (mut m, post) = if self.model.type_of(id).is_some_and(|t| t.contains("HALFSPACE")) {
             match first.bbox() {
-                Some(bb) => self.half_space(second_id, bb, cx)?,
+                Some(bb) => self.half_space(id, bb, cx)?,
                 None => (Mesh::default(), PostProcess::None),
             }
         } else {
-            self.solid_d(second_id, depth + 1, cx)?
+            self.solid_d(id, depth + 1, cx)?
         };
         if post == PostProcess::Repair {
-            repair(&mut second);
+            repair(&mut m);
         } else {
-            second.weld(tol::item_weld_eps(self.eps));
+            m.weld(tol::item_weld_eps(self.eps));
         }
-        let m = if op == Op::Difference && !second.is_closed() {
-            // an open cutter cannot be classified: keep the first operand
-            cx.warnings.push(format!("#{id}: operand #{second_id} is not a closed solid; not subtracted"));
-            first
-        } else {
-            boolean(&first, &second, op)
-        };
-        Ok((m, PostProcess::Repair))
+        Ok(m)
     }
 
     /// IfcFacetedBrep / IfcAdvancedBrep, with or without voids.
@@ -1190,13 +1244,13 @@ END-ISO-10303-21;
             (73, Orient),
         ];
         for (id, post) in expect {
-            let (mesh, got) = k.solid_d(id, 0, &mut ItemContext::default()).unwrap_or_else(|e| panic!("#{id}: {e}"));
+            let (mesh, got) = k.solid_d(id, 0, &mut ItemContext::new(k.sampling())).unwrap_or_else(|e| panic!("#{id}: {e}"));
             assert!(!mesh.is_empty(), "#{id}");
             assert_eq!(got, post, "#{id} {:?}", m.type_of(id));
         }
         let bb = (v3(-1., -1., -1.), v3(2., 2., 2.));
-        assert_eq!(k.half_space(45, bb, &mut ItemContext::default()).unwrap().1, None);
-        assert_eq!(k.half_space(47, bb, &mut ItemContext::default()).unwrap().1, Repair);
+        assert_eq!(k.half_space(45, bb, &mut ItemContext::new(k.sampling())).unwrap().1, None);
+        assert_eq!(k.half_space(47, bb, &mut ItemContext::new(k.sampling())).unwrap().1, Repair);
     }
 
     #[test]
@@ -1269,7 +1323,7 @@ END-ISO-10303-21;
 ";
         let m = crate::Model::from_bytes(data.as_bytes().to_vec()).unwrap();
         let k = Kernel::new(&m, super::super::Settings::default());
-        let solid = |id: u64| k.solid_d(id, 0, &mut ItemContext::default()).unwrap_or_else(|e| panic!("#{id}: {e}")).0;
+        let solid = |id: u64| k.solid_d(id, 0, &mut ItemContext::new(k.sampling())).unwrap_or_else(|e| panic!("#{id}: {e}")).0;
         // the tetrahedron, as a brep: faces wound outward whatever the bounds say
         let (plain, decoded) = (solid(63), solid(163));
         for t in [&plain, &decoded] {

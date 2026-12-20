@@ -11,7 +11,7 @@ fn main() -> std::io::Result<()> {
     let n: usize = args.next().and_then(|s| s.parse().ok()).unwrap_or(10_000);
     let mut w = BufWriter::new(std::fs::File::create(&path)?);
     writeln!(w, "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('ViewDefinition [ReferenceView]'),'2;1');\nFILE_NAME('bench.ifc','2026-01-01T00:00:00',(''),(''),'ifcnext gen','ifcnext gen','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;")?;
-    writeln!(w, "#1=IFCPROJECT('0000000000000000000001',$,'Bench',$,$,$,$,(#20),#10);\n#10=IFCUNITASSIGNMENT((#11,#12));\n#11=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n#12=IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.);\n#20=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#21,$);\n#21=IFCAXIS2PLACEMENT3D(#22,$,$);\n#22=IFCCARTESIANPOINT((0.,0.,0.));\n#23=IFCDIRECTION((0.,0.,1.));\n#25=IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,#20,$,.MODEL_VIEW.,$);\n#30=IFCLOCALPLACEMENT($,#21);")?;
+    writeln!(w, "#1=IFCPROJECT('0000000000000000000001',$,'Bench',$,$,$,$,(#20),#10);\n#10=IFCUNITASSIGNMENT((#11,#12));\n#11=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n#12=IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.);\n#20=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#21,$);\n#21=IFCAXIS2PLACEMENT3D(#22,$,$);\n#22=IFCCARTESIANPOINT((0.,0.,0.));\n#23=IFCDIRECTION((0.,0.,1.));\n#24=IFCDIRECTION((0.,0.,-1.));\n#25=IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,#20,$,.MODEL_VIEW.,$);\n#30=IFCLOCALPLACEMENT($,#21);")?;
     // shared column type geometry (mapped)
     writeln!(w, "#40=IFCISHAPEPROFILEDEF(.AREA.,$,$,200.,300.,10.,20.,12.,$,$);\n#41=IFCEXTRUDEDAREASOLID(#40,#21,#23,3000.);\n#42=IFCSHAPEREPRESENTATION(#25,'Body','SweptSolid',(#41));\n#43=IFCREPRESENTATIONMAP(#21,#42);\n#44=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#22,$,$);")?;
     let mut id = 100u64;
@@ -37,9 +37,9 @@ fn main() -> std::io::Result<()> {
         // mapped column
         let (mi, mr, mp, col) = (next(), next(), next(), next());
         writeln!(w, "#{mi}=IFCMAPPEDITEM(#43,#44);\n#{mr}=IFCSHAPEREPRESENTATION(#25,'Body','MappedRepresentation',(#{mi}));\n#{mp}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{mr}));\n#{col}=IFCCOLUMN('{}',$,'Column',$,$,#{lp},#{mp},$,.COLUMN.);", guid(col))?;
-        // slab
+        // slab, extruded downward
         let (sp, ss, sr, sd, slab) = (next(), next(), next(), next(), next());
-        writeln!(w, "#{sp}=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,6000.,6000.);\n#{ss}=IFCEXTRUDEDAREASOLID(#{sp},#21,IFCDIRECTION((0.,0.,-1.)),200.);\n#{sr}=IFCSHAPEREPRESENTATION(#25,'Body','SweptSolid',(#{ss}));\n#{sd}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{sr}));\n#{slab}=IFCSLAB('{}',$,'Slab',$,$,#{lp},#{sd},$,.FLOOR.);", guid(slab))?;
+        writeln!(w, "#{sp}=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,6000.,6000.);\n#{ss}=IFCEXTRUDEDAREASOLID(#{sp},#21,#24,200.);\n#{sr}=IFCSHAPEREPRESENTATION(#25,'Body','SweptSolid',(#{ss}));\n#{sd}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{sr}));\n#{slab}=IFCSLAB('{}',$,'Slab',$,$,#{lp},#{sd},$,.FLOOR.);", guid(slab))?;
         // tessellated furniture (octahedron-ish box)
         let (pl, tf, tr, td, fu) = (next(), next(), next(), next(), next());
         writeln!(w, "#{pl}=IFCCARTESIANPOINTLIST3D(((1000.,1000.,0.),(1800.,1000.,0.),(1800.,1600.,0.),(1000.,1600.,0.),(1000.,1000.,750.),(1800.,1000.,750.),(1800.,1600.,750.),(1000.,1600.,750.)));\n#{tf}=IFCTRIANGULATEDFACESET(#{pl},$,.T.,((1,4,3),(1,3,2),(5,6,7),(5,7,8),(1,2,6),(1,6,5),(4,8,7),(4,7,3),(1,5,8),(1,8,4),(2,3,7),(2,7,6)),$);\n#{tr}=IFCSHAPEREPRESENTATION(#25,'Body','Tessellation',(#{tf}));\n#{td}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{tr}));\n#{fu}=IFCFURNITURE('{}',$,'Table',$,$,#{lp},#{td},$,$);", guid(fu))?;

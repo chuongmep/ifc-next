@@ -25,7 +25,7 @@ outward. Output is streamed, so even very large models convert in bounded memory
 
 <h2>Basic usage</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
-19 products, 1460 triangles, 0 failed, 0 warnings
+19 products, 7060 triangles, 0 failed, 0 warnings
 … bytes in model.glb | parse …</code></pre>
 <p>The output format comes from the file extension. Defaults match IfcOpenShell's <code>IfcConvert</code>:
 <code>IfcOpeningElement</code> and <code>IfcSpace</code> are not exported, openings are subtracted, and GLB is Y-up.</p>
@@ -36,7 +36,7 @@ outward. Output is streamed, so even very large models convert in bounded memory
 <tr><td><code>-t T,…</code> (<code>--include</code>)</td><td>all products</td><td>Only these entity types or globs (repeatable, comma separated)</td></tr>
 <tr><td><code>--exclude T,…</code></td><td><code>IfcOpeningElement,IfcSpace</code></td><td>Skip these types. Setting it replaces the default list.</td></tr>
 <tr><td><code>--no-openings</code></td><td>off</td><td>Do not subtract openings (faster; walls stay solid)</td></tr>
-<tr><td><code>--segments N</code></td><td>24</td><td>Segments per full circle for curved geometry</td></tr>
+<tr><td><code>--segments N</code></td><td>24</td><td>Fewest segments per full circle. A large radius gets more, so that no chord is over 1 mm from its arc (up to 1024 for a full circle)</td></tr>
 <tr><td><code>--y-up</code> / <code>--z-up</code></td><td>Y-up for GLB and glTF, Z-up for OBJ, STL and USD</td><td>Up axis of the output</td></tr>
 <tr><td><code>--center</code></td><td>off</td><td>Move the model's bounding-box centre to the origin (one extra pass). Use it for georeferenced models with huge coordinates.</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td>1536</td><td>Start a new <code>.partN.glb</code> when the binary buffer exceeds N MB (GLB is limited to 4 GiB)</td></tr>

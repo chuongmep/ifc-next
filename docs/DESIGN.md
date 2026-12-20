@@ -66,6 +66,10 @@ supported.
 | Degree values in radian models (trims, revolve angles) | Detected and converted |
 | Composite segments stored backwards | Re-oriented to connect |
 | Opening not closed / degenerate | Skipped with a warning instead of corrupting the host |
+| Opening written for an element made of parts (`IfcRelAggregates`) | Also cut out of the parts, at any depth, except the doors and windows that fill it |
+| Boolean operand that cannot be built | Left out with a warning; the product is kept. Fails instead where leaving it out would cut too much, or in an intersection |
+| Product whose whole body cannot be built | Reported as an error, not dropped |
+| Arcs of large radius | Divided so that no chord is over 1 mm from the arc, with at least `segments` (24) per circle |
 | T-junctions after booleans | Repaired, so results are watertight |
 | Large coordinates (georeferenced models) | Booleans run in object space; `--center` on export |
 | Out-of-range indices, dangling references, cyclic placements | Skipped or guarded, never panic |

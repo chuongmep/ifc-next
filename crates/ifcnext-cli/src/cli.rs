@@ -452,7 +452,7 @@ pub struct ConvertArgs {
     /// Geometry: do not subtract openings
     #[arg(long)]
     pub no_openings: bool,
-    /// Geometry: segments per full circle
+    /// Geometry: fewest segments per full circle (large radii get more, to stay within 1 mm)
     #[arg(long, default_value_t = 24)]
     pub segments: usize,
     /// Geometry: Y-up output (default for .glb and .gltf)

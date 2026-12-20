@@ -281,12 +281,49 @@ pub fn arc(c: P2, r: f64, a0: f64, a1: f64, segs: usize) -> Vec<P2> {
 
 /// Number of segments for an arc sweeping `angle` radians.
 pub fn segments_for(angle: f64, segs: usize) -> usize {
-    ((angle.abs() / std::f64::consts::TAU * segs as f64).ceil() as usize).clamp(1, 4096)
+    // an exact quarter must not get one more for a rounding error in its angle
+    ((angle.abs() / std::f64::consts::TAU * segs as f64 - 1e-6).ceil() as usize).clamp(1, 4096)
+}
+
+/// How finely circles are divided: at least `min` segments for a full one,
+/// more where the radius is so large that a chord would be further than
+/// `chord` from its arc.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sampling {
+    /// Fewest segments of a full circle.
+    pub min: usize,
+    /// Largest distance between a chord and its arc, in the unit of the radii. 0: no limit.
+    pub chord: f64,
+}
+
+impl Sampling {
+    /// Most segments of a full circle the chord limit asks for (`min` may be
+    /// higher): a radius in the wrong unit cannot multiply the mesh without
+    /// bound. At 1 mm it is reached at a radius of 212 m.
+    pub const MAX: usize = 1024;
+
+    /// The same number of segments whatever the radius.
+    pub fn fixed(min: usize) -> Sampling {
+        Sampling { min, chord: 0.0 }
+    }
+
+    /// Segments of a full circle of radius `r`.
+    pub fn at(&self, r: f64) -> usize {
+        // a radius below the limit itself needs no more than `min` (NaN neither)
+        if !(self.chord > 0.0 && r > self.chord) {
+            return self.min;
+        }
+        // the chord of an angle 2a is r (1 - cos a) = 2 r sin²(a/2) from its arc
+        let half = 2.0 * (self.chord / (2.0 * r)).sqrt().asin();
+        let n = ((std::f64::consts::PI / half).ceil() as usize).min(Sampling::MAX);
+        // a multiple of 4 has points on both axes: the circle keeps its bounding box
+        self.min.max(n.next_multiple_of(4))
+    }
 }
 
 /// Polygon outline with rounded corners: each corner `(point, radius)`.
 /// Works for convex and concave corners; radius 0 keeps a sharp corner.
-pub fn fillet(corners: &[(P2, f64)], segs: usize) -> Vec<P2> {
+pub fn fillet(corners: &[(P2, f64)], segs: Sampling) -> Vec<P2> {
     let n = corners.len();
     let mut out = Vec::with_capacity(n * 4);
     for i in 0..n {
@@ -316,7 +353,7 @@ pub fn fillet(corners: &[(P2, f64)], segs: usize) -> Vec<P2> {
         let a0 = (s[1] - c[1]).atan2(s[0] - c[0]);
         // take the short way round
         let a1 = crate::math::unwrap_angle((e[1] - c[1]).atan2(e[0] - c[0]), a0);
-        out.extend(arc(c, r, a0, a1, segs));
+        out.extend(arc(c, r, a0, a1, segs.at(r)));
     }
     out
 }
@@ -520,15 +557,34 @@ mod tests {
     }
 
     #[test]
+    fn chord_limit() {
+        let s = Sampling { min: 24, chord: 0.001 };
+        // small circles keep the minimum, large ones stay within the limit, just
+        assert_eq!(s.at(0.1), 24);
+        for r in [0.2, 1.0, 5.0, 50.0, 200.0] {
+            let gap = |n: usize| r * (1.0 - (std::f64::consts::PI / n as f64).cos());
+            let n = s.at(r);
+            assert!(n > 24 && n.is_multiple_of(4) && gap(n) <= 0.001 + 1e-12 && gap(n - 4) > 0.001, "r {r}: {n}");
+        }
+        // bounded, and `min` is never reduced
+        assert_eq!(s.at(1e12), Sampling::MAX);
+        assert_eq!(Sampling { min: 2000, ..s }.at(1e12), 2000);
+        for r in [0.0, -1.0, 1e-9, f64::NAN] {
+            assert_eq!(s.at(r), 24, "{r}");
+        }
+        assert_eq!(Sampling::fixed(12).at(1e6), 12);
+    }
+
+    #[test]
     fn fillets() {
         // rounded square r=1 of side 4: area = 16 - (4 - pi)
         let sq = [([0., 0.], 1.0), ([4., 0.], 1.0), ([4., 4.], 1.0), ([0., 4.], 1.0)];
-        let f = fillet(&sq, 256);
+        let f = fillet(&sq, Sampling::fixed(256));
         let a = area2(&f) / 2.0;
         assert!((a - (16.0 - (4.0 - std::f64::consts::PI))).abs() < 1e-3, "{a}");
         // concave corner (L shape inner corner) is rounded the other way
         let l = [([0., 0.], 0.), ([3., 0.], 0.), ([3., 1.], 0.), ([1., 1.], 0.5), ([1., 3.], 0.), ([0., 3.], 0.)];
-        let fl = fillet(&l, 256);
+        let fl = fillet(&l, Sampling::fixed(256));
         let al = area2(&fl) / 2.0;
         assert!((al - (5.0 + 0.25 - std::f64::consts::PI * 0.0625)).abs() < 1e-3, "{al}");
     }
