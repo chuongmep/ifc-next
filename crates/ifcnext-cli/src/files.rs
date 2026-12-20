@@ -560,18 +560,28 @@ impl Files {
         if let (Some(_), Ok(d)) = (&self.cache, self.cache_dir()) {
             dirs.push(d.join("tmp"));
         }
-        let age = STALE_TMP;
-        for e in dirs.iter().flat_map(fs::read_dir).flatten().flatten() {
-            let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a >= age);
-            if old {
-                let _ = fs::remove_file(e.path());
-            }
+        for dir in &dirs {
+            remove_stale(dir);
         }
+    }
+
+    /// `e` without the path of the cache folder, for clients.
+    pub fn hide_cache(&self, mut e: OpError) -> OpError {
+        let Some(dir) = self.cache.as_ref().filter(|d| d.is_absolute()) else { return e };
+        let dir = dir.to_string_lossy();
+        let dir = dir.trim_end_matches(['/', '\\']);
+        for shown in [format!(r"\\?\{dir}"), dir.to_string()] {
+            for separator in ["\\", "/"] {
+                e.message = e.message.replace(&format!("{shown}{separator}"), "");
+            }
+            e.message = e.message.replace(&shown, "the server's cache folder");
+        }
+        e
     }
 
     fn cache_dir(&self) -> OpResult<PathBuf> {
         let dir = self.cache.clone().ok_or_else(|| OpError::new(ErrorCode::Internal, "no cache folder for files in object storage"))?;
-        fs::create_dir_all(&dir).map_err(|e| OpError::io(format!("cache folder {}: {e}", dir.display()), &e))?;
+        fs::create_dir_all(&dir).map_err(|e| OpError::io(format!("{}: {e}", dir.display()), &e))?;
         Ok(dir)
     }
 
@@ -630,6 +640,16 @@ fn read_meta(st: Store, id: &str) -> OpResult<Option<Meta>> {
         }
     };
     Ok(serde_json::from_slice(&bytes).ok().as_ref().and_then(Meta::from_json).filter(|m| m.id == id))
+}
+
+/// Delete the files of `dir` older than [`STALE_TMP`].
+pub(crate) fn remove_stale(dir: &Path) {
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age >= STALE_TMP);
+        if old {
+            let _ = fs::remove_file(e.path());
+        }
+    }
 }
 
 fn remove(p: &Path) -> OpResult<()> {

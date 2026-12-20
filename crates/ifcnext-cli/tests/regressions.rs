@@ -403,6 +403,129 @@ fn replacing_a_streamed_model() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A server on `root` that writes, with an admin token.
+fn writable_server(root: &Path, extra: &[&str]) -> Server {
+    let mut args = vec!["--allow-write", "--allow-upload", "--token", ADMIN];
+    args.extend(extra);
+    start(root, &args)
+}
+
+const ADMIN: &str = "an-admin-token-of-32-characters-or-more";
+
+fn send(addr: &str, key: &str, method: &str, path: &str, body: &[u8]) -> (u16, Value) {
+    let kind = if method == "PUT" { "application/octet-stream" } else { "application/json" };
+    let (status, body) = http(addr, method, path, &[("X-API-Key", key), ("Content-Type", kind)], body);
+    (status, serde_json::from_str(&body).unwrap_or(Value::Null))
+}
+
+/// `convert` writes nothing into the server's own folder (it could replace
+/// the API keys), however the folder is spelled; and no model is read there.
+#[test]
+fn the_servers_own_folder_is_out_of_reach() {
+    let dir = tmp_root("own_folder");
+    std::fs::copy(data("wall_opening.ifc"), dir.join("w.ifc")).unwrap();
+    let s = writable_server(&dir, &[]);
+    let a = &s.addr;
+    let (status, key) = send(a, ADMIN, "POST", "/api/v1/auth/api-keys", br#"{"name":"tool","permissions":["read","write"],"scopes":["full_access"]}"#);
+    assert_eq!(status, 201, "{key}");
+    let (id, key) = (key["key_id"].as_str().unwrap(), key["api_key"].as_str().unwrap());
+    let record = dir.join(format!(".ifcnext/keys/{id}.json"));
+    let before = std::fs::read(&record).unwrap();
+    let (status, stored) = send(a, key, "PUT", "/api/v1/files/p/a.ifc", &std::fs::read(data("wall_opening.ifc")).unwrap());
+    assert_eq!(status, 201, "{stored}");
+
+    let mut folders = vec![".ifcnext".to_string(), ".IFCNEXT".into(), ".ifcnext.".into(), ".ifcnext ".into()];
+    // the 8.3 name Windows may give the folder
+    if cfg!(windows) && dir.join("IFCNEX~1").is_dir() {
+        folders.push("IFCNEX~1".into());
+    }
+    for folder in &folders {
+        let convert = json!({"model": "w.ifc", "output": format!("{folder}/keys/{id}.json"), "overwrite": true});
+        let (status, v) = send(a, key, "POST", "/api/v1/convert", convert.to_string().as_bytes());
+        assert!(status == 403 || status == 400, "{folder}: {status} {v}");
+        let model = format!("{folder}/files/{}.ifc.gz", stored["id"].as_str().unwrap()).replace(' ', "%20");
+        let (status, v) = send(a, key, "GET", &format!("/api/v1/info?model={model}"), b"");
+        assert!(status == 404 || status == 400, "{folder}: {status} {v}");
+    }
+    assert_eq!(std::fs::read(&record).unwrap(), before);
+    assert_eq!(send(a, key, "GET", "/api/v1/auth/status", b"").0, 200, "the key still works");
+    // any other folder is fine
+    let (status, v) = send(a, key, "POST", "/api/v1/convert", br#"{"model":"w.ifc","output":"out/w.json"}"#);
+    assert_eq!(status, 200, "{v}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Errors name a model as the client does, never by the server's folders.
+#[test]
+fn errors_show_no_server_folder() {
+    let dir = tmp_root("no_folder");
+    std::fs::copy(data("wall_opening.ifc"), dir.join("w.ifc")).unwrap();
+    std::fs::write(dir.join("bad.ifc.gz"), [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3, 1, 2]).unwrap();
+    let name = dir.file_name().unwrap().to_str().unwrap().to_string();
+    let s = writable_server(&dir, &[]);
+    for (method, path, body) in [("GET", "/api/v1/info?model=bad.ifc.gz", ""), ("GET", "/api/v1/convert?model=bad.ifc.gz&format=csv", ""), ("POST", "/api/v1/convert", r#"{"model":"bad.ifc.gz","output":"x.csv"}"#), ("GET", "/api/v1/elements?model=bad.ifc.gz", "")] {
+        let (status, v) = send(&s.addr, ADMIN, method, path, body.as_bytes());
+        assert!(status >= 400, "{path}: {v}");
+        assert!(v.to_string().contains("bad.ifc.gz") && !v.to_string().contains(&name), "{path}: {v}");
+    }
+    drop(s);
+
+    // a cache folder that cannot be made: its parent is a file
+    let blocked = dir.join("w.ifc").join("cache-of-the-server");
+    let s = writable_server(&dir, &["--cache-dir", blocked.to_str().unwrap()]);
+    let (status, v) = send(&s.addr, ADMIN, "PUT", "/api/v1/files/p/a.ifc", &std::fs::read(data("wall_opening.ifc")).unwrap());
+    assert_eq!(status, 201, "{v}");
+    for model in ["p/a.ifc", "bad.ifc.gz"] {
+        let (status, v) = send(&s.addr, ADMIN, "GET", &format!("/api/v1/info?model={model}"), b"");
+        assert_eq!(status, 500, "{model}: {v}");
+        assert!(!v.to_string().contains("cache-of-the-server") && !v.to_string().contains(&name), "{model}: {v}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A key learns nothing about models out of its scope: `edit` says the same
+/// whether the output exists or not.
+#[test]
+fn edit_checks_the_key_before_the_output() {
+    let dir = tmp_root("edit_scope");
+    let s = writable_server(&dir, &[]);
+    let a = &s.addr;
+    let ifc = std::fs::read(data("wall_opening.ifc")).unwrap();
+    for path in ["a/m.ifc", "b/secret.ifc"] {
+        assert_eq!(send(a, ADMIN, "PUT", &format!("/api/v1/files/{path}"), &ifc).0, 201);
+    }
+    for project in ["a", "b"] {
+        assert_eq!(send(a, ADMIN, "POST", "/api/v1/projects", json!({"project_id": project}).to_string().as_bytes()).0, 201);
+    }
+    let (status, key) = send(a, ADMIN, "POST", "/api/v1/auth/api-keys", br#"{"name":"a","permissions":["read","write"],"scopes":["project:a"]}"#);
+    assert_eq!(status, 201, "{key}");
+    let key = key["api_key"].as_str().unwrap();
+    let edit = |output: &str| send(a, key, "POST", "/api/v1/edit", json!({"model": "a/m.ifc", "output": output, "ops": []}).to_string().as_bytes());
+    let (there, missing) = (edit("b/secret.ifc"), edit("b/missing.ifc"));
+    assert_eq!((there.0, missing.0), (403, 403), "{there:?} {missing:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A rules file of the served folder is read as `ifcnext validate` reads it:
+/// also an Excel workbook, as the MCP tool says.
+#[test]
+fn rules_files_may_be_workbooks() {
+    let dir = tmp_root("rules_xlsx");
+    std::fs::copy(data("wall_opening.ifc"), dir.join("w.ifc")).unwrap();
+    std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/validate/checks.xlsx"), dir.join("checks.xlsx")).unwrap();
+    std::fs::write(dir.join("bad.csv"), b"").unwrap();
+    let s = writable_server(&dir, &[]);
+    let (status, v) = send(&s.addr, ADMIN, "POST", "/api/v1/validate", br#"{"model":"w.ifc","rules_file":"checks.xlsx"}"#);
+    assert_eq!(status, 200, "{v}");
+    assert!(!v["rules"].as_array().unwrap().is_empty(), "{v}");
+    for file in ["bad.csv", "missing.csv"] {
+        let (status, v) = send(&s.addr, ADMIN, "POST", "/api/v1/validate", json!({"model": "w.ifc", "rules_file": file}).to_string().as_bytes());
+        assert!(status == 400 || status == 404, "{file}: {status} {v}");
+        assert!(!v.to_string().contains(dir.file_name().unwrap().to_str().unwrap()), "{v}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// glTF nodes that share children are refused: each level doubled the work.
 #[test]
 fn gltf_nodes_form_a_tree() {

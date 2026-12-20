@@ -101,7 +101,7 @@ impl Session {
         let mut out = Vec::new();
         let mut named = std::collections::HashSet::new();
         if let Some(st) = self.root.store() {
-            for m in self.files.latest(st).map_err(|e| self.root.hide(e))? {
+            for m in self.files.latest(st).map_err(|e| self.hide(e))? {
                 named.insert(m.path.to_lowercase());
                 let mut v = version_json(&m);
                 v["indexed"] = json!(false);
@@ -122,7 +122,7 @@ impl Session {
     fn plain_models(&self) -> OpResult<Vec<(String, u64, bool)>> {
         let mut plain = Vec::new();
         if let Some((base, client)) = self.root.remote() {
-            for o in client.list(base).map_err(|e| self.root.hide(e))? {
+            for o in client.list(base).map_err(|e| self.hide(e))? {
                 if is_model(Path::new(&o.rel)) && !o.rel.starts_with(&format!("{OWN_DIR}/")) {
                     plain.push((o.rel, o.bytes, false));
                 }

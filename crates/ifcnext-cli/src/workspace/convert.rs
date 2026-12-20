@@ -37,7 +37,7 @@ impl Session {
         let _one = CONVERTING.lock().unwrap_or_else(|e| e.into_inner());
         let Some(out_rel) = out_rel else {
             let obj = self.model(model_arg(&req)?)?;
-            return obj.call("convert", &req, &[]).map_err(|e| self.root.hide(e));
+            return obj.call("convert", &req, &[]).map_err(|e| self.hide(e));
         };
         self.require_writable("converting to")?;
         if self.root.is_remote() {
@@ -55,7 +55,7 @@ impl Session {
         // messages name the output as the client does: relative, with `/`
         let os_parent = dest.parent().and_then(|p| p.strip_prefix(self.root.folder()).ok()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let client_names = |mut e: OpError| {
-            e = self.root.hide(in_use(e));
+            e = self.hide(in_use(e));
             if !os_parent.is_empty() {
                 e.message = e.message.replace(&format!("{os_parent}{}", std::path::MAIN_SEPARATOR), &format!("{}/", client_path(&os_parent)));
             }

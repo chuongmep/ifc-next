@@ -33,13 +33,11 @@ pub(super) struct Loader {
 }
 
 impl Loader {
-    /// Unpack models into `dir`, and empty it.
+    /// Unpack models into `dir`, and delete what earlier runs left there.
     pub(super) fn set_spool(&mut self, dir: PathBuf) {
-        // left by an earlier run (a file another server has mapped cannot
-        // be deleted on Windows, and stays mapped elsewhere)
-        for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
-            let _ = fs::remove_file(e.path());
-        }
+        // only old files: another server may be writing a new one (one it has
+        // mapped cannot be deleted on Windows, and stays mapped elsewhere)
+        crate::files::remove_stale(&dir);
         self.spool = Some(dir);
     }
 
@@ -120,7 +118,7 @@ struct SpoolFile(PathBuf);
 impl Drop for SpoolFile {
     fn drop(&mut self) {
         // a file still mapped (a stream still being read; on Windows) stays:
-        // it is deleted when the server starts again
+        // it is deleted when a server starts, an hour later or more
         let _ = fs::remove_file(&self.0);
     }
 }
@@ -234,6 +232,8 @@ END-ISO-10303-21;
         // a file an earlier run left goes
         fs::create_dir_all(cache.join("open")).unwrap();
         fs::write(cache.join("open").join("left.ifc"), b"x").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 3600);
+        fs::File::options().append(true).open(cache.join("open").join("left.ifc")).unwrap().set_modified(old).unwrap();
         let ws = Workspace::new(&dir, 1).unwrap().with_cache(cache.clone(), 0).with_memory(1 << 20).local();
         assert_eq!(fs::read_dir(cache.join("open")).unwrap().count(), 0);
         assert_eq!(ws.max_model_bytes(), None, "not held in memory: no memory cap");
@@ -250,5 +250,19 @@ END-ISO-10303-21;
         assert_eq!(fs::read_dir(cache.join("open")).unwrap().count(), 0, "nothing left");
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&cache);
+    }
+
+    /// A model another server on the same cache folder is unpacking is not deleted.
+    #[test]
+    fn a_model_being_unpacked_by_another_server_stays() {
+        let dir = std::env::temp_dir().join(format!("ifcnext_ws_stale_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("new.ifc"), b"x").unwrap();
+        fs::write(dir.join("old.ifc"), b"x").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 3600);
+        fs::File::options().append(true).open(dir.join("old.ifc")).unwrap().set_modified(old).unwrap();
+        Loader::default().set_spool(dir.clone());
+        assert!(dir.join("new.ifc").is_file() && !dir.join("old.ifc").exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

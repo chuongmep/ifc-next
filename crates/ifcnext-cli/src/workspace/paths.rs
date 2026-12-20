@@ -37,6 +37,14 @@ pub(super) fn check_rel(rel: &str) -> OpResult<PathBuf> {
     Ok(PathBuf::from(norm))
 }
 
+/// Whether `rel` (below the root) is the server's own folder or in it. Without
+/// case, as Windows and macOS compare names. A path of a local root is asked
+/// again once it is real ([`super::root::Root::resolve`]): a link or a short
+/// Windows name (`IFCNEX~1`) may lead there too.
+pub(super) fn is_own(rel: &Path) -> bool {
+    rel.components().next().is_some_and(|c| c.as_os_str().eq_ignore_ascii_case(OWN_DIR))
+}
+
 /// Whether `p` names an .ifc file (any case).
 pub(super) fn is_ifc(p: &Path) -> bool {
     p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ifc"))
@@ -54,10 +62,14 @@ pub(super) fn model_path(rel: &str) -> OpResult<String> {
     if !is_ifc(&p) {
         return Err(OpError::new(ErrorCode::BadRequest, format!("{}: models are .ifc files", client_path(rel))));
     }
-    if p.starts_with(OWN_DIR) {
-        return Err(OpError::new(ErrorCode::Forbidden, format!("{OWN_DIR}/ is the server's own folder")));
+    if is_own(&p) {
+        return Err(own_folder());
     }
     Ok(client_path(&p.to_string_lossy()))
+}
+
+pub(super) fn own_folder() -> OpError {
+    OpError::new(ErrorCode::Forbidden, format!("{OWN_DIR}/ is the server's own folder"))
 }
 
 /// A path as clients see it: relative to the root, with `/` separators.
@@ -78,11 +90,12 @@ mod tests {
         for bad in ["a.ifc:evil.ifc", "CON", "con.ifc", "NUL.tar.ifc", "sub/aux/x.ifc", "Com1.ifc", "lpt9.ifc", "COM\u{b9}.ifc", "conin$.ifc", "nul .ifc", "x.ifc.", "x.ifc ", "dir./x.ifc", "dir /x.ifc", "a?.ifc", "a*.ifc", "a|b.ifc", "a\u{1}.ifc"] {
             assert_eq!(check_rel(bad).unwrap_err().code, "bad_request", "{bad}");
         }
-        assert_eq!(in_use(OpError::new(ErrorCode::Io, "Access is denied. (os error 5)")).code, "conflict");
+        // the numbers are the system's: 5 is a disk error on Linux, 13 is no permission error on Windows
+        assert_eq!(in_use(OpError::new(ErrorCode::Io, "Access is denied. (os error 5)")).code, if cfg!(windows) { "conflict" } else { "io" });
         assert_eq!(in_use(OpError::new(ErrorCode::Io, "disk full (os error 112)")).code, "io");
         let denied = in_use(OpError::new(ErrorCode::Io, "Permission denied (os error 13)"));
-        assert_eq!(denied.code, "forbidden");
-        assert!(denied.message.contains("IFCNEXT_USER"), "{}", denied.message);
+        assert_eq!(denied.code, if cfg!(windows) { "io" } else { "forbidden" });
+        assert!(cfg!(windows) || denied.message.contains("IFCNEXT_USER"), "{}", denied.message);
         assert_eq!(in_use(OpError::new(ErrorCode::BadRequest, "(os error 5)")).code, "bad_request");
     }
 }
