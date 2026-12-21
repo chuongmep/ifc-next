@@ -58,6 +58,7 @@ fn options(a: &ConvertArgs, input: &Path) -> Result<Options, Fail> {
         // 0 splits after every product (a test of the splitting)
         split_bytes: Some((a.glb_split_mb << MB_SHIFT).max(1)),
         embed: a.embed,
+        instances: a.instances,
         activities: if a.activities.as_deref() == Some("elements") { Activities::Elements } else { Activities::Tasks },
         duckdb: a.duckdb.clone(),
     })

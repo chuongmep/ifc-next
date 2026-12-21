@@ -4,6 +4,7 @@ use crate::geom::{default_color, Rgba, Shape};
 use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
 use crate::meta::json_str;
+use std::borrow::Cow;
 use std::io::{self, Seek, SeekFrom, Write};
 
 /// World-space export options.
@@ -250,36 +251,171 @@ impl<W: Write + Seek> StlWriter<W> {
     }
 }
 
-/// Where one primitive landed in the GLB binary buffer.
-struct Packed {
-    /// Index into `GlbWriter::views`: its glTF buffer views are `2 * view`
-    /// (positions) and `2 * view + 1` (indices).
-    view: usize,
-    /// Number of vertices.
-    count: usize,
-    /// Number of indices.
-    indices: usize,
-    /// `f32` bounds of the positions (glTF requires them for POSITION).
+/// One colour of a [`GlbNode`]: positions (`f32` VEC3) and indices (`u32`) as GLB bytes.
+struct GlbGroup {
+    color: Rgba,
+    pos: Vec<u8>,
+    idx: Vec<u8>,
     lo: [f32; 3],
     hi: [f32; 3],
+    /// Vertices so far.
+    base: u32,
+}
+
+impl GlbGroup {
+    fn new(color: Rgba) -> GlbGroup {
+        GlbGroup { color, pos: Vec::new(), idx: Vec::new(), lo: [f32::MAX; 3], hi: [f32::MIN; 3], base: 0 }
+    }
+
+    /// Append `mesh` placed by `inner`, then `outer` (`None`: as it is), with
+    /// the arithmetic of `Part::resolved` and `Mesh::transformed`, without their copies.
+    fn push(&mut self, mesh: &Mesh, inner: Option<&Transform>, outer: Option<&Transform>) {
+        let inner = inner.filter(|t| !t.is_identity());
+        let outer = outer.filter(|t| !t.is_identity());
+        let flip = inner.is_some_and(|t| t.det() < 0.0) != outer.is_some_and(|t| t.det() < 0.0);
+        self.pos.reserve(mesh.pos.len() * 12);
+        for &q in &mesh.pos {
+            let q = inner.map_or(q, |t| t.point(q));
+            let q = outer.map_or(q, |t| t.point(q));
+            // a coordinate beyond f32 becomes its largest value: `inf` is not valid in the JSON bounds
+            let f = q.to_f32().map(|x| x.clamp(f32::MIN, f32::MAX));
+            for (k, x) in f.into_iter().enumerate() {
+                self.lo[k] = self.lo[k].min(x);
+                self.hi[k] = self.hi[k].max(x);
+                self.pos.extend_from_slice(&x.to_le_bytes());
+            }
+        }
+        self.idx.reserve(mesh.tri.len() * 12);
+        for t in &mesh.tri {
+            let t = if flip { [t[0], t[2], t[1]] } else { *t };
+            for i in t {
+                self.idx.extend_from_slice(&(i + self.base).to_le_bytes());
+            }
+        }
+        self.base += mesh.pos.len() as u32;
+    }
+
+    /// The JSON accessor of the positions after its `bufferView`.
+    fn accessor(&self) -> String {
+        let (lo, hi) = (self.lo, self.hi);
+        format!(r#""componentType":5126,"count":{},"type":"VEC3","min":[{},{},{}],"max":[{},{},{}]}}"#, self.pos.len() / 12, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2])
+    }
+}
+
+/// A shared part of a [`GlbNode`]: a mesh of a mapped representation, written once per file.
+struct GlbInstance {
+    key: u64,
+    color: Rgba,
+    mesh: std::sync::Arc<Mesh>,
+    /// Shared coordinates to export coordinates, column-major.
+    matrix: [f64; 16],
+}
+
+/// A shape packed for a GLB: its parts in world coordinates merged by
+/// material, as GLB bytes, and the parts of its JSON that do not depend on
+/// where it lands in the file. Packing needs only the [`ExportOptions`], so
+/// the shapes of a batch can be packed in parallel and then added in order
+/// with [`GlbWriter::add_node`].
+pub struct GlbNode {
+    groups: Vec<(GlbGroup, String)>,
+    /// Shared parts (with [`GlbNode::with_instances`]).
+    instances: Vec<GlbInstance>,
+    /// `,"name":..,"extras":{..}}`: the node after its mesh and children.
+    tail: String,
+    triangles: usize,
+}
+
+impl GlbNode {
+    /// Pack `s` as [`GlbWriter::add`] does with options `o`: every part in world coordinates.
+    pub fn new(o: &ExportOptions, s: &Shape) -> GlbNode {
+        GlbNode::build(o, s, false)
+    }
+
+    /// Pack `s`, keeping the parts shared with other products
+    /// ([`Part::instance`](crate::geom::Part::instance)) as instances: the
+    /// writer writes their mesh once per file and places it by a node transform.
+    pub fn with_instances(o: &ExportOptions, s: &Shape) -> GlbNode {
+        GlbNode::build(o, s, true)
+    }
+
+    fn build(o: &ExportOptions, s: &Shape, share: bool) -> GlbNode {
+        let tf = o.world(s);
+        let mut groups: Vec<(MatKey, GlbGroup)> = Vec::new();
+        let mut instances = Vec::new();
+        for p in &s.parts {
+            let c = color_of(p.color, &s.ty);
+            match &p.instance {
+                Some(i) if share => {
+                    instances.push(GlbInstance { key: i.key, color: c, mesh: i.mesh.clone(), matrix: tf.mul(&i.transform).to_cols() });
+                    continue;
+                }
+                _ => {}
+            }
+            let k = mat_key(c);
+            let gi = match groups.iter().position(|g| g.0 == k) {
+                Some(i) => i,
+                None => {
+                    groups.push((k, GlbGroup::new(c)));
+                    groups.len() - 1
+                }
+            };
+            let g = &mut groups[gi].1;
+            match &p.instance {
+                Some(i) => g.push(&i.mesh, Some(&i.transform), Some(&tf)),
+                None => g.push(&p.mesh, None, Some(&tf)),
+            }
+        }
+        let groups = groups
+            .into_iter()
+            .map(|(_, g)| {
+                let acc = g.accessor();
+                (g, acc)
+            })
+            .collect();
+        let tail = format!(
+            r#","name":{},"extras":{{"id":{},"type":{},"name":{}}}}}"#,
+            json_str(if s.guid.is_empty() { &s.ty } else { &s.guid }),
+            s.id,
+            json_str(&s.ty),
+            json_str(&s.name)
+        );
+        GlbNode { groups, instances, tail, triangles: s.triangle_count() }
+    }
+
+    /// Number of triangles of the shape, shared ones included.
+    pub fn triangles(&self) -> usize {
+        self.triangles
+    }
 }
 
 /// Incremental glTF 2.0 binary builder: one node per product (named by
 /// GlobalId, with type / name / id in `extras`), one primitive per colour.
-/// GLB files are limited to 4 GiB: check [`GlbWriter::bin_len`] and start a
-/// new file when it grows too large.
+/// With [`GlbWriter::share_instances`], a mesh shared by several products is
+/// written once and placed by child nodes. GLB files are limited to 4 GiB:
+/// check [`GlbWriter::bin_len`] and start a new file when it grows too large.
 #[derive(Default)]
 pub struct GlbWriter {
     o: ExportOptions,
-    bin: Vec<u8>,
+    share: bool,
+    /// The binary buffer, in the pieces it was added in (each a multiple of 4 bytes).
+    bin: Vec<Vec<u8>>,
+    bin_len: usize,
     accessors: String,
     meshes: String,
+    mesh_count: usize,
     nodes: String,
+    /// Nodes, children included.
+    node_index: usize,
+    /// The products' nodes: the scene.
+    scene: String,
     mats: MaterialTable,
-    /// (positions, indices) as (byte offset, byte length), one pair per primitive.
-    views: Vec<((usize, usize), (usize, usize))>,
+    /// JSON buffer views: (positions, indices) per primitive.
+    views: String,
+    view_count: usize,
     acc: usize,
     node_count: usize,
+    /// glTF mesh of each shared mesh and material.
+    shared: crate::FxMap<(u64, MatKey), usize>,
 }
 
 impl GlbWriter {
@@ -287,108 +423,173 @@ impl GlbWriter {
     pub fn new(o: &ExportOptions) -> Self {
         GlbWriter { o: o.clone(), ..GlbWriter::default() }
     }
+    /// Write meshes shared by several products ([`Part::instance`](crate::geom::Part::instance))
+    /// once per file, placed by node transforms, instead of a copy per product.
+    pub fn share_instances(&mut self, on: bool) {
+        self.share = on;
+    }
+    /// Whether shared meshes are written once (see [`GlbWriter::share_instances`]).
+    pub fn shares_instances(&self) -> bool {
+        self.share
+    }
     /// Size in bytes of the binary buffer so far.
     pub fn bin_len(&self) -> usize {
-        self.bin.len()
+        self.bin_len
     }
     /// Number of nodes (non-empty products) added so far.
     pub fn node_count(&self) -> usize {
         self.node_count
     }
+    /// The export options the writer was made with.
+    pub fn options(&self) -> &ExportOptions {
+        &self.o
+    }
+    /// An empty builder with the same settings, for the next file.
+    fn fresh(&self) -> GlbWriter {
+        GlbWriter { o: self.o.clone(), share: self.share, ..GlbWriter::default() }
+    }
+
     /// Add a shape as one node, in world coordinates, with its parts merged by colour into primitives; shapes without triangles are skipped.
     pub fn add(&mut self, s: &Shape) {
-        // merge parts drawn with the same material
-        let mut groups: Vec<(usize, Mesh)> = Vec::new();
-        for (c, m) in world_parts(&self.o, s) {
-            let mi = self.mats.index(c);
-            match groups.iter_mut().find(|g| g.0 == mi) {
-                Some(g) => g.1.append(&m),
-                None => groups.push((mi, m)),
-            }
+        let n = if self.share { GlbNode::with_instances(&self.o, s) } else { GlbNode::new(&self.o, s) };
+        self.add_node(n);
+    }
+
+    /// Append a primitive's bytes as two buffer views and its accessors; its JSON primitive.
+    fn push_primitive(&mut self, g: GlbGroup, acc: &str, material: usize) -> String {
+        use std::fmt::Write as _;
+        let v = self.view_count;
+        let (po, pl) = (self.bin_len, g.pos.len());
+        let (io, il) = (po + pl, g.idx.len());
+        let sep = if v > 0 { "," } else { "" };
+        let _ = write!(self.views, r#"{sep}{{"buffer":0,"byteOffset":{po},"byteLength":{pl},"target":34962}},{{"buffer":0,"byteOffset":{io},"byteLength":{il},"target":34963}}"#);
+        let _ = write!(self.accessors, r#"{sep}{{"bufferView":{},{acc},{{"bufferView":{},"componentType":5125,"count":{},"type":"SCALAR"}}"#, 2 * v, 2 * v + 1, il / 4);
+        let prim = format!(r#"{{"attributes":{{"POSITION":{}}},"indices":{},"material":{}}}"#, self.acc, self.acc + 1, material);
+        self.acc += 2;
+        self.view_count += 1;
+        self.bin_len = io + il;
+        // f32 triples and u32 indices: every piece keeps the buffer 4-byte aligned
+        self.bin.push(g.pos);
+        self.bin.push(g.idx);
+        prim
+    }
+
+    /// A JSON mesh of primitives; its index.
+    fn push_mesh(&mut self, prims: &str) -> usize {
+        use std::fmt::Write as _;
+        let sep = if self.mesh_count > 0 { "," } else { "" };
+        let _ = write!(self.meshes, r#"{sep}{{"primitives":[{prims}]}}"#);
+        self.mesh_count += 1;
+        self.mesh_count - 1
+    }
+
+    /// A JSON node; its index.
+    fn push_node_json(&mut self, json: std::fmt::Arguments) -> usize {
+        use std::fmt::Write as _;
+        if self.node_index > 0 {
+            self.nodes.push(',');
         }
+        let _ = self.nodes.write_fmt(json);
+        self.node_index += 1;
+        self.node_index - 1
+    }
+
+    /// The glTF mesh of a shared mesh in one material, written on first use.
+    fn shared_mesh(&mut self, i: &GlbInstance) -> Option<usize> {
+        let mi = self.mats.index(i.color);
+        let key = (i.key, mat_key(i.color));
+        if let Some(&m) = self.shared.get(&key) {
+            return Some(m);
+        }
+        if i.mesh.tri.is_empty() {
+            return None;
+        }
+        let mut g = GlbGroup::new(i.color);
+        g.push(&i.mesh, None, None);
+        let acc = g.accessor();
+        let prim = self.push_primitive(g, &acc, mi);
+        let m = self.push_mesh(&prim);
+        self.shared.insert(key, m);
+        Some(m)
+    }
+
+    /// Add a shape that [`GlbNode::new`] or [`GlbNode::with_instances`] packed
+    /// with this writer's options: the output of [`GlbWriter::add`], with the
+    /// packing done elsewhere, e.g. in parallel.
+    pub fn add_node(&mut self, n: GlbNode) {
+        use std::fmt::Write as _;
         let mut prims = String::new();
-        for (mi, m) in groups {
-            if m.tri.is_empty() {
+        for (g, acc) in n.groups {
+            // every colour gets its material, also one whose triangles are all gone
+            let mi = self.mats.index(g.color);
+            if g.idx.is_empty() {
                 continue;
             }
-            let p = self.pack(&m);
-            self.push_accessors(&p);
+            let prim = self.push_primitive(g, &acc, mi);
             if !prims.is_empty() {
                 prims.push(',');
             }
-            prims.push_str(&format!(r#"{{"attributes":{{"POSITION":{}}},"indices":{},"material":{}}}"#, self.acc, self.acc + 1, mi));
-            self.acc += 2;
+            prims.push_str(&prim);
         }
+        let children: Vec<(usize, [f64; 16])> = n.instances.iter().filter_map(|i| self.shared_mesh(i).map(|m| (m, i.matrix))).collect();
+        if prims.is_empty() && children.is_empty() {
+            return;
+        }
+        let mut head = String::new();
         if !prims.is_empty() {
-            self.push_node(s, &prims);
+            let m = self.push_mesh(&prims);
+            let _ = write!(head, r#""mesh":{m}"#);
         }
-    }
-
-    /// Append the positions (`f32` VEC3) and indices (`u32`) of `m` to the
-    /// binary buffer as two new buffer views.
-    fn pack(&mut self, m: &Mesh) -> Packed {
-        // a coordinate beyond f32 becomes its largest value: `inf` is not valid in the JSON bounds
-        let to_f32 = |p: &V3| p.to_f32().map(|x| x.clamp(f32::MIN, f32::MAX));
-        let (lo, hi) = m.pos.iter().fold(([f32::MAX; 3], [f32::MIN; 3]), |(mut l, mut h), p| {
-            let f = to_f32(p);
-            for k in 0..3 {
-                l[k] = l[k].min(f[k]);
-                h[k] = h[k].max(f[k]);
-            }
-            (l, h)
-        });
-        let bin = &mut self.bin;
-        let po = bin.len();
-        for p in &m.pos {
-            for f in to_f32(p) {
-                bin.extend_from_slice(&f.to_le_bytes());
-            }
+        if !children.is_empty() {
+            // the children come right after their parent
+            let first = self.node_index + 1;
+            let list: Vec<String> = (first..first + children.len()).map(|c| c.to_string()).collect();
+            let _ = write!(head, r#"{}"children":[{}]"#, if head.is_empty() { "" } else { "," }, list.join(","));
         }
-        let pv = (po, bin.len() - po);
-        let io = bin.len();
-        for t in &m.tri {
-            for i in t {
-                bin.extend_from_slice(&i.to_le_bytes());
-            }
+        let p = self.push_node_json(format_args!("{{{head}{}", n.tail));
+        for (m, t) in children {
+            let cols: Vec<String> = t.iter().map(|x| x.to_string()).collect();
+            self.push_node_json(format_args!(r#"{{"mesh":{m},"matrix":[{}]}}"#, cols.join(",")));
         }
-        self.views.push((pv, (io, bin.len() - io)));
-        Packed { view: self.views.len() - 1, count: m.pos.len(), indices: m.tri.len() * 3, lo, hi }
-    }
-
-    /// JSON accessors (positions, then indices) of a packed primitive.
-    fn push_accessors(&mut self, p: &Packed) {
-        if !self.accessors.is_empty() {
-            self.accessors.push(',');
-        }
-        let (lo, hi) = (p.lo, p.hi);
-        self.accessors.push_str(&format!(
-            r#"{{"bufferView":{},"componentType":5126,"count":{},"type":"VEC3","min":[{},{},{}],"max":[{},{},{}]}},{{"bufferView":{},"componentType":5125,"count":{},"type":"SCALAR"}}"#,
-            2 * p.view, p.count, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2], 2 * p.view + 1, p.indices
-        ));
-    }
-
-    /// JSON mesh and node of a product whose primitives are `prims`.
-    fn push_node(&mut self, s: &Shape, prims: &str) {
         if self.node_count > 0 {
-            self.meshes.push(',');
-            self.nodes.push(',');
+            self.scene.push(',');
         }
-        self.meshes.push_str(&format!(r#"{{"primitives":[{prims}]}}"#));
-        self.nodes.push_str(&format!(
-            r#"{{"mesh":{},"name":{},"extras":{{"id":{},"type":{},"name":{}}}}}"#,
-            self.node_count,
-            json_str(if s.guid.is_empty() { &s.ty } else { &s.guid }),
-            s.id,
-            json_str(&s.ty),
-            json_str(&s.name)
-        ));
+        let _ = write!(self.scene, "{p}");
         self.node_count += 1;
     }
 
     /// Write the GLB and reset the builder for the next file.
     pub fn finish(&mut self, out: &mut impl Write) -> io::Result<()> {
-        let (json, bin) = self.finish_parts(|_| None);
-        write_glb_container(json, bin, out)
+        let me = std::mem::replace(self, self.fresh());
+        let json = me.json("");
+        let json_len: usize = json.iter().map(|p| p.len()).sum();
+        let json_pad = json_len.next_multiple_of(4) - json_len;
+        let bin_len = if me.node_count == 0 { 0 } else { me.bin_len };
+        let bin_pad = bin_len.next_multiple_of(4) - bin_len;
+        let total = 12 + 8 + json_len + json_pad + if bin_len == 0 { 0 } else { 8 + bin_len + bin_pad };
+        let total = u32::try_from(total).map_err(|_| io::Error::other("GLB is limited to 4 GiB: split the output"))?;
+        out.write_all(b"glTF")?;
+        out.write_all(&2u32.to_le_bytes())?;
+        out.write_all(&total.to_le_bytes())?;
+        out.write_all(&((json_len + json_pad) as u32).to_le_bytes())?;
+        out.write_all(b"JSON")?;
+        for p in &json {
+            out.write_all(p.as_bytes())?;
+        }
+        out.write_all(&b"   "[..json_pad])?;
+        if bin_len > 0 {
+            out.write_all(&((bin_len + bin_pad) as u32).to_le_bytes())?;
+            out.write_all(b"BIN\0")?;
+            for b in &me.bin {
+                out.write_all(b)?;
+            }
+            out.write_all(&[0u8; 3][..bin_pad])?;
+        }
+        // freeing the pieces (two per primitive) takes a while: not on the caller's
+        // time (if no thread can be started, they are freed here)
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = std::thread::Builder::new().spawn(move || drop(me));
+        Ok(())
     }
 
     /// The glTF JSON and its binary buffer (unpadded), and reset the builder
@@ -397,16 +598,26 @@ impl GlbWriter {
     /// whose buffer is its BIN chunk. With no node added the JSON has an empty
     /// scene and no buffer.
     pub fn finish_parts(&mut self, uri: impl FnOnce(&[u8]) -> Option<String>) -> (String, Vec<u8>) {
-        let me = std::mem::replace(self, GlbWriter::new(&self.o));
-        let mut bin = me.bin;
-        let mut views = String::new();
-        for (k, ((po, pl), (io, il))) in me.views.iter().enumerate() {
-            if k > 0 {
-                views.push(',');
-            }
-            views.push_str(&format!(r#"{{"buffer":0,"byteOffset":{po},"byteLength":{pl},"target":34962}},{{"buffer":0,"byteOffset":{io},"byteLength":{il},"target":34963}}"#));
+        let me = std::mem::replace(self, self.fresh());
+        let mut bin = Vec::with_capacity(me.bin_len);
+        for b in &me.bin {
+            bin.extend_from_slice(b);
         }
-        let materials: Vec<String> = me
+        let uri = uri(&bin).map(|u| format!(r#","uri":{}"#, json_str(&u))).unwrap_or_default();
+        if me.node_count == 0 {
+            bin.clear();
+        }
+        (me.json(&uri).concat(), bin)
+    }
+
+    /// The glTF JSON in pieces to write one after the other; `uri` is the
+    /// buffer's `,"uri":..` member or empty.
+    fn json(&self, uri: &str) -> Vec<Cow<'_, str>> {
+        if self.node_count == 0 {
+            // glTF: a scene's `nodes` must not be empty, so the empty scene has none
+            return vec![Cow::Borrowed(r#"{"asset":{"version":"2.0","generator":"ifcnext"},"scene":0,"scenes":[{}]}"#)];
+        }
+        let materials: Vec<String> = self
             .mats
             .colors()
             .map(|c| {
@@ -416,48 +627,18 @@ impl GlbWriter {
                 )
             })
             .collect();
-        let scene_nodes: Vec<String> = (0..me.node_count).map(|i| i.to_string()).collect();
-        let uri = uri(&bin).map(|u| format!(r#","uri":{}"#, json_str(&u))).unwrap_or_default();
-        let mut json = format!(
-            r#"{{"asset":{{"version":"2.0","generator":"ifcnext"}},"scene":0,"scenes":[{{"nodes":[{}]}}],"nodes":[{}],"meshes":[{}],"materials":[{}],"accessors":[{}],"bufferViews":[{views}],"buffers":[{{"byteLength":{}{uri}}}]}}"#,
-            scene_nodes.join(","),
-            me.nodes,
-            me.meshes,
-            materials.join(","),
-            me.accessors,
-            bin.len()
-        );
-        if me.node_count == 0 {
-            // glTF: a scene's `nodes` must not be empty, so the empty scene has none
-            json = r#"{"asset":{"version":"2.0","generator":"ifcnext"},"scene":0,"scenes":[{}]}"#.to_string();
-            bin.clear();
-        }
-        (json, bin)
+        vec![
+            Cow::Owned(format!(r#"{{"asset":{{"version":"2.0","generator":"ifcnext"}},"scene":0,"scenes":[{{"nodes":[{}]}}],"nodes":["#, self.scene)),
+            Cow::Borrowed(&self.nodes),
+            Cow::Borrowed(r#"],"meshes":["#),
+            Cow::Borrowed(&self.meshes),
+            Cow::Owned(format!(r#"],"materials":[{}],"accessors":["#, materials.join(","))),
+            Cow::Borrowed(&self.accessors),
+            Cow::Borrowed(r#"],"bufferViews":["#),
+            Cow::Borrowed(&self.views),
+            Cow::Owned(format!(r#"],"buffers":[{{"byteLength":{}{uri}}}]}}"#, self.bin_len)),
+        ]
     }
-}
-
-/// The GLB container (header, JSON chunk, BIN chunk) of a glTF JSON and its buffer.
-fn write_glb_container(mut json: String, mut bin: Vec<u8>, out: &mut impl Write) -> io::Result<()> {
-    while !json.len().is_multiple_of(4) {
-        json.push(' ');
-    }
-    while !bin.len().is_multiple_of(4) {
-        bin.push(0);
-    }
-    let total = 12 + 8 + json.len() + if bin.is_empty() { 0 } else { 8 + bin.len() };
-    let total = u32::try_from(total).map_err(|_| io::Error::other("GLB is limited to 4 GiB: split the output"))?;
-    out.write_all(b"glTF")?;
-    out.write_all(&2u32.to_le_bytes())?;
-    out.write_all(&total.to_le_bytes())?;
-    out.write_all(&(json.len() as u32).to_le_bytes())?;
-    out.write_all(b"JSON")?;
-    out.write_all(json.as_bytes())?;
-    if !bin.is_empty() {
-        out.write_all(&(bin.len() as u32).to_le_bytes())?;
-        out.write_all(b"BIN\0")?;
-        out.write_all(&bin)?;
-    }
-    Ok(())
 }
 
 /// Write glTF 2.0 binary for all `shapes`.

@@ -6,7 +6,7 @@ use serde_json::{json, Map, Value as Json};
 
 /// Every option key [`Options::from_json`] reads.
 pub const OPTION_KEYS: &[&str] = &[
-    "format", "overwrite", "types", "where", "tables", "wide", "select", "properties", "source", "exclude", "openings", "segments", "y_up", "center", "split_mb", "embed", "activities", "duckdb",
+    "format", "overwrite", "types", "where", "tables", "wide", "select", "properties", "source", "exclude", "openings", "segments", "y_up", "center", "split_mb", "embed", "instances", "activities", "duckdb",
 ];
 
 fn wrong_type(key: &str, what: &str) -> Error {
@@ -45,7 +45,8 @@ impl Options {
     /// Options from a JSON object. Keys: `format` (name or extension),
     /// `overwrite`, `types`, `where`, `tables`, `wide`, `select`, `properties`,
     /// `source`, `exclude`, `openings`, `segments`, `y_up`, `center`,
-    /// `split_mb` (GLB part size in MB), `embed`, `activities` (`tasks` or
+    /// `split_mb` (GLB part size in MB), `embed`, `instances` (GLB / glTF:
+    /// shared geometry written once, see [`Options::instances`]), `activities` (`tasks` or
     /// `elements`), `duckdb` (the program). Other keys are left alone (the
     /// request's `op`, `path`, `output`, ...); a known key with a wrong type
     /// is an error.
@@ -89,6 +90,9 @@ impl Options {
             o.split_bytes = Some((mb as usize) << 20);
         }
         o.embed = boolean(r, "embed")?.unwrap_or(false);
+        if let Some(v) = r.get("instances").filter(|v| !v.is_null()) {
+            o.instances = v.as_u64().ok_or_else(|| wrong_type("instances", "an integer (0: a copy per product)"))? as usize;
+        }
         if let Some(a) = string(r, "activities")? {
             o.activities = match a.to_ascii_lowercase().as_str() {
                 "tasks" => Activities::Tasks,
@@ -152,17 +156,18 @@ mod tests {
 
     #[test]
     fn options_from_json() {
-        let o = Options::from_json(&json!({"op": "convert", "format": ".DB", "types": "IfcWall, IfcSlab", "where": "name~a,b", "tables": ["elements", "model"], "wide": true, "segments": 12, "split_mb": 100, "activities": "Elements"})).unwrap();
+        let o = Options::from_json(&json!({"op": "convert", "format": ".DB", "types": "IfcWall, IfcSlab", "where": "name~a,b", "tables": ["elements", "model"], "wide": true, "segments": 12, "split_mb": 100, "instances": 2, "activities": "Elements"})).unwrap();
         assert_eq!(o.format, Some(Format::Sqlite));
         assert_eq!(o.types, ["IfcWall", "IfcSlab"]);
         assert_eq!(o.filters, ["name~a,b"]);
         assert_eq!(o.tables, Some(vec![Table::Elements, Table::Model]));
         assert_eq!(o.wide, Some(true));
         assert_eq!(o.segments, 12);
+        assert_eq!(o.instances, 2);
         assert_eq!(o.split_bytes, Some(100 << 20));
         assert_eq!(o.activities, Activities::Elements);
         assert!(o.properties && o.openings && !o.overwrite);
-        for bad in [json!({"format": "dwg"}), json!({"types": 5}), json!({"segments": 2}), json!({"tables": ["rooms"]}), json!({"activities": "x"}), json!({"wide": "yes"}), json!({"split_mb": 0}), json!(["csv"]), json!("csv"), json!({"yUp": true}), json!({"splitMb": 5}), json!({"Format": "csv"})] {
+        for bad in [json!({"format": "dwg"}), json!({"types": 5}), json!({"segments": 2}), json!({"tables": ["rooms"]}), json!({"activities": "x"}), json!({"wide": "yes"}), json!({"split_mb": 0}), json!({"instances": -1}), json!({"instances": "2"}), json!(["csv"]), json!("csv"), json!({"yUp": true}), json!({"splitMb": 5}), json!({"Format": "csv"})] {
             assert!(Options::from_json(&bad).is_err(), "{bad}");
         }
         assert!(Options::from_json(&Json::Null).is_ok());

@@ -447,6 +447,9 @@ pub struct ConvertArgs {
     /// glTF: the buffer inside the .gltf (base64) instead of a .bin next to it
     #[arg(long)]
     pub embed: bool,
+    /// GLB / glTF: write geometry that at least N products share (IfcRepresentationMap) once, placed by node transforms (0: a copy per product)
+    #[arg(long, value_name = "N", default_value_t = 0)]
+    pub instances: usize,
     /// List the formats and exit (-f json: as JSON)
     #[arg(long)]
     pub formats: bool,

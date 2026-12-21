@@ -215,6 +215,7 @@ def nx_geometry(path, p):
         if proc.returncode:
             raise RuntimeError(err)
     s = json.loads(out)
+    s = s.get("geometry", s)  # the CLI puts the counts under "geometry" since the convert tables
     return {"products": s["products"], "triangles": s["triangles"], "_child_mem_mb": round(peak, 1)}
 
 

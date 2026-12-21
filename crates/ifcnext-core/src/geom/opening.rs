@@ -148,7 +148,7 @@ impl Kernel<'_> {
         }
         let rel = inv.mul(&oa.opt_reference(5).map(|p| self.object_transform(p)).unwrap_or(Transform::IDENTITY));
         if let Some(shared) = self.shared_openings.get(&op) {
-            let shared = shared.get_or_init(|| Arc::new(self.shared_opening(op, &oa, weld_eps)));
+            let shared = shared.get_or_init(|| Arc::new(super::representation::one_thread(|| self.shared_opening(op, &oa, weld_eps))));
             let mut used = false;
             for m in &shared.solids {
                 let m = m.clone().transformed(&rel);

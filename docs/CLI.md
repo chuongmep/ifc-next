@@ -66,7 +66,7 @@ ifcnext convert INPUT OUTPUT [--to FORMAT] [-n] [-t TYPES] [-w FILTER]
                 [--tables T,..] [--wide | --narrow] [-s COLUMNS] [--no-properties]
                 [--activities tasks|elements] [--duckdb PROGRAM]
                 [--exclude T,..] [--no-openings] [--segments N] [--y-up | --z-up] [--center]
-                [--glb-split-mb N] [--embed]
+                [--glb-split-mb N] [--embed] [--instances N]
 ifcnext convert --formats
 ```
 
@@ -85,6 +85,9 @@ ifcnext convert --formats
 - 3D formats: `IfcOpeningElement` and `IfcSpace` are left out (`--exclude` replaces that list),
   openings are cut (`--no-openings`), GLB and glTF are Y-up, OBJ, STL and USD Z-up, and coordinates
   are in metres. A GLB is split into `.partN.glb` files past `--glb-split-mb` (1536).
+- GLB and glTF: `--instances N` writes the geometry that at least N products share
+  (`IfcRepresentationMap`) once and places it with node transforms, instead of a copy per product.
+  The file is smaller (often half) and draws the same geometry. 0 (the default) writes a copy per product.
 
 Text output (stderr) is one line per table (`elements: 7 rows, 11 columns`), or the geometry counts,
 then `BYTES bytes in FILES | parse S, convert S`. With `-f json` the report goes to stdout:

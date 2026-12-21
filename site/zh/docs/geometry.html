@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="06dff27e380e">
+<meta name="ifcnext-source" content="d5f763869f8d">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>几何与转换 · ifcnext 文档</title>
 <meta name="description" content="用 ifcnext 将 IFC 几何转换为 GLB、glTF、OBJ、STL 和 USD：选项、坐标系、支持范围与性能。">
@@ -42,6 +42,7 @@
 <tr><td><code>--center</code></td><td>关闭</td><td>把模型包围盒的中心移到原点（多一遍处理）。适用于坐标值很大的带地理坐标的模型。</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td>1536</td><td>二进制缓冲区超过 N MB 时开始写新的 <code>.partN.glb</code>（GLB 上限为 4 GiB）</td></tr>
 <tr><td><code>--embed</code></td><td>关闭</td><td>glTF：把缓冲区（base64）放在 <code>.gltf</code> 内，而不是旁边的 <code>.bin</code> 中</td></tr>
+<tr><td><code>--instances N</code></td><td>0</td><td>至少 N 个产品共用的几何（<code>IfcRepresentationMap</code>）只写一次，用节点变换放置：文件更小（常为一半），绘制出的几何不变。0：每个产品一份副本</td></tr>
 <tr><td><code>-n</code></td><td>关闭</td><td>保留已存在的输出：以退出码 2 退出，而不是替换它</td></tr>
 <tr><td><code>-v</code>, <code>-vv</code></td><td>关闭</td><td>全局日志选项（见<a href="logging.html">日志</a>）：<code>-vv</code> 会记录被跳过的产品及其警告</td></tr>
 <tr><td><code>-j N</code></td><td>所有核心</td><td>工作线程数</td></tr>

@@ -14,6 +14,19 @@ when the minor version goes up, and each one is listed here.
   extrusion; `IfcPcurve` on swept surfaces; `IfcSubedge`.
 - A product whose only shape is a `Surface` representation (terrain, for example) is drawn. It was
   left out without a message. `IfcGeometricSet` draws its surfaces.
+- `convert --instances N` (JSON option `instances`): a GLB or glTF writes geometry that at least N
+  products share (`IfcRepresentationMap`) once and places it with node transforms, instead of a
+  copy per product. The RME MEP sample shrinks from 15.6 MB to 7.8 MB, a model of 20,000 rooms
+  from 118 MB to 61 MB. The default (0) is unchanged.
+
+### Changed
+
+- GLB and glTF are written faster: shapes are packed for the file in the same parallel tasks that
+  build them, and the binary buffer is no longer copied. A model of 20,000 rooms converts about
+  1.5× faster on 20 threads. The files are byte for byte the same as before.
+- The items of a large representation, and the parts of a large product, are built in parallel.
+  A model whose geometry is mostly one large mapped face set (MyHouseRCP) converts about 1.25×
+  faster. The geometry is the same.
 
 ### Fixed
 
