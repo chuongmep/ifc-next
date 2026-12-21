@@ -103,7 +103,7 @@ fn convert_args(args: &Json) -> OpResult<Json> {
             m.insert(k.into(), json!(b));
         }
     }
-    for k in ["segments", "split_mb"] {
+    for k in ["segments", "split_mb", "instances"] {
         if let Some(Json::String(v)) = m.get(k) {
             let n: u64 = v.parse().map_err(|_| OpError::new(ErrorCode::BadRequest, format!("{k:?} must be an integer")))?;
             m.insert(k.into(), json!(n));

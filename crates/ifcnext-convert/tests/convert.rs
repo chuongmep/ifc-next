@@ -861,3 +861,162 @@ fn large_step_ids_are_exact() {
     let (_, r) = convert_bytes(&m, &Options { format: Some(Format::Sqlite), ..walls }).unwrap();
     assert_eq!(r.tables[0].rows, 2);
 }
+
+/// A 4 × 4 matrix, row by row.
+type Mat = [[f64; 4]; 4];
+
+fn mat_mul(a: &Mat, b: &Mat) -> Mat {
+    std::array::from_fn(|r| std::array::from_fn(|c| (0..4).map(|k| a[r][k] * b[k][c]).sum()))
+}
+
+/// The geometry of one product of a GLB, in the scene's coordinates.
+#[derive(Debug)]
+struct Placed {
+    triangles: usize,
+    area: f64,
+    /// Tells a mirrored copy wound the wrong way.
+    signed_volume: f64,
+    lo: [f64; 3],
+    hi: [f64; 3],
+}
+
+/// The meshes under node `n` with their transforms, children included.
+fn glb_meshes(g: &Json, n: usize, m: Mat, out: &mut Vec<(Mat, usize)>) {
+    let node = &g["nodes"][n];
+    let m = match node["matrix"].as_array() {
+        // column-major
+        Some(c) => mat_mul(&m, &std::array::from_fn(|r| std::array::from_fn(|k| c[k * 4 + r].as_f64().unwrap()))),
+        None => m,
+    };
+    if let Some(mesh) = node["mesh"].as_u64() {
+        out.push((m, mesh as usize));
+    }
+    for c in node["children"].as_array().into_iter().flatten() {
+        glb_meshes(g, c.as_u64().unwrap() as usize, m, out);
+    }
+}
+
+/// Per product of a GLB (by node name), its geometry with the node tree expanded.
+fn glb_products(glb: &[u8]) -> std::collections::BTreeMap<String, Placed> {
+    let jl = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    let g: Json = serde_json::from_slice(&glb[20..20 + jl]).unwrap();
+    let bin = &glb[20 + jl + 8..];
+    let view = |acc: u64| {
+        let a = &g["accessors"][acc as usize];
+        let v = &g["bufferViews"][a["bufferView"].as_u64().unwrap() as usize];
+        (v["byteOffset"].as_u64().unwrap_or(0) as usize, a["count"].as_u64().unwrap() as usize)
+    };
+    let f32_at = |o: usize| f32::from_le_bytes(bin[o..o + 4].try_into().unwrap()) as f64;
+    let u32_at = |o: usize| u32::from_le_bytes(bin[o..o + 4].try_into().unwrap()) as usize;
+    let id: Mat = std::array::from_fn(|r| std::array::from_fn(|c| if r == c { 1.0 } else { 0.0 }));
+    let mut out = std::collections::BTreeMap::new();
+    for root in g["scenes"][0]["nodes"].as_array().unwrap() {
+        let r = root.as_u64().unwrap() as usize;
+        let mut meshes = vec![];
+        glb_meshes(&g, r, id, &mut meshes);
+        let mut e = Placed { triangles: 0, area: 0.0, signed_volume: 0.0, lo: [f64::MAX; 3], hi: [f64::MIN; 3] };
+        for (m, mesh) in meshes {
+            // glTF: a node whose transform mirrors is drawn with its winding reversed
+            let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+            let order = if det < 0.0 { [0, 2, 1] } else { [0, 1, 2] };
+            for p in g["meshes"][mesh]["primitives"].as_array().unwrap() {
+                let (po, _) = view(p["attributes"]["POSITION"].as_u64().unwrap());
+                let (io, ni) = view(p["indices"].as_u64().unwrap());
+                let at = |i: usize| -> [f64; 3] {
+                    let q = [f32_at(po + 12 * i), f32_at(po + 12 * i + 4), f32_at(po + 12 * i + 8)];
+                    std::array::from_fn(|r| m[r][0] * q[0] + m[r][1] * q[1] + m[r][2] * q[2] + m[r][3])
+                };
+                for t in 0..ni / 3 {
+                    let [a, b, c] = order.map(|k| at(u32_at(io + 4 * (3 * t + k))));
+                    let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+                    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+                    e.triangles += 1;
+                    e.area += 0.5 * (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                    e.signed_volume += (a[0] * n[0] + a[1] * n[1] + a[2] * n[2]) / 6.0;
+                    for p in [a, b, c] {
+                        for (k, x) in p.into_iter().enumerate() {
+                            e.lo[k] = e.lo[k].min(x);
+                            e.hi[k] = e.hi[k].max(x);
+                        }
+                    }
+                }
+            }
+        }
+        out.insert(g["nodes"][r]["name"].as_str().unwrap().to_string(), e);
+    }
+    out
+}
+
+#[test]
+fn instances_keep_the_world_geometry() {
+    // one mapped I-profile placed by four columns: as it is, turned, mirrored
+    // (a left-handed mapping operator) and next to an own box (mesh and children)
+    let m = ifc("#20=IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05,#21,$);
+#21=IFCAXIS2PLACEMENT3D(#22,$,$);
+#22=IFCCARTESIANPOINT((0.,0.,0.));
+#23=IFCDIRECTION((0.,0.,1.));
+#24=IFCDIRECTION((1.,0.,0.));
+#25=IFCGEOMETRICREPRESENTATIONSUBCONTEXT('Body','Model',*,*,*,*,#20,$,.MODEL_VIEW.,$);
+#26=IFCDIRECTION((0.,-1.,0.));
+#30=IFCLOCALPLACEMENT($,#21);
+#40=IFCISHAPEPROFILEDEF(.AREA.,$,$,200.,300.,10.,20.,12.,$,$);
+#41=IFCEXTRUDEDAREASOLID(#40,#21,#23,3000.);
+#42=IFCSHAPEREPRESENTATION(#25,'Body','SweptSolid',(#41));
+#43=IFCREPRESENTATIONMAP(#21,#42);
+#44=IFCCARTESIANTRANSFORMATIONOPERATOR3D($,$,#22,$,$);
+#45=IFCCARTESIANPOINT((40.,-30.,0.));
+#46=IFCCARTESIANTRANSFORMATIONOPERATOR3D(#24,#26,#45,$,#23);
+#50=IFCMAPPEDITEM(#43,#44);
+#51=IFCSHAPEREPRESENTATION(#25,'Body','MappedRepresentation',(#50));
+#52=IFCPRODUCTDEFINITIONSHAPE($,$,(#51));
+#53=IFCMAPPEDITEM(#43,#46);
+#54=IFCSHAPEREPRESENTATION(#25,'Body','MappedRepresentation',(#53));
+#55=IFCPRODUCTDEFINITIONSHAPE($,$,(#54));
+#56=IFCMAPPEDITEM(#43,#44);
+#57=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,500.,500.,$);
+#58=IFCEXTRUDEDAREASOLID(#57,#21,#23,200.);
+#59=IFCSHAPEREPRESENTATION(#25,'Body','SweptSolid',(#56,#58));
+#60=IFCPRODUCTDEFINITIONSHAPE($,$,(#59));
+#61=IFCCARTESIANPOINT((1000.,0.,0.));
+#62=IFCDIRECTION((0.,1.,0.));
+#63=IFCAXIS2PLACEMENT3D(#61,#23,#62);
+#64=IFCLOCALPLACEMENT(#30,#63);
+#70=IFCCARTESIANPOINT((5000.,2000.,0.));
+#72=IFCAXIS2PLACEMENT3D(#70,$,$);
+#73=IFCLOCALPLACEMENT(#30,#72);
+#101=IFCCOLUMN('0000000000000000000101',$,'C1',$,$,#30,#52,$,.COLUMN.);
+#102=IFCCOLUMN('0000000000000000000102',$,'C2',$,$,#64,#52,$,.COLUMN.);
+#103=IFCCOLUMN('0000000000000000000103',$,'C3',$,$,#73,#55,$,.COLUMN.);
+#104=IFCCOLUMN('0000000000000000000104',$,'C4',$,$,#73,#60,$,.COLUMN.);
+");
+    let glb = |instances: usize| convert_bytes(&m, &Options { format: Some(Format::Glb), instances, ..opts() }).unwrap().0;
+    let (copies, shared) = (glb_products(&glb(0)), glb_products(&glb(2)));
+    assert_eq!(copies.len(), 4);
+    assert_eq!(copies.keys().collect::<Vec<_>>(), shared.keys().collect::<Vec<_>>());
+    for (k, a) in &copies {
+        let b = &shared[k];
+        assert_eq!(a.triangles, b.triangles, "{k}: triangles");
+        assert!((a.area - b.area).abs() < 1e-6 * a.area, "{k}: area {a:?} {b:?}");
+        // positive in both: the mirrored copy is wound outward too (f32 positions, measured from the origin)
+        assert!(a.signed_volume > 0.0 && (a.signed_volume - b.signed_volume).abs() < 1e-4 * a.signed_volume, "{k}: signed volume {a:?} {b:?}");
+        assert!((0..3).all(|i| (a.lo[i] - b.lo[i]).abs() < 1e-5 && (a.hi[i] - b.hi[i]).abs() < 1e-5), "{k}: bounds {a:?} {b:?}");
+    }
+    // the profile is written once: the shared file holds one mesh for it, placed four times
+    let jl = |b: &[u8]| u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
+    let (a, b) = (glb(0), glb(2));
+    let ga: Json = serde_json::from_slice(&a[20..20 + jl(&a)]).unwrap();
+    let gb: Json = serde_json::from_slice(&b[20..20 + jl(&b)]).unwrap();
+    assert_eq!(ga["meshes"].as_array().unwrap().len(), 4);
+    assert_eq!(gb["meshes"].as_array().unwrap().len(), 2, "the profile and C4's box");
+    assert_eq!(gb["nodes"].as_array().unwrap().iter().filter(|n| n["matrix"].is_array()).count(), 4);
+    assert!(b.len() < a.len());
+    // every file of a split output has the meshes it places
+    let d = scratch("instances-split");
+    let r = convert_file(&m, &d.join("s.glb"), &Options { instances: 2, split_bytes: Some(1), ..opts() }).unwrap();
+    assert_eq!(r.files.len(), 4);
+    for f in &r.files {
+        let p = glb_products(&std::fs::read(f).unwrap());
+        assert_eq!(p.len(), 1);
+        assert!(p.values().all(|e| e.triangles > 0));
+    }
+}

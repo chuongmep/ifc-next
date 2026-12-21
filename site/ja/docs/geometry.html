@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="06dff27e380e">
+<meta name="ifcnext-source" content="d5f763869f8d">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ジオメトリと変換 · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext で IFC ジオメトリを GLB、glTF、OBJ、STL、USD に変換する：オプション、座標系、対応範囲、性能。">
@@ -42,6 +42,7 @@
 <tr><td><code>--center</code></td><td>オフ</td><td>モデルのバウンディングボックスの中心を原点に移動（追加のパスが 1 回）。座標値が非常に大きいジオリファレンス済みモデルに使います。</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td>1536</td><td>バイナリバッファーが N MB を超えたら新しい <code>.partN.glb</code> を開始（GLB の上限は 4 GiB）</td></tr>
 <tr><td><code>--embed</code></td><td>オフ</td><td>glTF：バッファーを隣の <code>.bin</code> ではなく <code>.gltf</code> の中に（base64 で）入れる</td></tr>
+<tr><td><code>--instances N</code></td><td>0</td><td>N 個以上の製品が共有するジオメトリ（<code>IfcRepresentationMap</code>）を一度だけ書き、ノードの変換で配置する：ファイルは小さくなり（多くは半分）、描かれる形は同じ。0：製品ごとにコピー</td></tr>
 <tr><td><code>-n</code></td><td>オフ</td><td>既存の出力を残す：置き換えずに終了コード 2 で終了</td></tr>
 <tr><td><code>-v</code>, <code>-vv</code></td><td>オフ</td><td>グローバルなログオプション（<a href="logging.html">ログ</a>を参照）：<code>-vv</code> はスキップされたプロダクトとその警告を記録</td></tr>
 <tr><td><code>-j N</code></td><td>全コア</td><td>ワーカースレッド数</td></tr>

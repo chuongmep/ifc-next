@@ -168,6 +168,10 @@ pub struct Options {
     /// glTF: the buffer inside the `.gltf` (base64 `data:` URI) instead of a
     /// `.bin` next to it. Always on for [`convert_bytes`].
     pub embed: bool,
+    /// GLB / glTF: write the mesh of a mapped representation (IfcRepresentationMap)
+    /// that at least this many products place once, placed by node transforms
+    /// (instancing), instead of a copy per product. 0: a copy per product.
+    pub instances: usize,
 
     /// XER: where the activities come from.
     pub activities: Activities,
@@ -194,6 +198,7 @@ impl Default for Options {
             center: false,
             split_bytes: None,
             embed: false,
+            instances: 0,
             activities: Activities::Tasks,
             duckdb: None,
         }

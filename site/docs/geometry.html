@@ -41,6 +41,7 @@ outward. Output is streamed, so even very large models convert in bounded memory
 <tr><td><code>--center</code></td><td>off</td><td>Move the model's bounding-box centre to the origin (one extra pass). Use it for georeferenced models with huge coordinates.</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td>1536</td><td>Start a new <code>.partN.glb</code> when the binary buffer exceeds N MB (GLB is limited to 4 GiB)</td></tr>
 <tr><td><code>--embed</code></td><td>off</td><td>glTF: the buffer inside the <code>.gltf</code> (base64) instead of a <code>.bin</code> next to it</td></tr>
+<tr><td><code>--instances N</code></td><td>0</td><td>Write geometry that at least N products share (<code>IfcRepresentationMap</code>) once and place it with node transforms: the file is smaller (often half), the drawn geometry is the same. 0: a copy per product</td></tr>
 <tr><td><code>-n</code></td><td>off</td><td>Keep an existing output: exit 2 instead of replacing it</td></tr>
 <tr><td><code>-v</code>, <code>-vv</code></td><td>off</td><td>The global log options (see <a href="logging.html">Logging</a>): <code>-vv</code> logs skipped products and their warnings</td></tr>
 <tr><td><code>-j N</code></td><td>all cores</td><td>Worker threads</td></tr>

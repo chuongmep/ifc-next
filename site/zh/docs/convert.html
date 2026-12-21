@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="091a3c7f869a">
+<meta name="ifcnext-source" content="73ba2589787a">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>转换：表格、进度计划、3D · ifcnext 文档</title>
 <meta name="description" content="用 ifcnext 将 IFC 模型转换为 CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL 和 USD，可通过命令行、SDK、HTTP、MCP 或浏览器完成。">
@@ -170,6 +170,7 @@ TASKPRED: 0 rows, 11 columns
 <tr><td><code>--center</code></td><td><code>center</code></td><td>关闭</td><td>3D：把模型中心移到原点</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td><code>split_mb</code></td><td>1536</td><td>GLB：超过此大小时开始写新的 <code>.partN.glb</code>（GLB 上限为 4 GiB）</td></tr>
 <tr><td><code>--embed</code></td><td><code>embed</code></td><td>关闭</td><td>glTF：缓冲区放在 <code>.gltf</code> 内部</td></tr>
+<tr><td><code>--instances N</code></td><td><code>instances</code></td><td>0</td><td>GLB / glTF：至少 N 个产品共用的几何（<code>IfcRepresentationMap</code>）只写一次，用节点变换放置，而不是每个产品一份副本。0：每个产品一份副本</td></tr>
 <tr><td><code>--duckdb P</code></td><td>（仅命令行和 SDK）</td><td><code>IFCNEXT_DUCKDB</code>, <code>duckdb</code></td><td>DuckDB：程序路径</td></tr>
 </table></div>
 <p>不适用于该格式的选项会被忽略。错误的选项会在读取模型之前就报错。</p>
