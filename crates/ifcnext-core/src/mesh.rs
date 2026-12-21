@@ -180,11 +180,17 @@ impl Mesh {
         Some(it.fold((f, f), |(a, b), p| (a.min(p), b.max(p))))
     }
     /// Signed volume (positive for closed, outward-oriented meshes).
+    ///
+    /// The tetrahedra are taken from a corner of the mesh, not from the origin:
+    /// far from the origin (map coordinates, hundreds of kilometres) the terms
+    /// from the origin are huge and cancel, and the volume lost all its digits.
     pub fn volume(&self) -> f64 {
+        let Some(t0) = self.tri.first() else { return 0.0 };
+        let o = self.pos[t0[0] as usize];
         self.tri
             .iter()
             .map(|t| {
-                let (a, b, c) = (self.pos[t[0] as usize], self.pos[t[1] as usize], self.pos[t[2] as usize]);
+                let (a, b, c) = (self.pos[t[0] as usize] - o, self.pos[t[1] as usize] - o, self.pos[t[2] as usize] - o);
                 a.dot(b.cross(c))
             })
             .sum::<f64>()
@@ -583,6 +589,15 @@ mod tests {
         assert!((m.area() - 52.0).abs() < 1e-12);
         assert!(m.is_closed());
         assert_eq!(m.bbox(), Some((V3::ZERO, v3(2., 3., 4.))));
+        assert_eq!(Mesh::default().volume(), 0.0);
+    }
+
+    #[test]
+    fn volume_keeps_its_digits_far_from_the_origin() {
+        // a 10 cm cube at map coordinates (UTM: 500 km east, 5000 km north)
+        let at = v3(500_000.0, 5_000_000.0, 300.0);
+        let m = Mesh::cuboid(at, at + v3(0.1, 0.1, 0.1));
+        assert!((m.volume() - 1e-3).abs() < 1e-10, "{}", m.volume());
     }
 
     #[test]
