@@ -24,6 +24,37 @@ pub(super) struct MappedRep {
     shared: OnceLock<Vec<Arc<Mesh>>>,
 }
 
+/// Bytes of item text past which the items of a representation are built in
+/// parallel: below it, splitting the work costs more than it saves.
+const PARALLEL_ITEMS_TEXT: usize = 64 << 10;
+
+thread_local! {
+    /// Set while a thread builds something other threads may be waiting for
+    /// (see [`one_thread`]).
+    static ONE_THREAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f` without splitting its work across threads: for work done inside
+/// `OnceLock::get_or_init`. A thread that waits for its subtasks may meanwhile
+/// take up any other task, and one that needs the same `OnceLock` on the same
+/// thread would wait for itself forever.
+pub(super) fn one_thread<T>(f: impl FnOnce() -> T) -> T {
+    /// Puts the flag back, also when `f` panics.
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ONE_THREAD.with(|c| c.set(self.0));
+        }
+    }
+    let _restore = Restore(ONE_THREAD.with(|c| c.replace(true)));
+    f()
+}
+
+/// Whether the current thread is inside [`one_thread`].
+pub(super) fn in_one_thread() -> bool {
+    ONE_THREAD.with(|c| c.get())
+}
+
 /// Parts per shared representation (instance keys keep the part index in 16 bits).
 const SHARED_PARTS_MAX: usize = 1 << 16;
 
@@ -47,6 +78,23 @@ struct Budget {
 impl Budget {
     fn new() -> Budget {
         Budget { room: TRIANGLES_MAX, exceeded: false, cyclic: false, too_deep: false, maps: vec![] }
+    }
+
+    /// A budget for one of several items built side by side: the room left
+    /// and the representations around, nothing taken yet.
+    fn child(&self) -> Budget {
+        Budget { room: self.room, exceeded: false, cyclic: false, too_deep: false, maps: self.maps.clone() }
+    }
+
+    /// Take what the [`child`](Budget::child) `b`, made when there was
+    /// `start` room, took, and its failures.
+    fn absorb(&mut self, b: &Budget, start: usize) -> Result<()> {
+        self.cyclic |= b.cyclic;
+        self.too_deep |= b.too_deep;
+        if b.exceeded {
+            return Err(self.exceed());
+        }
+        self.take(start.saturating_sub(b.room))
     }
 
     /// Whether an item failing must fail the whole representation.
@@ -140,14 +188,43 @@ impl Kernel<'_> {
     /// representation.
     fn rep_parts(&self, rep: u64, warnings: &mut Vec<String>, depth: usize, budget: &mut Budget) -> Result<Vec<WorkPart>> {
         let (_, a) = self.type_and_args(rep)?;
+        let items = a.at(3).as_refs();
         let mut out = vec![];
-        for it in a.at(3).as_refs() {
-            if let Err(e) = self.item(it, &Transform::IDENTITY, None, &mut out, warnings, depth, budget) {
+        // the size of their text tells big items from small ones before they are built
+        let big = !in_one_thread() && items.len() > 1 && items.iter().map(|&i| self.model.get(i).map_or(0, |e| e.raw_args().len())).sum::<usize>() >= PARALLEL_ITEMS_TEXT;
+        if !big {
+            for it in items {
+                if let Err(e) = self.item(it, &Transform::IDENTITY, None, &mut out, warnings, depth, budget) {
+                    if budget.fatal() {
+                        return Err(e);
+                    }
+                    warnings.push(format!("#{it}: {e}"));
+                }
+            }
+            return Ok(out);
+        }
+        // the items are independent: built in parallel, each on a budget of its
+        // own, then taken in order as if built one after the other
+        let start = budget.room;
+        let built: Vec<_> = items
+            .par_iter()
+            .map(|&it| {
+                let mut b = budget.child();
+                let (mut parts, mut w) = (vec![], vec![]);
+                let r = self.item(it, &Transform::IDENTITY, None, &mut parts, &mut w, depth, &mut b);
+                (it, r, parts, w, b)
+            })
+            .collect();
+        for (it, r, parts, w, b) in built {
+            extend_warnings(warnings, &w);
+            let r = budget.absorb(&b, start).and(r);
+            if let Err(e) = r {
                 if budget.fatal() {
                     return Err(e);
                 }
                 warnings.push(format!("#{it}: {e}"));
             }
+            out.extend(parts);
         }
         Ok(out)
     }
@@ -220,7 +297,18 @@ impl Kernel<'_> {
             // that place it, shared or not: `shape_of` gives each product its copy at the end.
             let key_fits = rep <= u64::MAX >> 16; // a key holds the representation and the part
             if depth == 0 && key_fits && (self.shared_reps.contains(&rep) || is_rigid(&t)) && m.parts.len() <= SHARED_PARTS_MAX {
-                let meshes = m.shared.get_or_init(|| m.parts.iter().map(|w| Arc::new(self.clean(w.part.mesh.clone(), w.closed))).collect());
+                // computed before it is set, not in `get_or_init`: the parts are cleaned in
+                // parallel, and a thread that waits for them may meanwhile take up
+                // another product that places this representation (two threads may
+                // then both clean it; they get the same meshes)
+                let meshes = match m.shared.get() {
+                    Some(v) => v,
+                    None => {
+                        let v = m.parts.par_iter().map(|w| Arc::new(self.clean(w.part.mesh.clone(), w.closed))).collect();
+                        let _ = m.shared.set(v);
+                        m.shared.get().expect("set just now")
+                    }
+                };
                 for (i, (w, mesh)) in m.parts.iter().zip(meshes).enumerate() {
                     if !mesh.tri.is_empty() {
                         let instance = Instance { key: rep << 16 | i as u64, mesh: mesh.clone(), transform: t };
