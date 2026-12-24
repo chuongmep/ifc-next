@@ -298,18 +298,92 @@ struct Property {
     value: PropertyValue,
 }
 
-/// The SI symbol and the project unit type of a measure, for those whose
-/// project unit can differ from SI (lengths in mm, angles in degrees, ...).
+/// The unit types of the measures IDS has in SI units, with the SI unit (the
+/// table "Units in IDS" of the IDS documentation).
+const SI_UNITS: &[(&str, &str)] = &[
+    ("LENGTHUNIT", "m"),
+    ("AREAUNIT", "m2"),
+    ("VOLUMEUNIT", "m3"),
+    ("PLANEANGLEUNIT", "rad"),
+    ("MASSUNIT", "kg"),
+    ("TIMEUNIT", "s"),
+    ("ABSORBEDDOSEUNIT", "Gy"),
+    ("ACCELERATIONUNIT", "m/s2"),
+    ("AMOUNTOFSUBSTANCEUNIT", "mol"),
+    ("ANGULARVELOCITYUNIT", "rad/s"),
+    ("AREADENSITYUNIT", "kg/m2"),
+    ("CURVATUREUNIT", "rad/m"),
+    ("DOSEEQUIVALENTUNIT", "Sv"),
+    ("DYNAMICVISCOSITYUNIT", "Pa s"),
+    ("ELECTRICCAPACITANCEUNIT", "F"),
+    ("ELECTRICCHARGEUNIT", "C"),
+    ("ELECTRICCONDUCTANCEUNIT", "S"),
+    ("ELECTRICCURRENTUNIT", "A"),
+    ("ELECTRICRESISTANCEUNIT", "ohm"),
+    ("ELECTRICVOLTAGEUNIT", "V"),
+    ("ENERGYUNIT", "J"),
+    ("FORCEUNIT", "N"),
+    ("FREQUENCYUNIT", "Hz"),
+    ("HEATFLUXDENSITYUNIT", "W/m2"),
+    ("HEATINGVALUEUNIT", "J/kg"),
+    ("ILLUMINANCEUNIT", "lx"),
+    ("INDUCTANCEUNIT", "H"),
+    ("INTEGERCOUNTRATEUNIT", "1/s"),
+    ("IONCONCENTRATIONUNIT", "mol/m3"),
+    ("ISOTHERMALMOISTURECAPACITYUNIT", "m3/kg"),
+    ("KINEMATICVISCOSITYUNIT", "m2/s"),
+    ("LINEARFORCEUNIT", "N/m"),
+    ("LINEARMOMENTUNIT", "N m/m"),
+    ("LINEARSTIFFNESSUNIT", "N/m"),
+    ("LINEARVELOCITYUNIT", "m/s"),
+    ("LUMINOUSFLUXUNIT", "lm"),
+    ("LUMINOUSINTENSITYDISTRIBUTIONUNIT", "cd/lm"),
+    ("LUMINOUSINTENSITYUNIT", "cd"),
+    ("MAGNETICFLUXDENSITYUNIT", "T"),
+    ("MAGNETICFLUXUNIT", "Wb"),
+    ("MASSDENSITYUNIT", "kg/m3"),
+    ("MASSFLOWRATEUNIT", "kg/s"),
+    ("MASSPERLENGTHUNIT", "kg/m"),
+    ("MODULUSOFELASTICITYUNIT", "N/m2"),
+    ("MODULUSOFLINEARSUBGRADEREACTIONUNIT", "N/m2"),
+    ("MODULUSOFROTATIONALSUBGRADEREACTIONUNIT", "N m/(m rad)"),
+    ("MODULUSOFSUBGRADEREACTIONUNIT", "N/m3"),
+    ("MOISTUREDIFFUSIVITYUNIT", "m3/s"),
+    ("MOLECULARWEIGHTUNIT", "kg/mol"),
+    ("MOMENTOFINERTIAUNIT", "m4"),
+    ("PLANARFORCEUNIT", "Pa"),
+    ("POWERUNIT", "W"),
+    ("PRESSUREUNIT", "Pa"),
+    ("RADIOACTIVITYUNIT", "Bq"),
+    ("ROTATIONALFREQUENCYUNIT", "Hz"),
+    ("ROTATIONALMASSUNIT", "kg m2"),
+    ("ROTATIONALSTIFFNESSUNIT", "N m/rad"),
+    ("SECTIONAREAINTEGRALUNIT", "m5"),
+    ("SECTIONMODULUSUNIT", "m3"),
+    ("SHEARMODULUSUNIT", "N/m2"),
+    ("SOLIDANGLEUNIT", "sr"),
+    ("SOUNDPOWERUNIT", "W"),
+    ("SOUNDPRESSUREUNIT", "Pa"),
+    ("SPECIFICHEATCAPACITYUNIT", "J/(kg K)"),
+    ("TEMPERATUREGRADIENTUNIT", "K/m"),
+    ("TEMPERATURERATEOFCHANGEUNIT", "K/s"),
+    ("THERMALADMITTANCEUNIT", "W/(m2 K)"),
+    ("THERMALCONDUCTANCEUNIT", "W/(m K)"),
+    ("THERMALEXPANSIONCOEFFICIENTUNIT", "1/K"),
+    ("THERMALRESISTANCEUNIT", "m2 K/W"),
+    ("THERMALTRANSMITTANCEUNIT", "W/(m2 K)"),
+    ("THERMODYNAMICTEMPERATUREUNIT", "K"),
+    ("TORQUEUNIT", "N m"),
+    ("VAPORPERMEABILITYUNIT", "kg/(s m Pa)"),
+    ("VOLUMETRICFLOWRATEUNIT", "m3/s"),
+    ("WARPINGCONSTANTUNIT", "m6"),
+    ("WARPINGMOMENTUNIT", "N m2"),
+];
+
+/// The SI symbol and the unit type of a measure: of every one that has a unit.
 pub(super) fn measure_unit(ty: &str) -> Option<(&'static str, &'static str)> {
-    Some(match ty {
-        "IFCLENGTHMEASURE" | "IFCPOSITIVELENGTHMEASURE" | "IFCNONNEGATIVELENGTHMEASURE" => ("m", "LENGTHUNIT"),
-        "IFCAREAMEASURE" => ("m2", "AREAUNIT"),
-        "IFCVOLUMEMEASURE" => ("m3", "VOLUMEUNIT"),
-        "IFCPLANEANGLEMEASURE" | "IFCPOSITIVEPLANEANGLEMEASURE" => ("rad", "PLANEANGLEUNIT"),
-        "IFCMASSMEASURE" => ("kg", "MASSUNIT"),
-        "IFCTIMEMEASURE" => ("s", "TIMEUNIT"),
-        _ => return None,
-    })
+    let unit_type = ifcnext::units::measure_unit_type(ty)?;
+    SI_UNITS.iter().find(|u| u.0 == unit_type).map(|&(t, si)| (si, t))
 }
 
 /// A value of measure `ty` in the project's unit, in SI units.
@@ -319,7 +393,15 @@ fn to_si(cx: &Ctx, ty: Option<&str>, x: f64) -> ValueState {
     let Some(from) = cx.units.symbol(unit_type) else { return real(x) };
     // the symbol of IfcSIUnit days is `d`
     let from = if from == "d" { "day" } else { from };
-    match crate::units::convert(x, from, si) {
+    // as the file defines the unit, but by its name when that is the same unit with more
+    // digits (files write a degree as 0.01745) and when the definition cannot be followed
+    let named = crate::units::convert(1.0, from, si);
+    if let Some(scale) = cx.units.si_scale(unit_type) {
+        if !named.as_ref().is_ok_and(|n| (n / scale.factor - 1.0).abs() < 1e-3) {
+            return real(scale.to_si(x));
+        }
+    }
+    match named.map(|n| x * n) {
         Ok(x) => real(x),
         Err(e) => ValueState::UnknownUnit(format!("the project's {unit_type} cannot be converted to {si}: {e}")),
     }

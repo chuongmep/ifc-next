@@ -293,3 +293,52 @@ fn a_rule_of_a_table_is_reported_once_per_mistake() {
         rule C, row 7: the rule has no CHECK row: add one (CHECK, OverallWidth, at least, 813, mm)";
     assert_eq!(e, want);
 }
+
+#[test]
+fn ids_values_of_every_measure_are_compared_in_si_units() {
+    // the property at least 4000 in SI units
+    let passes = |unit: &str, value: &str| {
+        let r = ids_width(unit, value);
+        assert_eq!(r.rules[0].errors, 0, "{}", r.to_text(5));
+        r.rules[0].passed == 1
+    };
+    let si = |kind: &str, prefix: &str, name: &str| format!("#3=IFCSIUNIT(*,.{kind}.,{prefix},.{name}.);\n#6=IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.);");
+    for (kind, name, measure) in [
+        ("POWERUNIT", "WATT", "IFCPOWERMEASURE"),
+        ("PRESSUREUNIT", "PASCAL", "IFCPRESSUREMEASURE"),
+        ("FORCEUNIT", "NEWTON", "IFCFORCEMEASURE"),
+        ("ENERGYUNIT", "JOULE", "IFCENERGYMEASURE"),
+        ("FREQUENCYUNIT", "HERTZ", "IFCFREQUENCYMEASURE"),
+        ("ELECTRICVOLTAGEUNIT", "VOLT", "IFCELECTRICVOLTAGEMEASURE"),
+    ] {
+        assert!(passes(&si(kind, ".KILO.", name), &format!("{measure}(5.)")), "5000 {name}");
+        assert!(!passes(&si(kind, ".KILO.", name), &format!("{measure}(3.)")), "3000 {name}");
+        assert!(!passes(&si(kind, "$", name), &format!("{measure}(5.)")), "5 {name}");
+        assert!(!passes(&si(kind, ".MILLI.", name), &format!("{measure}(5000.)")), "5 {name}");
+    }
+    // °C to kelvin: an offset, not a factor
+    let celsius = si("THERMODYNAMICTEMPERATUREUNIT", "$", "DEGREE_CELSIUS");
+    assert!(passes(&celsius, "IFCTHERMODYNAMICTEMPERATUREMEASURE(3726.9)") && !passes(&celsius, "IFCTHERMODYNAMICTEMPERATUREMEASURE(3726.8)"), "4000 K is 3726.85 °C");
+    // a derived unit: kN/m
+    let per_metre = "#3=IFCDERIVEDUNIT((#11,#12),.LINEARFORCEUNIT.,$);\n#11=IFCDERIVEDUNITELEMENT(#13,1);\n#12=IFCDERIVEDUNITELEMENT(#14,-1);\n#13=IFCSIUNIT(*,.FORCEUNIT.,.KILO.,.NEWTON.);\n#14=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);\n#6=IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.);";
+    assert!(passes(per_metre, "IFCLINEARFORCEMEASURE(5.)") && !passes(per_metre, "IFCLINEARFORCEMEASURE(3.)"));
+    // a unit only the file defines: psi
+    let psi = "#3=IFCCONVERSIONBASEDUNIT($,.PRESSUREUNIT.,'PSI',#11);\n#11=IFCMEASUREWITHUNIT(IFCPRESSUREMEASURE(6894.757),#12);\n#12=IFCSIUNIT(*,.PRESSUREUNIT.,$,.PASCAL.);\n#6=IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.);";
+    assert!(passes(psi, "IFCPRESSUREMEASURE(1.)") && !passes(psi, "IFCPRESSUREMEASURE(0.5)"));
+    // no such unit in the project: taken as SI
+    assert!(passes("#3=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n#6=IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.);", "IFCPOWERMEASURE(5000.)"));
+    // the failure says both units
+    let r = ids_width(&si("POWERUNIT", ".KILO.", "WATT"), "IFCPOWERMEASURE(3.)");
+    assert_eq!(r.rules[0].failures[0].message, "Set.Size (IFCPOWERMEASURE) must be >= 4000 W (is 3 kW)");
+}
+
+#[test]
+fn ids_angles_in_degrees_keep_all_their_digits() {
+    // files round the size of a degree; 230000 degrees are 4014.26 rad
+    let degree = |size: &str| format!("#3=IFCCONVERSIONBASEDUNIT($,.PLANEANGLEUNIT.,'DEGREE',#11);\n#11=IFCMEASUREWITHUNIT(IFCPLANEANGLEMEASURE({size}),#12);\n#12=IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.);\n#6=IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.);");
+    // 4000 rad are 229183.118 degrees
+    for size in ["0.0174532925199433", "0.01745"] {
+        let r = |x: &str| ids_width(&degree(size), &format!("IFCPLANEANGLEMEASURE({x})")).rules[0].passed;
+        assert_eq!((r("229183.12"), r("229183.")), (1, 0), "{size}");
+    }
+}
