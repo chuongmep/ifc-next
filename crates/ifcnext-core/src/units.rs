@@ -12,6 +12,38 @@ use crate::{attr, FxMap, Model, Value};
 #[derive(Clone, Debug, Default)]
 pub struct Units {
     by_type: FxMap<String, String>,
+    si: FxMap<String, SiScale>,
+}
+
+/// How a value in some unit becomes one in the SI unit of its kind (metre,
+/// kilogram, second, kelvin, pascal, ..): `(value - offset) * factor`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SiScale {
+    /// SI units in one unit: 0.001 for a millimetre.
+    pub factor: f64,
+    /// The value of the unit at zero of the SI unit: -273.15 for °C, else 0.
+    pub offset: f64,
+}
+
+impl SiScale {
+    /// `value`, in this unit, in SI units.
+    pub fn to_si(self, value: f64) -> f64 {
+        (value - self.offset) * self.factor
+    }
+
+    /// `value`, in this unit, in the unit `to` of the same kind.
+    pub fn convert(self, value: f64, to: SiScale) -> f64 {
+        // metres to millimetres is 1000, not 1 / 0.001 with its rounding
+        let (ratio, inverse) = (self.factor / to.factor, to.factor / self.factor);
+        let whole = |x: f64| (x >= 1.0 && (x / x.round() - 1.0).abs() < 1e-12).then(|| x.round());
+        let x = value - self.offset;
+        let x = match (whole(ratio), whole(inverse)) {
+            (Some(r), _) => x * r,
+            (None, Some(i)) => x / i,
+            (None, None) => x * ratio,
+        };
+        x + to.offset
+    }
 }
 
 /// Where the unit of one property value comes from.
@@ -34,22 +66,45 @@ impl Units {
             .next()
             .and_then(|p| p.args().ok()?.get(8)?.as_ref())
             .or_else(|| m.by_type("IFCUNITASSIGNMENT").next().map(|e| e.id()));
-        let mut by_type = FxMap::default();
+        let mut by_type: FxMap<String, String> = FxMap::default();
+        let mut si = FxMap::default();
         if let Some(a) = assignment.and_then(|id| m.get(id)).filter(|e| e.is("IFCUNITASSIGNMENT")) {
             if let Some(list) = a.args().ok().and_then(|a| a.first().map(|v| v.as_refs())) {
                 for id in list {
                     if let Some((t, s)) = named_unit(m, id) {
-                        by_type.entry(t).or_insert(s);
+                        // the first unit of a type counts
+                        by_type.entry(t).or_insert_with_key(|t| {
+                            si.extend(si_scale(m, id).map(|scale| (t.clone(), scale)));
+                            s
+                        });
                     }
                 }
             }
         }
-        Units { by_type }
+        Units { by_type, si }
     }
 
     /// The symbol of a unit type (`LENGTHUNIT` → `mm`).
     pub fn symbol(&self, unit_type: &str) -> Option<&str> {
         self.by_type.get(unit_type).map(String::as_str)
+    }
+
+    /// How values in the project's unit of a type become SI; `None` when the
+    /// project has no such unit, or the file does not say what it is worth.
+    pub fn si_scale(&self, unit_type: &str) -> Option<SiScale> {
+        self.si.get(unit_type).copied()
+    }
+
+    /// `value`, in the unit entity `own`, in the project's unit of the same type
+    /// (the SI unit when the project has none). `None` when the file does not say
+    /// what one of the two units is worth.
+    pub fn in_project_unit(&self, m: &Model, own: u64, value: f64) -> Option<f64> {
+        let (unit_type, _) = named_unit(m, own)?;
+        let project = match self.symbol(&unit_type) {
+            Some(_) => self.si_scale(&unit_type)?,
+            None => SiScale { factor: 1.0, offset: 0.0 },
+        };
+        Some(si_scale(m, own)?.convert(value, project))
     }
 
     /// Every unit type of the project with its symbol.
@@ -62,14 +117,14 @@ impl Units {
         match u {
             UnitOf::None => None,
             UnitOf::Type(t) => self.symbol(t).map(str::to_string),
-            UnitOf::Explicit(id) => named_unit(m, *id).map(|(_, s)| s),
+            UnitOf::Explicit(id) => unit_symbol(m, *id),
         }
     }
 }
 
 /// The unit type a typed value measures: `IFCLENGTHMEASURE` → `LENGTHUNIT`,
 /// `IFCPOSITIVELENGTHMEASURE` → `LENGTHUNIT`; `None` for values without units.
-pub(crate) fn measure_unit_type(measure: &str) -> Option<String> {
+pub fn measure_unit_type(measure: &str) -> Option<String> {
     let m = measure.to_ascii_uppercase();
     let core = m.strip_prefix("IFC")?.strip_suffix("MEASURE")?;
     let core = core.strip_prefix("POSITIVE").or_else(|| core.strip_prefix("NONNEGATIVE")).unwrap_or(core);
@@ -107,6 +162,11 @@ pub(crate) fn quantity_unit_type(entity_type: &str) -> Option<&'static str> {
     })
 }
 
+/// The symbol of the unit entity `id` (`mm`, `kW`); `None` when it is not a unit.
+pub fn unit_symbol(m: &Model, id: u64) -> Option<String> {
+    named_unit(m, id).map(|(_, symbol)| symbol)
+}
+
 /// `(unit type, symbol)` of a unit entity: SI, conversion based, derived or monetary.
 fn named_unit(m: &Model, id: u64) -> Option<(String, String)> {
     named_unit_depth(m, id, 0)
@@ -136,6 +196,80 @@ fn named_unit_depth(m: &Model, id: u64, depth: usize) -> Option<(String, String)
             let s = attr::text(&a, 0).or_else(|| a.first()?.as_enum().map(str::to_string))?;
             Some(("MONETARYUNIT".into(), s))
         }
+        _ => None,
+    }
+}
+
+/// How values in the unit entity `id` become SI, as the file defines the unit:
+/// the prefix of an `IfcSIUnit`, the factor (and offset) of a conversion based
+/// unit, the product of the parts of an `IfcDerivedUnit`. `None` for a unit
+/// without a definition to follow (context dependent, monetary, damaged).
+pub fn si_scale(m: &Model, id: u64) -> Option<SiScale> {
+    let scale = si_scale_depth(m, id, 0, true)?;
+    (scale.factor.is_finite() && scale.factor > 0.0 && scale.offset.is_finite()).then_some(scale)
+}
+
+/// `derived`: whether a derived unit may be followed. Not inside another one:
+/// a file could make them multiply without end.
+fn si_scale_depth(m: &Model, id: u64, depth: usize, derived: bool) -> Option<SiScale> {
+    if depth > 4 {
+        return None;
+    }
+    let e = m.get(id)?;
+    let a = e.args().ok()?;
+    let unit_type = |a: &[Value]| a.get(1).and_then(|v| v.as_enum()).map(str::to_string);
+    match e.type_name() {
+        "IFCSIUNIT" => {
+            let name = a.get(3)?.as_enum()?;
+            // a prefix applies to the base unit: MILLI SQUARE_METRE is mm²
+            let power = match name {
+                "SQUARE_METRE" => 2,
+                "CUBIC_METRE" => 3,
+                _ => 1,
+            };
+            let prefix = match a.get(2).and_then(|v| v.as_enum()) {
+                Some(p) => si_prefix_exponent(p)?,
+                None => 0,
+            };
+            // the SI unit of mass is the kilogram
+            let exponent = prefix * power - if name == "GRAM" { 3 } else { 0 };
+            // 1 / 10^n is the closest number to 10^-n; 10^-n computed is not always
+            let factor = if exponent < 0 { 1.0 / 10f64.powi(-exponent) } else { 10f64.powi(exponent) };
+            Some(SiScale { factor, offset: if name == "DEGREE_CELSIUS" { -273.15 / factor } else { 0.0 } })
+        }
+        "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET" => {
+            let measure = m.get(a.get(3)?.as_ref()?)?.args().ok()?;
+            let of = measure.get(1)?.as_ref()?;
+            let base = m.get(of)?;
+            // a factor to a unit of another kind says nothing
+            if base.type_name() != "IFCDERIVEDUNIT" && unit_type(&base.args().ok()?) != unit_type(&a) {
+                return None;
+            }
+            let factor = number(measure.first()?)? * si_scale_depth(m, of, depth + 1, derived)?.factor;
+            // f = 1.8 k - 459.67 for °F: the offset is in this unit
+            let offset = a.get(4).and_then(number).unwrap_or(0.0);
+            Some(SiScale { factor, offset })
+        }
+        "IFCDERIVEDUNIT" if derived => {
+            let mut factor = 1.0;
+            for el in a.first()?.as_refs() {
+                let ea = m.get(el)?.args().ok()?;
+                let of = ea.first()?.as_ref()?;
+                // per degree: °C and K are the same step, so no offset
+                factor *= si_scale_depth(m, of, depth + 1, false)?.factor.powi(derived_exponent(&ea)? as i32);
+            }
+            Some(SiScale { factor, offset: 0.0 })
+        }
+        _ => None,
+    }
+}
+
+/// The number in a value, typed or not.
+fn number(v: &Value) -> Option<f64> {
+    match v {
+        Value::Real(x) => Some(*x),
+        Value::Int(i) => Some(*i as f64),
+        Value::Typed(_, inner) => number(inner),
         _ => None,
     }
 }
@@ -248,6 +382,29 @@ fn canonical_derived(t: &str, d: Dims) -> Option<&'static str> {
         ("TORQUEUNIT", [2, 1, -2, 0, 0, 0, 0], "N·m"),
     ];
     TABLE.iter().find(|(n, dims, _)| *n == t && *dims == d).map(|x| x.2)
+}
+
+/// The power of ten of an SI prefix.
+fn si_prefix_exponent(p: &str) -> Option<i32> {
+    Some(match p {
+        "EXA" => 18,
+        "PETA" => 15,
+        "TERA" => 12,
+        "GIGA" => 9,
+        "MEGA" => 6,
+        "KILO" => 3,
+        "HECTO" => 2,
+        "DECA" => 1,
+        "DECI" => -1,
+        "CENTI" => -2,
+        "MILLI" => -3,
+        "MICRO" => -6,
+        "NANO" => -9,
+        "PICO" => -12,
+        "FEMTO" => -15,
+        "ATTO" => -18,
+        _ => return None,
+    })
 }
 
 fn si_prefix(p: &str) -> &'static str {
@@ -438,6 +595,58 @@ END-ISO-10303-21;
         let m = Model::from_bytes(s.as_bytes().to_vec()).unwrap();
         assert_eq!(named_unit_depth(&m, 7, 0).unwrap().1, "W/(m²·K)");
         assert_eq!(named_unit_depth(&m, 8, 0).unwrap().1, "kg/(K·s³)");
+    }
+
+    #[test]
+    fn units_say_what_they_are_in_si() {
+        let s = "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n\
+            #1=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n\
+            #2=IFCSIUNIT(*,.AREAUNIT.,.MILLI.,.SQUARE_METRE.);\n\
+            #3=IFCSIUNIT(*,.VOLUMEUNIT.,.DECI.,.CUBIC_METRE.);\n\
+            #4=IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.);\n\
+            #5=IFCSIUNIT(*,.MASSUNIT.,$,.GRAM.);\n\
+            #6=IFCSIUNIT(*,.POWERUNIT.,.KILO.,.WATT.);\n\
+            #7=IFCSIUNIT(*,.THERMODYNAMICTEMPERATUREUNIT.,$,.DEGREE_CELSIUS.);\n\
+            #8=IFCSIUNIT(*,.THERMODYNAMICTEMPERATUREUNIT.,$,.KELVIN.);\n\
+            #9=IFCMEASUREWITHUNIT(IFCTHERMODYNAMICTEMPERATUREMEASURE(0.555555555555556),#8);\n\
+            #10=IFCCONVERSIONBASEDUNITWITHOFFSET($,.THERMODYNAMICTEMPERATUREUNIT.,'FAHRENHEIT',#9,-459.67);\n\
+            #11=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(304.8),#1);\n\
+            #12=IFCCONVERSIONBASEDUNIT($,.LENGTHUNIT.,'FOOT',#11);\n\
+            #13=IFCDERIVEDUNITELEMENT(#6,1);\n\
+            #14=IFCDERIVEDUNITELEMENT(#1,-2);\n\
+            #15=IFCDERIVEDUNITELEMENT(#7,-1);\n\
+            #16=IFCDERIVEDUNIT((#13,#14,#15),.THERMALTRANSMITTANCEUNIT.,$);\n\
+            #17=IFCCONVERSIONBASEDUNIT($,.AREAUNIT.,'ACRE',#11);\n\
+            #18=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(1.),#19);\n\
+            #19=IFCCONVERSIONBASEDUNIT($,.LENGTHUNIT.,'ITSELF',#18);\n\
+            #20=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(0.),#1);\n\
+            #21=IFCCONVERSIONBASEDUNIT($,.LENGTHUNIT.,'NOTHING',#20);\n\
+            #22=IFCMONETARYUNIT('EUR');\n\
+            #23=IFCDERIVEDUNITELEMENT(#16,2);\n\
+            #24=IFCDERIVEDUNIT((#23),.USERDEFINED.,$);\n\
+            #30=IFCUNITASSIGNMENT((#1,#7));\n\
+            ENDSEC;\nEND-ISO-10303-21;\n";
+        let m = Model::from_bytes(s.as_bytes().to_vec()).unwrap();
+        let to_si = |id, x| si_scale(&m, id).map(|s| s.to_si(x));
+        assert_eq!((to_si(1, 1.0), to_si(2, 1.0), to_si(3, 1.0)), (Some(1e-3), Some(1e-6), Some(1e-3)), "a prefix is squared and cubed with its unit");
+        assert_eq!((to_si(4, 5.0), to_si(5, 5.0), to_si(6, 1.5)), (Some(5.0), Some(5e-3), Some(1500.0)));
+        assert_eq!((to_si(7, 20.0), to_si(8, 20.0)), (Some(293.15), Some(20.0)));
+        assert!((to_si(10, 32.0).unwrap() - 273.15).abs() < 1e-9 && (to_si(12, 10.0).unwrap() - 3.048).abs() < 1e-12);
+        assert!((to_si(16, 1.0).unwrap() - 1e9).abs() < 1.0, "kW/(mm²·°C)");
+        for (id, why) in [(17, "an area in millimetres"), (19, "a unit defined by itself"), (21, "a unit worth nothing"), (22, "money"), (24, "a derived unit of a derived one")] {
+            assert_eq!(si_scale(&m, id), None, "{why}");
+        }
+        let u = Units::of(&m);
+        assert_eq!(u.si_scale("LENGTHUNIT"), Some(SiScale { factor: 1e-3, offset: 0.0 }));
+        assert_eq!(u.si_scale("THERMODYNAMICTEMPERATUREUNIT"), Some(SiScale { factor: 1.0, offset: -273.15 }));
+        assert_eq!(u.si_scale("POWERUNIT"), None);
+        // from a value's own unit to the project's: mm, °C, and SI where it has none
+        assert_eq!((u.in_project_unit(&m, 1, 2.3), u.in_project_unit(&m, 6, 1.5)), (Some(2.3), Some(1500.0)));
+        assert!((u.in_project_unit(&m, 10, 212.0).unwrap() - 100.0).abs() < 1e-9 && u.in_project_unit(&m, 8, 293.15) == Some(20.0));
+        assert_eq!(u.in_project_unit(&m, 22, 5.0), None);
+        let metre = SiScale { factor: 1.0, offset: 0.0 };
+        let mm = SiScale { factor: 1e-3, offset: 0.0 };
+        assert_eq!((metre.convert(2.3, mm), mm.convert(2300.0, metre)), (2300.0, 2.3), "no digits lost");
     }
 
     #[test]

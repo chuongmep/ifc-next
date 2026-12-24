@@ -4,6 +4,7 @@ use super::record::{Record, FieldValue, FIELDS};
 use crate::attr::{self, RelSpec};
 use crate::pset::PropValue;
 use crate::types::is_spatial;
+use crate::units::{UnitOf, Units};
 use crate::{Entity, FxMap, Model, Value};
 use rayon::prelude::*;
 
@@ -56,6 +57,8 @@ pub struct RecordBuilder<'m> {
     contained: FxMap<u64, u64>,
     types: FxMap<u64, u64>,
     material: FxMap<u64, u64>,
+    /// Values with a unit of their own are given in these.
+    project_units: Option<Units>,
 }
 
 /// `(child, parent)` pairs of every relationship of type `rel.ty`.
@@ -79,7 +82,7 @@ const MAX_SPATIAL_DEPTH: usize = 64;
 impl<'m> RecordBuilder<'m> {
     /// Build the indices that `need` asks for.
     pub fn new(m: &'m Model, need: NeededFields) -> RecordBuilder<'m> {
-        let mut ix = RecordBuilder { m, need, psets: FxMap::default(), parent: FxMap::default(), contained: FxMap::default(), types: FxMap::default(), material: FxMap::default() };
+        let mut ix = RecordBuilder { m, need, psets: FxMap::default(), parent: FxMap::default(), contained: FxMap::default(), types: FxMap::default(), material: FxMap::default(), project_units: None };
         if need.props {
             ix.psets = crate::meta::pset_index(m);
         }
@@ -96,6 +99,19 @@ impl<'m> RecordBuilder<'m> {
             ix.material.extend(rel_pairs(m, attr::ASSOCIATES_MATERIAL));
         }
         ix
+    }
+
+    /// Property values that have a unit of their own (the `Unit` attribute) in the
+    /// project's unit, so that values can be compared. As the file has them otherwise.
+    pub fn in_project_units(mut self, units: Units) -> RecordBuilder<'m> {
+        self.project_units = Some(units);
+        self
+    }
+
+    /// `v` in the project's unit when it has another of its own.
+    fn in_project_unit<'a>(&self, v: PropValue<'a>, unit: UnitOf) -> PropValue<'a> {
+        let (Some(units), UnitOf::Explicit(own)) = (&self.project_units, unit) else { return v };
+        v.map_numbers(&|x| units.in_project_unit(self.m, own, x).unwrap_or(x))
     }
 
     pub(super) fn name_of(&self, id: u64) -> Option<String> {
@@ -161,7 +177,7 @@ impl<'m> RecordBuilder<'m> {
         }
         let mut props = Vec::new();
         if self.need.props {
-            let sets = crate::pset::merged(self.m, &crate::pset::sets_of(self.m, &self.psets, id), prop_val);
+            let sets = crate::pset::merged_with_units(self.m, &crate::pset::sets_of(self.m, &self.psets, id), |v, unit| prop_val(self.in_project_unit(v, unit)));
             for (set, ps) in sets {
                 props.extend(ps.into_iter().map(|(k, v)| (set.clone(), k, v)));
             }

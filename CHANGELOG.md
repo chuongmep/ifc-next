@@ -118,6 +118,10 @@ when the minor version goes up, and each one is listed here.
   now tells them apart.
 - Web viewer: a URL whose file changed could show the version before, from the browser's cache of it, or when it
   changed between two requests; so could bytes that differ only in the middle.
+- Validation read a property that has its own `Unit` as if it were in the project's unit: 3 m in a
+  model in millimetres was 3 mm, and failed or passed wrongly. Rules, check tables and IDS checks now
+  convert it first. In rules `[Set.Property]` is then in the project's unit. Rust:
+  `RecordBuilder::in_project_units`, `Units::in_project_unit`, `units::unit_symbol`.
 - In IFC2X3 models, asking for an IFC4 building service class (`IfcDuctSegment`, `IfcPipeSegment`,
   `IfcAirTerminal`, ...) found nothing, since IFC2X3 writes a generic `IfcFlowSegment`,
   `IfcFlowTerminal`, ... typed by `IfcDuctSegmentType`, ... It now selects those occurrences, as the
@@ -129,6 +133,11 @@ when the minor version goes up, and each one is listed here.
   a shape. It now goes with the element when nothing else uses it, and leaves its presentation layer.
 - The `types` argument of the MCP tools and the HTTP API said subtypes are included. They are not
   (`IfcWall` does not select `IfcWallStandardCase`); the description says so now.
+- IDS checks of pressure, power, force, temperature, thermal transmittance and every other measure but
+  lengths, areas, volumes, angles, masses and times compared the number of the file with the SI value
+  of the IDS: 5 kW did not pass `at least 4000 W`. Every measure is now converted from the project's
+  unit, as the file defines it: prefixes, conversion based units, derived units and °C. Rust:
+  `units::si_scale` and `Units::si_scale`.
 - Profiles whose holes overlap, touch each other or cross the outline gave open solids with a wrong
   volume. They are now cut exactly.
 - Mirrored objects came out inside out in `ifcnext write` (glTF nodes with a negative scale) and in

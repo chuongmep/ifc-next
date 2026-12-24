@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="fc18796458d5">
+<meta name="ifcnext-source" content="841cad610f08">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kiểm tra: kiểm tra dữ liệu bằng quy tắc · Tài liệu ifcnext</title>
 <meta name="description" content="Kiểm tra dữ liệu mô hình IFC theo quy tắc bằng ifcnext: công thức trên thuộc tính, property và quan hệ, biểu thức chính quy, hàm tổng hợp, mức độ nghiêm trọng và thông báo, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt.">
@@ -208,7 +208,7 @@ kiểm tra: <code>all([Materials], [Name] != outer.[Name])</code>. Tên hàm kh�
 where của nó) có cùng giá trị <code>x</code>; <code>is_unique(x)</code> là <code>count_of(x) &lt;= 1</code>. Văn bản được
 so sánh không phân biệt hoa thường và khoảng trắng hai đầu, với giá trị thiếu, <code>is_unique</code> cho kết quả thiếu (không phải đạt, cũng không phải không đạt), còn <code>is_unique(x, true)</code>
 so sánh chính xác. GlobalId luôn được so sánh chính xác, đúng như IFC định nghĩa.</p>
-<p><b>Đơn vị.</b> Giá trị dùng đơn vị của mô hình. <code>convert([OverallWidth], 'm')</code> chuyển từ đơn vị chiều dài
+<p><b>Đơn vị.</b> Giá trị dùng đơn vị của mô hình; thuộc tính có đơn vị riêng được đổi sang đơn vị của mô hình trước. <code>convert([OverallWidth], 'm')</code> chuyển từ đơn vị chiều dài
 của project, <code>convert(x, 'ft', 'mm')</code> giữa hai đơn vị.</p>
 
 <h2 id="examples">Quy tắc thực tế</h2>
