@@ -80,10 +80,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag="v${{ needs.version.outputs.version }}"
+          # v1.2.0-rc.1: never "latest", which install.sh, install.ps1 and `ifcnext upgrade` take
+          case "$tag" in *-*) pre=--prerelease ;; *) pre= ;; esac
           if gh release view "$tag" > /dev/null 2>&1; then
             gh release upload "$tag" dist/* --clobber
           else
-            gh release create "$tag" dist/* --title "$tag" --generate-notes --verify-tag
+            gh release create "$tag" dist/* --title "$tag" --generate-notes --verify-tag $pre
           fi
 
   # The Go module lives in a subdirectory (module github.com/chuongmep/ifc-next/bindings/go),
@@ -158,6 +160,8 @@ jobs:
     env:
       TRUSTED: ${{ vars.NPM_TRUSTED_PUBLISHING == 'true' }}
       VER: ${{ needs.version.outputs.version }}
+      # a pre-release goes to `npm install @chuongmep/ifcnext@next`, not to everyone
+      NPM_TAG: ${{ contains(needs.version.outputs.version, '-') && 'next' || 'latest' }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: packages, path: dist }
@@ -172,12 +176,12 @@ jobs:
         run: echo "::notice::@chuongmep/ifcnext $VER is already on npm, skipped"
       - name: dry run (npm needs no token for it, bun does)
         if: env.DRY_RUN == 'true'
-        run: npm publish "dist/ifcnext-$VER.tgz" --access public --dry-run
+        run: npm publish "dist/ifcnext-$VER.tgz" --access public --tag "$NPM_TAG" --dry-run
       - name: publish (trusted publishing, with provenance)
         if: env.DRY_RUN != 'true' && steps.have.outputs.published != 'true' && env.TRUSTED == 'true'
         run: |
           npm install -g npm@latest   # trusted publishing needs npm 11.5.1+
-          npm publish "dist/ifcnext-$VER.tgz" --access public
+          npm publish "dist/ifcnext-$VER.tgz" --access public --tag "$NPM_TAG"
       - name: publish (bun, token)
         if: env.DRY_RUN != 'true' && steps.have.outputs.published != 'true' && env.TRUSTED != 'true'
         env:
@@ -186,7 +190,7 @@ jobs:
           [ -n "$NPM_CONFIG_TOKEN" ] || { echo "::notice::NPM_TOKEN not set and NPM_TRUSTED_PUBLISHING not enabled, npm skipped"; exit 0; }
           # bun publishes the folder it runs in: the unpacked tarball, exactly what CI tested
           tar -xzf "dist/ifcnext-$VER.tgz"
-          cd package && bun publish --access public --ignore-scripts --tolerate-republish
+          cd package && bun publish --access public --tag "$NPM_TAG" --ignore-scripts --tolerate-republish
 
       # @chuongmep/ifcnext-web, the browser package: the same two ways. For trusted publishing,
       # set the Trusted Publisher on that package too (after a first publish with the token).
@@ -198,12 +202,12 @@ jobs:
           if [ "$TRUSTED" = true ] && curl -sf -o /dev/null "https://registry.npmjs.org/@chuongmep%2fifcnext-web"; then echo trusted=true; else echo trusted=false; fi >> "$GITHUB_OUTPUT"
       - name: web package, dry run
         if: env.DRY_RUN == 'true'
-        run: npm publish "dist/chuongmep-ifcnext-web-$VER.tgz" --access public --dry-run
+        run: npm publish "dist/chuongmep-ifcnext-web-$VER.tgz" --access public --tag "$NPM_TAG" --dry-run
       - name: web package, publish (trusted publishing, with provenance)
         if: env.DRY_RUN != 'true' && steps.web.outputs.published != 'true' && steps.web.outputs.trusted == 'true'
         run: |
           npm install -g npm@latest
-          npm publish "dist/chuongmep-ifcnext-web-$VER.tgz" --access public
+          npm publish "dist/chuongmep-ifcnext-web-$VER.tgz" --access public --tag "$NPM_TAG"
       - name: web package, publish (bun, token)
         if: env.DRY_RUN != 'true' && steps.web.outputs.published != 'true' && steps.web.outputs.trusted != 'true'
         env:
@@ -211,7 +215,7 @@ jobs:
         run: |
           [ -n "$NPM_CONFIG_TOKEN" ] || { echo "::warning::NPM_TOKEN not set, @chuongmep/ifcnext-web skipped (its first release needs the token)"; exit 0; }
           rm -rf package && tar -xzf "dist/chuongmep-ifcnext-web-$VER.tgz"
-          cd package && bun publish --access public --ignore-scripts --tolerate-republish
+          cd package && bun publish --access public --tag "$NPM_TAG" --ignore-scripts --tolerate-republish
 
   # NuGet (package Ifcnext). Two ways, the first that is set:
   # - trusted publishing (variable or secret NUGET_USER = the nuget.org profile name, not the e-mail): on
