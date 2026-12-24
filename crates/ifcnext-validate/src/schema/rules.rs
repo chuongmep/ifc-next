@@ -170,6 +170,8 @@ pub enum Type {
     Named(&'static str),
     /// A string of at most (`fixed`: exactly) this length.
     Text { length: usize, fixed: bool },
+    /// A list of values of a type (`None`: of any), at any depth; its size is not known.
+    Items(Option<&'static str>),
     /// A set, list, array or bag with its size.
     Aggregate { kind: &'static str, low: usize, high: Option<usize>, unique: bool, item: Box<Type> },
 }
@@ -443,13 +445,29 @@ impl Rules {
     }
 }
 
-/// The rules of `schema`.
+/// All there is for IFC2X3. Its EXPRESS file reserves all rights, so its rules
+/// are not translated: these lines, written by hand, say only how to read the
+/// values of five types and that a GlobalId is unique.
+const IFC2X3_TYPES: &str = "\
+(type IFCCOMPLEXNUMBER (array 1 2 - REAL))
+(type IFCCOMPOUNDPLANEANGLEMEASURE (list 3 4 - INTEGER))
+(type IFCCOUNTMEASURE NUMBER)
+(type IFCNUMERICMEASURE NUMBER)
+(type IFCGLOBALLYUNIQUEID (string 22 fixed))
+(unique IFCROOT GlobalId GlobalId)";
+
+/// Whether the rules of `schema` are known in full.
+pub fn complete(schema: Schema) -> bool {
+    schema != Schema::Ifc2x3
+}
+
+/// The rules of `schema`; for IFC2X3 see [`complete`].
 pub fn rules(schema: Schema) -> &'static Rules {
     static IFC2X3: OnceLock<Rules> = OnceLock::new();
     static IFC4: OnceLock<Rules> = OnceLock::new();
     static IFC4X3: OnceLock<Rules> = OnceLock::new();
     match schema {
-        Schema::Ifc2x3 => IFC2X3.get_or_init(|| Rules::parse(include_str!("ifc2x3.txt"), schema.tables())),
+        Schema::Ifc2x3 => IFC2X3.get_or_init(|| Rules::parse(IFC2X3_TYPES, schema.tables())),
         Schema::Ifc4 => IFC4.get_or_init(|| Rules::parse(include_str!("ifc4.txt"), schema.tables())),
         Schema::Ifc4x3 => IFC4X3.get_or_init(|| Rules::parse(include_str!("ifc4x3.txt"), schema.tables())),
     }
@@ -526,7 +544,7 @@ impl Expr {
 mod tests {
     use super::*;
 
-    const SCHEMAS: [Schema; 3] = [Schema::Ifc2x3, Schema::Ifc4, Schema::Ifc4x3];
+    const SCHEMAS: [Schema; 2] = [Schema::Ifc4, Schema::Ifc4x3];
 
     /// `see` for every part of an expression.
     fn walk(e: &Expr, see: &mut dyn FnMut(&Expr)) {
@@ -573,6 +591,6 @@ mod tests {
     fn counts() {
         // as in the EXPRESS files: WHERE rules, functions, global rules
         let count = |s: Schema| (rules(s).wheres.values().map(Vec::len).sum::<usize>(), rules(s).functions.len(), rules(s).globals.len());
-        assert_eq!(SCHEMAS.map(count), [(363, 38, 2), (677, 47, 2), (777, 48, 2)]);
+        assert_eq!(SCHEMAS.map(count), [(677, 47, 2), (777, 48, 2)]);
     }
 }

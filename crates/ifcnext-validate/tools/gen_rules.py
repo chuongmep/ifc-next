@@ -1,6 +1,7 @@
 """Write src/schema/*.txt: the rules of the IFC schemas (WHERE, UNIQUE, RULE,
 the derived and inverse attributes and the functions they use, the bounds of
-lists), translated from the EXPRESS files that buildingSMART publishes.
+lists), translated from the EXPRESS files that buildingSMART publishes for IFC4 ADD2 TC1
+and IFC4X3 ADD2.
 Standard library only.
 
 Run from the crate folder:
@@ -454,6 +455,8 @@ def main():
     folder = sys.argv[1] if len(sys.argv) > 1 else None
     out = Path(__file__).resolve().parent.parent / "src" / "schema"
     for name, path, sha256 in SCHEMAS:
+        if name == "ifc2x3":
+            continue  # its EXPRESS file reserves all rights
         source = read(path, sha256, folder)
         for wrong, right in MISPRINTS.items():
             source = source.replace(wrong, right)

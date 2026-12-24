@@ -39,7 +39,7 @@ fn a_building_is_valid() {
         ifcnext_write::json::build(&mut buf, &spec).unwrap();
         let report = check_schema(&Model::from_bytes(buf).unwrap(), &Options::default()).unwrap();
         assert!(report.ok(), "{schema}\n{}", report.to_text(5));
-        assert_eq!(report.rules.len(), 5, "one entry per group that holds");
+        assert_eq!(report.rules.len(), 5, "one entry per group");
     }
 }
 
@@ -96,8 +96,8 @@ fn where_rules() {
     assert_eq!(axes("0.,1.", "1.,0.,0."), ["IFCAXIS2PLACEMENT3D.AxisIs3D #4"]);
     assert_eq!(axes("0.,0.,0.", "1.,0.,0."), ["IFCAXIS2PLACEMENT3D.AxisToRefDirPosition #4", "IFCDIRECTION.MagnitudeGreaterZero #2"]);
     // QUERY, units, inverse attributes
-    let line = failed("IFC2X3", "#1=IFCCARTESIANPOINT((0.,0.));#2=IFCCARTESIANPOINT((0.,0.,1.));#3=IFCPOLYLINE((#1,#2));");
-    assert_eq!(line, ["IFCPOLYLINE.WR41 #3"]);
+    let line = failed("IFC4", "#1=IFCCARTESIANPOINT((0.,0.));#2=IFCCARTESIANPOINT((0.,0.,1.));#3=IFCPOLYLINE((#1,#2));");
+    assert_eq!(line, ["IFCPOLYLINE.SameDim #3"]);
     let units = failed("IFC4", "#1=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);#2=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);#3=IFCUNITASSIGNMENT((#1,#2));");
     assert_eq!(units, ["IFCUNITASSIGNMENT.WR01 #3"]);
     assert_eq!(failed("IFC4", "#1=IFCDIMENSIONALEXPONENTS(0,1,0,0,0,0,0);#2=IFCCONTEXTDEPENDENTUNIT(#1,.LENGTHUNIT.,'x');"), ["IFCNAMEDUNIT.WR1 #2"]);
@@ -107,12 +107,35 @@ fn where_rules() {
 fn between_instances() {
     let project = "#1=IFCPROJECT('0aS3BCk291UvhgP2a6eflL',$,'P',$,$,$,$,$,$);#2=IFCPROJECT('0aS3BCk291UvhgP2a6eflL',$,'Q',$,$,$,$,$,$);";
     assert_eq!(failed("IFC4", project), ["IFCROOT.UR1 #2", "IfcSingleProjectInstance.WR1 #0"]);
-    // a placement of IFC2X3 belongs to one product
-    let shared = "#1=IFCCARTESIANPOINT((0.,0.,0.));#2=IFCAXIS2PLACEMENT3D(#1,$,$);#3=IFCLOCALPLACEMENT($,#2);\
-        #4=IFCOWNERHISTORY(#5,#6,$,.ADDED.,$,$,$,0);#5=IFCPERSONANDORGANIZATION(#7,#8,$);#6=IFCAPPLICATION(#8,'1','A','A');\
-        #7=IFCPERSON($,'P',$,$,$,$,$,$);#8=IFCORGANIZATION($,'O',$,$,$);";
-    let walls = "#10=IFCWALL('0aS3BCk291UvhgP2a6eflL',#4,'A',$,$,#3,$,$);#11=IFCWALL('1aS3BCk291UvhgP2a6eflL',#4,'B',$,$,#3,$,$);";
-    assert_eq!(failed("IFC2X3", &format!("{shared}{walls}")), ["IFCOBJECTPLACEMENT.PlacesObject #3"]);
+    // a part belongs to one whole
+    let whole = |id: u32, guid: u32| format!("#{id}=IFCRELAGGREGATES('{guid}aS3BCk291UvhgP2a6eflL',$,$,$,#{guid},(#3));");
+    let parts = format!("#1=IFCWALL('0aS3BCk291UvhgP2a6eflL',$,'A',$,$,$,$,$,$);#2=IFCWALL('0bS3BCk291UvhgP2a6eflL',$,'B',$,$,$,$,$,$);#3=IFCWALL('0cS3BCk291UvhgP2a6eflL',$,'C',$,$,$,$,$,$);{}", whole(4, 1));
+    let none: [&str; 0] = [];
+    assert_eq!(failed("IFC4", &parts), none);
+    assert_eq!(failed("IFC4", &format!("{parts}{}", whole(5, 2))), ["IFCOBJECTDEFINITION.Decomposes #3"]);
+}
+
+/// The rules of IFC2X3 are not known: the report says so, whatever is asked for.
+#[test]
+fn ifc2x3_without_rules() {
+    let not_checked = |only: Option<Vec<String>>, data: &str| {
+        let r = check_schema(&model("IFC2X3", data), &Options { only, ..Options::default() }).unwrap();
+        let text = r.to_text(5);
+        assert!(text.contains("note: WHERE rules: not checked for IFC2X3, only for IFC4 and IFC4X3"), "{text}");
+        r.rules.iter().filter(|r| r.status.name() == "not_applicable").map(|r| r.id.clone()).collect::<Vec<_>>()
+    };
+    let point = "#1=IFCCARTESIANPOINT((0.,0.));";
+    assert_eq!(not_checked(None, point), ["schema.inverses", "schema.where"]);
+    assert_eq!(not_checked(Some(vec!["IFCWALL.WR1".into()]), point), ["schema.inverses", "schema.where"]);
+
+    // what is still checked: entities, values, references and GlobalId
+    let site = |latitude: &str| failed("IFC2X3", &format!("#1=IFCSITE('0aS3BCk291UvhgP2a6eflL',#2,$,$,$,$,$,$,.ELEMENT.,{latitude},$,$,$,$);#2=IFCOWNERHISTORY(#1,#1,$,.ADDED.,$,$,$,0);"));
+    assert!(!site("(51,28,38)").iter().any(|f| f.starts_with("IFCSITE")));
+    assert!(site("51").contains(&"IFCSITE.RefLatitude #1".to_string()));
+    assert_eq!(failed("IFC2X3", "#1=IFCCARTESIANPOINT((0,1.));#2=IFCPOLYLINE((#1,#9));#3=IFCRAIL();"), ["IFCRAIL #3", "IFCCARTESIANPOINT.Coordinates #1", "IFCPOLYLINE.Points #2"]);
+    assert_eq!(failed("IFC2X3", "#1=IFCPROPERTYSINGLEVALUE('P',$,IFCCOUNTMEASURE(3),$);#2=IFCBSPLINESURFACE();"), ["IFCBSPLINESURFACE #2"]);
+    let twice = "#1=IFCRELAGGREGATES('0aS3BCk291UvhgP2a6eflL',#3,$,$,#1,(#1));#2=IFCRELAGGREGATES('0aS3BCk291UvhgP2a6eflL',#3,$,$,#1,(#1));#3=IFCOWNERHISTORY(#3,#3,$,.ADDED.,$,$,$,0);";
+    assert!(failed("IFC2X3", twice).contains(&"IFCROOT.GlobalId #2".to_string()));
 }
 
 /// The report names the instance and says what is expected.

@@ -2,7 +2,7 @@
 title: "校验：用规则检查数据"
 description: "用 ifcnext 按规则检查 IFC 模型数据：基于特性、属性和关系的公式，正则表达式，聚合，严重级别和消息，可通过命令行、SDK、HTTP、MCP 或浏览器完成。"
 updated: "2026-12-24"
-source: "5d09d6930032"
+source: "1cc8405992d5"
 ---
 
 <p class="lead">`ifcnext validate` 按**规则**检查模型的数据。规则是一个基于构件的特性、属性和关系的公式， 可以使用正则表达式；引擎在一次并行遍历中运行整个规则集，并为每条规则列出不通过的构件及其读取到的值。 同样的规则在每个 SDK 中都可运行，也可以通过 HTTP、通过 MCP 提供给 AI 智能体，或在浏览器中运行。</p>
@@ -28,7 +28,7 @@ ifcnext -f csv validate model.ifc --rules rules.json > issues.csv
 
 ## IFC schema {#schema}
 
-`--schema` 直接按标准本身检查文件，无需编写规则。规则取自 buildingSMART 的 IFC2X3 TC1、IFC4 ADD2 TC1 和 IFC4X3 ADD2 的 EXPRESS 文件；使用哪一个由文件的 schema 决定。
+`--schema` 直接按标准本身检查文件，无需编写规则。规则取自 buildingSMART 的 IFC4 ADD2 TC1 和 IFC4X3 ADD2 的 EXPRESS 文件；使用哪一个由文件的 schema 决定。
 
 ```sh
 ifcnext validate model.ifc --schema
@@ -46,16 +46,17 @@ ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType
 
 通过的分组只占一行。不通过的规则按其在标准中的名称列出，例如 `IFCWALL.CorrectPredefinedType`，并附上违反它的实例。规则读到缺失的值时不算违反，这与 EXPRESS 的定义一致。
 
+对于 IFC2X3，会检查实体、取值和 `GlobalId`。WHERE 规则、inverse 特性和列表长度不检查，报告会注明前两项未检查。
+
 ```sh verify
-$ ifcnext validate crates/ifcnext-core/tests/data/ifc2x3_feet.ifc --schema
-PASS error   schema.entities  Entities the schema has, with all their attributes  (35/35 passed)
-PASS error   schema.attributes  Attribute values of the declared type  (35/35 passed)
-FAIL error   IFCOBJECTPLACEMENT.PlacesObject  Number of instances of inverse attributes  (0/1 passed)
-       #30 IFCLOCALPLACEMENT "": 2 IFCPRODUCT refer to it with ObjectPlacement, not 1 (PlacesObject)
-PASS error   schema.unique  Values no two instances share  (35/35 passed)
-FAIL error   IFCNAMEDUNIT.WR1  WHERE rules  (3/4 passed)
-       #13 IFCCONVERSIONBASEDUNIT "": breaks IFCCORRECTDIMENSIONS(UnitType, Dimensions)
-5 rules: 3 passed, 2 failed (2 issues), 0 not checked, over 35 elements in … ms
+$ ifcnext validate crates/ifcnext-core/tests/data/mep_ifc4.ifc --schema
+PASS error   schema.entities  Entities the schema has, with all their attributes  (111/111 passed)
+PASS error   schema.attributes  Attribute values of the declared type  (111/111 passed)
+PASS error   schema.inverses  Number of instances of inverse attributes  (111/111 passed)
+PASS error   schema.unique  Values no two instances share  (111/111 passed)
+FAIL error   IFCOWNERHISTORY.CorrectChangeAction  WHERE rules  (0/1 passed)
+       #2 IFCOWNERHISTORY "": breaks (EXISTS(LastModifiedDate) OR …
+5 rules: 4 passed, 1 failed (1 issues), 0 not checked, over 111 elements in … ms
 ```
 
 在 SDK、HTTP 和 MCP 中，把文本 `"schema"` 作为规则传入：`m.validate("schema")`。报告[格式相同](#report)。

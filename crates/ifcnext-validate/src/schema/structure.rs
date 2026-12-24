@@ -48,7 +48,11 @@ impl Plan {
             for i in before..t.attribute_count(chain[at]) {
                 attributes.push(match stored.get(&i) {
                     Some(a) => {
-                        let ty = rules.declared(entity, a.name).cloned().unwrap_or(Type::Named(a.ty.unwrap_or(simple_name(a.kind))));
+                        let ty = rules.declared(entity, a.name).cloned().unwrap_or_else(|| match a.kind {
+                            // a list, unless the type itself is one (IfcCompoundPlaneAngleMeasure)
+                            Kind::Aggregate if !a.ty.is_some_and(|ty| matches!(rules.types.get(ty), Some(Type::Aggregate { .. }))) => Type::Items(a.ty),
+                            kind => Type::Named(a.ty.unwrap_or(simple_name(kind))),
+                        });
                         Attribute { name: a.name, owner, ty: Some(ty), optional: a.optional }
                     }
                     None => {
@@ -128,6 +132,14 @@ impl<'m> Check<'_, 'm> {
                     n if *fixed => Err(format!("has {n} characters, not {length}")),
                     n => Err(format!("has {n} characters, more than {length}")),
                 }
+            }
+            Type::Items(item) => {
+                let Value::List(items) = v else { return Err(format!("is {}, not a list", shown(v))) };
+                items.iter().try_for_each(|x| match (x, item) {
+                    (Value::List(_), _) => self.value(ty, x),
+                    (_, Some(item)) => self.named(item, x),
+                    (_, None) => Ok(()),
+                })
             }
             Type::Aggregate { kind, low, high, unique, item } => {
                 let Value::List(items) = v else { return Err(format!("is {}, not a {kind}", shown(v))) };

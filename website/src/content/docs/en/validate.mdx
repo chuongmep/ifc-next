@@ -27,7 +27,7 @@ ifcnext -f csv validate model.ifc --rules rules.json > issues.csv
 
 ## The IFC schema {#schema}
 
-`--schema` checks a file against the standard itself, with no rule to write. The rules come from the EXPRESS files of buildingSMART for IFC2X3 TC1, IFC4 ADD2 TC1 and IFC4X3 ADD2; the file says which one applies.
+`--schema` checks a file against the standard itself, with no rule to write. The rules come from the EXPRESS files of buildingSMART for IFC4 ADD2 TC1 and IFC4X3 ADD2; the file says which one applies.
 
 ```sh
 ifcnext validate model.ifc --schema
@@ -45,16 +45,17 @@ ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType
 
 A group that holds is one line. A rule that does not is listed by its name in the standard, `IFCWALL.CorrectPredefinedType`, with the instances that break it. A rule that reads a missing value is not broken, as EXPRESS defines it.
 
+For IFC2X3 the entities, the values and `GlobalId` are checked. The WHERE rules, inverse attributes and list sizes are not, and the report says that the first two were not checked.
+
 ```sh verify
-$ ifcnext validate crates/ifcnext-core/tests/data/ifc2x3_feet.ifc --schema
-PASS error   schema.entities  Entities the schema has, with all their attributes  (35/35 passed)
-PASS error   schema.attributes  Attribute values of the declared type  (35/35 passed)
-FAIL error   IFCOBJECTPLACEMENT.PlacesObject  Number of instances of inverse attributes  (0/1 passed)
-       #30 IFCLOCALPLACEMENT "": 2 IFCPRODUCT refer to it with ObjectPlacement, not 1 (PlacesObject)
-PASS error   schema.unique  Values no two instances share  (35/35 passed)
-FAIL error   IFCNAMEDUNIT.WR1  WHERE rules  (3/4 passed)
-       #13 IFCCONVERSIONBASEDUNIT "": breaks IFCCORRECTDIMENSIONS(UnitType, Dimensions)
-5 rules: 3 passed, 2 failed (2 issues), 0 not checked, over 35 elements in … ms
+$ ifcnext validate crates/ifcnext-core/tests/data/mep_ifc4.ifc --schema
+PASS error   schema.entities  Entities the schema has, with all their attributes  (111/111 passed)
+PASS error   schema.attributes  Attribute values of the declared type  (111/111 passed)
+PASS error   schema.inverses  Number of instances of inverse attributes  (111/111 passed)
+PASS error   schema.unique  Values no two instances share  (111/111 passed)
+FAIL error   IFCOWNERHISTORY.CorrectChangeAction  WHERE rules  (0/1 passed)
+       #2 IFCOWNERHISTORY "": breaks (EXISTS(LastModifiedDate) OR …
+5 rules: 4 passed, 1 failed (1 issues), 0 not checked, over 111 elements in … ms
 ```
 
 In the SDKs, over HTTP and for MCP, give the text `"schema"` as the rules: `m.validate("schema")`. The report is [the same](#report).

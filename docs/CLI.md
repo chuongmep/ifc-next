@@ -147,7 +147,8 @@ ifcnext validate --check FORMULA
   a rule that does not compile: the message shows the line and column with a caret, before the
   model is read.
 - `--schema` checks the file against IFC2X3 TC1, IFC4 ADD2 TC1 or IFC4X3 ADD2, whichever its header
-  names. The report has one line for each group that holds (`schema.entities`, `schema.attributes`,
+  names. For IFC2X3 the WHERE rules, inverse attributes and list sizes are not checked; the report
+  lists the first two as `N/A`. The report has one line for each group that holds (`schema.entities`, `schema.attributes`,
   `schema.inverses`, `schema.unique`, `schema.where`) and one for each rule that does not, by its name
   in the standard (`IFCWALL.CorrectPredefinedType`). Exit code 2 for a file of another schema.
 - `--eval` prints a formula's value on each element, to try a formula before writing a rule;

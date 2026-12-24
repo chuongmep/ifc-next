@@ -222,8 +222,9 @@ functions and the aggregates `count_of`, `is_unique`, ...).
   An unknown key, a misspelt function or a bad regular expression is a `bad_request` that names the
   rule, the line and column, with a caret under the mistake; every problem is reported at once.
 - `"rules":"schema"`: check the model against its IFC schema (IFC2X3 TC1, IFC4 ADD2 TC1 or IFC4X3 ADD2)
-  instead: entities, attribute types, list sizes, inverse and unique constraints, WHERE rules. The
-  report has a rule for each group that holds (`schema.entities`, `schema.attributes`,
+  instead: entities, attribute types, list sizes, inverse and unique constraints, WHERE rules. For
+  IFC2X3 the WHERE rules and inverse attributes are not checked: `schema.where` and `schema.inverses` are
+  `not_applicable`, with a hint, and list sizes are not looked at. The report has a rule for each group that holds (`schema.entities`, `schema.attributes`,
   `schema.inverses`, `schema.unique`, `schema.where`) and one for each rule of the schema that does not,
   such as `IFCWALL.CorrectPredefinedType`; `elements` counts every instance. A model of another
   schema is a `bad_request`.

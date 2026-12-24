@@ -2,7 +2,7 @@
 title: "検証：ルールでデータをチェック"
 description: "ifcnext で IFC モデルのデータをルールでチェックする：属性、プロパティ、リレーションに対する式、正規表現、集計、重大度とメッセージ。CLI、SDK、HTTP、MCP、ブラウザーから。"
 updated: "2026-12-24"
-source: "5d09d6930032"
+source: "1cc8405992d5"
 ---
 
 <p class="lead">`ifcnext validate` はモデルのデータを**ルール**でチェックします。ルールは要素の属性、プロパティ、 リレーションに対する式で、正規表現も使えます。エンジンはルールセット全体を 1 回の並列パスで実行し、ルールごとに 不合格の要素と、読み取った値を一覧にします。同じルールは、すべての SDK、HTTP、MCP 経由の AI エージェント、 ブラウザーでも動きます。</p>
@@ -28,7 +28,7 @@ ifcnext -f csv validate model.ifc --rules rules.json > issues.csv
 
 ## IFC スキーマ {#schema}
 
-`--schema` は、ルールを書かずに、ファイルを標準そのものに照らしてチェックします。ルールは buildingSMART の IFC2X3 TC1、IFC4 ADD2 TC1、IFC4X3 ADD2 の EXPRESS ファイルから取ったもので、どれを使うかはファイルのスキーマで決まります。
+`--schema` は、ルールを書かずに、ファイルを標準そのものに照らしてチェックします。ルールは buildingSMART の IFC4 ADD2 TC1、IFC4X3 ADD2 の EXPRESS ファイルから取ったもので、どれを使うかはファイルのスキーマで決まります。
 
 ```sh
 ifcnext validate model.ifc --schema
@@ -46,16 +46,17 @@ ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType
 
 合格したグループは 1 行で表示されます。不合格のルールは、`IFCWALL.CorrectPredefinedType` のように標準での名前と、違反しているインスタンスとともに表示されます。値がないために判定できないルールは、EXPRESS の定義どおり違反とはしません。
 
+IFC2X3 では、エンティティ、値、`GlobalId` をチェックします。WHERE ルール、inverse 属性、リストの長さはチェックせず、最初の 2 つは未チェックであるとレポートに表示されます。
+
 ```sh verify
-$ ifcnext validate crates/ifcnext-core/tests/data/ifc2x3_feet.ifc --schema
-PASS error   schema.entities  Entities the schema has, with all their attributes  (35/35 passed)
-PASS error   schema.attributes  Attribute values of the declared type  (35/35 passed)
-FAIL error   IFCOBJECTPLACEMENT.PlacesObject  Number of instances of inverse attributes  (0/1 passed)
-       #30 IFCLOCALPLACEMENT "": 2 IFCPRODUCT refer to it with ObjectPlacement, not 1 (PlacesObject)
-PASS error   schema.unique  Values no two instances share  (35/35 passed)
-FAIL error   IFCNAMEDUNIT.WR1  WHERE rules  (3/4 passed)
-       #13 IFCCONVERSIONBASEDUNIT "": breaks IFCCORRECTDIMENSIONS(UnitType, Dimensions)
-5 rules: 3 passed, 2 failed (2 issues), 0 not checked, over 35 elements in … ms
+$ ifcnext validate crates/ifcnext-core/tests/data/mep_ifc4.ifc --schema
+PASS error   schema.entities  Entities the schema has, with all their attributes  (111/111 passed)
+PASS error   schema.attributes  Attribute values of the declared type  (111/111 passed)
+PASS error   schema.inverses  Number of instances of inverse attributes  (111/111 passed)
+PASS error   schema.unique  Values no two instances share  (111/111 passed)
+FAIL error   IFCOWNERHISTORY.CorrectChangeAction  WHERE rules  (0/1 passed)
+       #2 IFCOWNERHISTORY "": breaks (EXISTS(LastModifiedDate) OR …
+5 rules: 4 passed, 1 failed (1 issues), 0 not checked, over 111 elements in … ms
 ```
 
 SDK、HTTP、MCP では、ルールとして文字列 `"schema"` を渡します：`m.validate("schema")`。レポートは[同じ形](#report)です。
