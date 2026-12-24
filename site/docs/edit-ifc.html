@@ -64,9 +64,9 @@ column:</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc --overwrite
 wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 401 entities
 $ ifcnext edit flat.ifc crates/ifcnext-edit/examples/renovate.json -o flat2.ifc
-wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 26 deleted; 397 entities, 21183 bytes
+wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 29 deleted; 394 entities, 21000 bytes
 $ ifcnext validate flat2.ifc
-397 entities checked, 0 problem(s)
+394 entities checked, 0 problem(s)
 $ ifcnext elements flat2.ifc -t IfcWall,IfcSlab,IfcColumn,IfcDoor -s type,name,Pset_WallCommon.FireRating
 IFCWALL	South	REI60
 IFCDOOR	Entrance
