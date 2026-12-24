@@ -6,6 +6,7 @@ result with the ifcnext CLI.
 Defaults: target/debug of this repository.
 """
 
+import gc
 import json
 import os
 import subprocess
@@ -45,6 +46,36 @@ with IfcWriter(out, schema="IFC4", units="m", project="Python client", lib=lib) 
 summary = w.summary
 assert summary["elements"] == 3, summary
 assert len(r["guid"]) == 22
+
+
+def digest(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+# an export that fails leaves the file of the last good one as it was
+before = digest(out)
+try:
+    with IfcWriter(out, units="m", lib=lib) as w:
+        w.storey("Ground", 0.0)
+        raise RuntimeError("the export failed")
+except RuntimeError:
+    pass
+assert digest(out) == before, "a failed export replaced the file"
+w = IfcWriter(out, units="m", lib=lib)
+w.storey("Ground", 0.0)
+del w
+gc.collect()
+assert digest(out) == before, "a dropped writer replaced the file"
+w = IfcWriter(out, units="m", lib=lib)
+w.abort()
+assert digest(out) == before, "abort() replaced the file"
+try:
+    w.storey("Ground", 0.0)
+    raise SystemExit("expected an error")
+except IfcnextError as e:
+    assert e.code == "closed", e
+assert os.listdir(os.path.dirname(out)) == [os.path.basename(out)], "temporary files left"
 
 v = subprocess.run([cli, "validate", out], capture_output=True, text=True)
 assert v.returncode == 0 and "0 problem(s)" in v.stdout, v.stdout + v.stderr
