@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="895e323222ae">
+<meta name="ifcnext-source" content="9f402388d135">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CI/CD &amp; phát hành · Tài liệu ifcnext</title>
 <meta name="description" content="Cách ifcnext được kiểm thử ở mỗi commit, cách package cho mọi ngôn ngữ được build và phát hành, và cách tài liệu được đưa lên Cloudflare Pages.">
@@ -32,7 +32,7 @@ Registry. Maven Central chưa được thiết lập: job của nó vẫn chạy
 <h2 id="workflows">Workflows</h2>
 <div class="table-wrap"><table>
 <tr><th>File</th><th>Chạy khi</th><th>Làm gì</th></tr>
-<tr><td><code>.github/workflows/ci.yml</code></td><td>mỗi lần push lên <code>main</code> hoặc <code>dev</code>, mỗi pull request</td><td>Kiểm tra phiên bản, unit test của phần đóng gói, <code>THIRD-PARTY-LICENSES.txt</code> và tài liệu sinh tự động phải cập nhật; test Rust + clippy + <code>cargo publish --dry-run</code> trên 3 hệ điều hành; unit test, smoke test và ví dụ trong tài liệu của từng binding trên 3 hệ điều hành; sau đó là <code>build.yml</code></td></tr>
+<tr><td><code>.github/workflows/ci.yml</code></td><td>mỗi lần push lên <code>main</code> hoặc <code>dev</code>, mỗi pull request</td><td>Kiểm tra phiên bản, unit test của phần đóng gói, <code>THIRD-PARTY-LICENSES.txt</code> và tài liệu sinh tự động phải cập nhật; test Rust + clippy + <code>cargo publish --dry-run</code> trên 3 hệ điều hành; unit test, smoke test và ví dụ trong tài liệu của từng binding trên 3 hệ điều hành (hai phần này chỉ chạy trên macOS sau khi push, không chạy trên pull request); sau đó là <code>build.yml</code></td></tr>
 <tr><td><code>.github/workflows/build.yml</code></td><td>được ci và release gọi</td><td>Thư viện native cho 6 nền tảng, mọi package, <code>twine check</code>, kiểm tra Maven bundle, test cài đặt sạch của mọi package trên 3 hệ điều hành; các bản native cross-compile (linux-arm64, win-arm64, osx-x64) được test trên runner đúng kiến trúc của chúng</td></tr>
 <tr><td><code>.github/workflows/release.yml</code></td><td>tag <code>vX.Y.Z</code> (semver, ví dụ <code>v0.2.0</code>, <code>v0.2.0-rc.1</code>), hoặc chạy tay dưới dạng dry run</td><td>Tag phải khớp phiên bản; <code>build.yml</code>; GitHub Release kèm <code>SHA256SUMS.txt</code>; mỗi registry một job</td></tr>
 <tr><td><code>.github/workflows/docker.yml</code></td><td>push lên <code>main</code>, tag <code>vX.Y.Z</code>; pull request chỉ build</td><td>Image server cho amd64 và arm64 trên GitHub Container Registry: <code>edge</code> từ <code>main</code>, <code>X.Y.Z</code>, <code>X.Y</code> và <code>latest</code> từ một tag</td></tr>
