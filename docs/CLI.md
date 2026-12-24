@@ -148,8 +148,10 @@ ifcnext validate --check FORMULA
   model is read.
 - `--schema` checks the file against IFC2X3 TC1, IFC4 ADD2 TC1 or IFC4X3 ADD2, whichever its header
   names. The report has one line for each group that holds (`schema.entities`, `schema.attributes`,
-  `schema.inverses`, `schema.unique`, `schema.where`) and one for each rule that does not, by its name
+  `schema.inverses`, `schema.unique`, `schema.where`, `schema.psets`) and one for each rule that does not, by its name
   in the standard (`IFCWALL.CorrectPredefinedType`). Exit code 2 for a file of another schema.
+  `schema.psets` holds the `Pset_` and `Qto_` names against the sets buildingSMART defines; its rules
+  (`Pset_WallCommon.FireRating`) are warnings, left out with `--severity error`.
 - `--eval` prints a formula's value on each element, to try a formula before writing a rule;
   `--check` compiles a formula without a model and lists the fields it reads.
 - Sample rule sets: `crates/ifcnext-validate/rules/`.

@@ -224,8 +224,9 @@ functions and the aggregates `count_of`, `is_unique`, ...).
 - `"rules":"schema"`: check the model against its IFC schema (IFC2X3 TC1, IFC4 ADD2 TC1 or IFC4X3 ADD2)
   instead: entities, attribute types, list sizes, inverse and unique constraints, WHERE rules. The
   report has a rule for each group that holds (`schema.entities`, `schema.attributes`,
-  `schema.inverses`, `schema.unique`, `schema.where`) and one for each rule of the schema that does not,
-  such as `IFCWALL.CorrectPredefinedType`; `elements` counts every instance. A model of another
+  `schema.inverses`, `schema.unique`, `schema.where`, `schema.psets`) and one for each rule of the schema that does not,
+  such as `IFCWALL.CorrectPredefinedType`. A set called `Pset_...` or `Qto_...` that is not as
+  buildingSMART defines it is a `warning` (`Pset_WallCommon.FireRating`). `elements` counts every instance. A model of another
   schema is a `bad_request`.
 - `rules_file`: read the rules from a file (instead of `rules`): any of the text forms, or an Excel
   workbook (`.xlsx`) of check tables; CSV in UTF-8, UTF-16 or Windows-1252. Over HTTP the path is under

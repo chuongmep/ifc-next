@@ -32,6 +32,10 @@ the functions they call (`ifcnext validate model.ifc --schema`). The rules in `s
 translated from the EXPRESS files of buildingSMART (IFC2X3 TC1, IFC4 ADD2 TC1, IFC4X3 ADD2) by
 `tools/gen_rules.py`; `src/schema/eval.rs` evaluates them.
 
+Sets with a standard name (`Pset_*`, `Qto_*`) are compared with the definitions of buildingSMART:
+1,590 sets in the three schemas, written to `src/schema/psets/*.txt` by `tools/gen_psets.py` and
+public as `schema::psets::templates(schema)`. A difference is a warning.
+
 ## Formulas
 
 | | |

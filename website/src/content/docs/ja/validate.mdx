@@ -2,7 +2,7 @@
 title: "検証：ルールでデータをチェック"
 description: "ifcnext で IFC モデルのデータをルールでチェックする：属性、プロパティ、リレーションに対する式、正規表現、集計、重大度とメッセージ。CLI、SDK、HTTP、MCP、ブラウザーから。"
 updated: "2026-12-24"
-source: "5d09d6930032"
+source: "c4ad1871d68c"
 ---
 
 <p class="lead">`ifcnext validate` はモデルのデータを**ルール**でチェックします。ルールは要素の属性、プロパティ、 リレーションに対する式で、正規表現も使えます。エンジンはルールセット全体を 1 回の並列パスで実行し、ルールごとに 不合格の要素と、読み取った値を一覧にします。同じルールは、すべての SDK、HTTP、MCP 経由の AI エージェント、 ブラウザーでも動きます。</p>
@@ -43,6 +43,7 @@ ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType
 | `schema.inverses` | あるインスタンスを参照するインスタンスの数がスキーマの範囲内である |
 | `schema.unique` | `GlobalId` など、一意でなければならない値 |
 | `schema.where` | エンティティと型の WHERE ルール、ファイル全体のルール（`IfcProject` は 1 つ）と、それらが呼ぶ関数 |
+| `schema.psets` | `Pset_...` や `Qto_...` という名前のプロパティセットと数量セットが buildingSMART の定義どおりである：セットの名前、対象のクラス、プロパティの名前、型、値。これは警告なので、ファイルは合格のままです |
 
 合格したグループは 1 行で表示されます。不合格のルールは、`IFCWALL.CorrectPredefinedType` のように標準での名前と、違反しているインスタンスとともに表示されます。値がないために判定できないルールは、EXPRESS の定義どおり違反とはしません。
 
@@ -55,7 +56,8 @@ FAIL error   IFCOBJECTPLACEMENT.PlacesObject  Number of instances of inverse att
 PASS error   schema.unique  Values no two instances share  (35/35 passed)
 FAIL error   IFCNAMEDUNIT.WR1  WHERE rules  (3/4 passed)
        #13 IFCCONVERSIONBASEDUNIT "": breaks IFCCORRECTDIMENSIONS(UnitType, Dimensions)
-5 rules: 3 passed, 2 failed (2 issues), 0 not checked, over 35 elements in … ms
+PASS warning schema.psets  Standard property and quantity sets  (35/35 passed)
+6 rules: 4 passed, 2 failed (2 issues), 0 not checked, over 35 elements in … ms
 ```
 
 SDK、HTTP、MCP では、ルールとして文字列 `"schema"` を渡します：`m.validate("schema")`。レポートは[同じ形](#report)です。

@@ -26,6 +26,9 @@ when the minor version goes up, and each one is listed here.
   attribute types, list sizes, inverse and unique constraints, and all WHERE rules with the functions
   they call. In every SDK, HTTP and MCP: `validate` with `"schema"` as the rules. Rust:
   `validate::check_schema`.
+- `--schema` also compares property and quantity sets called `Pset_...` and `Qto_...` with the ones
+  buildingSMART defines for the schema: set names, classes, property names, types and enumeration values.
+  A difference is a warning. Rust: the definitions are in `validate::schema::psets`.
 - `set_attribute` takes every attribute of every entity by name (`NumberOfRisers`, `IsMilestone`,
   `LayerThickness`, ...), not only about 30 common ones.
 - `ifcnext elements` shows a table in a terminal: aligned columns that fit its width, the first 20 rows (`-l`

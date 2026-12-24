@@ -42,6 +42,7 @@ ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType
 | `schema.inverses` | As many instances refer to an instance as the schema allows |
 | `schema.unique` | Values that must be unique, such as `GlobalId` |
 | `schema.where` | The WHERE rules of entities and types, and the rules on the whole file (one `IfcProject`), with the functions they call |
+| `schema.psets` | Property and quantity sets called `Pset_...` or `Qto_...` are the ones buildingSMART defines: the name, the class, and the names, types and values of the properties. These are warnings, so the file still passes |
 
 A group that holds is one line. A rule that does not is listed by its name in the standard, `IFCWALL.CorrectPredefinedType`, with the instances that break it. A rule that reads a missing value is not broken, as EXPRESS defines it.
 
@@ -54,7 +55,8 @@ FAIL error   IFCOBJECTPLACEMENT.PlacesObject  Number of instances of inverse att
 PASS error   schema.unique  Values no two instances share  (35/35 passed)
 FAIL error   IFCNAMEDUNIT.WR1  WHERE rules  (3/4 passed)
        #13 IFCCONVERSIONBASEDUNIT "": breaks IFCCORRECTDIMENSIONS(UnitType, Dimensions)
-5 rules: 3 passed, 2 failed (2 issues), 0 not checked, over 35 elements in … ms
+PASS warning schema.psets  Standard property and quantity sets  (35/35 passed)
+6 rules: 4 passed, 2 failed (2 issues), 0 not checked, over 35 elements in … ms
 ```
 
 In the SDKs, over HTTP and for MCP, give the text `"schema"` as the rules: `m.validate("schema")`. The report is [the same](#report).
