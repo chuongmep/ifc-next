@@ -1,4 +1,5 @@
-//! What refers to an object, a shape, a placement or a property set: an index
+//! What refers to an object, a shape, its representations, a placement or a
+//! property set: an index
 //! that makes a delete cost what it touches, not a pass over the file.
 
 use crate::edits::{is_object_placement, may_refer_to_objects};
@@ -20,7 +21,13 @@ pub(crate) struct Referrers {
 /// Whether the index follows the references of entities of type `ty`.
 /// Geometry, properties and materials, most of a file, never point at an object.
 fn followed(ty: &str) -> bool {
-    ty.starts_with("IFCREL") || schema::is_type_name(ty) || is_object_placement(ty) || may_refer_to_objects(ty)
+    ty.starts_with("IFCREL") || names_representations(ty) || schema::is_type_name(ty) || is_object_placement(ty) || may_refer_to_objects(ty)
+}
+
+/// Whether entities of type `ty` hold shape representations. Those that are not
+/// here (maps, aspects, layers) [`may_refer_to_objects`] has.
+fn names_representations(ty: &str) -> bool {
+    matches!(ty, "IFCPRODUCTDEFINITIONSHAPE" | "IFCMATERIALDEFINITIONREPRESENTATION")
 }
 
 fn references(args: &[u8]) -> Vec<u64> {

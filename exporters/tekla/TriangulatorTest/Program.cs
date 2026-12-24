@@ -12,6 +12,11 @@ class P {
     Console.WriteLine($"{name}: {t.Count/3} tris area {a} expected {expect} {(ok?"OK":"FAIL")}"); return ok?0:1;
   }
   static List<Point> R(params double[] xy) { var l=new List<Point>(); for(int i=0;i<xy.Length;i+=2) l.Add(new Point(xy[i],xy[i+1],5)); return l; }
+  static int CheckLevels(string name, string z, string labels, double origin, string expect) {
+    var got = string.Join(", ", GridLevels.Parse(z, labels, origin).Select(l => FormattableString.Invariant($"{l.name}={l.z}")));
+    bool ok = got == expect;
+    Console.WriteLine($"{name}: {got} {(ok?"OK":"FAIL, expected " + expect)}"); return ok?0:1;
+  }
   static int Main() {
     int f=0;
     f+=Check("square", new(){R(0,0,10,0,10,10,0,10)}, 100);
@@ -27,6 +32,13 @@ class P {
     f+=Check("hole touching diagonal", new(){R(0,0,10,0,10,10,0,10), R(4,4,6,4,6,6,4,6), R(1,1,2,1,2,2,1,2)}, 100-4-1);
     f+=Check("collinear holes", new(){R(0,0,30,0,30,10,0,10), R(2,4,4,4,4,6,2,6), R(12,4,14,4,14,6,12,6), R(22,4,24,4,24,6,22,6)}, 300-12);
     f+=Check("degenerate dup point", new(){R(0,0,10,0,10,0,10,10,0,10)}, 100);
+
+    // the values of a new Tekla grid: absolute heights, as its labels say
+    f+=CheckLevels("levels of a new grid", "0.00 6000.00 8000.00 9000.00", "+0 +6000 +8000 +9000", 0, "+0=0, +6000=6000, +8000=8000, +9000=9000");
+    f+=CheckLevels("grid with an origin", "0 3600 7200", "L1 L2", 500, "L1=500, L2=4100, Level 2=7700");
+    f+=CheckLevels("repeated levels", "0 3*3000 12000", "", 0, "Level 0=0, Level 1=3000, Level 2=6000, Level 3=9000, Level 4=12000");
+    f+=CheckLevels("levels in any order", "3000 -1500 0", "A B C", 0, "B=-1500, C=0, A=3000");
+    f+=CheckLevels("no levels", "", null, 0, "");
     return f;
   }
 }

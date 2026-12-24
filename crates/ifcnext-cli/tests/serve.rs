@@ -306,8 +306,11 @@ fn mcp_over_stdio() {
         msg.get("id")?; // notifications get no reply
         Some(serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap())
     };
-    let init = ask(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}})).unwrap();
-    assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
+    // the version the client asks for, or the newest when the server does not speak it
+    for (asked, answered) in [("2024-11-05", "2024-11-05"), ("2025-06-18", "2025-06-18"), ("2099-01-01", "2025-11-25"), ("2025-11-25", "2025-11-25")] {
+        let init = ask(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": asked, "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}})).unwrap();
+        assert_eq!(init["result"]["protocolVersion"], answered);
+    }
     assert!(ask(json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).is_none());
     let r = ask(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "ifc_group", "arguments": {"model": "wall_opening.ifc", "types": ["IfcWall", "IfcSlab"], "by": ["storey"]}}})).unwrap();
     assert_eq!(r["result"]["structuredContent"]["rows"], json!([{"count": 2, "keys": ["Level 1"], "sums": []}]));
@@ -320,6 +323,9 @@ fn mcp_over_stdio() {
     );
     let r = ask(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "ifc_info", "arguments": {"model": "../../Cargo.toml"}}})).unwrap();
     assert_eq!(r["result"]["isError"], true);
+    // arguments that do not fit the tool are the tool's error, which the agent can read and correct
+    let r = ask(json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "ifc_count", "arguments": {"model": 7}}})).unwrap();
+    assert_eq!(r["result"]["isError"], true, "{r}");
     drop(stdin); // EOF ends the server
     assert!(child.wait().unwrap().success());
 }

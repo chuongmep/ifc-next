@@ -3,7 +3,7 @@ title: "面向 AI 智能体的 MCP 服务器"
 badge: "新"
 description: "通过 ifcnext 的 Model Context Protocol 服务器（stdio 或 HTTP），让 Claude 和其他 AI 智能体读取 IFC 模型。"
 updated: "2026-12-13"
-source: "c6691ffbc2b9"
+source: "9dc8289177f4"
 ---
 
 <p class="lead">ifcnext 内置一个 [Model Context Protocol](https://modelcontextprotocol.io) 服务器。Claude 和其他 MCP 客户端可以直接列出、统计、分组和读取 IFC 模型中的构件。答案来自索引，因此智能体能在几毫秒内从 1 GB 的模型中得到精确的总数，而不是根据样本去猜。</p>
@@ -130,7 +130,7 @@ $ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"js
 
 ## 协议细节 {#protocol-details}
 
-- 支持协议版本 2025-06-18、2025-03-26 和 2024-11-05。如果支持客户端请求的版本，服务器就用该版本应答，否则使用最新版本。
+- 支持协议版本 2025-11-25、2025-06-18、2025-03-26 和 2024-11-05。如果支持客户端请求的版本，服务器就用该版本应答，否则使用最新版本。
 - 方法：`initialize`、`ping`、`tools/list`、`tools/call`，以及返回空列表的 `resources/list` 和 `prompts/list`。支持 JSON-RPC 批处理。
 - 不是 JSON-RPC 请求对象的消息（数字、字符串、空批处理 `[]`、非字符串的 `method`、对象或数组形式的 `id`）会得到错误 `-32600` Invalid Request；由这类消息组成的批处理会得到一个错误数组。客户端发来的响应会被忽略。
 - HTTP：服务器从不主动推送，因此 `GET /mcp` 返回 405，每个回复都是单个 JSON 响应。设置了令牌时，`/mcp` 与 `/api/v1` 一样需要令牌。

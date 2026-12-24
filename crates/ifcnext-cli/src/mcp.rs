@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value as Json};
 use std::io::{self, BufRead, Write};
 
 /// Protocol revisions this server speaks (newest first).
-const PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
+const PROTOCOLS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 /// Default and maximum number of records `ifc_elements` returns.
 const DEFAULT_LIMIT: u64 = 100;
 const MAX_LIMIT: u64 = 5000;

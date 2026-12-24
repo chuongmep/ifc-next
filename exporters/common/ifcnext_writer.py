@@ -116,7 +116,8 @@ def pack_mesh(positions, indices, float_type="f64"):
 
 class IfcWriter:
     """Streaming IFC writer. Every method writes immediately; call finish()
-    (or use `with`) to complete the file."""
+    (or use `with`) to complete the file. Until then `path` is not touched: when the
+    `with` block raises, or after abort(), a file already there stays as it was."""
 
     def __init__(self, path, schema="IFC4", units="m", lib=None, **options):
         self._lib = load(lib)
@@ -170,21 +171,31 @@ class IfcWriter:
         return self.summary
 
     def close(self):
-        if self._h:
-            try:
-                self.finish()
-            finally:
-                self._lib.ifcnext_close(self._h)
-                self._h = None
+        """Complete the file (see finish) and release the writer."""
+        try:
+            self.finish()
+        finally:
+            self.abort()
+
+    def abort(self):
+        """Release the writer without completing the file: nothing is written to `path`
+        (unless finish() already did)."""
+        h, self._h = getattr(self, "_h", None), None
+        if h:
+            self._lib.ifcnext_close(h)
 
     def __enter__(self):
         return self
 
-    def __exit__(self, *exc):
-        self.close()
+    def __exit__(self, exc_type, *exc):
+        if exc_type is None:
+            self.close()
+        else:
+            self.abort()  # never publish a partial file; the exception propagates
 
     def __del__(self):
+        # only release: a garbage-collected writer must never publish a partial file
         try:
-            self.close()
+            self.abort()
         except Exception:
             pass

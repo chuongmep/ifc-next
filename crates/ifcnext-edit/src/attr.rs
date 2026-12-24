@@ -27,6 +27,8 @@ pub(crate) const TYPE_PSETS: usize = 5;
 pub(crate) const PRODUCT_PLACEMENT: usize = 5;
 /// IfcProduct: Representation (an IfcProductDefinitionShape).
 pub(crate) const PRODUCT_SHAPE: usize = 6;
+/// `IfcProductDefinitionShape.Representations`.
+pub(crate) const SHAPE_REPRESENTATIONS: usize = 2;
 /// IfcLocalPlacement: PlacementRelTo.
 pub(crate) const PLACEMENT_RELATIVE_TO: usize = 0;
 

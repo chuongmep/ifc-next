@@ -129,7 +129,7 @@ $ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"js
 
 ## Protocol details
 
-- Protocol versions 2025-06-18, 2025-03-26 and 2024-11-05. The server answers with the version the client asks for when it supports it, and otherwise with the newest.
+- Protocol versions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05. The server answers with the version the client asks for when it supports it, and otherwise with the newest.
 - Methods: `initialize`, `ping`, `tools/list`, `tools/call`, plus empty `resources/list` and `prompts/list`. JSON-RPC batches are accepted.
 - A message that is not a JSON-RPC request object (a number, a string, an empty batch `[]`, a non-string `method`, an `id` that is an object or an array) gets error `-32600` Invalid Request; a batch of such messages gets an array of errors. Responses sent by the client are ignored.
 - HTTP: the server never pushes, so `GET /mcp` answers 405 and every reply is a single JSON response. When a token is set, `/mcp` requires it like `/api/v1`.
