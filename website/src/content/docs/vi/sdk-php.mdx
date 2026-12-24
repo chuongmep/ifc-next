@@ -1,0 +1,269 @@
+---
+title: "Hướng dẫn PHP SDK"
+badge: "bản nháp"
+description: "Dùng ifcnext từ PHP: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
+updated: "2026-12-11"
+source: "d7ab63dd61a9"
+---
+
+<p class="lead">Dùng ifcnext từ PHP 8.1+: tham số đặt tên, bản ghi lấy từ generator và lỗi là exception.</p>
+
+<Callout type="warn">
+
+**SDK mới** SDK PHP còn mới và được dùng ít hơn các SDK khác. Nếu có gì không chạy, hãy [mở một issue](https://github.com/chuongmep/ifc-next/issues/new/choose).
+
+</Callout>
+
+## 1. Cài đặt {#1-install}
+
+`ifcnext-php-0.6.0.zip` from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) là một package Composer chứa thư viện native cho Windows x64 và ARM64, Linux x64 và ARM64 (glibc 2.17+), macOS x64 và ARM64. Đặt nó vào một thư mục rồi trỏ Composer tới đó:
+
+```json
+{
+  "repositories": [{ "type": "artifact", "url": "packages/" }],
+  "require": { "ifcnext/ifcnext": "0.6.0" }
+}
+```
+
+```php
+require "vendor/autoload.php";      // or unzip and: require "Ifcnext.php";
+```
+
+Cần PHP 8.1+ đã bật FFI (`ffi.enable=1` trong `php.ini`, hoặc `php -d ffi.enable=1` khi chạy từ dòng lệnh).
+
+Yêu cầu: PHP 8.1+ đã bật `ffi`.
+
+## 2. Ví dụ đầy đủ {#2-complete-example}
+
+Ví dụ mở một mô hình, in schema, đếm số tường, đọc dạng stream các bản ghi tường và sàn, nhóm chúng theo tầng và cho thấy lỗi được trả về thế nào. Các phần sau giải thích từng bước.
+
+```php source="bindings/php/example.php"
+<?php
+// ifcnext from PHP (8.1+, FFI extension): the example used in the docs (site/docs/sdk-php.html).
+// usage: IFCNEXT_LIB=<library> php -d ffi.enable=1 example.php <model.ifc>
+declare(strict_types=1);
+require __DIR__ . '/Ifcnext.php';
+
+use Ifcnext\IfcException;
+use Ifcnext\Model;
+
+$m = Model::open($argv[1]);
+try {
+    $info = $m->info();
+    echo "schema {$info['schema']}, {$info['entities']} entities\n";
+
+    echo 'walls: ', $m->count(types: ['IfcWall']), "\n";      // answered from the index
+
+    // elements: a lazy generator of arrays
+    foreach ($m->elements(types: ['IfcWall', 'IfcSlab'], select: ['id', 'name', 'storey']) as $rec) {
+        echo "{$rec['id']} {$rec['name']} {$rec['storey']}\n";
+    }
+
+    // group by storey and count (any other operation by name: $m->call('op', [...]))
+    foreach ($m->group(by: ['storey'], types: ['IfcWall', 'IfcSlab'])['rows'] as $row) {
+        echo "{$row['keys'][0]}: {$row['count']} elements\n";
+    }
+
+    // errors are IfcException with a machine-readable ->errorCode
+    try {
+        $m->elements(where: ['bad filter']);
+    } catch (IfcException $e) {
+        echo "error: {$e->errorCode}\n";
+    }
+} finally {
+    $m->close();
+}
+```
+
+### Chạy ví dụ {#run-it}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+php -d ffi.enable=1 example.php C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+php -d ffi.enable=1 example.php ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+### Kết quả mong đợi {#expected-output}
+
+Với mô hình mẫu `crates/ifcnext-core/tests/data/wall_opening.ifc`
+
+```text source="bindings/example_output.txt"
+schema IFC4, 69 entities
+walls: 1
+100 Wall 'A' Level 1
+300 Slab Level 1
+Level 1: 2 elements
+error: bad_request
+```
+
+## 3. Truy vấn {#3-queries}
+
+Mọi ngôn ngữ dùng chung mô hình truy vấn trong [hướng dẫn truy vấn](querying.html):
+
+| Tham số | Ý nghĩa | Giá trị ví dụ |
+|---|---|---|
+| `types` | Đúng các lớp IFC được liệt kê; tự liệt kê các kiểu con ([vì sao](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `where` | Bộ lọc, phải khớp tất cả ([cú pháp](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | Các trường của mỗi bản ghi (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
+| `limit` | Dừng sau N bản ghi | `100` |
+
+Các operation chưa có hàm hỗ trợ riêng được gọi qua lời gọi chung, với tên operation và các tham số như trong [tài liệu tham chiếu operation](c-abi.html). Ví dụ làm vậy với `group`. Operation mới thêm vào thư viện dùng được ngay, không cần cập nhật binding.
+
+### Giá trị thuộc tính, có và không có đơn vị {#units}
+
+Giá trị của property và quantity trả về dạng thô: số theo đơn vị của chính file, chữ và true/false. Chọn `props` để lấy mọi property set của một phần tử, hoặc một trường dạng `Pset.Property`. Muốn hiện số kèm đơn vị, gọi `$m->units($fields)`: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị ghi trên property, nếu không có thì là đơn vị của dự án cho loại giá trị đó). Chữ, true/false và số đếm không có đơn vị. Gọi không kèm trường thì chỉ nhận đơn vị của dự án.
+
+```php
+$fields = ['Qto_WallBaseQuantities.Length', 'Pset_WallCommon.FireRating'];
+$unit = $m->units($fields)['fields']; // ['Qto_WallBaseQuantities.Length' => 'mm']: text has no unit
+foreach ($m->elements(types: ['IfcWall'], select: ['name', ...$fields]) as $w) {
+    foreach ($fields as $f) {
+        echo "{$w['name']} $f = {$w[$f]}\n";                                 // without unit
+        echo rtrim("{$w['name']} $f = {$w[$f]} " . ($unit[$f] ?? '')), "\n"; // with unit
+    }
+}
+
+echo 'length unit: ', $m->units()['project']['LENGTHUNIT'], "\n";
+```
+
+Với mô hình mẫu, kết quả là:
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+Giá trị không được quy đổi: chiều dài trong mô hình tính bằng milimét thì vẫn là milimét. Xem [Giá trị và đơn vị](querying.html#units) để biết bộ lọc so sánh giá trị thế nào.
+
+## 4. Cây không gian {#tree}
+
+`$m->tree()` trả về cấu trúc của mô hình dưới dạng cây: dự án, rồi khu đất, công trình, các tầng và không gian, rồi các phần tử trong từng mục. Mỗi nút có `id`, `type`, `name` và `guid`, cùng `children`. Dùng nó để hiển thị cây trong ứng dụng hoặc duyệt mô hình theo từng tầng.
+
+```php
+function show(array $node, int $depth = 0): void
+{
+    echo str_repeat('  ', $depth), $node['type'], ' ', $node['name'], "\n";
+    foreach ($node['children'] as $child) show($child, $depth + 1);
+}
+
+foreach ($m->tree() as $root) show($root);
+```
+
+Với mô hình mẫu, kết quả in ra:
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. Phát hiện va chạm {#clash}
+
+`$m->clash($tests)` kiểm tra các phần tử của một mô hình với nhau. Mỗi test có một `kind`: `hard` (phần tử chồng lên nhau), `clearance` (gần nhau hơn `tolerance` mét) hoặc `duplicate` (cùng một phần tử hai lần). `a` và `b` chọn hai phía bằng `types` và `where`, như trong truy vấn; không có `b` thì mọi cặp trong `a` đều được kiểm tra. `Ifcnext\clash($models, $tests)` kiểm tra nhiều file cùng lúc, ví dụ kiến trúc với MEP.
+
+```php
+$tests = [
+    ['name' => 'beam in wall', 'kind' => 'hard', 'a' => ['types' => ['IfcBeam']], 'b' => ['types' => ['IfcWall']]],
+    ['name' => 'rail near wall', 'kind' => 'clearance', 'tolerance' => 0.05,
+     'a' => ['types' => ['IfcMember']], 'b' => ['types' => ['IfcWall']]],
+];
+$report = $m->clash($tests);
+foreach ($report['tests'] as $t) {
+    echo "{$t['test']['name']}: {$t['count']} clashes\n";
+    foreach ($t['clashes'] as $c) {
+        echo "  {$c['a']['name']} x {$c['b']['name']}, distance {$c['distance']} m\n";
+    }
+}
+```
+
+Với mô hình mẫu `crates/ifcnext-core/tests/data/clash.ifc`, kết quả là:
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+Khoảng cách tính bằng mét, bất kể đơn vị của file: số âm là độ sâu hai phần tử chồng lên nhau, số dương là khoảng hở còn lại. Mỗi va chạm còn có `id`, `guid`, `type` và `storey` của cả hai phần tử, cùng `point` và `box` để zoom tới. Mọi tùy chọn của test có trong [tài liệu tham khảo clash](cli.html#clash).
+
+## 6. Stream và giải phóng tài nguyên {#6-streaming-and-cleanup}
+
+`Records` là một generator: bản ghi được đọc khi `foreach` yêu cầu, và stream đóng khi kết thúc hoặc khi có lỗi.
+
+Mở mô hình một lần rồi dùng lại: khi có chỉ mục đã lưu, việc mở chỉ mất vài mili giây kể cả với file rất lớn (xem [mô hình lớn](large-models.html)).
+
+## 7. Lỗi {#7-errors}
+
+Lỗi ném ra `Ifcnext\IfcException`; mã lỗi nằm ở `->errorCode` (PHP dành `getCode()` cho số nguyên).
+
+Mã lỗi giống nhau ở mọi ngôn ngữ: `bad_request`, `io`, `ifc`, `unknown_op`, … Xem [tài liệu tham chiếu lỗi](errors.html).
+
+### Ghi log và báo lỗi {#logging}
+
+Thư viện giữ 500 bản ghi log gần nhất trong bộ nhớ và có thể ghi chúng ra file hoặc stderr, cho toàn bộ tiến trình; nó không bao giờ ghi nội dung mô hình hay thông tin bí mật. Các biến môi trường `IFCNEXT_LOG` và `IFCNEXT_LOG_FILE` đặt cùng các thiết lập đó khi khởi động. Báo cáo chẩn đoán (phiên bản, nền tảng, thiết lập log, các bản ghi gần đây, lỗi cuối cùng) là thứ cần đính kèm khi báo lỗi. Chi tiết tại [Ghi log và chẩn đoán](logging.html).
+
+```php
+Ifcnext\setLog(['level' => 'debug', 'file' => 'ifcnext.log']); // 'file' => null stops
+foreach (Ifcnext\logRecords(0) as $r) echo $r['level'], ' ', $r['message'], "\n";
+$report = Ifcnext\diagnostics(200);                              // attach this to bug reports
+echo json_encode($report, JSON_PRETTY_PRINT), "\n";
+```
+
+## 8. Tham chiếu API {#8-api-reference}
+
+| Lời gọi | Trả về | Ghi chú |
+|---|---|---|
+| `Model::open($path)` | Model | Gọi `close()` (destructor cũng làm việc này) |
+| `$m->info()` | array |   |
+| `$m->count(types:, where:)` | int |   |
+| `$m->elements(types:, where:, select:, limit:)` | Records | Dùng được với `foreach`, trả ra các mảng |
+| `$m->clash($tests, $name = null)` | array (ClashReport) | Phát hiện va chạm (clash): `tests` như trong [ifcnext clash](cli.html#clash) |
+| `Ifcnext\clash($models, $tests)` | array (ClashReport) | Kiểm tra nhiều file cùng lúc; `models` là đường dẫn hoặc `{path, name}` |
+| `$m->convert($output, $options = [])` | array (ConvertReport) | Chuyển đổi ra file: bảng, tiến độ P6 hoặc 3D, định dạng lấy theo phần mở rộng; tùy chọn giống như trong [Chuyển đổi](convert.html) |
+| `$m->convertBytes($format, $options = [])` | \[string, array\] | Chuyển đổi trong bộ nhớ (mọi định dạng trừ obj và duckdb) |
+| `Ifcnext\convert($path, $output, $options = [])` | array (ConvertReport) | Chuyển đổi một file mà không giữ nó mở; `Ifcnext\convertFormats()` liệt kê các định dạng |
+| `$m->validate($rules, $options = [])` | array (ValidationReport) | Kiểm tra dữ liệu theo quy tắc (công thức, đối tượng quy tắc, bộ quy tắc, văn bản quy tắc hoặc file IDS); tùy chọn giống như trong [Kiểm tra](validate.html) |
+| `$m->evaluate($formula, $types, $where, $limit)` | array | Giá trị của một công thức trên từng phần tử |
+| `Ifcnext\validate($path, $rules, $options = [])` | array (ValidationReport) | Kiểm tra một file mà không giữ nó mở; `Ifcnext\checkFormula($formula)` biên dịch một công thức |
+| `$m->call($op, $args), $m->stream($op, $args)` | mixed, Records | Mọi operation |
+| `Ifcnext\call($op, $args)` | mixed | Operation không cần trạng thái, như `version` |
+| `$m->units($fields)` | array | [Giá trị thuộc tính và đơn vị](#units) |
+| `Ifcnext\IfcException` | RuntimeException | `->errorCode`, `->detail` |
+| `$m->tree()` | list\<array\> | [Cây không gian](#tree) |
+
+## 9. Tạo file IFC {#writing}
+
+Binding cũng ghi được IFC: một `Writer` với một phương thức cho mỗi thao tác dựng hình (tầng, tường có cửa đi và cửa sổ, sàn, không gian, cột, dầm, khối hộp, phần tử, lỗ mở, pset) và hàm `create(path, ops)` chỉ cần một lời gọi. Smoke test của binding ghi một bức tường có một cửa đi và một cửa sổ cùng một sàn, rồi đọc lại. Mã PHP và ngôn ngữ operation có tại [Tạo file IFC](create-ifc.html).
+
+## Phát triển chính ifcnext? {#from-source}
+
+Mọi thứ ở trên dùng các package đã phát hành. Để sửa engine hoặc binding, hoặc nhắm tới một nền tảng chưa có thư viện build sẵn, xem [Build từ mã nguồn: PHP](build-from-source.html#php).
+
+## Bước tiếp theo {#next-steps}
+
+<Cards>
+<Card href="querying.html" title="Truy vấn phần tử">Chi tiết về bộ lọc, trường và nhóm.</Card>
+<Card href="create-ifc.html" title="Tạo file IFC">Tường, cửa đi, cửa sổ, sàn và phòng.</Card>
+<Card href="c-abi.html" title="Operation">Mọi operation và tham số của chúng.</Card>
+<Card href="bindings.html" title="Tất cả SDK">Trạng thái của 12 binding ngôn ngữ.</Card>
+</Cards>

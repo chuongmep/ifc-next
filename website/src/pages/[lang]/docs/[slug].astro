@@ -1,0 +1,12 @@
+---
+import { getCollection } from "astro:content";
+import DocPage from "../../../layouts/DocPage.astro";
+import { LANGS } from "../../../lib/site";
+// every English page in every language: a page not translated yet shows the English text
+export async function getStaticPaths() {
+  const pages = await getCollection("docs", (e) => e.id.startsWith("en/"));
+  return LANGS.filter((l) => l.code !== "en").flatMap((l) => pages.map((e) => ({ params: { lang: l.code, slug: e.id.slice(3) } })));
+}
+const { lang, slug } = Astro.params;
+---
+<DocPage lang={lang} slug={slug} />

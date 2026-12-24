@@ -1,0 +1,9 @@
+---
+import DocPage from "../../layouts/DocPage.astro";
+import { LANGS } from "../../lib/site";
+export function getStaticPaths() {
+  return LANGS.filter((l) => l.code !== "en").map((l) => ({ params: { lang: l.code } }));
+}
+const { lang } = Astro.params;
+---
+<DocPage lang={lang} slug="index" />

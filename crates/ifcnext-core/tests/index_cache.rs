@@ -33,7 +33,7 @@ fn corrupt_index_files_are_ignored() {
     std::fs::copy(fixture(), &p).unwrap();
     let idx = index_path_for(&p);
 
-    let o = OpenOptions { use_index: false, write_index: true, index_path: None };
+    let o = OpenOptions { use_index: false, write_index: true, index_path: Some(index_path_for(&p)) };
     let expected = dump(&Model::open_with(&p, &o).unwrap());
     let good = std::fs::read(&idx).unwrap();
     assert!(good.len() > 64);

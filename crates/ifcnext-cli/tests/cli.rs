@@ -1,14 +1,16 @@
 //! Runs the real `ifcnext` binary against the library's test fixtures.
 
+mod common;
+
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::Output;
 
 fn data(name: &str) -> String {
     format!("{}/../ifcnext-core/tests/data/{name}", env!("CARGO_MANIFEST_DIR"))
 }
 
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(args).output().expect("run ifcnext")
+    common::ifcnext().args(args).output().expect("run ifcnext")
 }
 
 fn stdout(o: &Output) -> String {
@@ -229,7 +231,7 @@ fn machine_formats_and_describe() {
     }
     let doctor = d["commands"].as_array().unwrap().iter().find(|c| c["name"] == "doctor").unwrap();
     let args: Vec<&str> = doctor["args"].as_array().unwrap().iter().map(|a| a["name"].as_str().unwrap()).collect();
-    assert_eq!(args, ["file", "geometry", "json"]);
+    assert_eq!(args, ["file", "geometry", "json", "cache", "clean", "clean_all", "dry_run"]);
     assert!(d["record_fields"].as_array().unwrap().iter().any(|x| x == "storey"));
     // missing file is a JSON io error
     let o = run(&["-f", "json", "info", "does-not-exist.ifc"]);
@@ -250,6 +252,187 @@ fn saved_index_is_used() {
     let direct = stdout(&run(&["-f", "ndjson", "elements", src.to_str().unwrap()]));
     let rescanned = stdout(&run(&["--no-index", "-f", "ndjson", "elements", src.to_str().unwrap()]));
     assert_eq!(direct, rescanned);
+}
+
+/// A valid model of a little over `mb` MB.
+fn large_model(path: &std::path::Path, mb: usize) {
+    let src = std::fs::read_to_string(data("wall_opening.ifc")).unwrap();
+    let (head, tail) = src.split_at(src.rfind("ENDSEC;").unwrap());
+    let mut body = String::from(head);
+    for id in 100_000.. {
+        if body.len() > mb << 20 {
+            break;
+        }
+        body += &format!("#{id}=IFCCARTESIANPOINT(({id}.,0.,0.));\n");
+    }
+    std::fs::write(path, body + tail).unwrap();
+    // the index of a file written this very moment is not relied on
+    std::thread::sleep(std::time::Duration::from_millis(50));
+}
+
+#[test]
+fn a_large_file_is_indexed_once_and_the_cache_cleaned() {
+    let dir = tmp("cache_dir");
+    let model = tmp("cached.ifc");
+    large_model(&model, 9);
+    let file = model.to_str().unwrap();
+    let cached = |args: &[&str]| common::ifcnext().env("IFCNEXT_CACHE_DIR", &dir).args(args).output().unwrap();
+    let doctor = |args: &[&str]| json(&cached(&[&["-f", "json", "doctor"], args].concat()));
+    assert_eq!(doctor(&["--cache"])["cache"]["bytes"], 0);
+    // small files are not worth an entry
+    cached(&["info", &data("wall_opening.ifc")]);
+    assert_eq!(doctor(&["--cache"])["cache"]["indexes"]["files"], 0);
+    // the first command saves the index, the next one uses it: same answer
+    let first = stdout(&cached(&["-f", "ndjson", "elements", file]));
+    let c = doctor(&["--cache"]);
+    assert_eq!((c["cache"]["indexes"]["files"].as_u64(), c["entries"][0]["state"].as_str()), (Some(1), Some("good")), "{c}");
+    assert!(c["entries"][0]["file"].as_str().unwrap().ends_with("cached.ifc"));
+    assert!(!model.with_extension("ifc.ifcx").exists(), "nothing next to the file");
+    let again = cached(&["-v", "-f", "ndjson", "elements", file]);
+    assert!(String::from_utf8_lossy(&again.stderr).contains("saved index"), "{}", String::from_utf8_lossy(&again.stderr));
+    assert_eq!(stdout(&again), first);
+    assert_eq!(stdout(&cached(&["--no-index", "-f", "ndjson", "elements", file])), first);
+    // turned off: neither read nor written
+    let off = common::ifcnext().env("IFCNEXT_CACHE_DIR", tmp("cache_off")).env("IFCNEXT_INDEX", "off").args(["info", file]).output().unwrap();
+    assert!(off.status.success() && !tmp("cache_off").exists());
+    // the file changes: the entry is out of date until the file is opened again
+    large_model(&model, 10);
+    let dry = doctor(&["--clean", "--dry-run"]);
+    assert_eq!((dry["cleaned"]["removed"].as_u64(), dry["cache"]["unusable"]["files"].as_u64()), (Some(1), Some(1)), "{dry}");
+    cached(&["info", file]);
+    assert_eq!(doctor(&["--clean"])["cleaned"]["removed"], 0);
+    // damaged behind the header: found by a cleaning
+    let entry = std::fs::read_dir(dir.join("index")).unwrap().next().unwrap().unwrap().path();
+    let mut b = std::fs::read(&entry).unwrap();
+    let half = b.len() / 2;
+    b[half] ^= 1;
+    std::fs::write(&entry, b).unwrap();
+    assert_eq!(doctor(&["--clean"])["cleaned"]["files"][0]["state"], "damaged");
+    // a limit too small for it: not saved, and all goes by hand
+    let small = common::ifcnext().env("IFCNEXT_CACHE_DIR", &dir).env("IFCNEXT_CACHE_MAX_MB", "1").args(["info", file]).output().unwrap();
+    assert!(small.status.success() && !entry.exists());
+    cached(&["info", file]);
+    assert!(entry.exists());
+    let done = stdout(&cached(&["doctor", "--clean-all"]));
+    assert!(done.starts_with("removed 1 files") && !entry.exists(), "{done}");
+    assert_eq!(cached(&["doctor", "--dry-run"]).status.code(), Some(2));
+    assert!(stdout(&cached(&["doctor"])).contains("cache        0 B of at most"));
+}
+
+/// The first query does not wait for the table of the next ones, nor does
+/// whoever reads its output.
+#[test]
+fn the_table_is_made_after_the_answer() {
+    let (dir, model) = (tmp("table_cache"), tmp("table.ifc"));
+    large_model(&model, 60);
+    let body = std::fs::read_to_string(&model).unwrap();
+    let walls: String = (0..300).map(|k| format!("#{}=IFCWALL('{k:022}',$,'New {}',$,$,$,$,$,$);\n", 90_000_000 + k, k % 3)).collect();
+    std::fs::write(&model, body.replacen("DATA;\n", &format!("DATA;\n{walls}"), 1)).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let file = model.to_str().unwrap();
+    let ask = |args: &[&str]| common::ifcnext().env("IFCNEXT_CACHE_DIR", &dir).args(["-f", "json", "elements", file, "-w", "name=New 1", "--count"]).args(args).output().unwrap();
+    let tables = || std::fs::read_dir(dir.join("index")).map_or(0, |d| d.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "tab")).count());
+    // (three times: this test may itself be slower than the table)
+    let mut first = ask(&[]);
+    for _ in 0..2 {
+        if tables() == 0 {
+            break;
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        first = ask(&[]);
+    }
+    assert_eq!(json(&first)["count"], 100);
+    assert_eq!(tables(), 0, "the pipes closed only when the table was there");
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while tables() == 0 {
+        assert!(std::time::Instant::now() < end, "no table was made");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(stdout(&ask(&[])), stdout(&first));
+    // `index` makes both before it ends
+    let _ = std::fs::remove_dir_all(&dir);
+    let index = common::ifcnext().env("IFCNEXT_CACHE_DIR", &dir).args(["-f", "json", "index", file]).output().unwrap();
+    assert_eq!((&json(&index)["table"], tables()), (&true.into(), 1));
+    assert_eq!(stdout(&ask(&[])), stdout(&first));
+    // it is not a command for people
+    assert!(!stdout(&common::ifcnext().arg("describe").output().unwrap()).contains("make-table"));
+}
+
+/// A file changed in any way under the same name is never answered from what
+/// was saved of the one before.
+#[test]
+fn a_changed_file_is_never_read_as_the_old_one() {
+    let (dir, folder) = (tmp("cache_changed"), tmp("models"));
+    std::fs::create_dir_all(&folder).unwrap();
+    let model = folder.join("m.ifc");
+    let count = |name: &str| {
+        let o = common::ifcnext().env("IFCNEXT_CACHE_DIR", &dir).args(["-f", "json", "elements", model.to_str().unwrap(), "-w", &format!("name={name}"), "--count"]).output().unwrap();
+        json(&o)["count"].as_u64().unwrap()
+    };
+    large_model(&model, 9);
+    let first = std::fs::read(&model).unwrap();
+    let time = std::fs::metadata(&model).unwrap().modified().unwrap();
+    let set_time = |p: &std::path::Path| std::fs::File::options().write(true).open(p).unwrap().set_modified(time).unwrap();
+    // the wall's name, in the middle of the file where no sample is taken
+    let body = String::from_utf8(first.clone()).unwrap();
+    let wall = body.lines().find(|l| l.contains("=IFCWALL(")).unwrap().to_string();
+    let named = |name: &str| -> Vec<u8> {
+        let line = wall.replacen("'Wall 'A''", name, 1).replacen("'Wall ''A'''", name, 1);
+        assert_ne!(line, wall, "{wall}");
+        let without = body.replacen(&format!("{wall}\n"), "", 1);
+        let middle = without.len() / 32 * 16 + without.len() / 64;
+        let at = without[..middle].rfind('\n').unwrap() + 1;
+        [&without.as_bytes()[..at], line.as_bytes(), b"\n", &without.as_bytes()[at..]].concat()
+    };
+    let (a, b, longer) = (named("'AAAA'"), named("'BBBB'"), named("'CCCCCCCC'"));
+    assert_eq!(a.len(), b.len());
+    let settle = || std::thread::sleep(std::time::Duration::from_millis(50));
+    std::fs::write(&model, &a).unwrap();
+    set_time(&model);
+    settle();
+    let check = |name: &str, what: &str| {
+        for turn in ["first", "saved"] {
+            for other in ["AAAA", "BBBB", "CCCCCCCC"] {
+                assert_eq!(count(other), (other == name) as u64, "{what}, {turn} time: {other}");
+            }
+        }
+    };
+    check("AAAA", "a new file");
+    // another size and time
+    std::fs::write(&model, &longer).unwrap();
+    settle();
+    check("CCCCCCCC", "another size and time");
+    std::fs::write(&model, &a).unwrap();
+    set_time(&model);
+    settle();
+    check("AAAA", "the first contents again");
+    // the same size and time, written in place
+    std::fs::write(&model, &b).unwrap();
+    set_time(&model);
+    settle();
+    check("BBBB", "same size, same time, in place");
+    // the same size and time, another file moved over it, as programs save
+    let new = folder.join("new.tmp");
+    std::fs::write(&new, &a).unwrap();
+    set_time(&new);
+    settle();
+    std::fs::rename(&new, &model).unwrap();
+    check("AAAA", "same size, same time, replaced");
+    // the same, its folder swapped with another
+    let other = tmp("models_other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("m.ifc"), &b).unwrap();
+    set_time(&other.join("m.ifc"));
+    settle();
+    std::fs::rename(&folder, tmp("models_old")).unwrap();
+    std::fs::rename(&other, &folder).unwrap();
+    check("BBBB", "same size, same time, another folder in its place");
+    // written again and again without a pause: whatever is asked is of now
+    for k in 0..12 {
+        std::fs::write(&model, if k % 2 == 0 { &a } else { &b }).unwrap();
+        set_time(&model);
+        assert_eq!((count("AAAA"), count("BBBB")), if k % 2 == 0 { (1, 0) } else { (0, 1) }, "round {k}");
+    }
 }
 
 #[test]
@@ -336,7 +519,7 @@ fn read_commands_match_the_operations() {
 
 /// `ifcnext` with no logging asked for by the environment.
 fn quiet() -> std::process::Command {
-    let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_ifcnext"));
+    let mut c = common::ifcnext();
     c.env_remove("IFCNEXT_LOG").env_remove("IFCNEXT_LOG_FILE");
     c
 }
@@ -494,4 +677,67 @@ fn convert_to_data_formats() {
     assert!(json(&o).as_array().unwrap().iter().any(|f| f["name"] == "xer"), "{}", err(&o));
     // a bad filter fails before the model is read
     assert_eq!(run(&["convert", "missing.ifc", tmp("x.csv").to_str().unwrap(), "-w", "name"]).status.code(), Some(2));
+}
+
+/// The first look fits a terminal: a line for each command and option, no more.
+#[test]
+fn the_first_help_is_short() {
+    for args in [&[][..], &["-h"], &["--help"]] {
+        let o = common::ifcnext().args(args).output().unwrap();
+        let text = String::from_utf8([o.stdout, o.stderr].concat()).unwrap();
+        assert!(text.contains("\n  info ") && text.contains("\nExamples:\n"), "{text}");
+        assert!(text.lines().count() <= 42 && text.lines().all(|l| l.len() <= 80), "{args:?}:\n{text}");
+    }
+}
+
+/// Mistakes that are often made get a tip; programs (other formats) get none.
+#[test]
+fn common_mistakes_get_a_tip() {
+    let file = data("wall_opening.ifc");
+    let says = |args: &[&str]| {
+        let o = common::ifcnext().args(args).output().unwrap();
+        (o.status.code(), String::from_utf8_lossy(&o.stderr).into_owned())
+    };
+    for (args, tip) in [
+        (&["elements", &file, "-t", "Wall"][..], "Did you mean IFCWALL"),
+        (&["query", &file, "IfcWal"], "Did you mean IFCWALL"),
+        (&["elements", &file, "-s", "nam"], "Did you mean name?"),
+        (&["elements", &file, "-w", "FireRating=REI60"], "SET.NAME"),
+        (&["elements", &file, "-w", "storey"], "-w \"storey=Level 1\""),
+        (&[&file], "ifcnext info"),
+    ] {
+        let (_, text) = says(args);
+        assert!(text.contains(tip), "{args:?}: {text}");
+    }
+    assert_eq!(says(&[&file]).0, Some(2));
+    assert_eq!(says(&["-f", "json", "elements", &file, "-t", "Wall", "-s", "nam"]).1, "");
+    assert_eq!(says(&["elements", &file, "-t", "ifcwall", "-s", "name,Pset_WallCommon.IsExternal,props"]).1, "");
+}
+
+/// A table is for people: asked for, or in a terminal. What programs read stays as it was.
+#[test]
+fn results_as_a_table() {
+    let file = data("wall_opening.ifc");
+    let run = |args: &[&str]| {
+        let o = common::ifcnext().env("COLUMNS", "100").args(args).output().unwrap();
+        (o.status.code(), stdout(&o))
+    };
+    let (code, t) = run(&["-f", "table", "elements", &file]);
+    assert_eq!(code, Some(0));
+    let lines: Vec<&str> = t.lines().collect();
+    assert!(lines[1].starts_with("│ id") && lines[1].contains("│ storey"), "{t}");
+    assert!(t.contains("Wall 'A'") && t.ends_with("\n7 rows\n"), "{t}");
+    let (_, t) = run(&["-f", "table", "elements", &file, "-l", "2", "-s", "name,type"]);
+    assert!(t.contains("2 of 7 rows. More: -l 100") && t.lines().count() == 7, "{t}");
+    let (_, t) = run(&["-f", "table", "elements", &file, "-g", "storey"]);
+    assert!(t.contains("│ (none)") && t.contains("│ Level 1") && t.contains("│ count"), "{t}");
+    let (_, t) = run(&["-f", "table", "query", &file, "IfcWall", "#1"]);
+    assert!(t.contains("│ IFCWALL") && t.contains("│ arguments") && t.ends_with("\n2 rows\n"), "{t}");
+    assert_eq!(run(&["-f", "table", "elements", &file, "-t", "IfcRoof"]), (Some(1), "0 rows\n".into()));
+    assert_eq!(run(&["-f", "table", "elements", &file, "--count"]).1, "7\n");
+    // read by a program, and not asked for: text, as before
+    assert_eq!(run(&["elements", &file]), run(&["-f", "text", "elements", &file]));
+    assert!(!run(&["elements", &file]).1.contains('│'));
+    // a command without a table prints its text
+    assert_eq!(run(&["-f", "table", "tree", &file]), run(&["tree", &file]));
 }

@@ -1,0 +1,160 @@
+---
+title: "Quickstart"
+description: "Build ifcnext and run your first queries on an IFC model in five minutes."
+updated: "2026-12-22"
+---
+
+<p class="lead">Install the command line, open a model and answer real questions about it, in about five minutes. Every command here runs on a sample file from the repository, so you get the output shown.</p>
+
+<Callout type="tip">
+
+**Not a programmer?** The [Start here](start-here.html) guides explain each step in more detail.
+
+</Callout>
+
+## 1. Install
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$ irm https://ifcnext.org/install.ps1 | iex
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+$ curl -fsSL https://ifcnext.org/install.sh | sh
+```
+
+</Tab>
+</Tabs>
+
+This installs one executable, with no runtime. Other ways (download, Docker, Cargo) are on [Installation](installation.html). Then download the sample model:
+
+```sh
+$ mkdir -p crates/ifcnext-core/tests/data
+$ curl -fsSL -o crates/ifcnext-core/tests/data/wall_opening.ifc \
+    https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc
+```
+
+## 2. Look inside a model
+
+The sample is a small IFC4 model: a wall, an opening and a slab. Print its header and statistics:
+
+```sh verify
+$ ifcnext info crates/ifcnext-core/tests/data/wall_opening.ifc
+file          …crates/ifcnext-core/tests/data/wall_opening.ifc
+size          0.00 MB
+schema        IFC4
+description   ViewDefinition [ReferenceView]
+name          wall_opening.ifc
+timestamp     2026-01-01T00:00:00
+author        Tester
+organization  ifcnext
+application   ifcnext tests / ifcnext
+length unit   0.001 m
+angle unit    1 rad
+entities      69
+index         …
+open time     …
+types         37
+…
+```
+
+Print its spatial structure:
+
+```sh verify
+$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+  IFCSITE #30 "Site"
+    IFCBUILDING #40 "Building"
+      IFCBUILDINGSTOREY #50 "Level 1"
+        IFCWALL #100 "Wall 'A'"
+        IFCSLAB #300 "Slab"
+```
+
+
+### See it in 3D
+
+The same file in the browser build of the engine. Click the wall or the slab to see its type and name:
+
+<View3D src="/samples/wall_opening.ifc" height="360" caption="wall_opening.ifc: one wall with an opening, and a slab" />
+
+## 3. Query elements
+
+`elements` turns every object into a flat record to filter, project and group. List objects with chosen fields:
+
+```sh verify
+$ ifcnext -f csv elements crates/ifcnext-core/tests/data/wall_opening.ifc -s id,type,name,storey
+id,type,name,storey
+1,IFCPROJECT,Demo École,
+30,IFCSITE,Site,
+40,IFCBUILDING,Building,
+50,IFCBUILDINGSTOREY,Level 1,
+100,IFCWALL,Wall 'A',Level 1
+200,IFCOPENINGELEMENT,Opening,
+300,IFCSLAB,Slab,Level 1
+```
+
+Filter by a property, and read the full record as JSON lines:
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -w Pset_WallCommon.IsExternal=true
+{"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","storey":"Level 1","container":"Level 1","props":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}
+```
+
+Count and group:
+
+```sh verify
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall,IfcSlab --count
+{
+  "count": 2
+}
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall,IfcSlab -g storey
+[
+{"count":2,"storey":"Level 1"}
+]
+```
+
+## 4. Validate
+
+`validate` reports syntax errors, duplicate ids and references to missing entities. It exits with code 1 when it finds a problem, so it works in CI:
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
+duplicate id #1
+#2: dangling reference #99
+#3: syntax error at offset 8 in `((0.,0.)`
+3 entities checked, 3 problem(s)
+```
+
+## 5. Convert geometry
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
+2 products, 44 triangles, 0 failed, 0 warnings
+… bytes in wall.glb | parse …
+```
+
+Open `wall.glb` in any glTF viewer, such as Blender. The opening is cut out of the wall. Each node is named after the element's GlobalId and carries `{id, type, name}` in its extras. The same command writes tables and schedules (`wall.xlsx`, `wall.sqlite`, `wall.parquet`, `plan.xer`): see [Convert](convert.html).
+
+## 6. Make it instant for big files
+
+The first command on a large model saves an index by itself. Every later one opens the file in milliseconds:
+
+```sh
+$ ifcnext info big.ifc           # saves the index in the cache
+$ ifcnext info big.ifc           # "index  saved (...)" and open time ~0.07 s
+```
+
+The index is checked against the file's size and modification time, and rebuilt when the file changes. Details: [Large models](large-models.html).
+
+## Next steps
+
+<Cards>
+<Card href="concepts.html" title="Core concepts">Entities, elements, records and the index.</Card>
+<Card href="querying.html" title="Querying elements">The full filter language with examples.</Card>
+<Card href="recipes.html" title="Recipes">Copy-paste answers to common BIM questions.</Card>
+</Cards>

@@ -1,0 +1,58 @@
+// Site-wide data: languages, the sidebar (src/data/nav.json) and the interface texts
+// (src/data/i18n.json, plus a few texts the new layout added).
+import navData from "../data/nav.json";
+import i18n from "../data/i18n.json";
+
+export const VERSION = "0.6.0";
+export const REPO = "https://github.com/chuongmep/ifc-next";
+export const LANGS = [
+  { code: "en", name: "English", short: "EN" },
+  { code: "vi", name: "Tiếng Việt", short: "VI" },
+  { code: "zh", name: "中文", short: "中文" },
+  { code: "ja", name: "日本語", short: "日本語" },
+] as const;
+export type Lang = (typeof LANGS)[number]["code"];
+
+type Texts = { ui: Record<string, string>; sections: Record<string, string>; pages: Record<string, string> };
+const L10N = i18n as Record<string, Texts>;
+
+const UI_EN: Record<string, string> = {
+  docs: "Docs", selfhost: "Self-host", benchmarks: "Benchmarks", roadmap: "Roadmap", search: "Search docs",
+  github: "Source code on GitHub", theme: "Toggle dark mode", menu: "Menu", prev: "Previous", next: "Next",
+  toc: "On this page", copy: "Copy", copied: "Copied", noresults: "No results for", lang: "Language",
+  new: "new", beta: "beta", draft: "draft", edit: "Edit this page", updated: "Updated", close: "Close",
+  home: "Home", untranslated: "This page is not translated yet: it is shown in English.", stale: "This translation is older than the English page.", english: "Read it in English",
+};
+// texts the old site did not have
+const UI_MORE: Record<string, Record<string, string>> = {
+  vi: { untranslated: "Trang này chưa được dịch: đang hiển thị bản tiếng Anh.", edit: "Sửa trang này", updated: "Cập nhật", close: "Đóng", home: "Trang chủ",
+    stale: "Bản dịch này cũ hơn trang tiếng Anh.", english: "Đọc bản tiếng Anh" },
+  zh: { untranslated: "此页尚未翻译，显示的是英文版。", edit: "编辑此页", updated: "更新于", close: "关闭", home: "首页", stale: "此译文早于英文页面。", english: "阅读英文版" },
+  ja: { untranslated: "このページはまだ翻訳されていません。英語版を表示しています。", edit: "このページを編集", updated: "更新日", close: "閉じる", home: "ホーム",
+    stale: "この翻訳は英語のページより古い版です。", english: "英語版を読む" },
+};
+
+/** A text of the interface in `lang` (English when missing). Arrows are added by the layout. */
+export function t(lang: string, key: string): string {
+  const v = UI_MORE[lang]?.[key] ?? L10N[lang]?.ui?.[key] ?? UI_EN[key] ?? key;
+  return v.replace(/^← |\s→$/g, "");
+}
+
+export type NavPage = { slug: string; title: string; tag?: string; section: string };
+export type NavSection = { section: string; title: string; pages: NavPage[] };
+
+/** The sidebar in `lang`. */
+export function nav(lang: string): NavSection[] {
+  const tr = L10N[lang];
+  return (navData as { section: string; pages: { slug: string; title: string; tag?: string }[] }[]).map((s) => {
+    const title = tr?.sections?.[s.section] ?? s.section;
+    return { section: s.section, title, pages: s.pages.map((p) => ({ ...p, title: tr?.pages?.[p.slug] ?? p.title, section: title })) };
+  });
+}
+export const pagesInOrder = (lang: string): NavPage[] => nav(lang).flatMap((s) => s.pages);
+
+/** URL of a page: "/docs/x.html", "/vi/docs/x.html", "/index.html" is "/" (and "/vi/"). */
+export function href(lang: string, slug: string): string {
+  const pre = lang === "en" ? "" : `/${lang}`;
+  return slug === "index" ? `${pre}/` : `${pre}/docs/${slug}.html`;
+}

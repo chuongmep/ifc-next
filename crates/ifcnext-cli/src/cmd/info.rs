@@ -16,7 +16,7 @@ pub fn run(cx: &Ctx, file: &Path, top: usize) -> CommandResult {
     let (lu, au) = Kernel::units(&m);
     let counts = m.type_counts();
     let n = if top == 0 { counts.len() } else { top.min(counts.len()) };
-    let saved = ifcnext::index_path_for(file).exists() && !cx.no_index;
+    let saved = !cx.no_index && ifcnext::cache::saved_index(file).is_some();
     let mut out = Out::new(cx.fmt);
     if out.machine() {
         // the `info` operation of the ABI / HTTP / MCP, plus what only the CLI knows

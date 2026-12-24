@@ -47,7 +47,7 @@ What that gets you in practice:
 - `ifcnext validate` checks a model against buildingSMART IDS 1.0 files or your own rules
   (formulas, or a CSV / Excel table of checks) in one parallel pass.
 - `ifcnext mcp` lets Claude, VS Code or any other MCP client query models, and create and edit
-  them with `--allow-write`.
+  them with `--allow-write` (without it, they say what they would change).
 
 ## Install
 
@@ -191,8 +191,8 @@ cargo test --workspace
 ```
 
 To cut a release, run `python packaging/version.py set X.Y.Z` and push the tag `vX.Y.Z`. CI
-publishes to PyPI, npm, NuGet, Maven Central, RubyGems and crates.io. The steps are in the
-[releasing guide](https://ifcnext.org/docs/releasing).
+publishes to PyPI, npm, NuGet, RubyGems and crates.io, and to Maven Central once its secrets are
+set (it is not there yet). The steps are in the [releasing guide](https://ifcnext.org/docs/releasing).
 
 ## Compatibility
 

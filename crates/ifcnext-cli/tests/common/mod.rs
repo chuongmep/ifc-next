@@ -1,4 +1,6 @@
 //! Shared by the CLI's integration tests: start `ifcnext serve` on a port the OS picks.
+#![allow(dead_code)] // not every test file uses all of it
+
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -57,4 +59,17 @@ pub fn launch(cmd: &mut Command) -> Server {
             }
         }
     }
+}
+
+/// The program, with a cache of its own: tests leave the user's alone.
+pub fn ifcnext() -> std::process::Command {
+    static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    let dir = DIR.get_or_init(|| {
+        let dir = std::env::temp_dir().join(format!("ifcnext-test-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    });
+    let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_ifcnext"));
+    c.env("IFCNEXT_CACHE_DIR", dir);
+    c
 }

@@ -1,0 +1,324 @@
+---
+title: "Read IFC from S3, Azure Blob or HTTP"
+badge: "new"
+description: "Open IFC files from memory or any stream (Amazon S3, Azure Blob Storage, Google Cloud Storage, HTTP, your own server) in every SDK and the CLI, plain or gzip, without writing them to disk."
+updated: "2026-12-11"
+---
+
+<p class="lead">Keep IFC files wherever storage is cheapest: object storage (Amazon S3, Azure Blob Storage, Google Cloud Storage, MinIO, Cloudflare R2), a plain web server, or a database. Every SDK opens a model from bytes or from a stream, piece by piece, so there is no temporary file and no download step to manage. Gzip files (`.ifc.gz`) are unpacked as they arrive.</p>
+
+- **From a stream**: only one piece (1 MB) is in your program's memory at a time. The engine holds the model.
+- **Plain or gzip**: told by the first bytes. IFC is text, so gzip often makes it 5 to 10 times smaller, and storage and transfer cost shrink with it.
+- **Same model**: once opened, a model from a stream has every operation of one opened from a file: `info`, `count`, `elements`, `group`, `get`, `entities`.
+
+## In each SDK
+
+<table>
+<tr><th>Language</th><th>From memory</th><th>From a stream</th></tr>
+<tr><td>Python</td><td>`ifcnext.open_bytes(data)`</td><td>`ifcnext.open_stream(f, size=None)`: anything with `read(n)`, or an iterable of bytes</td></tr>
+<tr><td>JavaScript</td><td>`openBytes(buffer)`</td><td>`await openStream(stream, { size })`: a Node Readable, a web ReadableStream, an (async) iterable</td></tr>
+<tr><td>C# / .NET</td><td>`Model.OpenBytes(span)`</td><td>`Model.OpenStream(stream)`, `await Model.OpenStreamAsync(stream)`</td></tr>
+<tr><td>Java</td><td>`Ifcnext.openBytes(bytes)`</td><td>`Ifcnext.openStream(inputStream, size, name)`</td></tr>
+<tr><td>Kotlin</td><td>`IfcModel.openBytes(bytes)`</td><td>`IfcModel.openStream(inputStream, size)`</td></tr>
+<tr><td>Go</td><td>`ifcnext.OpenBytes(data, name)`</td><td>`ifcnext.OpenReader(r, size, name)`: any `io.Reader`</td></tr>
+<tr><td>Swift</td><td>`Model.open(bytes:)`</td><td>`Model.open(stream:)` (`InputStream`), `Model.open(pieces:)`</td></tr>
+<tr><td>Ruby</td><td>`Ifcnext.open_bytes(data)`</td><td>`Ifcnext.open_stream(io, size: nil)`: `read(n)` or `each`</td></tr>
+<tr><td>PHP</td><td>`Model::openBytes($data)`</td><td>`Model::openStream($stream, $size)`: a stream resource, a PSR-7 stream, an iterable</td></tr>
+<tr><td>C++</td><td>`Model::open_bytes(data, len)`</td><td>`Model::open_stream(istream)`, or `ModelLoader` for callbacks (libcurl)</td></tr>
+<tr><td>Rust</td><td>`Model::from_bytes(vec)`</td><td>`Model::from_reader(reader)`</td></tr>
+<tr><td>C</td><td colspan="2">The `open.stream` object: see [C ABI](#c-abi) below</td></tr>
+</table>
+
+Every stream function takes an optional `size` (the `Content-Length`, the object size): with it, memory is reserved once instead of growing as pieces arrive. An optional `name` (for example the object's URL) is shown as the model's `path`.
+
+## Amazon S3
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import boto3, ifcnext
+
+obj = boto3.client("s3").get_object(Bucket="models", Key="tower.ifc.gz")
+with ifcnext.open_stream(obj["Body"], size=obj["ContentLength"], name="s3://models/tower.ifc.gz") as m:
+    print(m.count(types=["IfcWall"]), "walls")
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const { S3Client, GetObjectCommand } = require("@aws-sdk/client-s3");
+const ifcnext = require("@chuongmep/ifcnext");
+
+const r = await new S3Client({}).send(new GetObjectCommand({ Bucket: "models", Key: "tower.ifc.gz" }));
+const m = await ifcnext.openStream(r.Body, { size: r.ContentLength, name: "s3://models/tower.ifc.gz" });
+console.log(m.count({ types: ["IfcWall"] }), "walls");
+m.close();
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+using Amazon.S3;
+using Ifcnext;
+
+using var s3 = new AmazonS3Client();
+using var obj = await s3.GetObjectAsync("models", "tower.ifc.gz");
+using var m = await Model.OpenStreamAsync(obj.ResponseStream, obj.ContentLength, "s3://models/tower.ifc.gz");
+Console.WriteLine($"{m.Count(["IfcWall"])} walls");
+```
+
+</Tab>
+<Tab label="Java">
+
+```java
+var in = S3Client.create().getObject(b -> b.bucket("models").key("tower.ifc.gz"));
+try (var m = Ifcnext.openStream(in, in.response().contentLength(), "s3://models/tower.ifc.gz")) {
+    System.out.println(m.count(List.of("IfcWall"), null) + " walls");
+}
+```
+
+</Tab>
+<Tab label="Go">
+
+```go
+out, err := s3.NewFromConfig(cfg).GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String("models"), Key: aws.String("tower.ifc.gz")})
+if err != nil { return err }
+defer out.Body.Close()
+m, err := ifcnext.OpenReader(out.Body, aws.ToInt64(out.ContentLength), "s3://models/tower.ifc.gz")
+if err != nil { return err }
+defer m.Close()
+```
+
+</Tab>
+<Tab label="PHP">
+
+```php
+$obj = (new Aws\S3\S3Client(['region' => 'eu-west-1']))->getObject(['Bucket' => 'models', 'Key' => 'tower.ifc.gz']);
+$m = Ifcnext\Model::openStream($obj['Body'], $obj['ContentLength'], 's3://models/tower.ifc.gz');
+echo $m->count(types: ['IfcWall']), " walls\n";
+$m->close();
+```
+
+</Tab>
+<Tab label="Ruby">
+
+```ruby
+obj = Aws::S3::Client.new.get_object(bucket: "models", key: "tower.ifc.gz")
+Ifcnext.open_stream(obj.body, size: obj.content_length, name: "s3://models/tower.ifc.gz") do |m|
+  puts "#{m.count(types: ["IfcWall"])} walls"
+end
+```
+
+</Tab>
+</Tabs>
+
+S3-compatible storage (MinIO, Cloudflare R2, Wasabi, DigitalOcean Spaces) works the same way with an endpoint setting on the client.
+
+## Azure Blob Storage
+
+<Tabs>
+<Tab label="Python">
+
+```python
+from azure.storage.blob import BlobClient
+import ifcnext
+
+blob = BlobClient.from_connection_string(conn, container_name="models", blob_name="tower.ifc.gz")
+download = blob.download_blob()
+with ifcnext.open_stream(download.chunks(), size=download.size, name=blob.url) as m:
+    print(m.info()["entities"])
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const { BlobClient } = require("@azure/storage-blob");
+
+const blob = new BlobClient(conn, "models", "tower.ifc.gz");
+const d = await blob.download();
+const m = await ifcnext.openStream(d.readableStreamBody, { size: d.contentLength, name: blob.url });
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+var blob = new Azure.Storage.Blobs.BlobClient(conn, "models", "tower.ifc.gz");
+await using var stream = await blob.OpenReadAsync();
+using var m = await Model.OpenStreamAsync(stream, name: blob.Uri.ToString());   // size: from the stream when it knows its length
+```
+
+</Tab>
+<Tab label="Java">
+
+```java
+BlobClient blob = new BlobClientBuilder().connectionString(conn).containerName("models").blobName("tower.ifc.gz").buildClient();
+try (var m = Ifcnext.openStream(blob.openInputStream(), blob.getProperties().getBlobSize(), blob.getBlobUrl())) {
+    System.out.println(m.info().entities());
+}
+```
+
+</Tab>
+<Tab label="Go">
+
+```go
+resp, err := client.DownloadStream(ctx, "models", "tower.ifc.gz", nil)
+if err != nil { return err }
+defer resp.Body.Close()
+m, err := ifcnext.OpenReader(resp.Body, *resp.ContentLength, "azure://models/tower.ifc.gz")
+```
+
+</Tab>
+</Tabs>
+
+## HTTP and your own server
+
+A model on any web server, a CDN or a private server is read while it downloads:
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import urllib.request, ifcnext
+
+with urllib.request.urlopen("https://files.example.com/tower.ifc.gz") as r:
+    m = ifcnext.open_stream(r, size=r.length, name=r.url)
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const r = await fetch("https://files.example.com/tower.ifc.gz");
+const m = await ifcnext.openStream(r.body, { size: Number(r.headers.get("content-length")) || undefined, name: r.url });
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+using var http = new HttpClient();
+await using var body = await http.GetStreamAsync("https://files.example.com/tower.ifc.gz");
+using var m = await Model.OpenStreamAsync(body);
+```
+
+</Tab>
+<Tab label="C++">
+
+```cpp
+// libcurl hands the body over in pieces: push them into a ModelLoader
+ifcnext::ModelLoader loader(-1, "https://files.example.com/tower.ifc.gz");
+curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, +[](char* p, size_t, size_t n, void* l) {
+    static_cast<ifcnext::ModelLoader*>(l)->append(p, n);
+    return n;
+});
+curl_easy_setopt(curl, CURLOPT_WRITEDATA, &loader);
+curl_easy_perform(curl);
+ifcnext::Model m = loader.finish();
+```
+
+</Tab>
+</Tabs>
+
+When an HTTP response is already compressed for transfer (`Content-Encoding: gzip`), HTTP clients usually unpack it before you see it; a `.ifc.gz` file served as is is unpacked by the engine.
+
+## In the browser
+
+The [web viewer](https://github.com/chuongmep/ifc-next/tree/main/examples/web-viewer/) and `bindings/web` read a model from a URL or a dropped file, plain or gzip. Gzip is told by the first bytes, so a signed S3 or Azure Blob URL without `.gz` at the end works too. The browser's `DecompressionStream` unpacks it while it downloads, straight into WebAssembly memory, and the cache in the browser keeps it packed. The model is indexed as it arrives as well: for a 1 GB model the viewer is ready about 0.3 s after the last byte, where indexing it after the download took 5 to 6 s.
+
+```js
+import { load } from "./ifcnext.js";
+const ifc = await load();
+const res = await fetch(signedUrl);   // the bucket must allow this origin (CORS)
+const model = await ifc.openStream(res.body, Number(res.headers.get("content-length")) || 0, null,
+                                   { maxBytes: 1024 * 2 ** 20 });   // optional: refuse models over 1 GB
+```
+
+`maxBytes` (also on `open` and `openBlob`) counts the unpacked bytes of a gzip file: a larger model fails with `IfcError` `too_large` as soon as that many bytes are in, so a small file that unpacks to gigabytes costs no more memory than that. An allocation WebAssembly memory cannot satisfy throws `too_large` too. After a WebAssembly trap the instance is broken: every later call throws `IfcError` `panic`, and `load()` gives a new one. `lib.diagnostics()` shows the recent warnings and errors (see [Logging](logging.html#in-the-browser)).
+
+For a URL on another origin the bucket needs a CORS rule that allows `GET` and `HEAD` from the page's origin, best with `ETag` exposed: the viewer sends one `HEAD` request (does its cache already hold this version?) and, for gzip, one small `Range` request for the unpacked size.
+
+## Command line
+
+Pass `-` as the file to read it from standard input, and give `.ifc.gz` files as they are. Every reading command works this way (`info`, `validate`, `elements`, `query`, `tree`, `props`, `convert`):
+
+```text verify
+$ cat crates/ifcnext-core/tests/data/wall_opening.ifc | ifcnext elements - --type IfcWall,IfcSlab --select name,storey
+Wall 'A'	Level 1
+Slab	Level 1
+```
+
+A location in object storage or on a web server works the same way, with no copy on disk and no other tool:
+
+```sh
+ifcnext info s3://models/tower.ifc.gz
+ifcnext elements az://acme/models/site-a/tower.ifc --type IfcDoor --format csv
+ifcnext validate "https://files.example.com/tower.ifc?sv=2022-11-02&sig=..."   # presigned or SAS URL
+```
+
+Requests to S3 are signed (Signature Version 4) and to Azure with Shared Key or a SAS token, from the usual environment variables; without any, the requests are anonymous (public buckets and containers):
+
+| Store | Location | Environment |
+|---|---|---|
+| AWS S3 | `s3://bucket/key` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION` (set it to the bucket's region; ifcnext also follows the region S3 names itself) |
+| Cloudflare R2, MinIO, Ceph, Garage, SeaweedFS, Backblaze B2, Wasabi, DigitalOcean Spaces, Hetzner, OVH, Scaleway, your own server: any S3-compatible store | `s3://bucket/key` | as S3, plus `AWS_ENDPOINT_URL` (R2: `https://<account>.r2.cloudflarestorage.com`, region `auto`; MinIO on your own machine: `http://10.0.0.5:9000`). The bucket is addressed as `endpoint/bucket`; for a store that wants `bucket.endpoint` (Alibaba OSS, Tencent COS) set `AWS_S3_ADDRESSING_STYLE=virtual`. No code to write: these variables are all it takes |
+| Azure Blob Storage | `az://account/container/blob` | `AZURE_STORAGE_SAS_TOKEN`, or `AZURE_STORAGE_KEY` (the account key); `AZURE_STORAGE_BLOB_ENDPOINT` for Azurite |
+| Any web server | `https://…`, `http://…` | none: put a presigned or SAS query in the URL; `HTTPS_PROXY` is followed |
+
+- **No redirects to S3 and Azure.** Their requests follow no redirect, so the signature headers never go to another host; a redirect is an error (HTTP 3xx). `https://` locations do follow redirects (they send no secret header).
+- **No secrets in messages.** Error messages and logs show URLs without their query string, and never include SAS tokens, session tokens or presigned signatures.
+
+## A server next to the bucket {#serve}
+
+`ifcnext serve` and `ifcnext mcp` take the same locations as `--root`. Run the server in the same region as the bucket: the model crosses the network once, inside the cloud, and clients receive only the JSON answers. Models are copied to the disk cache on first use, memory-mapped and kept open (`--max-models`, `--memory-mb`); a model is checked for a new version (one `HEAD` request, its ETag) at most every 30 seconds. What to create at each provider and what to set, step by step: [Storage providers](self-hosting.html#storage).
+
+```sh
+ifcnext serve --root s3://models/projects --bind 0.0.0.0:8080 --token "$TOKEN"
+curl -H "Authorization: Bearer $TOKEN" "http://server:8080/api/v1/models"                       # lists the bucket prefix
+curl -H "Authorization: Bearer $TOKEN" "http://server:8080/api/v1/count?model=site-a/tower.ifc.gz&types=IfcDoor"
+```
+
+Model paths under a remote root cannot contain `..`, `.` or empty parts (`403 forbidden`), so clients cannot reach other paths on the host, other buckets or other containers. A model is copied up to `--max-model-mb` (default 4096 MB, `0`: no limit); a larger one fails with `too_large`.
+
+A bucket takes uploads, `create` and `edit` (with `--allow-upload` and `--allow-write`): they are stored compressed under `.ifcnext/files` of the prefix, as [files](http-api.html#files) with versions. A web folder (`https://`) is read-only and cannot be listed, so `/api/v1/models` is empty there; models are still opened by their path.
+
+## C ABI
+
+No new function is needed: `open.stream` is an object made with `ifcnext_new`, fed with `ifcnext_call`.
+
+```c
+ifcnext_handle *m = NULL;
+ifcnext_new("{\"op\":\"open.stream\",\"size\":1048576,\"name\":\"s3://models/tower.ifc\"}", &m, &json);
+while ((n = read_some(piece, sizeof piece)) > 0)
+    ifcnext_call(m, "{\"op\":\"append\"}", piece, n, &json, &bin);   /* each piece in order */
+ifcnext_call(m, "{\"op\":\"finish\"}", NULL, 0, &json, &bin);      /* index it: m is now a model */
+ifcnext_call(m, "{\"op\":\"count\",\"types\":[\"IfcWall\"]}", NULL, 0, &json, &bin);
+```
+
+Add `"max_bytes":N` to the `open.stream` request to refuse a model larger than N bytes (unpacked) with code `too_large`. A `size` that cannot be reserved is not an error: the bytes are then kept as they arrive. Model operations before `finish`, and `append` after it, fail with code `bad_request`. Bytes that are not IFC, or gzip data cut short, fail `finish` with code `ifc`. See [C ABI & operations](c-abi.html).
+
+## How fast
+
+The model is indexed while its bytes arrive, and gzip data is unpacked on a thread of its own while your program reads the next piece. On a network link both hide behind the transfer: the model answers queries a fraction of a second after the last byte. A 1 GB model (364,000 walls) on one machine, 1 MB pieces, timed from the first byte until the model answers queries:
+
+| Source | Bytes moved | Transfer alone | Open time |
+|---|---|---|---|
+| Local file by path, plain (memory-mapped) | 1,033 MB |   | 0.36 s |
+| Stream, plain, read from disk | 1,033 MB |   | 1.1 s |
+| Stream, gzip, read from disk | 123 MB |   | 1.5 s |
+| Stream, plain, over a 100 MB/s link | 1,033 MB | 10.8 s | 11.0 s |
+| Stream, gzip, over a 100 MB/s link | 123 MB | 1.3 s | 1.6 s |
+
+When the data comes over a network, storing `.ifc.gz` is the faster choice as well as the cheaper one: the link carries a tenth of the bytes. Compress with `gzip -6` or any gzip library; files made of several gzip members (`cat a.gz b.gz`, `bgzip`) are read too.
+
+## Memory and limits
+
+- A model read from a stream is held in memory once, at its unpacked size. It is not memory-mapped the way a local file is, so a file far larger than RAM is better copied to a local disk (or a mounted volume) and opened by path.
+- To bound that memory for data you do not control, pass `max_bytes` to `open.stream` (in the browser, `maxBytes`); `ifcnext serve` and `ifcnext mcp` use `--max-model-mb`. For gzip the unpacked bytes count, so a small file that unpacks to gigabytes fails with `too_large` as soon as the limit is reached.
+- A saved index (`.ifcx`, see [Large models](large-models.html)) is only used for files opened by path. A model from a stream is indexed as its bytes arrive, in parallel on every core, and `finish` only indexes the last few megabytes.
+- Writers and editors still work with files: write or save to a local path, then upload the result.
+- `.ifczip` (a zip archive) is not read yet; unzip it first, or store `.ifc.gz`.

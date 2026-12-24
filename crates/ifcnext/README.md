@@ -30,7 +30,7 @@ use ifcnext::query::{group, Query, FieldValue};
 use ifcnext::Model;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let m = Model::open("house.ifc")?; // memory-mapped; uses house.ifc.ifcx when present
+    let m = Model::open("house.ifc")?; // memory-mapped; a large file's index is cached
     println!("schema {}, {} entities", m.schema(), m.len());
 
     let walls = Query { types: vec!["IfcWall".into()], ..Default::default() };
