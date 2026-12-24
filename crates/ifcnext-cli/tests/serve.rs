@@ -1526,7 +1526,6 @@ fn admin_login() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The value of a response header (case-insensitive name).
 /// Clients behind a proxy have a limit each: one that guesses passwords does
 /// not keep the admin out. (The connections of the test come from this machine,
 /// as those of a proxy here; 10.0.0.9 is one in front of it.)
@@ -1534,7 +1533,7 @@ fn admin_login() {
 fn login_attempts_are_counted_per_client_behind_a_proxy() {
     let dir = tmp_root("proxied_login");
     let s = common::launch(
-        Command::new(env!("CARGO_BIN_EXE_ifcnext"))
+        common::ifcnext()
             .args(["serve", "--bind", LOCAL, "--trusted-proxies", "10.0.0.0/24", "--root"])
             .arg(&dir)
             .env_remove("IFCNEXT_TOKEN")
@@ -1553,6 +1552,7 @@ fn login_attempts_are_counted_per_client_behind_a_proxy() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The value of a response header (case-insensitive name).
 fn head_value<'a>(head: &'a str, name: &str) -> Option<&'a str> {
     head.lines().find_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case(name)).map(|(_, v)| v.trim()))
 }
