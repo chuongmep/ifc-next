@@ -565,7 +565,7 @@ module Ifcnext
     # The summary once the file is finished.
     attr_reader summary: write_summary?
     def initialize: (
-        _ToS path, ?schema: "IFC4" | "IFC2X3" | String, ?units: String,
+        _ToS path, ?schema: "IFC4" | "IFC2X3" | "IFC4X3" | String, ?units: String,
         ?project: String, ?site: String, ?building: String, ?author: String, ?organization: String,
         ?application: String, ?application_version: String, ?timestamp: Integer, ?seed: Integer,
         ?project_key: String, **untyped

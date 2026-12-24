@@ -765,7 +765,7 @@ class CreateOptions(WriterOptions, total=False):
     """Options of `create()`: the writer options plus schema, units and overwrite."""
 
     schema: str
-    """"IFC4" (default) or "IFC2X3"."""
+    """"IFC4" (default), "IFC2X3" or "IFC4X3"."""
     units: str
     """Length unit of every coordinate: m (default), cm, mm, ft, in."""
     overwrite: bool
@@ -1950,7 +1950,7 @@ class Writer(_Building, Handle):
 
         Args:
             path: Output .ifc path.
-            schema: "IFC4" (default) or "IFC2X3".
+            schema: "IFC4" (default), "IFC2X3" or "IFC4X3".
             units: Length unit of every coordinate: m, cm, mm, ft, in.
             **options: project, site, building, author, seed, ... (`WriterOptions`).
 

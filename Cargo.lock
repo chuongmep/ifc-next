@@ -675,6 +675,7 @@ dependencies = [
 name = "ifcnext-core"
 version = "0.6.0"
 dependencies = [
+ "ifcnext-write",
  "log",
  "memchr",
  "memmap2",

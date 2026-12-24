@@ -6,6 +6,8 @@ use crate::{step, ElementDef, Id, OpeningDef, Placement, Result, Rgba, StoreyDef
 use std::fmt::Write as _;
 use std::io::Write;
 
+const PROXY_TYPE: &str = "IFCBUILDINGELEMENTPROXYTYPE";
+
 impl<W: Write> Writer<W> {
     /// Add a storey (its placement is at Z = elevation).
     pub fn add_storey(&mut self, s: &StoreyDef) -> Result<Id> {
@@ -17,7 +19,7 @@ impl<W: Write> Writer<W> {
         }
         let local = Placement::at([0.0, 0.0, s.elevation]);
         let frame = self.building_frame.compose(&local)?;
-        Self::check_sets(&s.psets, &[])?;
+        self.check_sets(&s.psets, &[])?;
         let g = self.guid_for(s.guid.as_deref(), s.key.as_deref())?;
         let ax = self.axis3(&local)?;
         let pl = self.write_entity(&format!("IFCLOCALPLACEMENT(#{},#{ax})", self.building_placement))?;
@@ -67,18 +69,20 @@ impl<W: Write> Writer<W> {
         }
         let (mut def, known) = schema::resolve(&class, self.opts.schema);
         if !known {
-            self.warn(format!("unknown class {:?}: written as a building element proxy type", t.class));
+            let ty = def.ty.as_ref().map_or(PROXY_TYPE, |ty| ty.0);
+            self.warn(format!("{} has no class {:?}: written as {ty}", self.opts.schema.name(), t.class));
+        } else if def.ty.is_none() {
+            self.warn(format!("{} has no type entity in {}: written as {PROXY_TYPE}", t.class, self.opts.schema.name()));
         }
         if def.ty.is_none() {
-            self.warn(format!("{} has no type entity in {}: written as IfcBuildingElementProxyType", t.class, self.opts.schema.name()));
             def = schema::resolve("IfcBuildingElementProxy", self.opts.schema).0;
         }
-        let (ent, slots) = def.ty.expect("proxy has a type");
+        let (ent, slots) = def.ty.as_ref().expect("proxy has a type");
         // checked before anything is written, and before the GlobalId is
         // taken: a refused request can be repeated with the same key
         // (an external material is adopted by associate_material)
         self.adopt_external(t.material, Role::Material)?;
-        Self::check_sets(&t.psets, &[])?;
+        self.check_sets(&t.psets, &[])?;
         let g = self.guid_for(t.guid.as_deref(), t.key.as_deref())?;
         let mut psets = vec![];
         for p in &t.psets {
@@ -94,9 +98,10 @@ impl<W: Write> Writer<W> {
             if psets.is_empty() { "$".into() } else { step::refs(&psets) },
             step::opt_string(t.tag.as_deref())
         );
+        let (predefined_type, custom) = self.predefined_type(slots, t.predefined_type.as_deref());
         render_slots(&mut s, slots, |slot| match slot {
-            Slot::ElemType => Some(step::opt_string(t.element_type.as_deref())),
-            Slot::Pt => Some(step::enumeration(t.predefined_type.as_deref().unwrap_or("NOTDEFINED"))),
+            Slot::ElemType => Some(step::opt_string(t.element_type.as_deref().or(custom))),
+            Slot::Pt(_) => Some(step::enumeration(&predefined_type)),
             _ => None,
         });
         s.push(')');
@@ -167,7 +172,7 @@ impl<W: Write> Writer<W> {
         // placement relative to the container (appending: already local)
         let relative = if self.append_from.is_some() { el.placement } else { el.placement.relative_to(&frame)? };
         relative.axes()?;
-        Self::check_sets(&el.psets, &el.quantities)?;
+        self.check_sets(&el.psets, &el.quantities)?;
         self.check_guid(el.guid.as_deref(), el.key.as_deref())?;
         Ok(ElementPlan { parent_placement, frame, new_type, new_material, relative })
     }
@@ -248,10 +253,11 @@ impl<W: Write> Writer<W> {
 
     /// Write `el` as an `IfcSpace` of its storey, or of the building.
     fn write_space(&mut self, el: &ElementDef, product: &ProductParts) -> Result<Id> {
-        let mut s = self.product_head("IFCSPACE", el.object_type.as_deref(), el, product);
+        let (predefined_type, custom) = self.predefined_type(&[Slot::Pt("IFCSPACETYPEENUM")], el.predefined_type.as_deref().filter(|_| self.ifc4()));
+        let mut s = self.product_head("IFCSPACE", el.object_type.as_deref().or(custom), el, product);
         let _ = write!(s, ",{},.ELEMENT.,", step::opt_string(el.long_name.as_deref()));
         if self.ifc4() {
-            s.push_str(&step::enumeration(el.predefined_type.as_deref().unwrap_or("NOTDEFINED")));
+            s.push_str(&step::enumeration(&predefined_type));
         } else {
             s.push_str(".INTERNAL.");
         }
@@ -271,15 +277,17 @@ impl<W: Write> Writer<W> {
     fn write_product(&mut self, el: &ElementDef, product: &ProductParts) -> Result<Id> {
         let (def, known) = schema::resolve(&el.class, self.opts.schema);
         if !known {
-            self.warn(format!("unknown class {:?}: written as IfcBuildingElementProxy (ObjectType keeps the class)", el.class));
+            self.warn(format!("{} has no class {:?}: written as {} (ObjectType keeps the class)", self.opts.schema.name(), el.class, def.entity));
         }
-        let object_type = el.object_type.as_deref().or(if known { None } else { Some(el.class.as_str()) });
+        // a class only the type object names (IfcDuctSegment in IFC2X3) needs one
+        let kept = known && (el.type_id.is_some() || def.entity == schema::full_name(&el.class));
+        let (predefined_type, custom) = self.predefined_type(&def.slots, el.predefined_type.as_deref().filter(|_| known));
+        let object_type = el.object_type.as_deref().or(if kept { custom } else { Some(el.class.as_str()) });
         let mut s = self.product_head(def.entity, object_type, el, product);
         s.push(',');
         s.push_str(&step::opt_string(el.tag.as_deref()));
-        let predefined_type = el.predefined_type.as_deref().filter(|_| known).unwrap_or("NOTDEFINED");
-        render_slots(&mut s, def.slots, |slot| match slot {
-            Slot::Pt => Some(step::enumeration(predefined_type)),
+        render_slots(&mut s, &def.slots, |slot| match slot {
+            Slot::Pt(_) => Some(step::enumeration(&predefined_type)),
             Slot::Height => el.overall_height.map(step::real),
             Slot::Width => el.overall_width.map(step::real),
             _ => None,
@@ -292,6 +300,21 @@ impl<W: Write> Writer<W> {
         }
         self.summary.elements += 1;
         Ok(id)
+    }
+
+    /// The PredefinedType to write in the `Pt` slot of `slots` for the value
+    /// `given`. A value its enumeration does not have is written as
+    /// `USERDEFINED` and returned as well, for the attribute that names it.
+    fn predefined_type<'a>(&mut self, slots: &[Slot], given: Option<&'a str>) -> (String, Option<&'a str>) {
+        let enumeration = slots.iter().find_map(|s| if let Slot::Pt(ty) = s { Some(*ty) } else { None });
+        let (Some(ty), Some(given)) = (enumeration, given) else { return ("NOTDEFINED".into(), None) };
+        match schema::enum_value(ty, given, self.opts.schema) {
+            Ok(value) => (value, None),
+            Err(values) => {
+                self.warn(format!("{given:?} is not a predefined type of {} in {ty}: written as USERDEFINED (values: {})", self.opts.schema.name(), values.join(", ")));
+                ("USERDEFINED".into(), Some(given))
+            }
+        }
     }
 
     fn check_not_space(&self, id: Id) -> Result<()> {

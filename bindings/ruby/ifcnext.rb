@@ -927,7 +927,7 @@ module Ifcnext
 
     # Starts a new IFC file.
     # @param path [String, #to_s] output .ifc path.
-    # @param schema [String] "IFC4" (default) or "IFC2X3".
+    # @param schema [String] "IFC4" (default), "IFC2X3" or "IFC4X3".
     # @param units [String] length unit of every coordinate: m, cm, mm, ft, in.
     # @param options [Hash] writer options.
     # @option options [String] :project IfcProject name.
@@ -1134,7 +1134,7 @@ module Ifcnext
   # @param path [String, #to_s] output .ifc path.
   # @param ops [Array<Hash>] the operations, in order, each { "op" => name, ... } (see docs/ABI.md, Writer).
   # @param options [Hash] writer options.
-  # @option options [String] :schema "IFC4" (default) or "IFC2X3".
+  # @option options [String] :schema "IFC4" (default), "IFC2X3" or "IFC4X3".
   # @option options [String] :units length unit: m (default), cm, mm, ft, in.
   # @option options [Boolean] :overwrite replace an existing file.
   # @option options [String] :project IfcProject name.

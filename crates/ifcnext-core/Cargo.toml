@@ -19,5 +19,9 @@ memmap2 = "0.9"
 # the logging facade only: the application picks the logger (env_logger, tracing-log, ...)
 log = "0.4"
 
+[dev-dependencies]
+# the complete schema tables, to check the entity lists of this crate against
+ifcnext-write = { path = "../ifcnext-write" }
+
 [lints]
 workspace = true

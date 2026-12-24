@@ -463,7 +463,7 @@ pub struct WriteArgs {
     /// JSON metadata sidecar
     #[arg(short, long)]
     pub meta: Option<PathBuf>,
-    /// IFC4 (default) or IFC2X3 (overrides the sidecar)
+    /// IFC4 (default), IFC2X3 or IFC4X3 (overrides the sidecar)
     #[arg(long)]
     pub schema: Option<String>,
     /// IFC length unit: m, cm, mm, ft, in (overrides the sidecar)

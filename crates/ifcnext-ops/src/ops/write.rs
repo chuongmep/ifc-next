@@ -1,4 +1,4 @@
-//! IFC writer objects (`writer.new`): a streaming IFC4 / IFC2X3 writer that
+//! IFC writer objects (`writer.new`): a streaming IFC2X3 / IFC4 / IFC4X3 writer that
 //! host exporters (Revit, ArchiCAD, Blender, ...) feed with storeys,
 //! elements, meshes (binary input buffer), extrusions and property sets.
 //! See docs/ABI.md, "Writer".

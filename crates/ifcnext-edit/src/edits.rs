@@ -5,7 +5,7 @@ use crate::indexes::type_psets;
 use crate::overlay::Operation;
 use crate::{bail, raw, Editor, Error, Result};
 use ifcnext::Value;
-use ifcnext_write::schema::{self, AttrKind as Kind, Family, SPATIAL};
+use ifcnext_write::schema::{self, AttrKind as Kind, Family, Schema};
 use ifcnext_write::{layout, step, PropValue, QuantityKind};
 use serde_json::Value as Json;
 use std::collections::HashSet;
@@ -156,9 +156,10 @@ impl Editor {
             },
             _ => bail!("attribute must be a name (e.g. \"Name\") or an index"),
         };
+        let schema = self.layouts();
         // argument 0 of a rooted entity is its GlobalId, by index as by name
         let kind = if index == 0 && kind == Kind::Any && self.rooted(id) { Kind::Guid } else { kind };
-        let text = step_value(value, kind)?;
+        let text = step_value(value, kind, schema)?;
         if kind == Kind::Guid && !is_quoted_guid(&text) {
             bail!("{value} is not a valid value here (expected {})", expected(kind));
         }
@@ -377,12 +378,13 @@ impl Editor {
                 Ok((name.as_str(), pv))
             })
             .collect::<Result<Vec<_>>>()?;
+        let schema = self.layouts();
         self.change_set(obj, SetKind::Properties, pset, values, |ed, name, value, old| {
             let value = match old.filter(|&o| ed.type_of(o) == Some(SINGLE_VALUE)) {
-                Some(o) => keep_measure(ed.args(o)?.get(NOMINAL_VALUE), value),
+                Some(o) => keep_measure(ed.args(o)?.get(NOMINAL_VALUE), value, schema),
                 None => value,
             };
-            let value = value.to_step()?;
+            let value = value.to_step_in(schema)?;
             Ok(Member { entity: SINGLE_VALUE.into(), args: layout::property_single_value(name, &value), value_at: NOMINAL_VALUE, value })
         })
     }
@@ -412,7 +414,8 @@ impl Editor {
                 (None, Some(old_type)) => old_type,
                 (None, None) => QuantityKind::guess(name).entity(),
             };
-            Ok(Member { entity: entity.into(), args: layout::quantity(name, value, schema), value_at: QUANTITY_VALUE, value: step::real(value) })
+            let value = layout::quantity_value(entity, value, schema).map_err(|e| e.within(format!("quantity {name:?}")))?;
+            Ok(Member { entity: entity.into(), args: layout::quantity(name, &value, schema), value_at: QUANTITY_VALUE, value })
         })
     }
 
@@ -555,7 +558,7 @@ impl Editor {
                 for r in self.ids_of(rel) {
                     let Ok(a) = self.args(r) else { continue };
                     let Some(whole) = a.get(REL_RELATING).and_then(Value::as_ref) else { continue };
-                    if !f.contains(&whole) || (!cascade_spatial && self.type_of(whole).is_some_and(|t| SPATIAL.contains(&t))) {
+                    if !f.contains(&whole) || (!cascade_spatial && self.type_of(whole).is_some_and(|t| schema::family(t, true, true) == Family::Spatial)) {
                         continue;
                     }
                     let parts = match a.get(REL_RELATED) {
@@ -769,13 +772,13 @@ fn split_args(id: u64, args: &[u8], min_len: usize) -> Result<Vec<Vec<u8>>> {
 /// Keep the measure type of the old value (`IFCLENGTHMEASURE(2.5)`) when the
 /// new value is of the same kind (number, text or boolean). An integer type
 /// does not keep a fraction: that value is written as a real.
-fn keep_measure(old: Option<&Value>, new: PropValue) -> PropValue {
+fn keep_measure(old: Option<&Value>, new: PropValue, schema: Schema) -> PropValue {
     let Some(Value::Typed(t, inner)) = old else { return new };
     if matches!(new, PropValue::Typed(..)) {
         return new;
     }
     let ty = String::from_utf8_lossy(t).to_string();
-    if matches!(new, PropValue::Real(number) if number.fract() != 0.0) && schema::is_integer_type(&ty) {
+    if matches!(new, PropValue::Real(number) if number.fract() != 0.0) && schema::is_integer_in(&ty.to_ascii_uppercase(), schema) {
         return new;
     }
     let same = matches!(
@@ -857,33 +860,39 @@ fn expected(kind: Kind) -> &'static str {
     match kind {
         Kind::Text => "a string",
         Kind::Real => "a number",
-        Kind::Enum => "an enumeration value such as \"NOTDEFINED\"",
+        Kind::Integer => "a whole number",
+        Kind::Boolean => "true or false",
+        Kind::Logical => "true, false or \"unknown\"",
+        Kind::Raw => "raw STEP such as {\"step\": \"#12\"}",
+        Kind::Enum(_) => "an enumeration value such as \"NOTDEFINED\"",
         Kind::Guid => "a GlobalId string",
         Kind::Any => "a value",
     }
 }
 
 /// JSON → STEP parameter text for an attribute.
-fn step_value(v: &Json, kind: Kind) -> Result<String> {
+fn step_value(v: &Json, kind: Kind, schema: Schema) -> Result<String> {
     Ok(match v {
         Json::Null => "$".into(),
-        Json::Bool(_) if matches!(kind, Kind::Text | Kind::Real | Kind::Enum | Kind::Guid) => bail!("{v} is not a valid value here (expected {})", expected(kind)),
+        Json::Bool(_) if !matches!(kind, Kind::Boolean | Kind::Logical | Kind::Any) => bail!("{v} is not a valid value here (expected {})", expected(kind)),
         Json::Bool(b) => if *b { ".T." } else { ".F." }.into(),
-        Json::Number(_) if matches!(kind, Kind::Enum | Kind::Guid) => bail!("{v} is not a valid value here (expected {})", expected(kind)),
+        Json::Number(_) if !matches!(kind, Kind::Text | Kind::Real | Kind::Integer | Kind::Any) => bail!("{v} is not a valid value here (expected {})", expected(kind)),
         // text: every number is written as the text it reads as
         Json::Number(n) if kind == Kind::Text => step::string(&n.to_string()),
         Json::Number(n) => match (kind, n.as_i64()) {
+            (Kind::Integer, None) => bail!("{v} is not a whole number"),
             (Kind::Real, _) | (_, None) => step::real(n.as_f64().unwrap_or(0.0)),
             (_, Some(i)) => i.to_string(),
         },
         Json::String(s) => match kind {
-            Kind::Enum => {
-                let u = s.trim().trim_matches('.').to_ascii_uppercase();
-                if !step::is_identifier(&u) {
-                    bail!("{s:?} is not an enumeration value");
-                }
-                format!(".{u}.")
-            }
+            Kind::Enum(ty) => match schema::enum_value(ty, s, schema) {
+                Ok(value) if step::is_identifier(&value) => format!(".{value}."),
+                Ok(_) => bail!("{s:?} is not an enumeration value"),
+                Err(values) => bail!("{s:?} is not a value of {ty} in {} (values: {})", schema.name(), values.join(", ")),
+            },
+            Kind::Integer => s.trim().parse::<i64>().map_err(|_| Error::refused(format!("{s:?} is not a whole number")))?.to_string(),
+            Kind::Logical if s.eq_ignore_ascii_case("unknown") => ".U.".into(),
+            Kind::Boolean | Kind::Logical | Kind::Raw => bail!("{v} is not a valid value here (expected {})", expected(kind)),
             Kind::Guid => {
                 if !ifcnext_write::guid::is_valid(s) {
                     bail!("{s:?} is not a GlobalId (22 IFC base-64 characters)");
@@ -906,7 +915,7 @@ fn step_value(v: &Json, kind: Kind) -> Result<String> {
                 r.to_string()
             } else {
                 match ifcnext_write::json::prop_value(v)? {
-                    Some(p) => p.to_step()?,
+                    Some(p) => p.to_step_in(schema)?,
                     None => "$".into(),
                 }
             }

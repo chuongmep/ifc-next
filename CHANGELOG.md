@@ -10,6 +10,16 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- The complete schemas of IFC2X3 TC1, IFC4 ADD2 TC1 and IFC4X3 ADD2 (every entity, attribute,
+  enumeration value and select), generated from the EXPRESS files of buildingSMART
+  (`crates/ifcnext-write/tools/gen_schema.py`) and public in Rust as `write::schema::tables`. The
+  writer, the editor, `validate` and IDS checks read them instead of lists kept by hand.
+- Writing IFC4X3 files (`"schema": "IFC4X3"`), with its infrastructure elements (`IfcPavement`,
+  `IfcRail`, `IfcKerb`, `IfcSignal`, ...).
+- The writer knows every element class: 125 in IFC4 and 44 in IFC2X3, where it knew 30 names. Ducts,
+  pipes, valves, pumps, reinforcement, assemblies, ... were written as `IfcBuildingElementProxy`.
+- `set_attribute` takes every attribute of every entity by name (`NumberOfRisers`, `IsMilestone`,
+  `LayerThickness`, ...), not only about 30 common ones.
 - Geometry: `IfcRectangularTrimmedSurface` on B-spline surfaces and on surfaces of revolution and
   extrusion; `IfcPcurve` on swept surfaces; `IfcSubedge`.
 - A product whose only shape is a `Surface` representation (terrain, for example) is drawn. It was
@@ -21,6 +31,15 @@ when the minor version goes up, and each one is listed here.
 
 ### Changed
 
+- Predefined types are checked. The writer writes a value the schema does not have as `USERDEFINED`
+  with the value in `ObjectType` (`ElementType` of a type) and a warning; `set_attribute` refuses it
+  and lists the values. Both wrote it as given, which made the file invalid.
+- A class IFC2X3 or IFC4 does not have (`IfcChimney`, `IfcShadingDevice` in IFC2X3) keeps its name
+  in `ObjectType`, with a warning. It was lost when the class became a proxy.
+- Rust, breaking: `write::Schema` has a third value `Ifc4x3`; in `write::schema`, `resolve` returns
+  a reference, `Def` holds `Vec`s, `Slot::Pt` and `AttrKind::Enum` name their enumeration,
+  `AttrKind` has more kinds, `classes` takes the schema, and `SPATIAL` is gone (use `family`);
+  `write::layout::quantity` takes the value as text from the new `quantity_value`.
 - GLB and glTF are written faster: shapes are packed for the file in the same parallel tasks that
   build them, and the binary buffer is no longer copied. A model of 20,000 rooms converts about
   1.5× faster on 20 threads. The files are byte for byte the same as before.
@@ -30,6 +49,8 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
+- Elements added to an IFC4X3 file were laid out as in IFC4: `IfcCartesianPointList3D` lacked its
+  `TagList`, and `IfcQuantityCount` had a real number where IFC4X3 wants a whole one.
 - In IFC2X3 models, asking for an IFC4 building service class (`IfcDuctSegment`, `IfcPipeSegment`,
   `IfcAirTerminal`, ...) found nothing, since IFC2X3 writes a generic `IfcFlowSegment`,
   `IfcFlowTerminal`, ... typed by `IfcDuctSegmentType`, ... It now selects those occurrences, as the

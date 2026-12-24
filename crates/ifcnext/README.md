@@ -148,7 +148,7 @@ the other parts are modules behind features:
 | Module | Feature | What | Also published as |
 |---|---|---|---|
 | `ifcnext::*` | always | reader, queries, geometry, export | [`ifcnext-core`](https://crates.io/crates/ifcnext-core) |
-| `ifcnext::write` | `write` | new IFC4 / IFC2X3 files | [`ifcnext-write`](https://crates.io/crates/ifcnext-write) |
+| `ifcnext::write` | `write` | new IFC2X3, IFC4 and IFC4X3 files | [`ifcnext-write`](https://crates.io/crates/ifcnext-write) |
 | `ifcnext::edit` | `edit` | edit existing files of any size | [`ifcnext-edit`](https://crates.io/crates/ifcnext-edit) |
 | `ifcnext::clash` | `clash` | hard, clearance and duplicate clashes | [`ifcnext-clash`](https://crates.io/crates/ifcnext-clash) |
 | `ifcnext::convert` | `convert` | tables, P6 schedules, OBJ, STL, glTF, USD | [`ifcnext-convert`](https://crates.io/crates/ifcnext-convert) |

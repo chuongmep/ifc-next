@@ -2461,7 +2461,7 @@ public:
     /// Starts a new IFC file with typed options.
     /// @param path Output .ifc path.
     /// @param options Project, author, seed, ...
-    /// @param schema "IFC4" or "IFC2X3"; "" for the default (IFC4).
+    /// @param schema "IFC4", "IFC2X3" or "IFC4X3"; "" for the default (IFC4).
     /// @param units Length unit of every coordinate: m, cm, mm, ft, in; "" for the default (m).
     Writer(const std::string& path, const WriterOptions& options, const std::string& schema = "", const std::string& units = "")
         : Writer(path, request_fields(options, schema, units)) {}

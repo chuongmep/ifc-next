@@ -197,14 +197,9 @@ impl Editor {
     pub fn schema(&self) -> String {
         self.model.schema()
     }
-    /// The entity layouts of the file, as the writer knows them: IFC2X3
-    /// for `IFC2X*` files, IFC4 for the others (IFC4, IFC4X3, ...).
+    /// The entity layouts of the file, as the writer knows them.
     pub(crate) fn layouts(&self) -> Schema {
-        if self.schema().starts_with("IFC2X") {
-            Schema::Ifc2x3
-        } else {
-            Schema::Ifc4
-        }
+        Schema::of_file(&self.schema())
     }
     pub(crate) fn ifc2x3(&self) -> bool {
         self.layouts() == Schema::Ifc2x3

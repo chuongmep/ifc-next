@@ -694,7 +694,7 @@ public sealed class Writer : Building
 
     /// <summary>Starts a new IFC file.</summary>
     /// <param name="path">Output <c>.ifc</c> path.</param>
-    /// <param name="schema"><c>"IFC4"</c> (default) or <c>"IFC2X3"</c>.</param>
+    /// <param name="schema"><c>"IFC4"</c> (default), <c>"IFC2X3"</c> or <c>"IFC4X3"</c>.</param>
     /// <param name="units">Length unit of every coordinate: <c>m</c>, <c>cm</c>, <c>mm</c>, <c>ft</c>, <c>in</c>.</param>
     /// <param name="options">A <see cref="WriterOptions"/> or an anonymous object (project, author, seed, ...).</param>
     public static Writer Create(string path, string schema = "IFC4", string units = "m", object? options = null) => new(path, schema, units, options);
