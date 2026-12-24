@@ -3,10 +3,10 @@ title: "Tạo file IFC"
 badge: "mới"
 description: "Tạo mô hình IFC mới gồm tường, cửa đi, cửa sổ, sàn, phòng, cột, dầm và đồ nội thất từ bất kỳ ngôn ngữ nào, từ CLI hoặc từ một AI agent (MCP)."
 updated: "2026-12-08"
-source: "5fde6c1ec0f8"
+source: "9a8c836312a0"
 ---
 
-<p class="lead">Mô tả một công trình theo cách kiến trúc sư vẫn làm (tường có cửa đi và cửa sổ, sàn, phòng, cột, dầm, đồ nội thất) và ifcnext ghi ra một file IFC4 hoặc IFC2X3 hợp lệ. Lỗ mở là các `IfcOpeningElement` thật sự cắt qua tường, cửa đi và cửa sổ lấp vào đó, còn khối lượng cơ bản (`Qto_*`, đã trừ lỗ mở) và `Pset_WallCommon` được điền sẵn cho bạn.</p>
+<p class="lead">Mô tả một công trình theo cách kiến trúc sư vẫn làm (tường có cửa đi và cửa sổ, sàn, phòng, cột, dầm, đồ nội thất) và ifcnext ghi ra một file IFC4, IFC4X3 hoặc IFC2X3 hợp lệ. Lỗ mở là các `IfcOpeningElement` thật sự cắt qua tường, cửa đi và cửa sổ lấp vào đó, còn khối lượng cơ bản (`Qto_*`, đã trừ lỗ mở) và `Pset_WallCommon` được điền sẵn cho bạn.</p>
 
 Cùng một ngôn ngữ thao tác nhỏ gọn dùng được ở mọi nơi:
 
@@ -335,7 +335,7 @@ Chiều dài tính theo `units` của writer (mặc định `m`, hoặc `mm`, `c
 | `opening` | `host` (id phần tử), hình học | `fill`: một id phần tử hoặc một request tạo phần tử |
 | `pset` | `element`, `name`, `properties` hoặc `quantities` |   |
 
-Mọi thao tác tạo phần tử còn nhận `name`, `description`, `tag`, `material` và `type` (theo tên hoặc id), `color`, `psets` (`{"Pset_WallCommon": {"FireRating": "REI60"}}`), `quantities`, và `key`, một id ổn định của riêng bạn (UniqueId của Revit, khóa trong cơ sở dữ liệu) để cho ra cùng một GlobalId ở mọi lần export. Giá trị của bạn được ưu tiên hơn giá trị tính toán. Request và reply đầy đủ của từng thao tác nằm trong `docs/ABI.md` (Writer).
+Mọi thao tác tạo phần tử còn nhận `name`, `description`, `tag`, `material` và `type` (theo tên hoặc id), `color`, `psets` (`{"Pset_WallCommon": {"FireRating": "REI60"}}`), `quantities`, `attributes` (thuộc tính riêng của lớp: `{"NominalDiameter": 0.016}` cho `IfcReinforcingBar`), và `key`, một id ổn định của riêng bạn (UniqueId của Revit, khóa trong cơ sở dữ liệu) để cho ra cùng một GlobalId ở mọi lần export. Giá trị của bạn được ưu tiên hơn giá trị tính toán. Request và reply đầy đủ của từng thao tác nằm trong `docs/ABI.md` (Writer).
 
 ### Cửa đi, cửa sổ và lỗ mở {#openings}
 

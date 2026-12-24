@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="fc18796458d5">
+<meta name="ifcnext-source" content="7d394405b1f9">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>検証：ルールでデータをチェック · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext で IFC モデルのデータをルールでチェックする：属性、プロパティ、リレーションに対する式、正規表現、集計、重大度とメッセージ。CLI、SDK、HTTP、MCP、ブラウザーから。">
@@ -16,7 +16,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../../" data-page="validate" data-updated="2026-12-13">
+<body class="docs" data-root="../../" data-page="validate" data-updated="2026-12-24">
 <main>
 <h1>検証：ルールでデータをチェック</h1>
 <p class="lead"><code>ifcnext validate</code> はモデルのデータを<b>ルール</b>でチェックします。ルールは要素の属性、プロパティ、
@@ -36,6 +36,31 @@ FAIL error   R02  IfcWall, IfcSlab: [Tag] is not null  (0/2 passed)
 ルールセットはファイルに置きます。1 行に 1 つの式か、JSON です：</p>
 <pre data-lang="sh"><code>ifcnext validate model.ifc --rules rules.json
 ifcnext -f csv validate model.ifc --rules rules.json &gt; issues.csv</code></pre>
+
+<h2 id="schema">IFC スキーマ</h2>
+<p><code>--schema</code> は、ルールを書かずに、ファイルを標準そのものに照らしてチェックします。ルールは buildingSMART の IFC2X3 TC1、IFC4 ADD2 TC1、IFC4X3 ADD2 の EXPRESS ファイルから取ったもので、どれを使うかはファイルのスキーマで決まります。</p>
+<pre data-lang="sh"><code>ifcnext validate model.ifc --schema
+ifcnext validate model.ifc --schema --rules office.ids      # with your own rules, in one run
+ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType</code></pre>
+<div class="table-wrap"><table>
+<tr><th>グループ</th><th>チェック内容</th></tr>
+<tr><td><code>schema.entities</code></td><td>すべてのエンティティがスキーマにあり、抽象型ではなく、属性の数が正しい</td></tr>
+<tr><td><code>schema.attributes</code></td><td>必須の値がある。数値、文字列、列挙値、参照、リストの長さが属性の宣言どおりである。<code>GlobalId</code> が正しい形式である</td></tr>
+<tr><td><code>schema.inverses</code></td><td>あるインスタンスを参照するインスタンスの数がスキーマの範囲内である</td></tr>
+<tr><td><code>schema.unique</code></td><td><code>GlobalId</code> など、一意でなければならない値</td></tr>
+<tr><td><code>schema.where</code></td><td>エンティティと型の WHERE ルール、ファイル全体のルール（<code>IfcProject</code> は 1 つ）と、それらが呼ぶ関数</td></tr>
+</table></div>
+<p>合格したグループは 1 行で表示されます。不合格のルールは、<code>IFCWALL.CorrectPredefinedType</code> のように標準での名前と、違反しているインスタンスとともに表示されます。値がないために判定できないルールは、EXPRESS の定義どおり違反とはしません。</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/ifc2x3_feet.ifc --schema
+PASS error   schema.entities  Entities the schema has, with all their attributes  (35/35 passed)
+PASS error   schema.attributes  Attribute values of the declared type  (35/35 passed)
+FAIL error   IFCOBJECTPLACEMENT.PlacesObject  Number of instances of inverse attributes  (0/1 passed)
+       #30 IFCLOCALPLACEMENT "": 2 IFCPRODUCT refer to it with ObjectPlacement, not 1 (PlacesObject)
+PASS error   schema.unique  Values no two instances share  (35/35 passed)
+FAIL error   IFCNAMEDUNIT.WR1  WHERE rules  (3/4 passed)
+       #13 IFCCONVERSIONBASEDUNIT "": breaks IFCCORRECTDIMENSIONS(UnitType, Dimensions)
+5 rules: 3 passed, 2 failed (2 issues), 0 not checked, over 35 elements in … ms</code></pre>
+<p>SDK、HTTP、MCP では、ルールとして文字列 <code>"schema"</code> を渡します：<code>m.validate("schema")</code>。レポートは<a href="#report">同じ形</a>です。</p>
 
 <h2 id="rules">ルール</h2>
 <p>ルールセットは <code>rules</code> を持つ JSON オブジェクト（またはリストだけ）です。ルールは文字列
@@ -233,6 +258,7 @@ ifcnext validate FILE --rule "IfcDoor: exists([Tag])"   # rules on the command l
                  [--only ID,..] [--severity error|warning|info] [--no-values] [--max N]
 ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER]   # a formula's value on each element
 ifcnext validate --check FORMULA                         # compile only
+ifcnext validate FILE --schema                           # the IFC schema: attributes, types, WHERE rules
 ifcnext validate FILE                                    # syntax, duplicate ids, dangling references</code></pre>
 <p><code>--eval</code> を使うと、ルールを書く前に式を試せます：</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc --eval "[Name] &amp; ' / ' &amp; [Storey]" -t IfcWall,IfcSlab

@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="fc18796458d5">
+<meta name="ifcnext-source" content="7d394405b1f9">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kiểm tra: kiểm tra dữ liệu bằng quy tắc · Tài liệu ifcnext</title>
 <meta name="description" content="Kiểm tra dữ liệu mô hình IFC theo quy tắc bằng ifcnext: công thức trên thuộc tính, property và quan hệ, biểu thức chính quy, hàm tổng hợp, mức độ nghiêm trọng và thông báo, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt.">
@@ -16,7 +16,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../../" data-page="validate" data-updated="2026-12-13">
+<body class="docs" data-root="../../" data-page="validate" data-updated="2026-12-24">
 <main>
 <h1>Kiểm tra: kiểm tra dữ liệu bằng quy tắc</h1>
 <p class="lead"><code>ifcnext validate</code> kiểm tra dữ liệu của một mô hình theo các <b>quy tắc</b>. Một quy tắc là một công thức
@@ -36,6 +36,31 @@ FAIL error   R02  IfcWall, IfcSlab: [Tag] is not null  (0/2 passed)
 lớn hơn nằm trong một file, mỗi dòng một công thức hoặc JSON:</p>
 <pre data-lang="sh"><code>ifcnext validate model.ifc --rules rules.json
 ifcnext -f csv validate model.ifc --rules rules.json &gt; issues.csv</code></pre>
+
+<h2 id="schema">Schema IFC</h2>
+<p><code>--schema</code> kiểm tra file theo chính tiêu chuẩn, không cần viết quy tắc nào. Các quy tắc lấy từ file EXPRESS của buildingSMART cho IFC2X3 TC1, IFC4 ADD2 TC1 và IFC4X3 ADD2; file IFC tự cho biết dùng phiên bản nào.</p>
+<pre data-lang="sh"><code>ifcnext validate model.ifc --schema
+ifcnext validate model.ifc --schema --rules office.ids      # with your own rules, in one run
+ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType</code></pre>
+<div class="table-wrap"><table>
+<tr><th>Nhóm</th><th>Kiểm tra</th></tr>
+<tr><td><code>schema.entities</code></td><td>Mọi entity đều có trong schema, không phải lớp trừu tượng và có đúng số thuộc tính</td></tr>
+<tr><td><code>schema.attributes</code></td><td>Giá trị bắt buộc phải có; số, văn bản, giá trị liệt kê, tham chiếu và độ dài danh sách đúng như thuộc tính khai báo; <code>GlobalId</code> hợp lệ</td></tr>
+<tr><td><code>schema.inverses</code></td><td>Số đối tượng tham chiếu tới một đối tượng nằm trong giới hạn của schema</td></tr>
+<tr><td><code>schema.unique</code></td><td>Các giá trị phải là duy nhất, như <code>GlobalId</code></td></tr>
+<tr><td><code>schema.where</code></td><td>Quy tắc WHERE của entity và kiểu, cùng quy tắc trên cả file (chỉ một <code>IfcProject</code>), kèm các hàm mà chúng gọi</td></tr>
+</table></div>
+<p>Một nhóm đạt chỉ chiếm một dòng. Quy tắc không đạt được liệt kê theo tên của nó trong tiêu chuẩn, <code>IFCWALL.CorrectPredefinedType</code>, cùng các đối tượng vi phạm. Quy tắc đọc phải giá trị thiếu thì không bị coi là vi phạm, đúng như EXPRESS định nghĩa.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/ifc2x3_feet.ifc --schema
+PASS error   schema.entities  Entities the schema has, with all their attributes  (35/35 passed)
+PASS error   schema.attributes  Attribute values of the declared type  (35/35 passed)
+FAIL error   IFCOBJECTPLACEMENT.PlacesObject  Number of instances of inverse attributes  (0/1 passed)
+       #30 IFCLOCALPLACEMENT "": 2 IFCPRODUCT refer to it with ObjectPlacement, not 1 (PlacesObject)
+PASS error   schema.unique  Values no two instances share  (35/35 passed)
+FAIL error   IFCNAMEDUNIT.WR1  WHERE rules  (3/4 passed)
+       #13 IFCCONVERSIONBASEDUNIT "": breaks IFCCORRECTDIMENSIONS(UnitType, Dimensions)
+5 rules: 3 passed, 2 failed (2 issues), 0 not checked, over 35 elements in … ms</code></pre>
+<p>Trong các SDK, qua HTTP và với MCP, dùng chuỗi <code>"schema"</code> làm quy tắc: <code>m.validate("schema")</code>. Báo cáo <a href="#report">vẫn như vậy</a>.</p>
 
 <h2 id="rules">Quy tắc</h2>
 <p>Một bộ quy tắc là một đối tượng JSON có <code>rules</code> (hoặc chỉ là danh sách). Một quy tắc là một chuỗi
@@ -234,6 +259,7 @@ ifcnext validate FILE --rule "IfcDoor: exists([Tag])"   # rules on the command l
                  [--only ID,..] [--severity error|warning|info] [--no-values] [--max N]
 ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER]   # a formula's value on each element
 ifcnext validate --check FORMULA                         # compile only
+ifcnext validate FILE --schema                           # the IFC schema: attributes, types, WHERE rules
 ifcnext validate FILE                                    # syntax, duplicate ids, dangling references</code></pre>
 <p><code>--eval</code> là cách thử một công thức trước khi viết quy tắc:</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc --eval "[Name] &amp; ' / ' &amp; [Storey]" -t IfcWall,IfcSlab

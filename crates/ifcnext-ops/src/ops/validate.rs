@@ -6,6 +6,8 @@
 //! an IDS file, a check table in CSV, or one formula per line); `rules_file`
 //! reads it from a file instead (the same, or an Excel workbook of check
 //! tables).
+//! `"rules": "schema"` checks the model against its IFC schema instead, with
+//! the same report.
 //! `"format": "csv"` or `"text"` returns `{"text": ..}` in place of the
 //! JSON report.
 //!
@@ -26,6 +28,11 @@ use serde_json::{json, Value as Json};
 
 fn bad(e: impl Into<String>) -> OpError {
     OpError::new(ErrorCode::BadRequest, e)
+}
+
+/// Whether `req` asks for the rules of the IFC schema (`"rules": "schema"`).
+pub fn is_schema(req: &Json) -> bool {
+    req.get("rules").and_then(Json::as_str).is_some_and(|s| s.trim().eq_ignore_ascii_case("schema"))
 }
 
 /// The rule set of `req`: `rules` (JSON or text) or `rules_file`.
@@ -50,9 +57,12 @@ pub fn rule_set(req: &Json) -> OpResult<RuleSet> {
 
 /// Run the rules of `req` on `m`.
 pub fn run(m: &Model, req: &Json) -> OpResult<Json> {
-    let set = rule_set(req)?;
     let o = Options::from_json(req).map_err(bad)?;
-    let report = ifcnext_validate::validate(m, &set, &o);
+    let report = if is_schema(req) {
+        ifcnext_validate::check_schema(m, &o).map_err(bad)?
+    } else {
+        ifcnext_validate::validate(m, &rule_set(req)?, &o)
+    };
     match req.get("format").and_then(Json::as_str).unwrap_or("json") {
         "json" => Ok(report.to_json()),
         "csv" => Ok(json!({"ok": report.ok(), "text": report.to_csv()})),

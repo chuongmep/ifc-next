@@ -2,7 +2,7 @@
 title: "Kiến trúc"
 description: "ifcnext được xây dựng thế nào: các crate, phân tích file, chỉ mục, truy vấn, geometry kernel, exporter và C ABI, cùng các quyết định thiết kế chính."
 updated: "2026-12-08"
-source: "5df99634d59c"
+source: "8179632a6dcd"
 ---
 
 <p class="lead">ifcnext có phần lõi nhỏ và các lớp ngoài mỏng. Một thư viện Rust làm toàn bộ công việc. CLI, C ABI và mọi binding ngôn ngữ đều là các lớp mỏng phía trên nó. Trang này dành cho người đóng góp và cho bất kỳ ai muốn biết vì sao nó nhanh.</p>
@@ -98,7 +98,7 @@ Các product được chia lưới song song bằng rayon. Mỗi product đượ
 
 | Quyết định | Lý do | Đánh đổi |
 |---|---|---|
-| Truy cập theo vị trí, không phụ thuộc schema | Không cần sinh code; mọi file IFC2X3/IFC4/IFC4X3 đều chạy; binary nhỏ | Không có kiểu compile-time cho từng entity, và không kiểm tra hợp lệ theo luật EXPRESS |
+| Truy cập theo vị trí, không phụ thuộc schema | Không cần sinh code; mọi file IFC2X3/IFC4/IFC4X3 đều chạy; binary nhỏ | Không có kiểu compile-time cho từng entity |
 | Memory mapping thay vì đọc file | Kích thước file bị giới hạn bởi ổ đĩa, không phải RAM | Hiệu năng ở lượt quét đầu phụ thuộc vào page cache của hệ điều hành và tốc độ ổ đĩa |
 | Offset + kiểu gói trong một `u64` | Khoảng 12 byte chỉ mục cho mỗi entity | Giới hạn kích thước file 1 TiB, 16 M tên kiểu |
 | Thao tác JSON trên một ABI cố định | Binding chỉ viết một lần; thêm tính năng không bao giờ làm hỏng chúng | Chi phí mã hóa JSON mỗi lời gọi; dữ liệu khối lớn dùng buffer nhị phân phụ |

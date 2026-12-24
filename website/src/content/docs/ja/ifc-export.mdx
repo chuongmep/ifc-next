@@ -3,7 +3,7 @@ title: "あらゆるアプリから IFC を書き出す"
 badge: "ベータ"
 description: "ifcnext の IFC ライターと、Revit、ArchiCAD、Blender、SketchUp、Rhino、Tekla、そしてあらゆる glTF/OBJ ソース向けのエクスポーター。"
 updated: "2026-12-08"
-source: "88d4c0f9e42f"
+source: "f40dcbb6c279"
 ---
 
 <p class="lead">ifcnext は独自のストリーミング IFC ライターを備えています。エクスポーターはホストアプリケーションの API からジオメトリとデータを取り出し、ライターに渡します。ライターは C ABI 経由で呼び出せるため、C#（Revit、Tekla）、Python（ArchiCAD、Blender、Rhino）、Ruby（SketchUp）など、どの言語からでも使えます。</p>
@@ -37,7 +37,7 @@ source: "88d4c0f9e42f"
 ## ライターが出力するもの {#what-the-writer-produces}
 
 <table>
-<tr><th>部分</th><th>IFC4</th><th>IFC2X3</th></tr>
+<tr><th>部分</th><th>IFC4, IFC4X3</th><th>IFC2X3</th></tr>
 <tr><td>ヘッダーと単位</td><td colspan="2">FILE_DESCRIPTION / FILE_NAME / FILE_SCHEMA。SI 単位：設定可能な長さの単位（たとえばメートルやミリメートル）、平方メートルと立方メートル、ラジアン、キログラム</td></tr>
 <tr><td>空間構造</td><td colspan="2">IfcProject → IfcSite → IfcBuilding → IfcBuildingStorey と、包含のリレーション</td></tr>
 <tr><td>要素</td><td colspan="2">任意の IfcProduct クラス（IfcWall、IfcDoor、IfcBuildingElementProxy、…）。IFC の圧縮 base64 形式の GlobalId、ローカル配置、名前、タグ付き</td></tr>
@@ -71,7 +71,7 @@ w.finish()?;   // writes the relationships and closes the file
 
 | 操作 | リクエスト | 目的 |
 |---|---|---|
-| `writer.new` | `{"op":"writer.new","path","schema":"IFC4"\|"IFC2X3","project"?,"site"?,"building"?}` | ファイルとその空間ルートを作成 |
+| `writer.new` | `{"op":"writer.new","path","schema":"IFC4"\|"IFC2X3"\|"IFC4X3","project"?,"site"?,"building"?}` | ファイルとその空間ルートを作成 |
 | `storey` | `{"op":"storey","name","elevation"}` | 階を追加し、その id を返す |
 | `mesh` | `{"op":"mesh","vertices":n,"triangles":m}` + バイナリ `f64 xyz…, u32 ijk…` | 三角形メッシュを追加し、ジオメトリ id を返す |
 | `element` | `{"op":"element","class","name","storey","items":[…],"placement"?,"type"?,"material"?}` | プロダクトを追加 |

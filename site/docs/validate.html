@@ -15,7 +15,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../" data-page="validate" data-updated="2026-12-13">
+<body class="docs" data-root="../" data-page="validate" data-updated="2026-12-24">
 <main>
 <h1>Validate: check data with rules</h1>
 <p class="lead"><code>ifcnext validate</code> checks a model's data against <b>rules</b>. A rule is a formula over an element's
@@ -35,6 +35,31 @@ FAIL error   R02  IfcWall, IfcSlab: [Tag] is not null  (0/2 passed)
 live in a file, one formula per line or JSON:</p>
 <pre data-lang="sh"><code>ifcnext validate model.ifc --rules rules.json
 ifcnext -f csv validate model.ifc --rules rules.json &gt; issues.csv</code></pre>
+
+<h2 id="schema">The IFC schema</h2>
+<p><code>--schema</code> checks a file against the standard itself, with no rule to write. The rules come from the EXPRESS files of buildingSMART for IFC2X3 TC1, IFC4 ADD2 TC1 and IFC4X3 ADD2; the file says which one applies.</p>
+<pre data-lang="sh"><code>ifcnext validate model.ifc --schema
+ifcnext validate model.ifc --schema --rules office.ids      # with your own rules, in one run
+ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType</code></pre>
+<div class="table-wrap"><table>
+<tr><th>Group</th><th>Checks</th></tr>
+<tr><td><code>schema.entities</code></td><td>Every entity is in the schema, is not abstract and has the right number of attributes</td></tr>
+<tr><td><code>schema.attributes</code></td><td>Mandatory values are there; numbers, text, enumeration values, references and the sizes of lists are what the attribute declares; a <code>GlobalId</code> is one</td></tr>
+<tr><td><code>schema.inverses</code></td><td>As many instances refer to an instance as the schema allows</td></tr>
+<tr><td><code>schema.unique</code></td><td>Values that must be unique, such as <code>GlobalId</code></td></tr>
+<tr><td><code>schema.where</code></td><td>The WHERE rules of entities and types, and the rules on the whole file (one <code>IfcProject</code>), with the functions they call</td></tr>
+</table></div>
+<p>A group that holds is one line. A rule that does not is listed by its name in the standard, <code>IFCWALL.CorrectPredefinedType</code>, with the instances that break it. A rule that reads a missing value is not broken, as EXPRESS defines it.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/ifc2x3_feet.ifc --schema
+PASS error   schema.entities  Entities the schema has, with all their attributes  (35/35 passed)
+PASS error   schema.attributes  Attribute values of the declared type  (35/35 passed)
+FAIL error   IFCOBJECTPLACEMENT.PlacesObject  Number of instances of inverse attributes  (0/1 passed)
+       #30 IFCLOCALPLACEMENT "": 2 IFCPRODUCT refer to it with ObjectPlacement, not 1 (PlacesObject)
+PASS error   schema.unique  Values no two instances share  (35/35 passed)
+FAIL error   IFCNAMEDUNIT.WR1  WHERE rules  (3/4 passed)
+       #13 IFCCONVERSIONBASEDUNIT "": breaks IFCCORRECTDIMENSIONS(UnitType, Dimensions)
+5 rules: 3 passed, 2 failed (2 issues), 0 not checked, over 35 elements in … ms</code></pre>
+<p>In the SDKs, over HTTP and for MCP, give the text <code>"schema"</code> as the rules: <code>m.validate("schema")</code>. The report is <a href="#report">the same</a>.</p>
 
 <h2 id="rules">Rules</h2>
 <p>A rule set is a JSON object with <code>rules</code> (or just the list). A rule is either a string
@@ -233,6 +258,7 @@ ifcnext validate FILE --rule "IfcDoor: exists([Tag])"   # rules on the command l
                  [--only ID,..] [--severity error|warning|info] [--no-values] [--max N]
 ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER]   # a formula's value on each element
 ifcnext validate --check FORMULA                         # compile only
+ifcnext validate FILE --schema                           # the IFC schema: attributes, types, WHERE rules
 ifcnext validate FILE                                    # syntax, duplicate ids, dangling references</code></pre>
 <p><code>--eval</code> is the way to try a formula before writing a rule:</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc --eval "[Name] &amp; ' / ' &amp; [Storey]" -t IfcWall,IfcSlab

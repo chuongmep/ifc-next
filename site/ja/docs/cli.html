@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="f7e239d473d7">
+<meta name="ifcnext-source" content="ff9529c0476f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI リファレンス · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。">
@@ -147,7 +147,7 @@ duplicate id #1
 #3: syntax error at offset 8 in `((0.,0.)`
 3 entities checked, 3 problem(s)</code></pre>
 <p>JSON の形: <code>{"entities", "problem_count", "problems": [..], "valid"}</code>。これはファイルの構造を検証するもので、
-EXPRESS の where ルールは検証しません（<a href="roadmap.html">ロードマップ</a>を参照）。</p>
+IFC スキーマと WHERE ルールは検証しません。それには <a href="validate.html#schema"><code>--schema</code></a> を使います。</p>
 
 <h2 id="index">index</h2>
 <pre data-lang="sh"><code>ifcnext index FILE [-o, --output PATH]</code></pre>

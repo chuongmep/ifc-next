@@ -3,7 +3,7 @@ title: "Xuất IFC từ mọi ứng dụng"
 badge: "beta"
 description: "Bộ ghi IFC của ifcnext và các exporter cho Revit, ArchiCAD, Blender, SketchUp, Rhino, Tekla và mọi nguồn glTF/OBJ."
 updated: "2026-12-08"
-source: "88d4c0f9e42f"
+source: "f40dcbb6c279"
 ---
 
 <p class="lead">ifcnext có sẵn bộ ghi IFC dạng stream của riêng mình. Một exporter lấy hình học và dữ liệu từ API của ứng dụng chủ rồi chuyển cho bộ ghi. Bộ ghi được gọi qua C ABI, nên có thể dùng từ C# (Revit, Tekla), Python (ArchiCAD, Blender, Rhino), Ruby (SketchUp) hay bất kỳ ngôn ngữ nào khác.</p>
@@ -37,7 +37,7 @@ source: "88d4c0f9e42f"
 ## Bộ ghi tạo ra những gì {#what-the-writer-produces}
 
 <table>
-<tr><th>Phần</th><th>IFC4</th><th>IFC2X3</th></tr>
+<tr><th>Phần</th><th>IFC4, IFC4X3</th><th>IFC2X3</th></tr>
 <tr><td>Header và đơn vị</td><td colspan="2">FILE_DESCRIPTION / FILE_NAME / FILE_SCHEMA; đơn vị SI: một đơn vị chiều dài có thể cấu hình (ví dụ mét hoặc milimét), mét vuông và mét khối, radian, kilôgam</td></tr>
 <tr><td>Cấu trúc không gian</td><td colspan="2">IfcProject → IfcSite → IfcBuilding → IfcBuildingStorey, kèm các quan hệ chứa (containment)</td></tr>
 <tr><td>Phần tử</td><td colspan="2">Mọi lớp IfcProduct (IfcWall, IfcDoor, IfcBuildingElementProxy, …), với GlobalId ở dạng base64 nén của IFC, local placement, tên và tag</td></tr>
@@ -71,7 +71,7 @@ Từ các ngôn ngữ khác, bộ ghi là một đối tượng được tạo b
 
 | Thao tác | Request | Mục đích |
 |---|---|---|
-| `writer.new` | `{"op":"writer.new","path","schema":"IFC4"\|"IFC2X3","project"?,"site"?,"building"?}` | Tạo file và gốc không gian của nó |
+| `writer.new` | `{"op":"writer.new","path","schema":"IFC4"\|"IFC2X3"\|"IFC4X3","project"?,"site"?,"building"?}` | Tạo file và gốc không gian của nó |
 | `storey` | `{"op":"storey","name","elevation"}` | Thêm một tầng; trả về id của nó |
 | `mesh` | `{"op":"mesh","vertices":n,"triangles":m}` + nhị phân `f64 xyz…, u32 ijk…` | Thêm một lưới tam giác; trả về một geometry id |
 | `element` | `{"op":"element","class","name","storey","items":[…],"placement"?,"type"?,"material"?}` | Thêm một product |

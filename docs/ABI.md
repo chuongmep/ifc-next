@@ -221,6 +221,12 @@ functions and the aggregates `count_of`, `is_unique`, ...).
   `{"id"?,"name"?,"description"?,"severity"?:"error"|"warning"|"info","scope"?:"elements"|"model","types"?,"where"?,"if"?,"check","message"?,"tags"?,"enabled"?}`.
   An unknown key, a misspelt function or a bad regular expression is a `bad_request` that names the
   rule, the line and column, with a caret under the mistake; every problem is reported at once.
+- `"rules":"schema"`: check the model against its IFC schema (IFC2X3 TC1, IFC4 ADD2 TC1 or IFC4X3 ADD2)
+  instead: entities, attribute types, list sizes, inverse and unique constraints, WHERE rules. The
+  report has a rule for each group that holds (`schema.entities`, `schema.attributes`,
+  `schema.inverses`, `schema.unique`, `schema.where`) and one for each rule of the schema that does not,
+  such as `IFCWALL.CorrectPredefinedType`; `elements` counts every instance. A model of another
+  schema is a `bad_request`.
 - `rules_file`: read the rules from a file (instead of `rules`): any of the text forms, or an Excel
   workbook (`.xlsx`) of check tables; CSV in UTF-8, UTF-16 or Windows-1252. Over HTTP the path is under
   the served folder. A mistake in a table names its row and column (and sheet), with "did you mean".
