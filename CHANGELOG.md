@@ -43,6 +43,7 @@ when the minor version goes up, and each one is listed here.
   extrusion; `IfcPcurve` on swept surfaces; `IfcSubedge`.
 - A product whose only shape is a `Surface` representation (terrain, for example) is drawn. It was
   left out without a message. `IfcGeometricSet` draws its surfaces.
+- The MCP server speaks protocol version 2025-11-25 too, and offers it as its newest.
 - `convert --instances N` (JSON option `instances`): a GLB or glTF writes geometry that at least N
   products share (`IfcRepresentationMap`) once and places it with node transforms, instead of a
   copy per product. The RME MEP sample shrinks from 15.6 MB to 7.8 MB, a model of 20,000 rooms
