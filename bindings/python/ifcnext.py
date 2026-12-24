@@ -765,7 +765,7 @@ class CreateOptions(WriterOptions, total=False):
     """Options of `create()`: the writer options plus schema, units and overwrite."""
 
     schema: str
-    """"IFC4" (default) or "IFC2X3"."""
+    """"IFC4" (default), "IFC2X3" or "IFC4X3"."""
     units: str
     """Length unit of every coordinate: m (default), cm, mm, ft, in."""
     overwrite: bool
@@ -854,6 +854,8 @@ class ElementFields(TypedDict, total=False):
     """OverallHeight (doors, windows)."""
     overall_width: float
     """OverallWidth (doors, windows)."""
+    attributes: Dict[str, Any]
+    """Attributes only this class has, by name, e.g. {"NominalDiameter": 0.016, "SteelGrade": "B500B"}."""
     psets: Dict[str, Dict[str, Any]]
     """Property sets: set name -> property name -> value, e.g. {"Pset_WallCommon": {"FireRating": "REI60"}}."""
     quantities: Dict[str, Dict[str, Any]]
@@ -1950,7 +1952,7 @@ class Writer(_Building, Handle):
 
         Args:
             path: Output .ifc path.
-            schema: "IFC4" (default) or "IFC2X3".
+            schema: "IFC4" (default), "IFC2X3" or "IFC4X3".
             units: Length unit of every coordinate: m, cm, mm, ft, in.
             **options: project, site, building, author, seed, ... (`WriterOptions`).
 

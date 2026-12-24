@@ -250,7 +250,7 @@ severity `error` did not pass. `fields_without_value` lists the fields no elemen
 
 ## Writer
 
-A writer object streams an IFC4 (default) or IFC2X3 file to disk: every
+A writer object streams an IFC4 (default), IFC2X3 or IFC4X3 file to disk: every
 operation writes its entities immediately, so memory stays bounded no matter
 how large the export is (the writer keeps 8 bytes per element for the
 relationships written by `finish`). Implementation: `crates/ifcnext-write`
@@ -306,13 +306,13 @@ file atomically), so a file at `path` is always complete:
 
 | Operation | Kind | Request | Reply |
 |---|---|---|---|
-| `writer.new` | new | `path`, `overwrite`? (default `true`: `finish` replaces an existing file), `schema`? (`IFC4`, `IFC2X3`), `units`? (`m` default, `cm`, `mm`, `ft`, `in`), `project`?, `site`?, `building`?, `author`?, `organization`?, `application`?, `application_version`?, `timestamp`? (Unix s), `seed`? (reproducible GlobalIds), `project_key`? | `{"kind":"writer","path","schema","ops"}` |
+| `writer.new` | new | `path`, `overwrite`? (default `true`: `finish` replaces an existing file), `schema`? (`IFC4`, `IFC2X3`, `IFC4X3`), `units`? (`m` default, `cm`, `mm`, `ft`, `in`), `project`?, `site`?, `building`?, `author`?, `organization`?, `application`?, `application_version`?, `timestamp`? (Unix s), `seed`? (reproducible GlobalIds), `project_key`? | `{"kind":"writer","path","schema","ops"}` |
 | `storey` | call | `name`, `elevation`?, `long_name`?, `guid`?, `key`?, `psets`? | `{"id"}`; the same name returns the existing storey |
 | `material` | call | `name`, `color`?, `category`? | `{"id"}`; the same name returns the existing material |
-| `type` | call | `class` (`IfcWall` or `IfcWallType`), `name`?, `predefined_type`?, `element_type`?, `tag`?, `material`?, `psets`?, `guid`?, `key`? | `{"id"}` |
+| `type` | call | `class` (`IfcWall` or `IfcWallType`), `name`?, `predefined_type`?, `element_type`?, `tag`?, `material`?, `attributes`?, `psets`?, `guid`?, `key`? | `{"id"}` |
 | `mesh` | call | binary: `vertices`, `triangles`, `float`? (`f64` default, `f32`), `offset`?; or JSON `positions`, `indices`; `color`? | `{"item"}` |
 | `extrusion` | call | `profile`, `depth`, `position`?, `direction`?, `color`? | `{"item"}` |
-| `element` | call | `class`, `name`?, `description`?, `object_type`?, `tag`?, `predefined_type`?, `long_name`? (spaces), `guid`? / `key`?, `storey`?, `placement`?, `items`?, `mesh`?, `meshes`?, `extrusion`?, `extrusions`?, `type`?, `material`?, `color`?, `overall_height`?, `overall_width`?, `psets`?, `quantities`? | `{"id","guid"}` |
+| `element` | call | `class`, `name`?, `description`?, `object_type`?, `tag`?, `predefined_type`?, `long_name`? (spaces), `guid`? / `key`?, `storey`?, `placement`?, `items`?, `mesh`?, `meshes`?, `extrusion`?, `extrusions`?, `type`?, `material`?, `color`?, `overall_height`?, `overall_width`?, `attributes`? (below), `psets`?, `quantities`? | `{"id","guid"}` |
 | `opening` | call | `host` (element id), geometry as for `element` (world coordinates), `name`?, `guid`? / `key`?, `fill`? (an element id, or an element request that is created and placed in the opening) | `{"id","guid","fill"?}` |
 | `wall` | call | `start` [x,y], `end` [x,y], `thickness`, `height`, `base`?, `external`?, `load_bearing`?, `extend_start`?, `extend_end`?, `openings`? (below), plus any `element` field | `{"id","guid","openings":[{"id","fill"?}]}` |
 | `slab` | call | `rect` [x0,y0,x1,y1] or `outline` [[x,y],..], `thickness`, `elevation`? (top, default 0), `holes`?, `class`? (`IfcSlab`, `IfcRoof`, `IfcCovering`, ...) | as `element` |
@@ -351,13 +351,24 @@ Values and conventions:
   (by an earlier object, by another object of the same request such as two fills, or,
   when editing, by the file) is refused with `bad_request` ("duplicate GlobalId ...")
   before anything is written.
-- **Classes.** Wall, curtain wall, slab, beam, column, member, plate, covering, railing,
-  roof, stair, stair flight, ramp, ramp flight, footing, pile, building element proxy, door,
-  window, furniture, furnishing element, flow / sanitary / air terminal, light fixture,
-  discrete accessory, transport element, chimney, shading device, and `IfcSpace`.
-  Attribute lists follow the chosen schema (e.g. `IfcFurniture` becomes
-  `IfcFurnishingElement` in IFC2X3, door/window types become styles). Other classes are
-  written as `IfcBuildingElementProxy` with the class name in `ObjectType`, and a warning.
+- **Classes.** Every element class of the chosen schema (`IfcWall`, `IfcDuctSegment`,
+  `IfcReinforcingBar`, in IFC4X3 `IfcPavement`, `IfcRail`, ...) and `IfcSpace`, each with its
+  type object. The attribute lists come from the EXPRESS files of buildingSMART. A class that
+  only another schema has is written as its nearest supertype, typed where the schema can name
+  it (in IFC2X3 `IfcDuctSegment` becomes an `IfcFlowSegment` typed by `IfcDuctSegmentType`,
+  and door / window types become styles). Any other class is written as
+  `IfcBuildingElementProxy`. When the file cannot keep the class, `ObjectType` holds its name
+  and there is a warning. IFC2X3 `IfcReinforcingBar`, `IfcReinforcingMesh` and `IfcTendon` need
+  their diameter and area (the mesh also its spacing) in `attributes`; without them they are
+  proxies too, and the warning names what is missing.
+- **Attributes.** `attributes` gives the attributes only one class has, by the name the schema
+  uses (any case): `{"NominalDiameter":0.016,"CrossSectionArea":0.000201,"SteelGrade":"B500B"}` for
+  a bar, `{"OperationType":"SINGLE_SWING_LEFT"}` for an IFC4 door. Values are strings, numbers,
+  booleans and enumeration values, checked against the schema; references and lists are refused.
+  An attribute only another class or schema has is left out with a warning, an unknown one is
+  refused. Name, Tag, PredefinedType and the others with a field of their own are given there.
+- **Predefined types** are checked against the schema. A value it does not have is written as
+  `USERDEFINED` with the value in `ObjectType` (`ElementType` of a type), and a warning.
 - **Properties.** `{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"}}`: strings →
   `IfcLabel` (`IfcText` over 255 chars), booleans → `IfcBoolean`, integers → `IfcInteger`,
   other numbers → `IfcReal`, `{"type":"IfcLengthMeasure","value":2.5}` for explicit types
@@ -452,25 +463,14 @@ Values and conventions:
 
 - **Objects** are named by id (`123`, or `"#123"`) or by GlobalId (`"2O2Fr$t4X7Zf8NOew3FLOH"`).
   The GlobalId index is built on first use.
-- **Attributes by name** are resolved per entity type from the schema (IFC2X3,
-  IFC4, IFC4X3), and a name the entity does not have is refused (`bad_request`,
-  "has no attribute ..."; the message lists the names it knows):
-  `GlobalId`, `OwnerHistory`, `Name`, `Description` (every rooted entity:
-  objects, types, relationships, property sets); `ObjectType` (objects: elements,
-  spatial elements, the project, grids, ports, groups, ... — not relationships or
-  property sets); `Tag` (elements and element types only — not grids, ports,
-  annotations or spatial elements); `LongName` (project, spatial elements),
-  `Phase` (project); `CompositionType`, `Elevation` (storeys),
-  `ElevationOfRefHeight`, `ElevationOfTerrain` (buildings), `RefElevation`,
-  `LandTitleNumber` (sites), `ElevationWithFlooring`, `PredefinedType` (IFC4
-  spaces) / `InteriorOrExteriorSpace` (IFC2X3 spaces); `ApplicableOccurrence`,
-  `ElementType` (element types — not IFC2X3 `IfcDoorStyle` / `IfcWindowStyle`,
-  which have `OperationType`, `ConstructionType`); `PredefinedType`,
-  `OverallHeight`, `OverallWidth` for the element classes the writer knows;
-  `Name`, `Description` of properties (+ `NominalValue` of single values) and
-  quantities; `Name` (+ IFC4 `Description`, `Category`) of materials; `Source`,
-  `Edition`, `Name` of classifications. Any other attribute is set by its
-  0-based index. Values: string, number, boolean, `null` (`$`),
+- **Attributes by name** are resolved per entity type from the complete schema (IFC2X3,
+  IFC4, IFC4X3): every attribute of every entity, with inherited ones (`Name`, `Tag`,
+  `PredefinedType`, `NumberOfRisers`, `IsMilestone`, ...). A name the entity does not have is
+  refused (`bad_request`, "has no attribute ..."; the message lists the names it has), and so
+  is a value of the wrong kind: an enumeration takes only the values its schema has, a whole
+  number no fraction, a reference or a list only raw STEP. `PredefinedType` also finds the
+  IFC2X3 `ShapeType` of stairs, ramps and roofs. An attribute can also be set by its 0-based
+  index. Values: string, number, boolean, `null` (`$`),
   `{"type":"IfcLabel","value":"x"}` for a typed value, or `{"step":"#12"}` for raw STEP
   (exactly one complete value). A GlobalId cannot be `null`.
   A number given for a text attribute is written as text (`2.5` → `'2.5'`); numbers

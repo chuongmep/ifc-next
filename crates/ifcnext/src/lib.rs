@@ -150,7 +150,7 @@
 #[doc(inline)]
 pub use ifcnext_core::*;
 
-/// Create new IFC4 / IFC2X3 files: the streaming writer and the JSON building
+/// Create new IFC2X3, IFC4 and IFC4X3 files: the streaming writer and the JSON building
 /// operations (the [`ifcnext-write`](https://docs.rs/ifcnext-write) crate).
 #[cfg(feature = "write")]
 pub use ifcnext_write as write;

@@ -19,7 +19,7 @@
 <main>
 <h1>Create IFC files <span class="tag">new</span></h1>
 <p class="lead">Describe a building the way an architect would (walls with doors and windows, floor slabs, rooms,
-columns, beams, furniture) and ifcnext writes a valid IFC4 or IFC2X3 file. Openings are real
+columns, beams, furniture) and ifcnext writes a valid IFC4, IFC4X3 or IFC2X3 file. Openings are real
 <code>IfcOpeningElement</code>s that cut the wall, doors and windows fill them, and base quantities
 (<code>Qto_*</code>, net of openings) and <code>Pset_WallCommon</code> are filled in for you.</p>
 
@@ -305,7 +305,9 @@ storey, and an operation goes to the last storey added unless <code>storey</code
 </table></div>
 <p>Every element operation also takes <code>name</code>, <code>description</code>, <code>tag</code>,
 <code>material</code> and <code>type</code> (by name or id), <code>color</code>, <code>psets</code>
-(<code>{"Pset_WallCommon": {"FireRating": "REI60"}}</code>), <code>quantities</code>, and <code>key</code>, a stable
+(<code>{"Pset_WallCommon": {"FireRating": "REI60"}}</code>), <code>quantities</code>,
+<code>attributes</code> (those only its class has: <code>{"NominalDiameter": 0.016}</code> for an
+<code>IfcReinforcingBar</code>), and <code>key</code>, a stable
 id of yours (a Revit UniqueId, a database key) that gives the same GlobalId on every export. Your values win over the
 computed ones. The full request and reply of each operation are in <code>docs/ABI.md</code> (Writer).</p>
 
