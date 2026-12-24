@@ -11,8 +11,9 @@
 //!   what buildingSMART defines under it. These are warnings.
 //!
 //! The rules come from tables that `tools/gen_rules.py` translates from the
-//! EXPRESS files of IFC2X3 TC1, IFC4 ADD2 TC1 and IFC4X3 ADD2, with the
-//! functions they call; [`eval`] runs them. The result is a [`Report`] like
+//! EXPRESS files of IFC4 ADD2 TC1 and IFC4X3 ADD2, with the functions they
+//! call; [`eval`] runs them. For IFC2X3 TC1 the WHERE rules, inverse attributes
+//! and list sizes are not checked, and the report says so. The result is a [`Report`] like
 //! that of a rule set: one entry per rule that does not hold, and one for
 //! each group of rules that holds as a whole.
 
@@ -133,7 +134,7 @@ pub fn check_schema(m: &Model, o: &Options) -> Result<Report, String> {
     let ms = start.elapsed().as_secs_f64() * 1000.0;
     #[cfg(target_arch = "wasm32")]
     let ms = 0.0;
-    Ok(Report { name: "IFC schema".into(), schema: m.schema(), elements: m.len(), rules: reports(m, rules, &hits, o), ms })
+    Ok(Report { name: "IFC schema".into(), schema: m.schema(), elements: m.len(), rules: reports(m, rules, &hits, schema, o), ms })
 }
 
 /// Whether `o` asks for the rule or group `id`.
@@ -258,7 +259,7 @@ fn severity_of(group: usize) -> Severity {
 }
 
 /// The report entries: the rules that do not hold, and the groups that do.
-fn reports(m: &Model, rules: &Rules, hits: &Hits, o: &Options) -> Vec<RuleReport> {
+fn reports(m: &Model, rules: &Rules, hits: &Hits, schema: Schema, o: &Options) -> Vec<RuleReport> {
     let max = o.max_failures.unwrap_or(usize::MAX);
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for (ty, n) in m.type_counts() {
@@ -271,6 +272,12 @@ fn reports(m: &Model, rules: &Rules, hits: &Hits, o: &Options) -> Vec<RuleReport
     for (group, (id, name)) in GROUPS.iter().enumerate() {
         let severity = severity_of(group);
         if o.min_severity.is_some_and(|least| severity < least) {
+            continue;
+        }
+        if !rules::complete(schema) && matches!(group, INVERSES | WHERE) {
+            // said whatever is asked for: nothing found is not the same as nothing wrong
+            let hint = format!("{name}: not checked for IFC2X3, only for IFC4 and IFC4X3");
+            out.push(RuleReport { status: Status::NotApplicable, hints: vec![hint], ..entry(id, name, 0, vec![], max) });
             continue;
         }
         if wanted(o, id) && !hits.keys().any(|b| b.group == group) {

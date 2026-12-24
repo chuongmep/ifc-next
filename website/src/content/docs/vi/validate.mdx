@@ -2,7 +2,7 @@
 title: "Kiểm tra: kiểm tra dữ liệu bằng quy tắc"
 description: "Kiểm tra dữ liệu mô hình IFC theo quy tắc bằng ifcnext: công thức trên thuộc tính, property và quan hệ, biểu thức chính quy, hàm tổng hợp, mức độ nghiêm trọng và thông báo, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt."
 updated: "2026-12-24"
-source: "c4ad1871d68c"
+source: "335c2d7d51d2"
 ---
 
 <p class="lead">`ifcnext validate` kiểm tra dữ liệu của một mô hình theo các **quy tắc**. Một quy tắc là một công thức trên thuộc tính, property và quan hệ của một phần tử, có thể dùng biểu thức chính quy; engine chạy cả bộ quy tắc trong một lượt song song và liệt kê, cho từng quy tắc, các phần tử không đạt cùng các giá trị nó đã đọc. Cùng các quy tắc này chạy trong mọi SDK, qua HTTP, cho AI agent qua MCP, và trong trình duyệt.</p>
@@ -28,7 +28,7 @@ ifcnext -f csv validate model.ifc --rules rules.json > issues.csv
 
 ## Schema IFC {#schema}
 
-`--schema` kiểm tra file theo chính tiêu chuẩn, không cần viết quy tắc nào. Các quy tắc lấy từ file EXPRESS của buildingSMART cho IFC2X3 TC1, IFC4 ADD2 TC1 và IFC4X3 ADD2; file IFC tự cho biết dùng phiên bản nào.
+`--schema` kiểm tra file theo chính tiêu chuẩn, không cần viết quy tắc nào. Các quy tắc lấy từ file EXPRESS của buildingSMART cho IFC4 ADD2 TC1 và IFC4X3 ADD2; file IFC tự cho biết dùng phiên bản nào.
 
 ```sh
 ifcnext validate model.ifc --schema
@@ -47,17 +47,18 @@ ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType
 
 Một nhóm đạt chỉ chiếm một dòng. Quy tắc không đạt được liệt kê theo tên của nó trong tiêu chuẩn, `IFCWALL.CorrectPredefinedType`, cùng các đối tượng vi phạm. Quy tắc đọc phải giá trị thiếu thì không bị coi là vi phạm, đúng như EXPRESS định nghĩa.
 
+Với IFC2X3, lệnh chỉ kiểm tra entity, giá trị, `GlobalId` và các bộ Pset chuẩn. Quy tắc WHERE, thuộc tính inverse và độ dài danh sách không được kiểm tra; báo cáo ghi rõ hai nhóm đầu chưa kiểm tra.
+
 ```sh verify
-$ ifcnext validate crates/ifcnext-core/tests/data/ifc2x3_feet.ifc --schema
-PASS error   schema.entities  Entities the schema has, with all their attributes  (35/35 passed)
-PASS error   schema.attributes  Attribute values of the declared type  (35/35 passed)
-FAIL error   IFCOBJECTPLACEMENT.PlacesObject  Number of instances of inverse attributes  (0/1 passed)
-       #30 IFCLOCALPLACEMENT "": 2 IFCPRODUCT refer to it with ObjectPlacement, not 1 (PlacesObject)
-PASS error   schema.unique  Values no two instances share  (35/35 passed)
-FAIL error   IFCNAMEDUNIT.WR1  WHERE rules  (3/4 passed)
-       #13 IFCCONVERSIONBASEDUNIT "": breaks IFCCORRECTDIMENSIONS(UnitType, Dimensions)
-PASS warning schema.psets  Standard property and quantity sets  (35/35 passed)
-6 rules: 4 passed, 2 failed (2 issues), 0 not checked, over 35 elements in … ms
+$ ifcnext validate crates/ifcnext-core/tests/data/mep_ifc4.ifc --schema
+PASS error   schema.entities  Entities the schema has, with all their attributes  (111/111 passed)
+PASS error   schema.attributes  Attribute values of the declared type  (111/111 passed)
+PASS error   schema.inverses  Number of instances of inverse attributes  (111/111 passed)
+PASS error   schema.unique  Values no two instances share  (111/111 passed)
+FAIL error   IFCOWNERHISTORY.CorrectChangeAction  WHERE rules  (0/1 passed)
+       #2 IFCOWNERHISTORY "": breaks (EXISTS(LastModifiedDate) OR …
+PASS warning schema.psets  Standard property and quantity sets  (111/111 passed)
+6 rules: 5 passed, 1 failed (1 issues), 0 not checked, over 111 elements in … ms
 ```
 
 Trong các SDK, qua HTTP và với MCP, dùng chuỗi `"schema"` làm quy tắc: `m.validate("schema")`. Báo cáo [vẫn như vậy](#report).

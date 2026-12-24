@@ -24,7 +24,7 @@ when the minor version goes up, and each one is listed here.
   areas are mandatory, are written as themselves instead of as proxies.
 - `ifcnext validate FILE --schema` checks a file against IFC2X3 TC1, IFC4 ADD2 TC1 or IFC4X3 ADD2: entities,
   attribute types, list sizes, inverse and unique constraints, and all WHERE rules with the functions
-  they call. In every SDK, HTTP and MCP: `validate` with `"schema"` as the rules. Rust:
+  they call (for IFC2X3 only entities, values, `GlobalId` and the sets below; the report says what was not checked). In every SDK, HTTP and MCP: `validate` with `"schema"` as the rules. Rust:
   `validate::check_schema`.
 - `--schema` also compares property and quantity sets called `Pset_...` and `Qto_...` with the ones
   buildingSMART defines for the schema: set names, classes, property names, types and enumeration values.

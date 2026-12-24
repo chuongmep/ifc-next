@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="331b9a0ad60a">
+<meta name="ifcnext-source" content="420fdb8b1388">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>検証：ルールでデータをチェック · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext で IFC モデルのデータをルールでチェックする：属性、プロパティ、リレーションに対する式、正規表現、集計、重大度とメッセージ。CLI、SDK、HTTP、MCP、ブラウザーから。">
@@ -38,7 +38,7 @@ FAIL error   R02  IfcWall, IfcSlab: [Tag] is not null  (0/2 passed)
 ifcnext -f csv validate model.ifc --rules rules.json &gt; issues.csv</code></pre>
 
 <h2 id="schema">IFC スキーマ</h2>
-<p><code>--schema</code> は、ルールを書かずに、ファイルを標準そのものに照らしてチェックします。ルールは buildingSMART の IFC2X3 TC1、IFC4 ADD2 TC1、IFC4X3 ADD2 の EXPRESS ファイルから取ったもので、どれを使うかはファイルのスキーマで決まります。</p>
+<p><code>--schema</code> は、ルールを書かずに、ファイルを標準そのものに照らしてチェックします。ルールは buildingSMART の IFC4 ADD2 TC1、IFC4X3 ADD2 の EXPRESS ファイルから取ったもので、どれを使うかはファイルのスキーマで決まります。</p>
 <pre data-lang="sh"><code>ifcnext validate model.ifc --schema
 ifcnext validate model.ifc --schema --rules office.ids      # with your own rules, in one run
 ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType</code></pre>
@@ -52,16 +52,16 @@ ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType</code><
 <tr><td><code>schema.psets</code></td><td><code>Pset_...</code> や <code>Qto_...</code> という名前のプロパティセットと数量セットが buildingSMART の定義どおりである：セットの名前、対象のクラス、プロパティの名前、型、値。これは警告なので、ファイルは合格のままです</td></tr>
 </table></div>
 <p>合格したグループは 1 行で表示されます。不合格のルールは、<code>IFCWALL.CorrectPredefinedType</code> のように標準での名前と、違反しているインスタンスとともに表示されます。値がないために判定できないルールは、EXPRESS の定義どおり違反とはしません。</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/ifc2x3_feet.ifc --schema
-PASS error   schema.entities  Entities the schema has, with all their attributes  (35/35 passed)
-PASS error   schema.attributes  Attribute values of the declared type  (35/35 passed)
-FAIL error   IFCOBJECTPLACEMENT.PlacesObject  Number of instances of inverse attributes  (0/1 passed)
-       #30 IFCLOCALPLACEMENT "": 2 IFCPRODUCT refer to it with ObjectPlacement, not 1 (PlacesObject)
-PASS error   schema.unique  Values no two instances share  (35/35 passed)
-FAIL error   IFCNAMEDUNIT.WR1  WHERE rules  (3/4 passed)
-       #13 IFCCONVERSIONBASEDUNIT "": breaks IFCCORRECTDIMENSIONS(UnitType, Dimensions)
-PASS warning schema.psets  Standard property and quantity sets  (35/35 passed)
-6 rules: 4 passed, 2 failed (2 issues), 0 not checked, over 35 elements in … ms</code></pre>
+<p>IFC2X3 では、エンティティ、値、<code>GlobalId</code>、標準のプロパティセットをチェックします。WHERE ルール、inverse 属性、リストの長さはチェックせず、最初の 2 つは未チェックであるとレポートに表示されます。</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/mep_ifc4.ifc --schema
+PASS error   schema.entities  Entities the schema has, with all their attributes  (111/111 passed)
+PASS error   schema.attributes  Attribute values of the declared type  (111/111 passed)
+PASS error   schema.inverses  Number of instances of inverse attributes  (111/111 passed)
+PASS error   schema.unique  Values no two instances share  (111/111 passed)
+FAIL error   IFCOWNERHISTORY.CorrectChangeAction  WHERE rules  (0/1 passed)
+       #2 IFCOWNERHISTORY "": breaks (EXISTS(LastModifiedDate) OR …
+PASS warning schema.psets  Standard property and quantity sets  (111/111 passed)
+6 rules: 5 passed, 1 failed (1 issues), 0 not checked, over 111 elements in … ms</code></pre>
 <p>SDK、HTTP、MCP では、ルールとして文字列 <code>"schema"</code> を渡します：<code>m.validate("schema")</code>。レポートは<a href="#report">同じ形</a>です。</p>
 
 <h2 id="rules">ルール</h2>

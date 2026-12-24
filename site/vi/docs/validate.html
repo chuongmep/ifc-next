@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="331b9a0ad60a">
+<meta name="ifcnext-source" content="420fdb8b1388">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kiểm tra: kiểm tra dữ liệu bằng quy tắc · Tài liệu ifcnext</title>
 <meta name="description" content="Kiểm tra dữ liệu mô hình IFC theo quy tắc bằng ifcnext: công thức trên thuộc tính, property và quan hệ, biểu thức chính quy, hàm tổng hợp, mức độ nghiêm trọng và thông báo, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt.">
@@ -38,7 +38,7 @@ lớn hơn nằm trong một file, mỗi dòng một công thức hoặc JSON:</
 ifcnext -f csv validate model.ifc --rules rules.json &gt; issues.csv</code></pre>
 
 <h2 id="schema">Schema IFC</h2>
-<p><code>--schema</code> kiểm tra file theo chính tiêu chuẩn, không cần viết quy tắc nào. Các quy tắc lấy từ file EXPRESS của buildingSMART cho IFC2X3 TC1, IFC4 ADD2 TC1 và IFC4X3 ADD2; file IFC tự cho biết dùng phiên bản nào.</p>
+<p><code>--schema</code> kiểm tra file theo chính tiêu chuẩn, không cần viết quy tắc nào. Các quy tắc lấy từ file EXPRESS của buildingSMART cho IFC4 ADD2 TC1 và IFC4X3 ADD2; file IFC tự cho biết dùng phiên bản nào.</p>
 <pre data-lang="sh"><code>ifcnext validate model.ifc --schema
 ifcnext validate model.ifc --schema --rules office.ids      # with your own rules, in one run
 ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType</code></pre>
@@ -52,16 +52,16 @@ ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType</code><
 <tr><td><code>schema.psets</code></td><td>Các bộ thuộc tính và khối lượng tên <code>Pset_...</code> hoặc <code>Qto_...</code> đúng như buildingSMART định nghĩa: tên bộ, lớp áp dụng, tên, kiểu và giá trị của từng property. Đây là cảnh báo nên file vẫn đạt</td></tr>
 </table></div>
 <p>Một nhóm đạt chỉ chiếm một dòng. Quy tắc không đạt được liệt kê theo tên của nó trong tiêu chuẩn, <code>IFCWALL.CorrectPredefinedType</code>, cùng các đối tượng vi phạm. Quy tắc đọc phải giá trị thiếu thì không bị coi là vi phạm, đúng như EXPRESS định nghĩa.</p>
-<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/ifc2x3_feet.ifc --schema
-PASS error   schema.entities  Entities the schema has, with all their attributes  (35/35 passed)
-PASS error   schema.attributes  Attribute values of the declared type  (35/35 passed)
-FAIL error   IFCOBJECTPLACEMENT.PlacesObject  Number of instances of inverse attributes  (0/1 passed)
-       #30 IFCLOCALPLACEMENT "": 2 IFCPRODUCT refer to it with ObjectPlacement, not 1 (PlacesObject)
-PASS error   schema.unique  Values no two instances share  (35/35 passed)
-FAIL error   IFCNAMEDUNIT.WR1  WHERE rules  (3/4 passed)
-       #13 IFCCONVERSIONBASEDUNIT "": breaks IFCCORRECTDIMENSIONS(UnitType, Dimensions)
-PASS warning schema.psets  Standard property and quantity sets  (35/35 passed)
-6 rules: 4 passed, 2 failed (2 issues), 0 not checked, over 35 elements in … ms</code></pre>
+<p>Với IFC2X3, lệnh chỉ kiểm tra entity, giá trị, <code>GlobalId</code> và các bộ Pset chuẩn. Quy tắc WHERE, thuộc tính inverse và độ dài danh sách không được kiểm tra; báo cáo ghi rõ hai nhóm đầu chưa kiểm tra.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/mep_ifc4.ifc --schema
+PASS error   schema.entities  Entities the schema has, with all their attributes  (111/111 passed)
+PASS error   schema.attributes  Attribute values of the declared type  (111/111 passed)
+PASS error   schema.inverses  Number of instances of inverse attributes  (111/111 passed)
+PASS error   schema.unique  Values no two instances share  (111/111 passed)
+FAIL error   IFCOWNERHISTORY.CorrectChangeAction  WHERE rules  (0/1 passed)
+       #2 IFCOWNERHISTORY "": breaks (EXISTS(LastModifiedDate) OR …
+PASS warning schema.psets  Standard property and quantity sets  (111/111 passed)
+6 rules: 5 passed, 1 failed (1 issues), 0 not checked, over 111 elements in … ms</code></pre>
 <p>Trong các SDK, qua HTTP và với MCP, dùng chuỗi <code>"schema"</code> làm quy tắc: <code>m.validate("schema")</code>. Báo cáo <a href="#report">vẫn như vậy</a>.</p>
 
 <h2 id="rules">Quy tắc</h2>
