@@ -126,6 +126,10 @@ when the minor version goes up, and each one is listed here.
   (`load({ failures })`) instead of a wait without end.
 - Tekla exporter: storeys above the second grid level were too high, because the Z coordinates of a
   grid were added up. They are heights, and the origin of the grid now counts too.
+- Models on an S3-compatible store whose endpoint has a path (Supabase Storage:
+  `https://<ref>.storage.supabase.co/storage/v1/s3`), names the default port (`:443`) or has capital
+  letters: every request was refused (`403 SignatureDoesNotMatch`). The regions of AWS in China are
+  asked at their own domain, `amazonaws.com.cn`.
 - A file replaced by another of the same name, size and date could be read with the index saved of the one
   before, and by `ifcnext serve` as the model it had open. What the file system itself records of a file
   now tells them apart.
