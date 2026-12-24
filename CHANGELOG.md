@@ -105,6 +105,8 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
+- Converting to a table of properties (CSV, JSON, XLSX, ...) could stop forever, now and then: a thread
+  that looked for the units of the properties could end up waiting for itself.
 - Elements added to an IFC4X3 file were laid out as in IFC4: `IfcCartesianPointList3D` lacked its
   `TagList`, and `IfcQuantityCount` had a real number where IFC4X3 wants a whole one.
 - Web viewer: a model removed from the browser's cache (**Settings**, Clear) while the page stayed open was
@@ -140,6 +142,9 @@ when the minor version goes up, and each one is listed here.
 - Behind the Caddy of `compose.yaml` all clients were counted as one address: ten wrong passwords a
   minute from anyone kept the admin from logging in. Caddy now has a fixed address in a network of
   its own (`IFCNEXT_CADDY_IP`, `IFCNEXT_SUBNET`) that the server trusts to name the client.
+- The set point of an `IfcPropertyBoundedValue` (`SetPointValue`) was left out of properties, queries,
+  exports, rules and the viewer. It is now `set_point` next to `upper` and `lower`; a property without
+  one reads as before.
 - A face set that lists a triangle twice is a closed solid again, so openings can cut it.
 - The volume of a mesh far from the origin lost its digits: a 10 cm cube at map coordinates
   (500 km east, 5000 km north) measured 0.073 m³ instead of 0.001 m³. This also changed the

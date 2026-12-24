@@ -86,6 +86,10 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 
 Entity record: `{"id":12,"type":"IFCWALL","args":[...]}`. References are strings `"#12"`.
 
+Property values (`properties`, `elements`, the JSON formats of `convert`): text, numbers and booleans as
+they are; lists as arrays; an `IfcPropertyBoundedValue` as `{"upper":3,"lower":1,"set_point":2}`, where a
+missing bound is null and `set_point` is there only when the property has one.
+
 `max_bytes` (`open`, `open.stream`, and the static `validate`, `clash` and `convert`): the largest model to accept, in bytes. For gzip it counts
 the unpacked data, so a small `.ifc.gz` that unpacks to gigabytes is refused as soon as that many
 bytes are in; for a plain file it is the file size. A larger model fails with `too_large`.
