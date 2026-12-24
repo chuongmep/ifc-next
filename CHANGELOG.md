@@ -30,6 +30,15 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
+- In IFC2X3 models, asking for an IFC4 building service class (`IfcDuctSegment`, `IfcPipeSegment`,
+  `IfcAirTerminal`, ...) found nothing, since IFC2X3 writes a generic `IfcFlowSegment`,
+  `IfcFlowTerminal`, ... typed by `IfcDuctSegmentType`, ... It now selects those occurrences, as the
+  IDS mapping table does, in `elements` (and `ifc_count`, `ifc_group`, `ifc_elements`), `convert`,
+  `clash` and `validate` rules, `is_a` and `elements()`. The shipped `mep-systems` rules skipped
+  three of their four rules on IFC2X3 models; they give the same answers as on IFC4 now. Count and
+  group replies warn that these records say `IFCFLOWSEGMENT` in `type`.
+- The `types` argument of the MCP tools and the HTTP API said subtypes are included. They are not
+  (`IfcWall` does not select `IfcWallStandardCase`); the description says so now.
 - Profiles whose holes overlap, touch each other or cross the outline gave open solids with a wrong
   volume. They are now cut exactly.
 - A full circle or ellipse had a gap at its start when a surface was swept from it, in a centre line

@@ -457,3 +457,24 @@ fn a_selection_without_types_takes_physical_elements_only() {
     let r = run(&[("m", &m)], &[test(json!({"kind": "hard"}))]);
     assert!(r.tests[0].clashes.is_empty(), "{:?}", names(&r, 0));
 }
+
+/// The same MEP model in IFC2X3 and IFC4: a selection naming IFC4 classes
+/// reaches the IFC2X3 occurrences typed for them (`IfcFlowSegment` with
+/// `IfcDuctSegmentType` for `IfcDuctSegment`).
+#[test]
+fn ifc4_classes_select_ifc2x3_stand_ins() {
+    let open = |f: &str| Model::open(format!("{}/../ifcnext-core/tests/data/{f}.ifc", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let (old, new) = (open("mep_ifc2x3"), open("mep_ifc4"));
+    let t = test(json!({"kind": "clearance", "tolerance": 0.05, "a": {"types": ["IfcDuctSegment"]}, "b": {"types": ["IfcDuctFitting"]}}));
+    let want = vec![pair("Supply bend", "Supply duct 1"), pair("Supply bend", "Supply duct 2")];
+    for m in [&old, &new] {
+        let r = run(&[("m", m)], std::slice::from_ref(&t));
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        let mut got = names(&r, 0);
+        got.sort();
+        assert_eq!(got, want, "{}", m.schema());
+    }
+    // the untyped IfcFlowSegment and the pipe and tray are no ducts
+    let r = run(&[("m", &old)], &[test(json!({"kind": "duplicate", "a": {"types": ["IfcDuctSegment"]}}))]);
+    assert!(r.tests[0].clashes.is_empty());
+}

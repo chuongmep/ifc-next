@@ -14,7 +14,7 @@ fn sort_groups(rows: &mut [GroupRow]) {
 
 /// Group matching records by `keys`, counting them and summing the `sums` fields. Rows are sorted by descending count.
 pub fn group(m: &Model, q: &Query, keys: &[String], sums: &[String]) -> Result<Vec<GroupRow>> {
-    if q.filters.is_empty() && sums.is_empty() && q.limit.is_none() && keys.iter().all(|k| k == "type") && !keys.is_empty() {
+    if q.filters.is_empty() && sums.is_empty() && q.limit.is_none() && keys.iter().all(|k| k == "type") && !keys.is_empty() && q.stand_ins(m).is_empty() {
         // straight from the index
         let mut rows: Vec<GroupRow> = q.resolve_types(m).into_iter().map(|t| (vec![t.clone(); keys.len()], m.count_of(&t), vec![])).filter(|r| r.1 > 0).collect();
         sort_groups(&mut rows);

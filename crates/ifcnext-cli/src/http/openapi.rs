@@ -173,7 +173,7 @@ const MODEL_OP: &str = "/api/v1/projects/{project}/models/{model}/{op}";
 const OTHER_OPS: &[&str] = &["create", "edit", "validate_check"];
 
 const MODEL: Field = needs("model", Kind::Text, "Model path (its latest version) or id (one version)");
-const TYPES: Field = takes("types", Kind::Texts, "IFC classes, subtypes included, globs allowed (IfcWall, IfcDoor*)");
+const TYPES: Field = takes("types", Kind::Texts, "IFC classes or globs, case-insensitive (IfcWall*, IfcDoor); no subtypes unless a glob matches them; in IFC2X3, an IFC4 class (IfcDuctSegment) also selects the generic occurrences typed for it");
 const WHERE: Field = takes("where", Kind::Texts, "Filters, all must match: FIELD OP VALUE with = != ~ > >= < <=, or FIELD? / !FIELD?");
 const IDS: Field = takes("ids", Kind::Integers, "These objects (#number)");
 
