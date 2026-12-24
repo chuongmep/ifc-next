@@ -48,6 +48,9 @@ when the minor version goes up, and each one is listed here.
   products share (`IfcRepresentationMap`) once and places it with node transforms, instead of a
   copy per product. The RME MEP sample shrinks from 15.6 MB to 7.8 MB, a model of 20,000 rooms
   from 118 MB to 61 MB. The default (0) is unchanged.
+- `serve --trusted-proxies` (`IFCNEXT_TRUSTED_PROXIES`, `trusted_proxies` in `ifcnext.toml`): the
+  addresses or networks of reverse proxies on other machines or containers whose `X-Forwarded-For`
+  names the client.
 
 ### Changed
 
@@ -161,6 +164,9 @@ when the minor version goes up, and each one is listed here.
   without HTTPS. Its default is now `127.0.0.1:8080` when a domain is set. `IFCNEXT_PORT=8080` opens
   it again.
 - An edge whose curve is longer than the edge follows only the part between its two vertices.
+- Behind the Caddy of `compose.yaml` all clients were counted as one address: ten wrong passwords a
+  minute from anyone kept the admin from logging in. Caddy now has a fixed address in a network of
+  its own (`IFCNEXT_CADDY_IP`, `IFCNEXT_SUBNET`) that the server trusts to name the client.
 - The set point of an `IfcPropertyBoundedValue` (`SetPointValue`) was left out of properties, queries,
   exports, rules and the viewer. It is now `set_point` next to `upper` and `lower`; a property without
   one reads as before.

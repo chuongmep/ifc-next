@@ -293,7 +293,9 @@ them too, with <code>project_id</code>.</p>
 Requests without a key on a server without a token, and wrong tokens or keys, are counted per client address against
 <code>--rate-limit-anonymous</code> (<code>IFCNEXT_RATE_LIMIT_ANONYMOUS</code>, <code>rate_limit_anonymous</code>; 100 by
 default), which makes guessing keys slow; clients on the machine itself (a viewer or a script on <code>localhost</code>) of a server without a token are not counted. <code>0</code> turns a limit off. The server's own token is not counted. Behind a
-reverse proxy on the same machine the address is the one the proxy adds last to <code>X-Forwarded-For</code>.</p>
+reverse proxy on the same machine the address is the one the proxy adds last to <code>X-Forwarded-For</code>. Name a proxy on another machine or in another
+container with <code>--trusted-proxies</code> (<code>IFCNEXT_TRUSTED_PROXIES</code>, <code>trusted_proxies</code>); otherwise all its clients share
+one limit, login attempts included. The Caddy of <code>compose.yaml</code> is named already.</p>
 <p>Every counted reply says where the caller stands (<a href="https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/">RateLimit headers</a>), and past the limit the server answers <code>429</code>:</p>
 <pre data-lang="sh"><code>HTTP/1.1 429 Too Many Requests
 RateLimit-Limit: 1000
@@ -543,6 +545,7 @@ Console.WriteLine(await res.Content.ReadFromJsonAsync&lt;JsonElement&gt;());</co
 <tr><td><code>--max-connections N</code> / <code>IFCNEXT_MAX_CONNECTIONS</code></td><td><code>512</code></td><td>Connections served at once; past it a new connection gets <code>503</code> and is closed</td></tr>
 <tr><td><code>--rate-limit N</code> / <code>IFCNEXT_RATE_LIMIT</code></td><td><code>1000</code></td><td>Requests a minute per API key (<a href="#rate-limits">Rate limits</a>); <code>0</code>: no limit. The server's token is not limited</td></tr>
 <tr><td><code>--rate-limit-anonymous N</code> / <code>IFCNEXT_RATE_LIMIT_ANONYMOUS</code></td><td><code>100</code></td><td>Requests a minute per address without a key, and for wrong credentials; <code>0</code>: no limit</td></tr>
+<tr><td><code>--trusted-proxies LIST</code> / <code>IFCNEXT_TRUSTED_PROXIES</code></td><td>none</td><td>Addresses or networks, comma separated (<code>10.0.0.5,172.30.80.0/24</code>), of reverse proxies whose <code>X-Forwarded-For</code> names the client. One on this machine is always believed</td></tr>
 <tr><td><code>--max-models N</code> / <code>IFCNEXT_MAX_MODELS</code></td><td><code>16</code></td><td>Models kept open; the least recently used one closes first</td></tr>
 <tr><td><code>--no-mcp</code></td><td>off</td><td>Do not serve <code>/mcp</code></td></tr>
 <tr><td><code>-j N</code></td><td>all cores</td><td>Requests that work on models at the same time. A slow client never blocks the others</td></tr>

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="f32f1cffda88">
+<meta name="ifcnext-source" content="67daa4607b5e">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext の REST API。すべての操作に共通の URL パターン、Bearer トークンによる認可、NDJSON ストリーミング、アップロード、作成と編集、安定したエラーコード。">
@@ -293,7 +293,9 @@ ifcnext keys revoke --root /srv/ifc 3f9c2a7d41e08b56</code></pre>
 <code>--rate-limit-anonymous</code>（<code>IFCNEXT_RATE_LIMIT_ANONYMOUS</code>、<code>rate_limit_anonymous</code>。既定は 100）に対して数えられるため、
 キーの推測には時間がかかります。トークンのないサーバーでは、同じマシン上のクライアント（<code>localhost</code> 上のビューアーやスクリプト）は数えられません。
 <code>0</code> で制限を無効にします。サーバー自身のトークンは数えられません。同じマシン上のリバースプロキシの背後では、
-アドレスはプロキシが <code>X-Forwarded-For</code> の最後に追加したものになります。</p>
+アドレスはプロキシが <code>X-Forwarded-For</code> の最後に追加したものになります。別のマシンや別のコンテナにあるプロキシは
+<code>--trusted-proxies</code>（<code>IFCNEXT_TRUSTED_PROXIES</code>、<code>trusted_proxies</code>）で指定してください。指定しないと、その背後のクライアントはログインの試行も含めて
+1 つの制限を共有します。<code>compose.yaml</code> の Caddy は指定済みです。</p>
 <p>数えられた応答にはすべて、呼び出し元の残り状況が付きます（<a href="https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/">RateLimit ヘッダー</a>）。上限を超えると、サーバーは <code>429</code> を返します:</p>
 <pre data-lang="sh"><code>HTTP/1.1 429 Too Many Requests
 RateLimit-Limit: 1000
@@ -539,6 +541,7 @@ Console.WriteLine(await res.Content.ReadFromJsonAsync&lt;JsonElement&gt;());</co
 <tr><td><code>--max-connections N</code> / <code>IFCNEXT_MAX_CONNECTIONS</code></td><td><code>512</code></td><td>同時に処理する接続の数。超えると、新しい接続には <code>503</code> を返して閉じます</td></tr>
 <tr><td><code>--rate-limit N</code> / <code>IFCNEXT_RATE_LIMIT</code></td><td><code>1000</code></td><td>API キーごとの 1 分あたりのリクエスト数（<a href="#rate-limits">レート制限</a>）。<code>0</code>: 制限なし。サーバーのトークンは制限されません</td></tr>
 <tr><td><code>--rate-limit-anonymous N</code> / <code>IFCNEXT_RATE_LIMIT_ANONYMOUS</code></td><td><code>100</code></td><td>キーなしのアドレスごと、および誤った認証情報に対する 1 分あたりのリクエスト数。<code>0</code>: 制限なし</td></tr>
+<tr><td><code>--trusted-proxies LIST</code> / <code>IFCNEXT_TRUSTED_PROXIES</code></td><td>なし</td><td><code>X-Forwarded-For</code> でクライアントを示すリバースプロキシのアドレスまたはネットワーク（カンマ区切り、<code>10.0.0.5,172.30.80.0/24</code>）。同じマシン上のプロキシは常に信頼されます</td></tr>
 <tr><td><code>--max-models N</code> / <code>IFCNEXT_MAX_MODELS</code></td><td><code>16</code></td><td>開いたままにするモデルの数。最も長く使われていないものから閉じます</td></tr>
 <tr><td><code>--no-mcp</code></td><td>オフ</td><td><code>/mcp</code> を配信しない</td></tr>
 <tr><td><code>-j N</code></td><td>全コア</td><td>モデルを同時に処理するリクエストの数。遅いクライアントがほかをブロックすることはありません</td></tr>
