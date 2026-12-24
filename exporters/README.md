@@ -42,7 +42,7 @@ means built against the host's real SDK, not run inside the host.
 | Revit | `revit/` | C#, Revit API (add-in, ribbon button) | **Compiles** against the Revit 2027 API (.NET 10); the csproj also targets 2025-2026 (.NET 8) and 2024 (net48). In-Revit run: see "Revit verification" below |
 | Tekla Structures | `tekla/` | C#, Tekla Open API (exe) | **Compiles** against `Tekla.Structures.Model` 2024.0.0 (NuGet). Face triangulator (holes, concave faces) and grid levels **tested** by `tekla/TriangulatorTest` (15 cases). Not run inside Tekla (not installed here) |
 | Blender | `blender/` | Python add-on (`bpy`) | **Untested** (Blender not installed here). Uses the tested Python client; syntax-checked only |
-| Rhino 8 | `rhino/` | Python 3 + RhinoCommon | **Untested** (Rhino not installed). Uses the tested Python client; syntax-checked only |
+| Rhino 8 | `rhino/` | Python 3 + RhinoCommon | **Untested** (Rhino not installed). Uses the tested Python client; run against a stand-in for the Rhino API only |
 | SketchUp | `sketchup/` | Ruby extension (Fiddle) | **Untested** (SketchUp / Ruby not installed). Has its own Fiddle binding; note the Windows x64 by-value struct rule for `ifcnext_free` handled in the code |
 | ArchiCAD | `archicad/` | Python, ArchiCAD JSON API (`pip install archicad`) | **Untested** (ArchiCAD not installed). The official JSON API has no element meshes: elements are written as bounding-box extrusions unless an OBJ 3D export with element GUIDs is supplied (`--obj`). Real meshes need a C++ add-on (ACAPI model access) or a GDL-side export; not written yet |
 
@@ -66,7 +66,7 @@ Result of the run: see the bottom of this file.
 
 | | Revit | Tekla | Blender | Rhino | SketchUp | ArchiCAD |
 |---|---|---|---|---|---|---|
-| Elements | model-category instances (top-level), rooms as `IfcSpace` | parts (beams, poly beams, plates) | mesh objects | objects with Brep / mesh / extrusion / SubD | top-level groups and components | all elements |
+| Elements | model-category instances (top-level), rooms as `IfcSpace` | parts (beams, poly beams, plates) | mesh objects | objects with Brep / mesh / extrusion / SubD, block instances (one element each) | top-level groups and components | all elements |
 | Class | category table, `IfcExportAs` parameter | plate / beam / column by direction and name | `ifc_class` custom property | `ifc_class` user text, layer name | IFC classification, `ifc` attribute, tag | element type |
 | Storeys | levels (`ProjectElevation`) | first grid's Z levels | export option, collections | `ifc_storeys` document text, top layers | `ifc`/`storeys` model attribute | home story |
 | Geometry | `get_Geometry`, faces triangulated by Revit, one item per material | `GetSolid()` faces, ear clipping | evaluated mesh, one item per material slot | `Mesh.CreateFromBrep` | `Face#mesh` | bounding box or OBJ |
