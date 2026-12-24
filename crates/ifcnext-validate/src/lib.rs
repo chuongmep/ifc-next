@@ -65,6 +65,7 @@ pub mod ids;
 pub mod report;
 pub mod rule;
 pub mod run;
+pub mod schema;
 pub mod syntax;
 pub mod table;
 pub mod units;
@@ -75,6 +76,7 @@ pub use compile::{function_names, Formula};
 pub use report::{csv_cell, Failure, Outcome, Report, RuleReport, Status};
 pub use rule::{Problem, Rule, RuleError, RuleSet, Scope, Severity};
 pub use run::{evaluate, validate, Evaluation, Options};
+pub use schema::check_schema;
 pub use syntax::SyntaxError;
 pub use value::{Value, V};
 

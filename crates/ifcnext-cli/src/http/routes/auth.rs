@@ -16,7 +16,7 @@ use serde_json::{json, Value as Json};
 /// token (see [`crate::login`]), for 12 hours. Every attempt, right or wrong,
 /// is counted per client address (10 a minute): guessing the password is slow.
 pub(super) async fn login(State(app): State<App>, req: Request) -> Response {
-    let ip = request_ip(req.headers(), req.extensions());
+    let ip = request_ip(&app, req.headers(), req.extensions());
     let (rate, counted) = count(&app.limiter, &format!("login:{ip}"), crate::login::ATTEMPTS_PER_MINUTE);
     let answer = match counted {
         Ok(()) => access_token(&app, &ip, req).await,

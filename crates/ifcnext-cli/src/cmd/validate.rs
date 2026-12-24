@@ -1,4 +1,4 @@
-//! `ifcnext validate`: rules (see `ifcnext-validate`), or syntax, duplicate
+//! `ifcnext validate`: rules (see `ifcnext-validate`), the IFC schema, or syntax, duplicate
 //! ids and dangling references.
 
 use super::Ctx;
@@ -110,14 +110,14 @@ pub fn run(cx: &Ctx, a: ValidateArgs) -> CommandResult {
     if let Some(src) = &a.check {
         return check(cx, src);
     }
-    if a.file.is_none() && !a.rules.is_empty() && a.eval.is_none() {
+    if a.file.is_none() && !a.rules.is_empty() && a.eval.is_none() && !a.schema {
         return lint(cx, &a);
     }
     let file = a.file.as_deref().ok_or_else(|| Fail::input("validate needs a model (or --rules FILE alone, to check rule files)"))?;
     if let Some(src) = &a.eval {
         return eval(cx, file, src, &a);
     }
-    if a.rules.is_empty() && a.rule.is_empty() {
+    if a.rules.is_empty() && a.rule.is_empty() && !a.schema {
         return syntax(cx, file, a.max);
     }
     // the rule sets first: a mistake in them is reported before the model is read
@@ -130,7 +130,11 @@ pub fn run(cx: &Ctx, a: ValidateArgs) -> CommandResult {
         min_severity: a.severity.as_deref().and_then(Severity::parse),
     };
     let (m, _) = cx.load(file)?;
-    let reports: Vec<SourceReport> = sets.into_iter().map(|(source, set)| SourceReport { source, report: ifcnext_validate::validate(&m, &set, &o) }).collect();
+    let mut reports = vec![];
+    if a.schema {
+        reports.push(SourceReport { source: "--schema".into(), report: ifcnext_validate::check_schema(&m, &o).map_err(Fail::input)? });
+    }
+    reports.extend(sets.into_iter().map(|(source, set)| SourceReport { source, report: ifcnext_validate::validate(&m, &set, &o) }));
     print_reports(cx.fmt, &reports, a.max)?;
     Ok(if reports.iter().all(|r| r.report.ok()) { ExitCode::SUCCESS } else { ExitCode::from(1) })
 }

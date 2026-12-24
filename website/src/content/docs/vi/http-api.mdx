@@ -2,7 +2,7 @@
 title: "HTTP API"
 description: "REST API của ifcnext: một mẫu URL cho mọi thao tác, xác thực bằng bearer token, stream NDJSON, tải file lên, tạo và chỉnh sửa, cùng mã lỗi ổn định."
 updated: "2026-12-13"
-source: "967cf07cfe67"
+source: "769f3d3c4138"
 ---
 
 <p class="lead">`ifcnext serve` biến một thư mục file IFC thành một JSON API nhỏ gọn. Nó có một mẫu URL cho mọi thao tác, một cách xác thực và một định dạng lỗi. Các thao tác này giống hệt những gì CLI, [SDK](bindings.html) và [MCP server](mcp.html) chạy, nên chúng trả về cùng kết quả.</p>
@@ -276,7 +276,7 @@ Khi `has_more` là `false` thì không còn trang nào nữa. `GET /api/v1/model
 
 ### Giới hạn tốc độ {#rate-limits}
 
-Mỗi API key được gửi `--rate-limit` yêu cầu mỗi phút (`IFCNEXT_RATE_LIMIT`, `rate_limit` trong `ifcnext.toml`; mặc định 1000), hoặc theo `rate_limit` của chính key. Yêu cầu không có key trên server không có token, cùng các token hoặc key sai, được đếm theo địa chỉ client với giới hạn `--rate-limit-anonymous` (`IFCNEXT_RATE_LIMIT_ANONYMOUS`, `rate_limit_anonymous`; mặc định 100), nên việc đoán key trở nên chậm; trên server không có token, client chạy ngay trên máy đó (một viewer hay một script trên `localhost`) không bị đếm. `0` tắt một giới hạn. Token của chính server không bị đếm. Sau một reverse proxy trên cùng máy, địa chỉ là địa chỉ mà proxy thêm vào cuối cùng trong `X-Forwarded-For`.
+Mỗi API key được gửi `--rate-limit` yêu cầu mỗi phút (`IFCNEXT_RATE_LIMIT`, `rate_limit` trong `ifcnext.toml`; mặc định 1000), hoặc theo `rate_limit` của chính key. Yêu cầu không có key trên server không có token, cùng các token hoặc key sai, được đếm theo địa chỉ client với giới hạn `--rate-limit-anonymous` (`IFCNEXT_RATE_LIMIT_ANONYMOUS`, `rate_limit_anonymous`; mặc định 100), nên việc đoán key trở nên chậm; trên server không có token, client chạy ngay trên máy đó (một viewer hay một script trên `localhost`) không bị đếm. `0` tắt một giới hạn. Token của chính server không bị đếm. Sau một reverse proxy trên cùng máy, địa chỉ là địa chỉ mà proxy thêm vào cuối cùng trong `X-Forwarded-For`. Với proxy trên máy khác hoặc trong container khác, hãy khai báo nó bằng `--trusted-proxies` (`IFCNEXT_TRUSTED_PROXIES`, `trusted_proxies`); nếu không, mọi client sau nó dùng chung một giới hạn, kể cả số lần đăng nhập. Caddy trong `compose.yaml` đã được khai báo sẵn.
 
 Mọi phản hồi được đếm đều cho biết người gọi đang ở mức nào ([RateLimit headers](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/)), và khi vượt giới hạn server trả về `429`:
 
@@ -563,6 +563,7 @@ Mỗi tùy chọn cũng có thể đặt bằng biến môi trường ghi bên c
 | `--max-connections N` / `IFCNEXT_MAX_CONNECTIONS` | `512` | Số kết nối được phục vụ cùng lúc; vượt quá, kết nối mới nhận `503` và bị đóng |
 | `--rate-limit N` / `IFCNEXT_RATE_LIMIT` | `1000` | Số yêu cầu mỗi phút cho mỗi API key ([Giới hạn tốc độ](#rate-limits)); `0`: không giới hạn. Token của server không bị giới hạn |
 | `--rate-limit-anonymous N` / `IFCNEXT_RATE_LIMIT_ANONYMOUS` | `100` | Số yêu cầu mỗi phút cho mỗi địa chỉ không có key, và cho thông tin xác thực sai; `0`: không giới hạn |
+| `--trusted-proxies LIST` / `IFCNEXT_TRUSTED_PROXIES` | không có | Địa chỉ hoặc mạng, ngăn cách bằng dấu phẩy (`10.0.0.5,172.30.80.0/24`), của các reverse proxy có `X-Forwarded-For` cho biết client là ai. Proxy trên cùng máy luôn được tin |
 | `--max-models N` / `IFCNEXT_MAX_MODELS` | `16` | Số mô hình giữ mở; mô hình ít dùng gần đây nhất bị đóng trước |
 | `--no-mcp` | tắt | Không phục vụ `/mcp` |
 | `-j N` | mọi nhân | Số yêu cầu xử lý mô hình cùng lúc. Một client chậm không bao giờ chặn các client khác |

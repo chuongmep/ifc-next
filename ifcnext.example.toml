@@ -34,6 +34,8 @@ max_upload_mb = 1024    # 0: no limit
 # rate_limit = 1000     # requests a minute per API key (0: no limit); the token above is
 #                       # not limited. Keys: ifcnext keys create
 # rate_limit_anonymous = 100  # per address without a key, and for wrong keys
+# trusted_proxies = ["10.0.0.5"]  # reverse proxies on other machines (addresses or networks) whose
+#                       # X-Forwarded-For names the client; one on this machine always may
 # cache_dir = "/var/cache/ifcnext"  # where models in object storage are kept on disk
 # cache_max_mb = 10240
 

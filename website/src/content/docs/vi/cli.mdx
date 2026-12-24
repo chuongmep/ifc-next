@@ -2,7 +2,7 @@
 title: "Tham chiếu CLI"
 description: "Tham chiếu đầy đủ cho công cụ dòng lệnh ifcnext: tùy chọn toàn cục, mọi lệnh, đối số, dạng đầu ra và ví dụ."
 updated: "2026-12-13"
-source: "644c2da04018"
+source: "eeb19733ffdc"
 ---
 
 <p class="lead">Đây là tham chiếu đầy đủ của lệnh `ifcnext`. Để lấy cùng thông tin đó từ chính file thực thi, hãy chạy `ifcnext --help`, `ifcnext <command> --help`, hoặc `ifcnext describe` để có JSON.</p>
@@ -146,7 +146,7 @@ duplicate id #1
 3 entities checked, 3 problem(s)
 ```
 
-Dạng JSON: `{"entities", "problem_count", "problems": [..], "valid"}`. Lệnh này kiểm tra cấu trúc file. Nó không kiểm tra các where-rule của EXPRESS (xem [lộ trình](roadmap.html)).
+Dạng JSON: `{"entities", "problem_count", "problems": [..], "valid"}`. Lệnh này kiểm tra cấu trúc file. Nó không kiểm tra schema IFC và các quy tắc WHERE: `--schema` [làm việc đó](validate.html#schema).
 
 ## index
 

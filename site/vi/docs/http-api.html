@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="9b6467f7bbd2">
+<meta name="ifcnext-source" content="67daa4607b5e">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · Tài liệu ifcnext</title>
 <meta name="description" content="REST API của ifcnext: một mẫu URL cho mọi thao tác, xác thực bằng bearer token, stream NDJSON, tải file lên, tạo và chỉnh sửa, cùng mã lỗi ổn định.">
@@ -294,7 +294,9 @@ nhận các đối số này, kèm <code>project_id</code>.</p>
 Yêu cầu không có key trên server không có token, cùng các token hoặc key sai, được đếm theo địa chỉ client với giới hạn
 <code>--rate-limit-anonymous</code> (<code>IFCNEXT_RATE_LIMIT_ANONYMOUS</code>, <code>rate_limit_anonymous</code>; mặc định
 100), nên việc đoán key trở nên chậm; trên server không có token, client chạy ngay trên máy đó (một viewer hay một script trên <code>localhost</code>) không bị đếm. <code>0</code> tắt một giới hạn. Token của chính server không bị đếm. Sau một reverse proxy
-trên cùng máy, địa chỉ là địa chỉ mà proxy thêm vào cuối cùng trong <code>X-Forwarded-For</code>.</p>
+trên cùng máy, địa chỉ là địa chỉ mà proxy thêm vào cuối cùng trong <code>X-Forwarded-For</code>. Với proxy trên máy khác hoặc trong container
+khác, hãy khai báo nó bằng <code>--trusted-proxies</code> (<code>IFCNEXT_TRUSTED_PROXIES</code>, <code>trusted_proxies</code>); nếu không, mọi client sau nó dùng chung
+một giới hạn, kể cả số lần đăng nhập. Caddy trong <code>compose.yaml</code> đã được khai báo sẵn.</p>
 <p>Mọi phản hồi được đếm đều cho biết người gọi đang ở mức nào (<a href="https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/">RateLimit headers</a>), và khi vượt giới hạn server trả về <code>429</code>:</p>
 <pre data-lang="sh"><code>HTTP/1.1 429 Too Many Requests
 RateLimit-Limit: 1000
@@ -544,6 +546,7 @@ Console.WriteLine(await res.Content.ReadFromJsonAsync&lt;JsonElement&gt;());</co
 <tr><td><code>--max-connections N</code> / <code>IFCNEXT_MAX_CONNECTIONS</code></td><td><code>512</code></td><td>Số kết nối được phục vụ cùng lúc; vượt quá, kết nối mới nhận <code>503</code> và bị đóng</td></tr>
 <tr><td><code>--rate-limit N</code> / <code>IFCNEXT_RATE_LIMIT</code></td><td><code>1000</code></td><td>Số yêu cầu mỗi phút cho mỗi API key (<a href="#rate-limits">Giới hạn tốc độ</a>); <code>0</code>: không giới hạn. Token của server không bị giới hạn</td></tr>
 <tr><td><code>--rate-limit-anonymous N</code> / <code>IFCNEXT_RATE_LIMIT_ANONYMOUS</code></td><td><code>100</code></td><td>Số yêu cầu mỗi phút cho mỗi địa chỉ không có key, và cho thông tin xác thực sai; <code>0</code>: không giới hạn</td></tr>
+<tr><td><code>--trusted-proxies LIST</code> / <code>IFCNEXT_TRUSTED_PROXIES</code></td><td>không có</td><td>Địa chỉ hoặc mạng, ngăn cách bằng dấu phẩy (<code>10.0.0.5,172.30.80.0/24</code>), của các reverse proxy có <code>X-Forwarded-For</code> cho biết client là ai. Proxy trên cùng máy luôn được tin</td></tr>
 <tr><td><code>--max-models N</code> / <code>IFCNEXT_MAX_MODELS</code></td><td><code>16</code></td><td>Số mô hình giữ mở; mô hình ít dùng gần đây nhất bị đóng trước</td></tr>
 <tr><td><code>--no-mcp</code></td><td>tắt</td><td>Không phục vụ <code>/mcp</code></td></tr>
 <tr><td><code>-j N</code></td><td>mọi nhân</td><td>Số yêu cầu xử lý mô hình cùng lúc. Một client chậm không bao giờ chặn các client khác</td></tr>

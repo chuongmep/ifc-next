@@ -2,7 +2,7 @@
 title: "CLI 参考"
 description: "ifcnext 命令行完整参考：全局选项、所有命令、参数、输出结构和示例。"
 updated: "2026-12-13"
-source: "644c2da04018"
+source: "eeb19733ffdc"
 ---
 
 <p class="lead">这是 `ifcnext` 命令的完整参考。要从程序本身获取相同信息，可运行 `ifcnext --help`、`ifcnext <command> --help`，或用 `ifcnext describe` 获取 JSON。</p>
@@ -146,7 +146,7 @@ duplicate id #1
 3 entities checked, 3 problem(s)
 ```
 
-JSON 结构：`{"entities", "problem_count", "problems": [..], "valid"}`。这里检查的是文件结构，不检查 EXPRESS where 规则（见 [路线图](roadmap.html)）。
+JSON 结构：`{"entities", "problem_count", "problems": [..], "valid"}`。这里检查的是文件结构，不检查 IFC schema 及其 WHERE 规则：请用 `--schema`（[说明](validate.html#schema)）。
 
 ## index
 

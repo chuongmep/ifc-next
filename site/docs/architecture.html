@@ -114,7 +114,7 @@ router for every method and path in it.</p>
 <h2>Key decisions</h2>
 <div class="table-wrap"><table>
 <tr><th>Decision</th><th>Why</th><th>Trade-off</th></tr>
-<tr><td>Schema-agnostic, position-based access</td><td>No code generation; any IFC2X3/IFC4/IFC4X3 file works; a small binary</td><td>No compile-time types per entity, and no EXPRESS rule validation</td></tr>
+<tr><td>Schema-agnostic, position-based access</td><td>No code generation; any IFC2X3/IFC4/IFC4X3 file works; a small binary</td><td>No compile-time types per entity</td></tr>
 <tr><td>Memory mapping instead of reading</td><td>File size is bounded by disk, not RAM</td><td>Performance depends on the OS page cache and disk speed on the first scan</td></tr>
 <tr><td>Offset + type packed in one <code>u64</code></td><td>About 12 bytes per entity of index</td><td>File size limit of 1 TiB, 16 M type names</td></tr>
 <tr><td>JSON operations over a frozen ABI</td><td>Bindings are written once; adding features never breaks them</td><td>JSON encoding cost per call; bulk data uses the binary side buffer</td></tr>

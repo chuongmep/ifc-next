@@ -126,13 +126,6 @@ fn bearer(value: &str) -> Option<&str> {
     scheme.eq_ignore_ascii_case("bearer").then(|| given.trim())
 }
 
-/// The client's address: behind a proxy on this machine, the one it adds
-/// last to `X-Forwarded-For` (the address it took the request from).
-pub(super) fn client_ip(headers: &HeaderMap, peer: IpAddr) -> String {
-    let forwarded = || headers.get_all("X-Forwarded-For").iter().next_back()?.to_str().ok()?.rsplit(',').next()?.trim().parse::<IpAddr>().ok();
-    peer.is_loopback().then(forwarded).flatten().unwrap_or(peer).to_string()
-}
-
 pub(super) fn uploads_allowed(cfg: &Config) -> Result<(), OpError> {
     if cfg.settings.uploads {
         Ok(())

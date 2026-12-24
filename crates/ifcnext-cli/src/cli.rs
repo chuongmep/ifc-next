@@ -753,6 +753,9 @@ pub struct ServeArgs {
     /// Requests per minute without a key (0: no limit)
     #[arg(long, env = "IFCNEXT_RATE_LIMIT_ANONYMOUS", default_value_t = DEFAULT_RATE_LIMIT_ANONYMOUS, value_parser = clap::value_parser!(u32).range(0..=1_000_000), value_name = "N", help_heading = "Limits", hide_env = true)]
     pub rate_limit_anonymous: u32,
+    /// Reverse proxies whose X-Forwarded-For names the client
+    #[arg(long, env = "IFCNEXT_TRUSTED_PROXIES", default_value = "", hide_default_value = true, value_name = "LIST", help_heading = "Limits", hide_env = true)]
+    pub trusted_proxies: crate::http::TrustedProxies,
 }
 
 #[cfg(test)]
@@ -836,6 +839,9 @@ pub struct ValidateArgs {
     /// One rule, e.g. "IfcDoor: exists([Name])"
     #[arg(long, value_name = "RULE")]
     pub rule: Vec<String>,
+    /// Check the file against its IFC schema, WHERE rules included
+    #[arg(long, conflicts_with_all = ["eval", "check"])]
+    pub schema: bool,
     /// Show the value of a formula for each element
     #[arg(short, long, conflicts_with_all = ["rules", "rule", "check"], value_name = "FORMULA")]
     pub eval: Option<String>,
