@@ -1,10 +1,13 @@
 //! Storeys, materials, types, elements, openings and their fillings.
 
 use super::{Role, Storey, Writer};
-use crate::schema::{self, Slot};
-use crate::{step, ElementDef, Id, OpeningDef, Placement, Result, Rgba, StoreyDef, TypeDef};
+use crate::schema::tables::Attr;
+use crate::schema::{self, Def, Schema, Slot};
+use crate::{step, ElementDef, Id, OpeningDef, Placement, PropValue, Result, Rgba, StoreyDef, TypeDef};
 use std::fmt::Write as _;
 use std::io::Write;
+
+const PROXY_TYPE: &str = "IFCBUILDINGELEMENTPROXYTYPE";
 
 impl<W: Write> Writer<W> {
     /// Add a storey (its placement is at Z = elevation).
@@ -17,7 +20,7 @@ impl<W: Write> Writer<W> {
         }
         let local = Placement::at([0.0, 0.0, s.elevation]);
         let frame = self.building_frame.compose(&local)?;
-        Self::check_sets(&s.psets, &[])?;
+        self.check_sets(&s.psets, &[])?;
         let g = self.guid_for(s.guid.as_deref(), s.key.as_deref())?;
         let ax = self.axis3(&local)?;
         let pl = self.write_entity(&format!("IFCLOCALPLACEMENT(#{},#{ax})", self.building_placement))?;
@@ -67,18 +70,21 @@ impl<W: Write> Writer<W> {
         }
         let (mut def, known) = schema::resolve(&class, self.opts.schema);
         if !known {
-            self.warn(format!("unknown class {:?}: written as a building element proxy type", t.class));
+            let ty = def.ty.as_ref().map_or(PROXY_TYPE, |ty| ty.0);
+            self.warn(format!("{} has no class {:?}: written as {ty}", self.opts.schema.name(), t.class));
+        } else if def.ty.is_none() {
+            self.warn(format!("{} has no type entity in {}: written as {PROXY_TYPE}", t.class, self.opts.schema.name()));
         }
         if def.ty.is_none() {
-            self.warn(format!("{} has no type entity in {}: written as IfcBuildingElementProxyType", t.class, self.opts.schema.name()));
             def = schema::resolve("IfcBuildingElementProxy", self.opts.schema).0;
         }
-        let (ent, slots) = def.ty.expect("proxy has a type");
+        let (ent, slots) = def.ty.as_ref().expect("proxy has a type");
         // checked before anything is written, and before the GlobalId is
         // taken: a refused request can be repeated with the same key
         // (an external material is adopted by associate_material)
         self.adopt_external(t.material, Role::Material)?;
-        Self::check_sets(&t.psets, &[])?;
+        self.check_sets(&t.psets, &[])?;
+        let own = OwnValues::of(ent, slots, &t.attributes, self.opts.schema)?;
         let g = self.guid_for(t.guid.as_deref(), t.key.as_deref())?;
         let mut psets = vec![];
         for p in &t.psets {
@@ -94,12 +100,15 @@ impl<W: Write> Writer<W> {
             if psets.is_empty() { "$".into() } else { step::refs(&psets) },
             step::opt_string(t.tag.as_deref())
         );
+        let (predefined_type, custom) = self.predefined_type(slots, t.predefined_type.as_deref());
         render_slots(&mut s, slots, |slot| match slot {
-            Slot::ElemType => Some(step::opt_string(t.element_type.as_deref())),
-            Slot::Pt => Some(step::enumeration(t.predefined_type.as_deref().unwrap_or("NOTDEFINED"))),
+            Slot::ElemType => Some(step::opt_string(t.element_type.as_deref().or(custom))),
+            Slot::Pt(_) => Some(step::enumeration(&predefined_type)),
+            Slot::Own { attr, .. } => own.value(attr),
             _ => None,
         });
         s.push(')');
+        self.warn_left_out(ent, &own);
         let id = self.write_entity(&s)?;
         self.types.insert(id, (ent, vec![]));
         if let Some(m) = t.material {
@@ -167,7 +176,15 @@ impl<W: Write> Writer<W> {
         // placement relative to the container (appending: already local)
         let relative = if self.append_from.is_some() { el.placement } else { el.placement.relative_to(&frame)? };
         relative.axes()?;
-        Self::check_sets(&el.psets, &el.quantities)?;
+        self.check_sets(&el.psets, &el.quantities)?;
+        if schema::is_space(&el.class) {
+            if let Some((name, _)) = el.attributes.first() {
+                bail!("a space takes no attributes by name (given {name:?}): use long_name, predefined_type or a property set");
+            }
+        } else {
+            let def = self.occurrence(el).def;
+            OwnValues::of(def.entity, &def.slots, &el.attributes, self.opts.schema)?;
+        }
         self.check_guid(el.guid.as_deref(), el.key.as_deref())?;
         Ok(ElementPlan { parent_placement, frame, new_type, new_material, relative })
     }
@@ -248,10 +265,11 @@ impl<W: Write> Writer<W> {
 
     /// Write `el` as an `IfcSpace` of its storey, or of the building.
     fn write_space(&mut self, el: &ElementDef, product: &ProductParts) -> Result<Id> {
-        let mut s = self.product_head("IFCSPACE", el.object_type.as_deref(), el, product);
+        let (predefined_type, custom) = self.predefined_type(&[Slot::Pt("IFCSPACETYPEENUM")], el.predefined_type.as_deref().filter(|_| self.ifc4()));
+        let mut s = self.product_head("IFCSPACE", el.object_type.as_deref().or(custom), el, product);
         let _ = write!(s, ",{},.ELEMENT.,", step::opt_string(el.long_name.as_deref()));
         if self.ifc4() {
-            s.push_str(&step::enumeration(el.predefined_type.as_deref().unwrap_or("NOTDEFINED")));
+            s.push_str(&step::enumeration(&predefined_type));
         } else {
             s.push_str(".INTERNAL.");
         }
@@ -266,22 +284,49 @@ impl<W: Write> Writer<W> {
         Ok(id)
     }
 
+    /// The entity `el` is written as.
+    fn occurrence(&self, el: &ElementDef) -> Occurrence {
+        let (def, known) = schema::resolve(&el.class, self.opts.schema);
+        let Some(own) = schema::needs_attributes(&el.class, self.opts.schema) else {
+            return Occurrence { def, known, missing: vec![] };
+        };
+        let missing = own.missing(el.attributes.iter().map(|(name, _)| name.as_str()));
+        if missing.is_empty() {
+            Occurrence { def: own, known: true, missing }
+        } else {
+            Occurrence { def, known, missing }
+        }
+    }
+
+    fn warn_left_out(&mut self, entity: &str, own: &OwnValues) {
+        if !own.left_out.is_empty() {
+            self.warn(format!("{entity} has no {} in {}: not written", own.left_out.join(", "), self.opts.schema.name()));
+        }
+    }
+
     /// Write `el` as an element of its class (a proxy for an unknown one),
     /// contained in its storey, or in the building.
     fn write_product(&mut self, el: &ElementDef, product: &ProductParts) -> Result<Id> {
-        let (def, known) = schema::resolve(&el.class, self.opts.schema);
-        if !known {
-            self.warn(format!("unknown class {:?}: written as IfcBuildingElementProxy (ObjectType keeps the class)", el.class));
+        let Occurrence { def, known, missing } = self.occurrence(el);
+        let own = OwnValues::of(def.entity, &def.slots, &el.attributes, self.opts.schema)?;
+        self.warn_left_out(def.entity, &own);
+        if !missing.is_empty() {
+            self.warn(format!("{} needs the attributes {} in {}: written as {} (ObjectType keeps the class)", el.class, missing.join(", "), self.opts.schema.name(), def.entity));
+        } else if !known {
+            self.warn(format!("{} has no class {:?}: written as {} (ObjectType keeps the class)", self.opts.schema.name(), el.class, def.entity));
         }
-        let object_type = el.object_type.as_deref().or(if known { None } else { Some(el.class.as_str()) });
+        // a class only the type object names (IfcDuctSegment in IFC2X3) needs one
+        let kept = known && (el.type_id.is_some() || def.entity == schema::full_name(&el.class));
+        let (predefined_type, custom) = self.predefined_type(&def.slots, el.predefined_type.as_deref().filter(|_| known));
+        let object_type = el.object_type.as_deref().or(if kept { custom } else { Some(el.class.as_str()) });
         let mut s = self.product_head(def.entity, object_type, el, product);
         s.push(',');
         s.push_str(&step::opt_string(el.tag.as_deref()));
-        let predefined_type = el.predefined_type.as_deref().filter(|_| known).unwrap_or("NOTDEFINED");
-        render_slots(&mut s, def.slots, |slot| match slot {
-            Slot::Pt => Some(step::enumeration(predefined_type)),
+        render_slots(&mut s, &def.slots, |slot| match slot {
+            Slot::Pt(_) => Some(step::enumeration(&predefined_type)),
             Slot::Height => el.overall_height.map(step::real),
             Slot::Width => el.overall_width.map(step::real),
+            Slot::Own { attr, .. } => own.value(attr),
             _ => None,
         });
         s.push(')');
@@ -292,6 +337,21 @@ impl<W: Write> Writer<W> {
         }
         self.summary.elements += 1;
         Ok(id)
+    }
+
+    /// The PredefinedType to write in the `Pt` slot of `slots` for the value
+    /// `given`. A value its enumeration does not have is written as
+    /// `USERDEFINED` and returned as well, for the attribute that names it.
+    fn predefined_type<'a>(&mut self, slots: &[Slot], given: Option<&'a str>) -> (String, Option<&'a str>) {
+        let enumeration = slots.iter().find_map(|s| if let Slot::Pt(ty) = s { Some(*ty) } else { None });
+        let (Some(ty), Some(given)) = (enumeration, given) else { return ("NOTDEFINED".into(), None) };
+        match schema::enum_value(ty, given, self.opts.schema) {
+            Ok(value) => (value, None),
+            Err(values) => {
+                self.warn(format!("{given:?} is not a predefined type of {} in {ty}: written as USERDEFINED (values: {})", self.opts.schema.name(), values.join(", ")));
+                ("USERDEFINED".into(), Some(given))
+            }
+        }
     }
 
     fn check_not_space(&self, id: Id) -> Result<()> {
@@ -386,13 +446,86 @@ struct ProductParts {
     shape: String,
 }
 
-/// Append `slots` to `s`, each after a comma: literal slots as they are,
-/// the others as `value` gives them (`None`: `$`).
+/// What an element is written as.
+struct Occurrence {
+    def: &'static Def,
+    /// Whether the file keeps the class asked for.
+    known: bool,
+    /// The attributes the class asked for would need.
+    missing: Vec<&'static str>,
+}
+
+/// The values given by name for the attributes only one class has.
+struct OwnValues {
+    /// Attribute name and STEP parameter.
+    values: Vec<(&'static str, String)>,
+    /// Names the entity does not have but another schema or class has.
+    left_out: Vec<&'static str>,
+}
+
+impl OwnValues {
+    /// Check the values `given` for `entity` and its `slots`.
+    fn of(entity: &str, slots: &[Slot], given: &[(String, PropValue)], schema: Schema) -> Result<OwnValues> {
+        let mut out = OwnValues { values: vec![], left_out: vec![] };
+        for (name, value) in given {
+            let own = slots.iter().find_map(|s| match s {
+                Slot::Own { attr, .. } if attr.name.eq_ignore_ascii_case(name) => Some(attr),
+                _ => None,
+            });
+            if let Some(attr) = own {
+                if out.value(attr).is_some() {
+                    bail!("attribute {name:?} is given twice");
+                }
+                out.values.push((attr.name, value.to_attribute(attr, schema)?));
+            } else if let Some(field) = given_elsewhere(name, entity, slots, schema) {
+                bail!("attribute {name:?} is given by {field}, not by attributes");
+            } else if let Some(name) = schema::element_attribute(name) {
+                out.left_out.push(name);
+            } else {
+                let names: Vec<&str> = slots.iter().filter_map(|s| if let Slot::Own { attr, .. } = s { Some(attr.name) } else { None }).collect();
+                bail!("no element has the attribute {name:?} (of {entity} in {}: {})", schema.name(), if names.is_empty() { "none".into() } else { names.join(", ") });
+            }
+        }
+        Ok(out)
+    }
+
+    fn value(&self, attr: &Attr) -> Option<String> {
+        self.values.iter().find(|(name, _)| *name == attr.name).map(|(_, value)| value.clone())
+    }
+}
+
+/// The field that gives the attribute `name` of `entity`, when one does.
+fn given_elsewhere(name: &str, entity: &str, slots: &[Slot], schema: Schema) -> Option<&'static str> {
+    const FIELDS: &[(&str, &str)] = &[
+        ("GlobalId", "guid or key"),
+        ("Name", "name"),
+        ("Description", "description"),
+        ("ObjectType", "object_type"),
+        ("ObjectPlacement", "placement"),
+        ("Representation", "the geometry"),
+        ("Tag", "tag"),
+        ("PredefinedType", "predefined_type"),
+        ("ElementType", "element_type"),
+        ("OverallHeight", "overall_height"),
+        ("OverallWidth", "overall_width"),
+        ("HasPropertySets", "psets"),
+    ];
+    if let Some((_, field)) = FIELDS.iter().find(|(attribute, _)| attribute.eq_ignore_ascii_case(name)) {
+        return Some(field);
+    }
+    // the slots are the last attributes; IFC2X3 names some PredefinedType after the class (ShapeType, BarRole)
+    let all = schema.tables().attributes(entity);
+    let own = all.iter().rev().zip(slots.iter().rev());
+    own.into_iter().any(|((_, a), slot)| matches!(slot, Slot::Pt(_)) && a.name.eq_ignore_ascii_case(name)).then_some("predefined_type")
+}
+
+/// Append `slots` to `s`, each after a comma, as `value` gives them; without
+/// a value, what the slot has instead (`$` for most).
 fn render_slots(s: &mut String, slots: &[Slot], value: impl Fn(&Slot) -> Option<String>) {
     for slot in slots {
         s.push(',');
         s.push_str(&match slot {
-            Slot::Lit(l) => l.to_string(),
+            Slot::Own { default: Some(default), .. } => value(slot).unwrap_or_else(|| default.to_string()),
             _ => value(slot).unwrap_or_else(|| "$".into()),
         });
     }

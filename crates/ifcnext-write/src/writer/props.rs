@@ -7,17 +7,18 @@ use std::io::Write;
 impl<W: Write> Writer<W> {
     /// Property and quantity sets that cannot be written (bad value types,
     /// non-finite quantities): refused before anything is written.
-    pub(super) fn check_sets(psets: &[PropertySet], quantities: &[QuantitySet]) -> Result<()> {
+    pub(super) fn check_sets(&self, psets: &[PropertySet], quantities: &[QuantitySet]) -> Result<()> {
         for p in psets {
             for (name, v) in &p.properties {
-                v.to_step().map_err(|e| e.within(format!("property {name:?} of {:?}", p.name)))?;
+                v.to_step_in(self.opts.schema).map_err(|e| e.within(format!("property {name:?} of {:?}", p.name)))?;
             }
         }
         for q in quantities {
-            for (name, _, v) in &q.quantities {
+            for (name, kind, v) in &q.quantities {
                 if !v.is_finite() {
                     bail!("quantity {name:?} is not finite");
                 }
+                layout::quantity_value(kind.entity(), *v, self.opts.schema).map_err(|e| e.within(format!("quantity {name:?} of {:?}", q.name)))?;
             }
         }
         Ok(())
@@ -35,7 +36,7 @@ impl<W: Write> Writer<W> {
     pub(super) fn write_property_set(&mut self, p: &PropertySet) -> Result<Option<Id>> {
         let mut props = Vec::with_capacity(p.properties.len());
         for (name, v) in &p.properties {
-            let v = v.to_step()?;
+            let v = v.to_step_in(self.opts.schema)?;
             props.push(self.write_entity(&format!("IFCPROPERTYSINGLEVALUE{}", layout::property_single_value(name, &v)))?);
         }
         if props.is_empty() {
@@ -53,7 +54,7 @@ impl<W: Write> Writer<W> {
     /// project). Empty sets are skipped (`Ok(None)`).
     pub fn add_pset(&mut self, target: Id, p: &PropertySet) -> Result<Option<Id>> {
         self.check_target(target)?;
-        Self::check_sets(std::slice::from_ref(p), &[])?;
+        self.check_sets(std::slice::from_ref(p), &[])?;
         let Some(id) = self.write_property_set(p)? else { return Ok(None) };
         self.attach_set(target, id)?;
         self.summary.psets += 1;
@@ -63,10 +64,11 @@ impl<W: Write> Writer<W> {
     /// Attach a quantity set (`IfcElementQuantity`).
     pub fn add_quantities(&mut self, target: Id, q: &QuantitySet) -> Result<Option<Id>> {
         self.check_target(target)?;
-        Self::check_sets(&[], std::slice::from_ref(q))?;
+        self.check_sets(&[], std::slice::from_ref(q))?;
         let mut qs = Vec::with_capacity(q.quantities.len());
         for (name, kind, v) in &q.quantities {
-            qs.push(self.write_entity(&format!("{}{}", kind.entity(), layout::quantity(name, *v, self.opts.schema)))?);
+            let value = layout::quantity_value(kind.entity(), *v, self.opts.schema)?;
+            qs.push(self.write_entity(&format!("{}{}", kind.entity(), layout::quantity(name, &value, self.opts.schema)))?);
         }
         if qs.is_empty() {
             return Ok(None);

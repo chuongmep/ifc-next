@@ -18,9 +18,9 @@
 //! the specification, never silently dropped.
 
 pub mod check;
-pub(crate) mod schema;
 pub mod value;
 
+use ifcnext_write::schema::tables;
 use crate::rule::{Problem, RuleError, RuleSet};
 use check::{Card, Check, EntitySpec, Facet};
 use roxmltree::{Document, Node};
@@ -218,7 +218,7 @@ fn entity_types(e: &EntitySpec) -> Vec<String> {
 
 /// Every class of IFC2X3, IFC4 and IFC4X3 and the IFC4 names of the IFC2X3 mapping table.
 fn known_class(n: &str) -> bool {
-    ["IFC2X3", "IFC4", "IFC4X3"].iter().any(|s| schema::of(s).has(n)) || check::occurrence_2x3(n).is_some()
+    tables::all().iter().any(|t| t.has(n)) || check::occurrence_2x3(n).is_some()
 }
 
 fn class_hint(n: &str) -> String {
@@ -226,7 +226,7 @@ fn class_hint(n: &str) -> String {
     if up != n && known_class(&up) {
         return format!(": IDS writes classes in upper case, {up}");
     }
-    let s = schema::of("IFC4X3");
+    let s = tables::ifc4x3();
     let mut best: Option<(usize, &str)> = None;
     for cand in s.names() {
         let d = crate::compile::distance(&up, cand);

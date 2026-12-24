@@ -2,7 +2,7 @@
 
 use super::{Kind, Writer};
 use crate::placement::norm;
-use crate::{step, Error, Extrusion, Id, Mesh, Placement, Profile, Result, Rgba};
+use crate::{step, Error, Extrusion, Id, Mesh, Placement, Profile, Result, Rgba, Schema};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::Write;
@@ -145,7 +145,8 @@ impl<W: Write> Writer<W> {
             }
             s.push_str(&step::reals(&p));
         }
-        s.push_str("))");
+        // IFC4X3 has a TagList after the points
+        s.push_str(if self.opts.schema == Schema::Ifc4x3 { "),$)" } else { "))" });
         let points = self.write_entity(&s)?;
         let mut s = String::with_capacity(mesh.triangles.len() * 20 + 64);
         let _ = write!(s, "IFCTRIANGULATEDFACESET(#{points},$,{},(", if closed { ".T." } else { ".F." });

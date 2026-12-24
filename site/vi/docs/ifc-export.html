@@ -54,7 +54,7 @@ cửa đi, cửa sổ, sàn, phòng), xem <a href="create-ifc.html">Tạo file I
 
 <h2 id="what-the-writer-produces">Bộ ghi tạo ra những gì</h2>
 <div class="table-wrap"><table>
-<tr><th>Phần</th><th>IFC4</th><th>IFC2X3</th></tr>
+<tr><th>Phần</th><th>IFC4, IFC4X3</th><th>IFC2X3</th></tr>
 <tr><td>Header và đơn vị</td><td colspan="2">FILE_DESCRIPTION / FILE_NAME / FILE_SCHEMA; đơn vị SI: một đơn vị chiều dài có thể cấu hình (ví dụ mét hoặc milimét), mét vuông và mét khối, radian, kilôgam</td></tr>
 <tr><td>Cấu trúc không gian</td><td colspan="2">IfcProject → IfcSite → IfcBuilding → IfcBuildingStorey, kèm các quan hệ chứa (containment)</td></tr>
 <tr><td>Phần tử</td><td colspan="2">Mọi lớp IfcProduct (IfcWall, IfcDoor, IfcBuildingElementProxy, …), với GlobalId ở dạng base64 nén của IFC, local placement, tên và tag</td></tr>
@@ -84,7 +84,7 @@ w.finish()?;   // writes the relationships and closes the file</code></pre>
 hình học lớn không bao giờ phải đi qua JSON:</p>
 <div class="table-wrap"><table>
 <tr><th>Thao tác</th><th>Request</th><th>Mục đích</th></tr>
-<tr><td><code>writer.new</code></td><td><code>{"op":"writer.new","path","schema":"IFC4"|"IFC2X3","project"?,"site"?,"building"?}</code></td><td>Tạo file và gốc không gian của nó</td></tr>
+<tr><td><code>writer.new</code></td><td><code>{"op":"writer.new","path","schema":"IFC4"|"IFC2X3"|"IFC4X3","project"?,"site"?,"building"?}</code></td><td>Tạo file và gốc không gian của nó</td></tr>
 <tr><td><code>storey</code></td><td><code>{"op":"storey","name","elevation"}</code></td><td>Thêm một tầng; trả về id của nó</td></tr>
 <tr><td><code>mesh</code></td><td><code>{"op":"mesh","vertices":n,"triangles":m}</code> + nhị phân <code>f64 xyz…, u32 ijk…</code></td><td>Thêm một lưới tam giác; trả về một geometry id</td></tr>
 <tr><td><code>element</code></td><td><code>{"op":"element","class","name","storey","items":[…],"placement"?,"type"?,"material"?}</code></td><td>Thêm một product</td></tr>
