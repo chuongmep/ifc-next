@@ -116,6 +116,8 @@ when the minor version goes up, and each one is listed here.
   thread could use memory another one had just added before the engine had told it of the new size, and died;
   the others waited for it for ever. A thread that dies for any other reason now ends the call with an error
   (`load({ failures })`) instead of a wait without end.
+- Tekla exporter: storeys above the second grid level were too high, because the Z coordinates of a
+  grid were added up. They are heights, and the origin of the grid now counts too.
 - A file replaced by another of the same name, size and date could be read with the index saved of the one
   before, and by `ifcnext serve` as the model it had open. What the file system itself records of a file
   now tells them apart.
