@@ -22,62 +22,77 @@ env:
 
 jobs:
   natives:
-    name: native ${{ matrix.rid }}
+    name: native ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { rid: win-x64, os: windows-latest, target: x86_64-pc-windows-msvc }
-          - { rid: win-arm64, os: windows-latest, target: aarch64-pc-windows-msvc }
-          - { rid: linux-x64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, zig: true }
-          - { rid: linux-arm64, os: ubuntu-latest, target: aarch64-unknown-linux-gnu, zig: true }
-          - { rid: osx-x64, os: macos-15, target: x86_64-apple-darwin, macos: "10.12" }
-          - { rid: osx-arm64, os: macos-15, target: aarch64-apple-darwin, macos: "11.0" }
+          - { name: win-x64, os: windows-latest, targets: x86_64-pc-windows-msvc }
+          - { name: win-arm64, os: windows-latest, targets: aarch64-pc-windows-msvc }
+          - { name: linux-x64, os: ubuntu-latest, targets: x86_64-unknown-linux-gnu, zig: true }
+          - { name: linux-arm64, os: ubuntu-latest, targets: aarch64-unknown-linux-gnu, zig: true }
+          # both in one job: macOS runners are few, and a job that gets none fails
+          - { name: osx, os: macos-15, targets: "x86_64-apple-darwin,aarch64-apple-darwin" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.name }}
       - name: build (glibc 2.17 via zig, so the wheels are manylinux2014)
         if: matrix.zig
         run: |
           pip install ziglang==${{ env.ZIG_VERSION }} cargo-zigbuild==${{ env.CARGO_ZIGBUILD_VERSION }}
-          cargo zigbuild --release -p ifcnext-ffi -p ifcnext-cli --target ${{ matrix.target }}.2.17
+          cargo zigbuild --release -p ifcnext-ffi -p ifcnext-cli --target ${{ matrix.targets }}.2.17
       - name: build
         if: ${{ !matrix.zig }}
+        shell: bash
         env:
-          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos }}
-        run: cargo build --release -p ifcnext-ffi -p ifcnext-cli --target ${{ matrix.target }}
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          for target in ${TARGETS//,/ }; do
+            # the oldest macOS each one runs on
+            case "$target" in
+              x86_64-apple-darwin) export MACOSX_DEPLOYMENT_TARGET=10.12 ;;
+              aarch64-apple-darwin) export MACOSX_DEPLOYMENT_TARGET=11.0 ;;
+            esac
+            cargo build --release -p ifcnext-ffi -p ifcnext-cli --target "$target"
+          done
       - name: collect
         shell: bash
+        env:
+          TARGETS: ${{ matrix.targets }}
         run: |
-          dest="$GITHUB_WORKSPACE/natives/${{ matrix.rid }}"
-          mkdir -p "$dest"
-          cd target/${{ matrix.target }}/release
-          for f in ifcnext.dll ifcnext.dll.lib ifcnext.lib libifcnext.so libifcnext.dylib libifcnext.a; do
-            if [ -f "$f" ]; then cp "$f" "$dest/"; fi
+          for target in ${TARGETS//,/ }; do
+            case "$target" in x86_64-*) arch=x64 ;; *) arch=arm64 ;; esac
+            case "$target" in *-windows-*) rid=win-$arch ;; *-linux-*) rid=linux-$arch ;; *) rid=osx-$arch ;; esac
+            dest="$GITHUB_WORKSPACE/natives/$rid"
+            mkdir -p "$dest"
+            cd "$GITHUB_WORKSPACE/target/$target/release"
+            for f in ifcnext.dll ifcnext.dll.lib ifcnext.lib libifcnext.so libifcnext.dylib libifcnext.a; do
+              if [ -f "$f" ]; then cp "$f" "$dest/"; fi
+            done
+            ls -la "$dest"
+            ls "$dest" | grep -Eq '^(ifcnext\.dll|libifcnext\.so|libifcnext\.dylib)$' || { echo "::error::no shared library for $rid"; exit 1; }
+            # the command line, apart: the natives folders go whole into the C archives
+            cli="$GITHUB_WORKSPACE/cli/$rid"
+            mkdir -p "$cli"
+            if [ -f ifcnext.exe ]; then cp ifcnext.exe "$cli/"; else cp ifcnext "$cli/"; fi
+            ls -la "$cli"
           done
-          ls -la "$dest"
-          ls "$dest" | grep -Eq '^(ifcnext\.dll|libifcnext\.so|libifcnext\.dylib)$' || { echo "::error::no shared library for ${{ matrix.rid }}"; exit 1; }
-          # the command line, apart: the natives folders go whole into the C archives
-          cli="$GITHUB_WORKSPACE/cli/${{ matrix.rid }}"
-          mkdir -p "$cli"
-          if [ -f ifcnext.exe ]; then cp ifcnext.exe "$cli/"; else cp ifcnext "$cli/"; fi
-          ls -la "$cli"
       - uses: actions/upload-artifact@v7
         with:
-          name: native-${{ matrix.rid }}
-          path: natives/${{ matrix.rid }}
+          name: native-${{ matrix.name }}
+          path: natives
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
-          name: cli-${{ matrix.rid }}
-          path: cli/${{ matrix.rid }}
+          name: cli-${{ matrix.name }}
+          path: cli
           if-no-files-found: error
 
   # the browser package @chuongmep/ifcnext-web: both WebAssembly modules, tested, packed
@@ -112,15 +127,17 @@ jobs:
         with:
           pattern: native-*
           path: natives
+          merge-multiple: true
       - uses: actions/download-artifact@v8
         with:
           pattern: cli-*
           path: cli
+          merge-multiple: true
       - name: natives/<rid> and cli/<rid>
         run: |
           for top in natives cli; do
-            (cd $top && for d in */; do d=${d%/}; mv "$d" "${d#*-}"; done; ls -R .
-             test "$(ls | wc -l)" -eq 6 || { echo "::error::$top: expected 6 platforms"; exit 1; })
+            ls -R $top
+            test "$(ls $top | wc -l)" -eq 6 || { echo "::error::$top: expected 6 platforms"; exit 1; }
           done
       - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
