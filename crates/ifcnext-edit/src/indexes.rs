@@ -4,6 +4,7 @@
 
 use crate::attr::{REL_DEFS, REL_OBJECTS, TYPE_PSETS};
 use crate::edits::SetKind;
+use crate::statements::{guid_key, Guid};
 use crate::{raw, Editor};
 use ifcnext::FxMap;
 use ifcnext_write::schema;
@@ -89,7 +90,10 @@ impl Editor {
             }
             self.defined_by = Some(map);
         }
-        self.defined_by.as_ref().and_then(|m| m.get(&obj).cloned()).unwrap_or_default()
+        let mut rels = self.defined_by.as_ref().and_then(|m| m.get(&obj).cloned()).unwrap_or_default();
+        // whatever was edited since, the first relationship of the file comes first
+        rels.sort_unstable();
+        rels
     }
 
     /// Type objects (rooted entities of a type class) after the edits.
@@ -144,25 +148,20 @@ impl Editor {
 
     /// Resolve an object reference: an id, or a GlobalId.
     pub fn find_guid(&mut self, guid: &str) -> Option<u64> {
-        let quoted = format!("'{guid}'");
-        let current = |me: &Editor, id: u64| me.type_and_args(id).and_then(|(_, r)| raw::split(r).ok()?.first().map(|g| *g == quoted.as_bytes())).unwrap_or(false);
+        let guid: Guid = guid.as_bytes().try_into().ok()?;
         // new or edited entities first: the index only knows the original file
-        if let Some(id) = self.overlay.keys().copied().filter(|&id| current(self, id)).min() {
+        if let Some(id) = self.overlay.with_guid(&guid) {
             return Some(id);
         }
-        let id = *self.guid_index().get(guid)?;
-        current(self, id).then_some(id)
+        let id = *self.guid_index().get(&guid)?;
+        self.type_and_args(id).is_some_and(|(_, args)| guid_key(args) == Some(guid)).then_some(id)
     }
 
     /// GlobalId → id of the original file (built on first use).
-    pub(crate) fn guid_index(&mut self) -> Arc<FxMap<String, u64>> {
+    pub(crate) fn guid_index(&mut self) -> Arc<FxMap<Guid, u64>> {
         if self.guids.is_none() {
             use rayon::prelude::*;
-            let pairs: Vec<(String, u64)> = self
-                .model
-                .par_iter()
-                .filter_map(|e| raw::guid_of(e.raw_args()).map(|g| (String::from_utf8_lossy(g).into_owned(), e.id())))
-                .collect();
+            let pairs: Vec<(Guid, u64)> = self.model.par_iter().filter_map(|e| guid_key(e.raw_args()).map(|g| (g, e.id()))).collect();
             self.guids = Some(Arc::new(pairs.into_iter().collect()));
         }
         self.guids.clone().expect("built")

@@ -518,6 +518,7 @@ impl Editor {
 
     fn delete_unguarded(&mut self, ids: &[u64]) -> Result<Deleted> {
         self.flush()?;
+        self.index_referrers();
         let mut gone = self.deletable(ids)?;
         self.add_dependents(&mut gone);
         self.check_unreferenced(&gone)?;
@@ -551,22 +552,25 @@ impl Editor {
         let mut frontier: Vec<u64> = gone.iter().copied().collect();
         while !frontier.is_empty() {
             let f: HashSet<u64> = frontier.drain(..).collect();
-            for (rel, cascade_spatial) in [("IFCRELVOIDSELEMENT", true), ("IFCRELFILLSELEMENT", true), ("IFCRELAGGREGATES", false), ("IFCRELNESTS", false)] {
-                for r in self.ids_of(rel) {
-                    let Ok(a) = self.args(r) else { continue };
-                    let Some(whole) = a.get(REL_RELATING).and_then(Value::as_ref) else { continue };
-                    if !f.contains(&whole) || (!cascade_spatial && self.type_of(whole).is_some_and(|t| SPATIAL.contains(&t))) {
-                        continue;
-                    }
-                    let parts = match a.get(REL_RELATED) {
-                        Some(Value::List(_)) => a[REL_RELATED].as_refs(),
-                        Some(v) => v.as_ref().into_iter().collect(),
-                        None => vec![],
-                    };
-                    for p in parts {
-                        if self.contains(p) && gone.insert(p) {
-                            frontier.push(p);
-                        }
+            for r in self.maybe_referring(&f) {
+                let cascade_spatial = match self.type_of(r) {
+                    Some("IFCRELVOIDSELEMENT" | "IFCRELFILLSELEMENT") => true,
+                    Some("IFCRELAGGREGATES" | "IFCRELNESTS") => false,
+                    _ => continue,
+                };
+                let Ok(a) = self.args(r) else { continue };
+                let Some(whole) = a.get(REL_RELATING).and_then(Value::as_ref) else { continue };
+                if !f.contains(&whole) || (!cascade_spatial && self.type_of(whole).is_some_and(|t| SPATIAL.contains(&t))) {
+                    continue;
+                }
+                let parts = match a.get(REL_RELATED) {
+                    Some(Value::List(_)) => a[REL_RELATED].as_refs(),
+                    Some(v) => v.as_ref().into_iter().collect(),
+                    None => vec![],
+                };
+                for p in parts {
+                    if self.contains(p) && gone.insert(p) {
+                        frontier.push(p);
                     }
                 }
             }
@@ -592,26 +596,23 @@ impl Editor {
     /// `IfcRelDefinesByProperties` removed (maybe orphans now).
     fn clean_relationships(&mut self, gone: &HashSet<u64>, out: &mut Deleted) -> Result<Vec<u64>> {
         let mut orphan_sets: Vec<u64> = vec![];
-        let rel_types: Vec<String> = self.type_names().into_iter().filter(|t| t.starts_with("IFCREL")).collect();
-        for t in rel_types {
-            for r in self.ids_of(&t) {
-                let Some((_, a)) = self.type_and_args(r) else { continue };
-                let mut hit = false;
-                raw::each_reference(a, |x| hit |= gone.contains(&x));
-                if !hit {
-                    continue;
-                }
-                if let Some(args) = without_refs(a, gone)? {
-                    self.put(r, &t, args);
-                    out.updated += 1;
-                    continue;
-                }
-                if t == "IFCRELDEFINESBYPROPERTIES" {
-                    orphan_sets.extend(self.args(r).map(|a| rel_defs(a.get(REL_DEFS))).unwrap_or_default());
-                }
-                self.remove(r);
-                out.relationships += 1;
+        for r in self.maybe_referring(gone) {
+            let Some((t, a)) = self.type_and_args(r).filter(|(t, _)| t.starts_with("IFCREL")) else { continue };
+            let mut hit = false;
+            raw::each_reference(a, |x| hit |= gone.contains(&x));
+            if !hit {
+                continue;
             }
+            if let Some(args) = without_refs(a, gone)? {
+                self.put_args(r, args)?;
+                out.updated += 1;
+                continue;
+            }
+            if t == "IFCRELDEFINESBYPROPERTIES" {
+                orphan_sets.extend(self.args(r).map(|a| rel_defs(a.get(REL_DEFS))).unwrap_or_default());
+            }
+            self.remove(r);
+            out.relationships += 1;
         }
         Ok(orphan_sets)
     }
@@ -667,16 +668,17 @@ impl Editor {
             return Ok(());
         }
         let mut used: HashSet<u64> = HashSet::new();
-        for r in self.ids_of("IFCRELDEFINESBYPROPERTIES") {
-            if let Ok(a) = self.args(r) {
-                used.extend(rel_defs(a.get(REL_DEFS)));
-            }
-        }
-        for id in self.type_objects() {
-            if let Some((_, a)) = self.type_and_args(id) {
-                raw::each_reference(a, |x| {
-                    used.insert(x);
-                });
+        for r in self.maybe_referring(&candidates.iter().copied().collect()) {
+            if self.type_of(r) == Some("IFCRELDEFINESBYPROPERTIES") {
+                if let Ok(a) = self.args(r) {
+                    used.extend(rel_defs(a.get(REL_DEFS)));
+                }
+            } else if self.is_type_object(r) {
+                if let Some((_, a)) = self.type_and_args(r) {
+                    raw::each_reference(a, |x| {
+                        used.insert(x);
+                    });
+                }
             }
         }
         for s in candidates {
@@ -702,17 +704,9 @@ impl Editor {
     /// never point at objects or shapes (points, faces, placements,
     /// properties, relationships, ...) are skipped, which is most of a file.
     fn still_referenced(&self, targets: &HashSet<u64>, ignore: &HashSet<u64>, placements: Placements) -> HashSet<u64> {
-        let mut found: HashSet<u64> = HashSet::new();
-        if targets.is_empty() {
-            return found;
-        }
-        for ty in self.type_names() {
-            if may_refer_to_objects(&ty) || (placements == Placements::Scan && is_object_placement(&ty)) {
-                let ids: Vec<u64> = self.ids_of(&ty).into_iter().filter(|id| !ignore.contains(id)).collect();
-                found.extend(self.targets_named_by(&ids, targets));
-            }
-        }
-        found
+        let counts = |ty: &str| may_refer_to_objects(ty) || (placements == Placements::Scan && is_object_placement(ty));
+        let ids: Vec<u64> = self.maybe_referring(targets).into_iter().filter(|id| !ignore.contains(id) && self.type_of(*id).is_some_and(counts)).collect();
+        self.targets_named_by(&ids, targets).into_iter().collect()
     }
 
     /// The `targets` the entities `ids` refer to (one maybe more than once).
@@ -744,7 +738,7 @@ enum Placements {
 
 /// Whether entities of type `ty` may point at an object or a shape (for the
 /// object placements, see [`Placements`]).
-fn may_refer_to_objects(ty: &str) -> bool {
+pub(crate) fn may_refer_to_objects(ty: &str) -> bool {
     const NEVER: &[&str] = &[
         "IFCCARTESIAN", "IFCDIRECTION", "IFCPOLY", "IFCFACE", "IFCAXIS", "IFCLOCALPLACEMENT", "IFCPROPERTY", "IFCQUANTITY", "IFCSHAPEREPRESENTATION",
         "IFCSTYLEDITEM", "IFCTRIANGULATED", "IFCPOLYGONALFACESET", "IFCINDEXED", "IFCEXTRUDED", "IFCCOLOUR", "IFCSURFACESTYLE", "IFCPRESENTATIONSTYLE",
@@ -756,7 +750,7 @@ fn may_refer_to_objects(ty: &str) -> bool {
     ty != "IFCLINE" && !NEVER.iter().any(|prefix| ty.starts_with(prefix))
 }
 
-fn is_object_placement(ty: &str) -> bool {
+pub(crate) fn is_object_placement(ty: &str) -> bool {
     ty.ends_with("PLACEMENT") && !ty.starts_with("IFCAXIS")
 }
 

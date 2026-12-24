@@ -10,6 +10,17 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- `ifcnext elements` shows a table in a terminal: aligned columns that fit its width, the first 20 rows (`-l`
+  for more) and how many there are; groups with `-g` too. `-f table` asks for it anywhere, also for `query`.
+  Read by another program, or with `-f text`, the output is what it was.
+- MCP dry runs. `ifcnext mcp` without `--allow-write` offers `ifc_create`, `ifc_edit` and `ifc_convert` as dry
+  runs: the reply says what would change (the statements before and after) and nothing is written. With
+  `--allow-write`, and in `POST /api/v1/create`, `edit` and `convert`, `dry_run: true` does the same.
+- `ifcnext upgrade` replaces the program with the latest release, or a given one: checked against the
+  release's `SHA256SUMS.txt`, and only when the new program runs. `--check` only looks.
+- `ifcnext doctor --cache` lists the cache, `--clean` removes what is of no use, `--clean-all` empties it
+  (`--dry-run` to look first); the report of `ifcnext doctor` has a line about it. Rust: `ifcnext::cache`.
+  `IFCNEXT_INDEX=off` turns saved indexes off.
 - Geometry: `IfcRectangularTrimmedSurface` on B-spline surfaces and on surfaces of revolution and
   extrusion; `IfcPcurve` on swept surfaces; `IfcSubedge`.
 - A product whose only shape is a `Surface` representation (terrain, for example) is drawn. It was
@@ -21,6 +32,44 @@ when the minor version goes up, and each one is listed here.
 
 ### Changed
 
+- **Exports use all cores.** Excel sheets are rendered and compressed in parallel, CSV, TSV, JSON and NDJSON
+  rendered in parallel, by `convert` and by `ifcnext elements`. On 20 threads: a 35 MB model with 281,000
+  property values to Excel 3.3 → 0.6 s, a 582 MB one (1.2 million rows) 7.0 → 1.6 s; all its objects as
+  CSV 2.0 → 0.7 s. Units of properties are looked up by the name of their set, and only for formats that
+  show them. The contents are the same. Rust: `Query::run_batches`.
+- `ifcnext --help` fits one screen. Every command and option has one short line in plain words, and every
+  command has examples; `--help` after a command tells the rest. Common mistakes (`-t Wall`, a field that does
+  not exist, a file without a command) get a tip on stderr, in text output only. `describe` has `details` and
+  `env` for each argument. `index` is no longer listed, as large files are indexed by themselves; it still works.
+- **Queries answer from a saved table.** After the first `elements`, `count` or `group` on a file of 8 MB to
+  2 GB its objects and their properties are saved as a table in the cache; the next ones read that and give
+  the same results. A 117 MB Revit model, opened, asked and closed: a property filter 66 → 0.70 ms,
+  grouping by storey 49 → 0.65 ms, all records 83 → 8.3 ms. The first query does not wait for the table: it is made afterwards in the
+  background, or ahead of time by `ifcnext index`; `serve` and `mcp` start on it when they open a file.
+- Web viewer: properties, the tree and the data table of a model opened before no longer read the whole IFC,
+  but a copy without geometry (117 MB: the first click 319 → 74 ms). The cache removes older versions of
+  a file and what was not used for long; **Settings** shows its size and cleans it. ifcnext-web:
+  `IfcModel.light`, `IfcEngine.verify`, `cacheInfo`, `trimCache`. Models cached by earlier versions are
+  converted once more.
+- **Saved indexes are automatic and in a cache.** The first open of a file of 8 MB or more (CLI, SDKs,
+  `serve`, `mcp`) saves its index in the user's cache folder; the next one maps it without reading it
+  through. To open, look up an element and close: 117 MB 41 → 0.33 ms, 582 MB 241 → 0.32 ms, 23 MB
+  17 → 0.27 ms. The first open takes longer, once (117 MB: about 20 to 30 ms).
+  `ifcnext index FILE` and `OpenOptions { write_index: true, index_path: None }` save in the cache too,
+  no longer next to the file; `-o` / `index_path` choose a place. An index next to the file
+  (`FILE.ifcx`) is still used, checked in full; those of earlier versions are ignored.
+- The cache limits itself by the free space of its disk, for indexes and the models a server unpacked
+  alike: at most 10 GB (`IFCNEXT_CACHE_MAX_MB`) or a tenth of what is free, and nothing when the disk is
+  nearly full. The longest unused goes first.
+- Many edits of one file no longer slow each other down. On a 117 MB Revit model (CLI, start to
+  saved file): 9,559 names by GlobalId 17.3 s → 0.34 s, 9,559 properties by GlobalId 43 s → 0.37 s,
+  200 deletes one after the other 10.7 s → 0.23 s; on a 56 MB model 20,000 properties by GlobalId
+  181 s → 0.36 s. GlobalIds and types of the edited entities are looked up instead of searched for,
+  a delete reads only what refers to the element, and a writer operation after another edit no
+  longer reads the file's objects again. The files written are the same.
+- Opening a file without a saved index is about 1.4× faster (582 MB: 213 → 154 ms): the chunks are
+  merged into the index on all cores. Grouping by storey, type name or material without sums, and
+  the storey check behind it, use all cores as well (1.2 million objects: 1.3 → 0.37 s).
 - GLB and glTF are written faster: shapes are packed for the file in the same parallel tasks that
   build them, and the binary buffer is no longer copied. A model of 20,000 rooms converts about
   1.5× faster on 20 threads. The files are byte for byte the same as before.
@@ -30,6 +79,18 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
+- Web viewer: a model removed from the browser's cache (**Settings**, Clear) while the page stayed open was
+  never saved again until the page was reloaded, so each time it was opened it was converted anew.
+- Web viewer: on a phone a panel left hardly anything of the model to see; it now takes at most 38% of the height.
+- Web viewer: with threads, in Chrome, Edge and Node.js, about one conversion in a hundred never finished. A
+  thread could use memory another one had just added before the engine had told it of the new size, and died;
+  the others waited for it for ever. A thread that dies for any other reason now ends the call with an error
+  (`load({ failures })`) instead of a wait without end.
+- A file replaced by another of the same name, size and date could be read with the index saved of the one
+  before, and by `ifcnext serve` as the model it had open. What the file system itself records of a file
+  now tells them apart.
+- Web viewer: a URL whose file changed could show the version before, from the browser's cache of it, or when it
+  changed between two requests; so could bytes that differ only in the middle.
 - Profiles whose holes overlap, touch each other or cross the outline gave open solids with a wrong
   volume. They are now cut exactly.
 - A full circle or ellipse had a gap at its start when a surface was swept from it, in a centre line

@@ -9,6 +9,9 @@
 //! batches so memory stays bounded on huge files.
 
 mod coverage;
+pub(crate) mod facts;
+pub(crate) mod facts_later;
+mod facts_make;
 mod filter;
 mod group;
 mod index;
@@ -83,20 +86,62 @@ impl Query {
         }
         let mut q = self.clone();
         q.select = Some(vec!["id".into()]);
+        if let Some(found) = facts::Found::of(m, &q) {
+            return Ok(self.limit.map_or(found.len(), |l| found.len().min(l)));
+        }
         q.run(m, |_| true)
+    }
+
+    /// The ids of the types asked for, in order (the filters not applied yet).
+    fn candidates(&self, m: &Model) -> Vec<u64> {
+        let mut ids: Vec<u64> = self.resolve_types(m).iter().flat_map(|t| m.by_type(t).map(|e| e.id())).collect();
+        ids.par_sort_unstable();
+        ids
+    }
+
+    /// Digest all matching records (the limit does not count) on every core:
+    /// `add` takes the records of one stretch of the ids in, the digests come
+    /// back in id order.
+    fn digest<T: Default + Send>(&self, m: &Model, add: impl Fn(&mut T, &Record) + Sync) -> Vec<T> {
+        const STRETCH: usize = 1 << 12;
+        let ix = RecordBuilder::new(m, self.need());
+        self.candidates(m)
+            .par_chunks(STRETCH)
+            .map(|ids| {
+                let mut digest = T::default();
+                for r in ids.iter().filter_map(|&id| Some(ix.record(&m.get(id)?))).filter(|r| self.filters.iter().all(|f| f.matches(r))) {
+                    add(&mut digest, &r);
+                }
+                digest
+            })
+            .collect()
     }
 
     /// Stream matching records in id order to `sink` (return `false` to
     /// stop). Records are built in parallel batches. Returns the number of
     /// records passed to `sink`.
     pub fn run(&self, m: &Model, mut sink: impl FnMut(&Record) -> bool) -> Result<usize> {
-        let ix = RecordBuilder::new(m, self.need());
-        let mut ids: Vec<u64> = self.resolve_types(m).iter().flat_map(|t| m.by_type(t).map(|e| e.id())).collect();
-        ids.par_sort_unstable();
-        const BATCH: usize = 1 << 16;
         let mut n = 0;
-        for chunk in ids.chunks(BATCH) {
-            let recs: Vec<Record> = chunk
+        self.run_batches(m, 1 << 16, |records| {
+            records.iter().all(|r| {
+                n += 1;
+                sink(r)
+            })
+        })?;
+        Ok(n)
+    }
+
+    /// As [`Query::run`], with up to `size` records at a time, for a `sink` that
+    /// works on them in parallel. Returns the number of records passed to it.
+    pub fn run_batches(&self, m: &Model, size: usize, mut sink: impl FnMut(&[Record]) -> bool) -> Result<usize> {
+        let size = size.max(1);
+        if let Some(found) = facts::Found::of(m, self) {
+            return Ok(found.each(self.need(), self.limit, size, &mut sink));
+        }
+        let ix = RecordBuilder::new(m, self.need());
+        let mut n = 0;
+        for chunk in self.candidates(m).chunks(size) {
+            let mut recs: Vec<Record> = chunk
                 .par_iter()
                 .filter_map(|&id| {
                     let e = m.get(id)?;
@@ -104,14 +149,10 @@ impl Query {
                     self.filters.iter().all(|f| f.matches(&r)).then_some(r)
                 })
                 .collect();
-            for r in &recs {
-                if self.limit.is_some_and(|l| n >= l) {
-                    return Ok(n);
-                }
-                n += 1;
-                if !sink(r) {
-                    return Ok(n);
-                }
+            recs.truncate(self.limit.map_or(usize::MAX, |l| l - n));
+            n += recs.len();
+            if (!recs.is_empty() && !sink(&recs)) || self.limit == Some(n) {
+                break;
             }
         }
         Ok(n)
@@ -162,6 +203,14 @@ mod tests {
         })
         .unwrap();
         v
+    }
+
+    #[test]
+    fn a_digest_sees_what_run_sees() {
+        let m = model();
+        let q = Query { filters: vec![Filter::parse("name~W").unwrap()], limit: Some(1), ..Query::default() };
+        let found: Vec<Vec<u64>> = q.digest(&m, |v: &mut Vec<u64>, r| v.push(r.id));
+        assert_eq!(found.concat(), ids(&m, &Query { limit: None, ..q }));
     }
 
     #[test]

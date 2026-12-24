@@ -13,7 +13,6 @@ use common::{Server, LOCAL};
 use ifcnext_ops::{ops, Object};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 
 const MODEL: &str = "wall_opening.ifc";
@@ -55,7 +54,7 @@ fn data_dir() -> PathBuf {
 }
 
 fn serve() -> Server {
-    common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--root"]).arg(data_dir()).args(["--bind", LOCAL]).env_remove("IFCNEXT_TOKEN"))
+    common::launch(common::ifcnext().args(["serve", "--root"]).arg(data_dir()).args(["--bind", LOCAL]).env_remove("IFCNEXT_TOKEN"))
 }
 
 fn open(path: &Path) -> Arc<dyn Object> {
@@ -97,7 +96,7 @@ fn records(ndjson: &str) -> Value {
 
 /// JSON output of the CLI.
 fn cli_json(args: &[&str]) -> Value {
-    let o = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["-f", "json"]).args(args).output().unwrap();
+    let o = common::ifcnext().args(["-f", "json"]).args(args).output().unwrap();
     assert!(o.status.success(), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
     serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{args:?}: {e}: {}", String::from_utf8_lossy(&o.stdout)))
 }

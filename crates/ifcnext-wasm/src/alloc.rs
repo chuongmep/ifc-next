@@ -13,6 +13,18 @@
 //!   at a time, so a thread takes a lock once per [`BATCH`] allocations.
 //!   Blocks are carved from [`SLAB`]-sized system blocks and stay in their
 //!   class for the life of the module.
+//! * **Memory that has just grown.** When one thread grows the shared memory,
+//!   V8 (Chrome, Edge, Node.js) tells the others by interrupting them, at their
+//!   next stack check. dlmalloc hands its lock on within a few instructions of
+//!   growing, so the next thread could touch the new pages while it still
+//!   checked its accesses against the old size: "memory access out of
+//!   bounds", a dead thread, and a call that waited for it for ever (about one
+//!   conversion in a hundred). [`SystemLock`] is taken around dlmalloc: whoever
+//!   grew the memory keeps the lock for a millisecond more, so that nobody is
+//!   given a block of the new pages before every running thread has passed a
+//!   check; and whoever takes the lock first waits until it sees the memory as
+//!   large as the last holder left it. Memory grows geometrically, a dozen
+//!   times for a large model.
 
 // natively only the tests use it
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
@@ -21,6 +33,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::*};
+use std::sync::{Condvar, Mutex};
+use std::time::Duration;
 
 /// Size classes (bytes), each a multiple of 16 so every block is 16-aligned.
 const CLASSES: [usize; 14] = [16, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048];
@@ -109,8 +123,54 @@ impl Pool {
     }
 }
 
+/// The turn to use the system's allocator (see "Memory that has just grown"
+/// in the module docs).
+struct SystemLock {
+    turn: Mutex<()>,
+    /// Pages the memory had when the last turn ended.
+    pages: AtomicUsize,
+    /// What a thread that grew the memory sleeps on (nobody wakes it).
+    rest: (Mutex<()>, Condvar),
+}
+
+impl SystemLock {
+    const fn new() -> SystemLock {
+        SystemLock { turn: Mutex::new(()), pages: AtomicUsize::new(0), rest: (Mutex::new(()), Condvar::new()) }
+    }
+
+    fn with<R>(&self, f: impl FnOnce() -> R) -> R {
+        let _turn = self.turn.lock().unwrap_or_else(|e| e.into_inner());
+        while memory_pages() < self.pages.load(Relaxed) {
+            // a call out of the module: the engine handles what it has to tell this thread
+            std::thread::yield_now();
+        }
+        let before = memory_pages();
+        let r = f();
+        let grown = memory_pages() - before;
+        if grown > 0 {
+            self.pages.store(before + grown, Relaxed);
+            if cfg!(all(target_arch = "wasm32", target_feature = "atomics")) {
+                // (page by page only where nothing could be reserved, near 4 GB: a shorter rest)
+                let rest = if grown >= 16 { 1000 } else { 100 };
+                let guard = self.rest.0.lock().unwrap_or_else(|e| e.into_inner());
+                drop(self.rest.1.wait_timeout(guard, Duration::from_micros(rest)));
+            }
+        }
+        r
+    }
+}
+
+/// The size of the memory as this thread sees it, in pages.
+fn memory_pages() -> usize {
+    #[cfg(target_arch = "wasm32")]
+    return core::arch::wasm32::memory_size::<0>();
+    #[cfg(not(target_arch = "wasm32"))]
+    0
+}
+
 /// See the module docs.
 pub struct Alloc {
+    system: SystemLock,
     pools: [Pool; N],
     /// Bytes taken from the system and not given back.
     live: AtomicUsize,
@@ -119,7 +179,7 @@ pub struct Alloc {
 
 impl Alloc {
     pub const fn new() -> Alloc {
-        Alloc { pools: [const { Pool::new() }; N], live: AtomicUsize::new(0), reserve: AtomicUsize::new(0) }
+        Alloc { system: SystemLock::new(), pools: [const { Pool::new() }; N], live: AtomicUsize::new(0), reserve: AtomicUsize::new(0) }
     }
 
     /// Before the system holds `live` bytes: reserve ahead geometrically.
@@ -134,16 +194,18 @@ impl Alloc {
         self.reserve.store(want, Relaxed);
         // best effort: if the block does not fit, allocations grow page by page
         if let Ok(l) = Layout::from_size_align(want - live, 16) {
-            let p = unsafe { System.alloc(l) };
-            if !p.is_null() {
-                unsafe { System.dealloc(p, l) };
-            }
+            self.system.with(|| unsafe {
+                let p = System.alloc(l);
+                if !p.is_null() {
+                    System.dealloc(p, l);
+                }
+            });
         }
     }
 
     unsafe fn system_alloc(&self, l: Layout, zeroed: bool) -> *mut u8 {
         self.about_to_hold(self.live.fetch_add(l.size(), Relaxed) + l.size());
-        let p = if zeroed { System.alloc_zeroed(l) } else { System.alloc(l) };
+        let p = self.system.with(|| if zeroed { System.alloc_zeroed(l) } else { System.alloc(l) });
         if p.is_null() {
             self.live.fetch_sub(l.size(), Relaxed);
         }
@@ -243,7 +305,7 @@ unsafe impl GlobalAlloc for Alloc {
             Some(c) if l.align() <= ALIGN => self.free_small(p, c),
             _ => {
                 self.live.fetch_sub(l.size(), Relaxed);
-                System.dealloc(p, l)
+                self.system.with(|| System.dealloc(p, l))
             }
         }
     }
@@ -259,7 +321,7 @@ unsafe impl GlobalAlloc for Alloc {
                 } else {
                     self.live.fetch_sub(l.size() - new, Relaxed);
                 }
-                let q = System.realloc(p, l, new);
+                let q = self.system.with(|| System.realloc(p, l, new));
                 if q.is_null() {
                     // the old block is kept, at its old size
                     if new > l.size() {

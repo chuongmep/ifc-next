@@ -198,7 +198,7 @@ struct Operation {
 
 impl Operation {
     fn all() -> Vec<Operation> {
-        let tools = crate::mcp::tools(true);
+        let tools = crate::mcp::tools(crate::mcp::Writes::Yes);
         let names = MODEL_OPS.iter().map(|o| o.name).chain(OTHER_OPS.iter().copied());
         names.map(|name| Operation::new(name, &tools)).collect()
     }

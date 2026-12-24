@@ -43,7 +43,7 @@ fn start(root: &Path, extra: &[&str]) -> Server {
     args.extend(global);
     args.extend(["serve", "--bind", LOCAL]);
     args.extend(local);
-    common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(&args).arg("--root").arg(root).env_remove("IFCNEXT_TOKEN").env_remove("IFCNEXT_MAX_UPLOAD_MB"))
+    common::launch(common::ifcnext().args(&args).arg("--root").arg(root).env_remove("IFCNEXT_TOKEN").env_remove("IFCNEXT_MAX_UPLOAD_MB"))
 }
 
 /// Send `head` + `body` (no Content-Length added), optionally close the
@@ -210,7 +210,7 @@ fn upload_path_names() {
 }
 
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(args).output().unwrap()
+    common::ifcnext().args(args).output().unwrap()
 }
 
 // 5. props --id: valid JSON when an id is missing, exit 1 when none found, -f honoured
@@ -239,7 +239,7 @@ fn props_by_id() {
 }
 
 fn mcp_stdio(root: &Path, global: &[&str], msgs: &[&str]) -> Vec<Value> {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(global).args(["mcp", "--root"]).arg(root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut child = common::ifcnext().args(global).args(["mcp", "--root"]).arg(root).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();
     for m in msgs {
         writeln!(stdin, "{m}").unwrap();
@@ -316,7 +316,8 @@ fn stale_index_root(name: &str) -> PathBuf {
     body.insert_str(line_start, "#99999=IFCWALL('3nSq$dqxH7EwZtpkYmQ6Mb',$,$,$,$,$,$,$,$);\n");
     body.push_str(tail);
     std::fs::write(&f, &body).unwrap();
-    let o = run(&["index", f.to_str().unwrap()]);
+    // next to the file, as an index that came with it: only size, time and contents tell
+    let o = run(&["index", f.to_str().unwrap(), "-o", dir.join("a.ifc.ifcx").to_str().unwrap()]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let mtime = std::fs::metadata(&f).unwrap().modified().unwrap();
     let text = body.replace("#99999=IFCWALL(", "#99999=IFCSLAB(");
@@ -534,7 +535,7 @@ fn gltf_nodes_form_a_tree() {
     nodes.push(json!({}));
     let file = dir.join("shared.gltf");
     std::fs::write(&file, json!({"asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": nodes}).to_string()).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).arg("write").arg(&file).arg(dir.join("out.ifc")).stderr(Stdio::piped()).spawn().unwrap();
+    let mut child = common::ifcnext().arg("write").arg(&file).arg(dir.join("out.ifc")).stderr(Stdio::piped()).spawn().unwrap();
     let deadline = Instant::now() + Duration::from_secs(20);
     let status = loop {
         if let Some(status) = child.try_wait().unwrap() {
@@ -557,7 +558,7 @@ fn gltf_nodes_form_a_tree() {
 #[test]
 fn mcp_stdio_survives_a_line_that_is_not_utf8() {
     let dir = tmp_root("mcp_utf8");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["mcp", "--root"]).arg(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut child = common::ifcnext().args(["mcp", "--root"]).arg(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     child.stdin.take().unwrap().write_all(b"\xff\xfe\n\r\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n").unwrap();
     let out = child.wait_with_output().unwrap();
     let replies: Vec<Value> = String::from_utf8(out.stdout).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
