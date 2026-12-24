@@ -3,7 +3,7 @@ title: "编辑 IFC 文件"
 badge: "新"
 description: "在任意语言、CLI 或 AI 智能体（MCP）中修改已有 IFC 文件的特性、属性和工程量，删除构件并添加新构件，无需将文件载入内存。"
 updated: "2026-12-08"
-source: "eda02e5b5fe0"
+source: "f6656359561e"
 ---
 
 <p class="lead">打开已有的 IFC2X3、IFC4 或 IFC4X3 文件，修改特性（attribute）值、属性和工程量，删除构件，向其楼层添加新的墙、楼板或柱，然后保存到原文件或新文件。文件从不整体载入内存：你没有改动的每个实体都从原文件逐字节复制。</p>
@@ -52,9 +52,9 @@ source: "eda02e5b5fe0"
 $ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc --overwrite
 wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 401 entities
 $ ifcnext edit flat.ifc crates/ifcnext-edit/examples/renovate.json -o flat2.ifc
-wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 26 deleted; 397 entities, 21183 bytes
+wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 29 deleted; 394 entities, 21000 bytes
 $ ifcnext validate flat2.ifc
-397 entities checked, 0 problem(s)
+394 entities checked, 0 problem(s)
 $ ifcnext elements flat2.ifc -t IfcWall,IfcSlab,IfcColumn,IfcDoor -s type,name,Pset_WallCommon.FireRating
 IFCWALL	South	REI60
 IFCDOOR	Entrance

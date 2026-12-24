@@ -109,6 +109,11 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
+- Host exporters (Blender, Rhino, ArchiCAD, SketchUp, Revit, Tekla): an export that failed half way
+  replaced the file of the last good export with a partial one. The file now stays as it was. In C#,
+  `IfcNextWriter.Dispose()` only releases the writer; `Call("finish", null)` completes the file.
+- Converting to a table of properties (CSV, JSON, XLSX, ...) could stop forever, now and then: a thread
+  that looked for the units of the properties could end up waiting for itself.
 - Elements added to an IFC4X3 file were laid out as in IFC4: `IfcCartesianPointList3D` lacked its
   `TagList`, and `IfcQuantityCount` had a real number where IFC4X3 wants a whole one.
 - Web viewer: a model removed from the browser's cache (**Settings**, Clear) while the page stayed open was
@@ -118,11 +123,17 @@ when the minor version goes up, and each one is listed here.
   thread could use memory another one had just added before the engine had told it of the new size, and died;
   the others waited for it for ever. A thread that dies for any other reason now ends the call with an error
   (`load({ failures })`) instead of a wait without end.
+- Tekla exporter: storeys above the second grid level were too high, because the Z coordinates of a
+  grid were added up. They are heights, and the origin of the grid now counts too.
 - A file replaced by another of the same name, size and date could be read with the index saved of the one
   before, and by `ifcnext serve` as the model it had open. What the file system itself records of a file
   now tells them apart.
 - Web viewer: a URL whose file changed could show the version before, from the browser's cache of it, or when it
   changed between two requests; so could bytes that differ only in the middle.
+- Validation read a property that has its own `Unit` as if it were in the project's unit: 3 m in a
+  model in millimetres was 3 mm, and failed or passed wrongly. Rules, check tables and IDS checks now
+  convert it first. In rules `[Set.Property]` is then in the project's unit. Rust:
+  `RecordBuilder::in_project_units`, `Units::in_project_unit`, `units::unit_symbol`.
 - In IFC2X3 models, asking for an IFC4 building service class (`IfcDuctSegment`, `IfcPipeSegment`,
   `IfcAirTerminal`, ...) found nothing, since IFC2X3 writes a generic `IfcFlowSegment`,
   `IfcFlowTerminal`, ... typed by `IfcDuctSegmentType`, ... It now selects those occurrences, as the
@@ -130,18 +141,35 @@ when the minor version goes up, and each one is listed here.
   `clash` and `validate` rules, `is_a` and `elements()`. The shipped `mep-systems` rules skipped
   three of their four rules on IFC2X3 models; they give the same answers as on IFC4 now. Count and
   group replies warn that these records say `IFCFLOWSEGMENT` in `type`.
+- Deleting an element left its `IfcShapeRepresentation` in the file, which IFC does not allow outside
+  a shape. It now goes with the element when nothing else uses it, and leaves its presentation layer.
 - The `types` argument of the MCP tools and the HTTP API said subtypes are included. They are not
   (`IfcWall` does not select `IfcWallStandardCase`); the description says so now.
+- IDS checks of pressure, power, force, temperature, thermal transmittance and every other measure but
+  lengths, areas, volumes, angles, masses and times compared the number of the file with the SI value
+  of the IDS: 5 kW did not pass `at least 4000 W`. Every measure is now converted from the project's
+  unit, as the file defines it: prefixes, conversion based units, derived units and °C. Rust:
+  `units::si_scale` and `Units::si_scale`.
 - Profiles whose holes overlap, touch each other or cross the outline gave open solids with a wrong
   volume. They are now cut exactly.
+- Mirrored objects came out inside out in `ifcnext write` (glTF nodes with a negative scale) and in
+  the Blender, SketchUp and Revit exporters. Their faces now look outward.
 - A full circle or ellipse had a gap at its start when a surface was swept from it, in a centre line
   profile, and as a part of a composite or surface curve. A closed centre line profile missed the
   outer corner there.
+- SketchUp exporter: the IFC class a component was given in SketchUp was never found, so it became an
+  `IfcBuildingElementProxy`.
 - `compose.yaml` with `IFCNEXT_DOMAIN` (`--profile https`) also left port 8080 open to other machines,
   without HTTPS. Its default is now `127.0.0.1:8080` when a domain is set. `IFCNEXT_PORT=8080` opens
   it again.
 - An edge whose curve is longer than the edge follows only the part between its two vertices.
+- The set point of an `IfcPropertyBoundedValue` (`SetPointValue`) was left out of properties, queries,
+  exports, rules and the viewer. It is now `set_point` next to `upper` and `lower`; a property without
+  one reads as before.
 - A face set that lists a triangle twice is a closed solid again, so openings can cut it.
+- Thermal conductivity values (`IfcThermalConductivityMeasure`) had no unit in property lists, tables
+  and the viewer: the project unit has another name than the measure (`THERMALCONDUCTANCEUNIT`). The
+  same for `IfcSectionalAreaIntegralMeasure`.
 - The volume of a mesh far from the origin lost its digits: a 10 cm cube at map coordinates
   (500 km east, 5000 km north) measured 0.073 m³ instead of 0.001 m³. This also changed the
   volumes clash detection reports. The volume is now measured from a corner of the mesh.

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="2f11a117c5ee">
+<meta name="ifcnext-source" content="24a418909061">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IFC ファイルの編集 · ifcnext ドキュメント</title>
 <meta name="description" content="既存の IFC ファイルの属性、プロパティ、数量を変更し、要素を削除・追加します。ファイルをメモリに読み込まず、どの言語からも、CLI からも、AI エージェント（MCP）からも行えます。">
@@ -60,9 +60,9 @@
 <pre data-lang="sh" data-verify><code>$ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc --overwrite
 wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 401 entities
 $ ifcnext edit flat.ifc crates/ifcnext-edit/examples/renovate.json -o flat2.ifc
-wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 26 deleted; 397 entities, 21183 bytes
+wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 29 deleted; 394 entities, 21000 bytes
 $ ifcnext validate flat2.ifc
-397 entities checked, 0 problem(s)
+394 entities checked, 0 problem(s)
 $ ifcnext elements flat2.ifc -t IfcWall,IfcSlab,IfcColumn,IfcDoor -s type,name,Pset_WallCommon.FireRating
 IFCWALL	South	REI60
 IFCDOOR	Entrance

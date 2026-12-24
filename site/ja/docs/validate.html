@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="420fdb8b1388">
+<meta name="ifcnext-source" content="cfd57bf870b4">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>検証：ルールでデータをチェック · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext で IFC モデルのデータをルールでチェックする：属性、プロパティ、リレーションに対する式、正規表現、集計、重大度とメッセージ。CLI、SDK、HTTP、MCP、ブラウザーから。">
@@ -234,7 +234,7 @@ rule M-04, row 11, Property: the formula does not compile: 1:1: unknown function
 where）にある要素のうち <code>x</code> が同じ値のものの数です。<code>is_unique(x)</code> は <code>count_of(x) &lt;= 1</code> です。テキストは
 大文字小文字と前後の空白を無視して比較し、値がない場合 <code>is_unique</code> も「値なし」になります（合格でも不合格でもありません）。<code>is_unique(x, true)</code>
 は完全一致で比較します。GlobalId は IFC の定義どおり、常に完全一致で比較します。</p>
-<p><b>単位。</b>値はモデルの単位です。<code>convert([OverallWidth], 'm')</code> はプロジェクトの長さ単位から変換し、
+<p><b>単位。</b>値はモデルの単位です。独自の単位を持つプロパティは、先にモデルの単位へ変換されます。<code>convert([OverallWidth], 'm')</code> はプロジェクトの長さ単位から変換し、
 <code>convert(x, 'ft', 'mm')</code> は 2 つの単位の間で変換します。</p>
 
 <h2 id="examples">実用的なルール</h2>

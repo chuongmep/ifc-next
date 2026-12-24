@@ -2,7 +2,7 @@
 title: "Kiểm tra: kiểm tra dữ liệu bằng quy tắc"
 description: "Kiểm tra dữ liệu mô hình IFC theo quy tắc bằng ifcnext: công thức trên thuộc tính, property và quan hệ, biểu thức chính quy, hàm tổng hợp, mức độ nghiêm trọng và thông báo, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt."
 updated: "2026-12-24"
-source: "335c2d7d51d2"
+source: "29b231d8022b"
 ---
 
 <p class="lead">`ifcnext validate` kiểm tra dữ liệu của một mô hình theo các **quy tắc**. Một quy tắc là một công thức trên thuộc tính, property và quan hệ của một phần tử, có thể dùng biểu thức chính quy; engine chạy cả bộ quy tắc trong một lượt song song và liệt kê, cho từng quy tắc, các phần tử không đạt cùng các giá trị nó đã đọc. Cùng các quy tắc này chạy trong mọi SDK, qua HTTP, cho AI agent qua MCP, và trong trình duyệt.</p>
@@ -241,7 +241,7 @@ Phép test của một hàm danh sách đọc từng mục: `it` là mục đó,
 
 **Trên các phần tử của quy tắc.** `count_of(x)` là số phần tử trong phạm vi của quy tắc (types và where của nó) có cùng giá trị `x`; `is_unique(x)` là `count_of(x) <= 1`. Văn bản được so sánh không phân biệt hoa thường và khoảng trắng hai đầu, với giá trị thiếu, `is_unique` cho kết quả thiếu (không phải đạt, cũng không phải không đạt), còn `is_unique(x, true)` so sánh chính xác. GlobalId luôn được so sánh chính xác, đúng như IFC định nghĩa.
 
-**Đơn vị.** Giá trị dùng đơn vị của mô hình. `convert([OverallWidth], 'm')` chuyển từ đơn vị chiều dài của project, `convert(x, 'ft', 'mm')` giữa hai đơn vị.
+**Đơn vị.** Giá trị dùng đơn vị của mô hình; thuộc tính có đơn vị riêng được đổi sang đơn vị của mô hình trước. `convert([OverallWidth], 'm')` chuyển từ đơn vị chiều dài của project, `convert(x, 'ft', 'mm')` giữa hai đơn vị.
 
 ## Quy tắc thực tế {#examples}
 

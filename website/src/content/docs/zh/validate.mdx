@@ -2,7 +2,7 @@
 title: "校验：用规则检查数据"
 description: "用 ifcnext 按规则检查 IFC 模型数据：基于特性、属性和关系的公式，正则表达式，聚合，严重级别和消息，可通过命令行、SDK、HTTP、MCP 或浏览器完成。"
 updated: "2026-12-24"
-source: "335c2d7d51d2"
+source: "29b231d8022b"
 ---
 
 <p class="lead">`ifcnext validate` 按**规则**检查模型的数据。规则是一个基于构件的特性、属性和关系的公式， 可以使用正则表达式；引擎在一次并行遍历中运行整个规则集，并为每条规则列出不通过的构件及其读取到的值。 同样的规则在每个 SDK 中都可运行，也可以通过 HTTP、通过 MCP 提供给 AI 智能体，或在浏览器中运行。</p>
@@ -241,7 +241,7 @@ rule M-04, row 11, Property: the formula does not compile: 1:1: unknown function
 
 <b>作用于规则的构件。</b>`count_of(x)` 是规则范围（其 types 和 where）内 `x` 值相同的构件数量；`is_unique(x)` 即 `count_of(x) <= 1`。文本比较时 忽略大小写和首尾空格，缺失值的 `is_unique` 也是缺失（既不通过也不失败），`is_unique(x, true)` 则精确比较。GlobalId 始终精确比较，这是 IFC 的定义。
 
-**单位。**值使用模型的单位。`convert([OverallWidth], 'm')` 从项目的长度单位换算， `convert(x, 'ft', 'mm')` 在两个单位之间换算。
+**单位。**值使用模型的单位；带有自己单位的属性会先换算成模型的单位。`convert([OverallWidth], 'm')` 从项目的长度单位换算， `convert(x, 'ft', 'mm')` 在两个单位之间换算。
 
 ## 实际规则 {#examples}
 

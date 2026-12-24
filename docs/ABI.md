@@ -86,6 +86,10 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 
 Entity record: `{"id":12,"type":"IFCWALL","args":[...]}`. References are strings `"#12"`.
 
+Property values (`properties`, `elements`, the JSON formats of `convert`): text, numbers and booleans as
+they are; lists as arrays; an `IfcPropertyBoundedValue` as `{"upper":3,"lower":1,"set_point":2}`, where a
+missing bound is null and `set_point` is there only when the property has one.
+
 `max_bytes` (`open`, `open.stream`, and the static `validate`, `clash` and `convert`): the largest model to accept, in bytes. For gzip it counts
 the unpacked data, so a small `.ifc.gz` that unpacks to gigabytes is refused as soon as that many
 bytes are in; for a plain file it is the file size. A larger model fails with `too_large`.
@@ -517,9 +521,10 @@ Values and conventions:
   (not for spatial elements: deleting a storey leaves its contents). Every `IfcRel*`
   that names a deleted element loses it. A relationship whose list becomes empty, or
   whose single reference was deleted, is deleted too, and so is a property set that
-  nothing uses any more, with its properties. The element's `IfcProductDefinitionShape`
-  and `IfcLocalPlacement` go when nothing else uses them; other geometry entities stay,
-  unreferenced. Only objects can be deleted: elements, spatial elements, types and
+  nothing uses any more, with its properties. The element's `IfcProductDefinitionShape`,
+  the `IfcShapeRepresentation`s in it and its `IfcLocalPlacement` go when nothing else uses
+  them (a presentation layer loses the representations); the geometry items in them (solids,
+  faces, points) stay, unreferenced. Only objects can be deleted: elements, spatial elements, types and
   other `IfcObject`s (grids, groups, ...). The project, relationships and other
   entities (owner histories, property sets, geometry, materials, ...) are refused
   (`bad_request`), and so is a delete that would leave a reference from an entity
