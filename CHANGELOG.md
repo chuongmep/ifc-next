@@ -102,6 +102,8 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
+- Converting to a table of properties (CSV, JSON, XLSX, ...) could stop forever, now and then: a thread
+  that looked for the units of the properties could end up waiting for itself.
 - Elements added to an IFC4X3 file were laid out as in IFC4: `IfcCartesianPointList3D` lacked its
   `TagList`, and `IfcQuantityCount` had a real number where IFC4X3 wants a whole one.
 - Web viewer: a model removed from the browser's cache (**Settings**, Clear) while the page stayed open was
