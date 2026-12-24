@@ -187,7 +187,7 @@ fn utf8_bom_is_accepted() {
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join("bom.ifc");
     std::fs::write(&p, &b).unwrap();
-    let o = OpenOptions { use_index: false, write_index: true, index_path: None };
+    let o = OpenOptions { use_index: false, write_index: true, index_path: Some(index_path_for(&p)) };
     drop(Model::open_with(&p, &o).unwrap());
     let m = Model::open(&p).unwrap();
     assert_eq!(m.header.schemas, vec!["IFC4"]);
@@ -238,7 +238,7 @@ fn saved_index_is_rejected_after_same_size_edit() {
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join("m.ifc");
     std::fs::write(&p, file("#1=IFCWALL('aaa');\n#2=IFCSLAB('bbb');")).unwrap();
-    let o = OpenOptions { use_index: false, write_index: true, index_path: None };
+    let o = OpenOptions { use_index: false, write_index: true, index_path: Some(index_path_for(&p)) };
     drop(Model::open_with(&p, &o).unwrap());
     assert!(index_path_for(&p).exists());
     let mtime = std::fs::metadata(&p).unwrap().modified().unwrap();

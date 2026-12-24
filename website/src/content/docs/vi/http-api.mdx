@@ -1,0 +1,569 @@
+---
+title: "HTTP API"
+description: "REST API của ifcnext: một mẫu URL cho mọi thao tác, xác thực bằng bearer token, stream NDJSON, tải file lên, tạo và chỉnh sửa, cùng mã lỗi ổn định."
+updated: "2026-12-13"
+source: "967cf07cfe67"
+---
+
+<p class="lead">`ifcnext serve` biến một thư mục file IFC thành một JSON API nhỏ gọn. Nó có một mẫu URL cho mọi thao tác, một cách xác thực và một định dạng lỗi. Các thao tác này giống hệt những gì CLI, [SDK](bindings.html) và [MCP server](mcp.html) chạy, nên chúng trả về cùng kết quả.</p>
+
+## Bắt đầu nhanh {#quick-start}
+
+```sh
+ifcnext serve --root ./models                                   # http://127.0.0.1:8080
+curl 'http://localhost:8080/api/v1/count?model=house.ifc&types=IfcWall'
+# {"count":128}
+```
+
+Trên máy của bạn thì không cần token: server chỉ lắng nghe trên `127.0.0.1`. Để mở ra mạng, hãy thêm token (xem [Xác thực](#authorization)). Với server cho cả nhóm, [Docker image](self-hosting.html#docker) chạy bằng `docker compose up -d`.
+
+## Tổng quan {#overview}
+
+<table>
+<tr><td>URL gốc</td><td>`http://<host>:8080/api/v1` (`/v1` như ở 0.4 vẫn chạy)</td></tr>
+<tr><td>Thao tác</td><td>`GET /api/v1/{op}?arg=…` hoặc `POST /api/v1/{op}` với một JSON object chứa các đối số</td></tr>
+<tr><td>Mô hình</td><td>Đối số `model` là đường dẫn tương đối so với `--root`, ví dụ `projects/house.ifc`</td></tr>
+<tr><td>Phản hồi</td><td>`application/json`, hoặc `application/x-ndjson` (mỗi dòng một bản ghi) cho stream</td></tr>
+<tr><td>Yêu cầu</td><td>Body của POST là `application/json`; file tải lên là `application/octet-stream`</td></tr>
+<tr><td>Xác thực</td><td>`X-API-Key: <API key or token>` hoặc `Authorization: Bearer <…>` khi server có đặt token ([API key](#api-keys))</td></tr>
+<tr><td>Dự án</td><td>`/api/v1/projects/{p}/models/{path}`: các mô hình của một dự án là những đường dẫn bắt đầu bằng id của nó ([Dự án](#projects))</td></tr>
+<tr><td>Danh sách</td><td>`limit`, `offset`, `search`, `sort_by`, `order`, `fields`; phản hồi `{"data", "pagination", "filters_applied"}` ([Danh sách](#lists))</td></tr>
+<tr><td>Giới hạn tốc độ</td><td>1000 yêu cầu mỗi phút cho mỗi key, 100 cho mỗi địa chỉ không có key; mọi phản hồi đều có header `RateLimit-*` ([Giới hạn tốc độ](#rate-limits))</td></tr>
+<tr><td>Lỗi</td><td>`{"error":{"code","message"}}`, với HTTP status ánh xạ từ `code`</td></tr>
+</table>
+
+## Endpoint {#endpoints}
+
+| Endpoint | Mục đích | Cần token (nếu đặt) | Bật bằng |
+|---|---|---|---|
+| `GET /health` | Trạng thái sống và phiên bản, cho load balancer | không bao giờ | luôn bật |
+| `GET /api/v1/openapi.json` | API dưới dạng tài liệu OpenAPI, cho công cụ và trình sinh client | không bao giờ | luôn bật |
+| `GET /api/v1/docs` | Trang để đọc và thử API (Swagger UI, tải từ CDN) | không bao giờ | luôn bật |
+| `GET /api/v1/auth/status` | Người gọi là ai: token của server, một key (kèm quyền và phạm vi của nó), hay ẩn danh | có | luôn bật |
+| `GET\|POST /api/v1/projects` | Các dự án người gọi được xem; tạo một dự án (admin) | có | luôn bật |
+| `GET\|PATCH\|DELETE /api/v1/projects/{p}` | Một dự án, kèm `model_count` của nó; đổi tên hoặc mô tả; xóa nó (`?cascade=true`: cùng các mô hình của nó) (admin) | có | luôn bật |
+| `GET /api/v1/projects/{p}/models[/{folder}]` | Các mô hình của nó, [có lọc, sắp xếp và chia trang](#lists) | có | luôn bật |
+| `PUT /api/v1/projects/{p}/models/{path}` | Tải lên một phiên bản mới của một mô hình trong dự án | có | `--allow-upload` |
+| `GET\|DELETE /api/v1/projects/{p}/models/{path}` | Bản ghi mới nhất của nó (`?version=N`: phiên bản đó); xóa mọi phiên bản, hoặc `?version=N` | có | luôn bật / `--allow-upload` |
+| `GET /api/v1/projects/{p}/models/{path}/versions`, `/content` | Các phiên bản của nó; nội dung file (`?version=N`) | có | luôn bật |
+| `GET\|POST /api/v1/projects/{p}/models/{path}/{op}` | Mọi thao tác trên mô hình: `…/ARC.ifc/count?types=IfcWall` | có | luôn bật |
+| `GET\|POST /api/v1/auth/api-keys`, `GET\|DELETE /api/v1/auth/api-keys/{key_id}` | Liệt kê, tạo, đọc và thu hồi [API key](#api-keys) (admin) | có | luôn bật |
+| `GET /api/v1/models` | Các mô hình IFC trong thư mục gốc mà người gọi được đọc: đường dẫn, kích thước, trạng thái chỉ mục, và với các [file](#files) thì có id và phiên bản; cùng bộ lọc như của một dự án | có | luôn bật |
+| `GET\|POST /api/v1/{op}` | Chạy một thao tác đọc (bảng bên dưới) | có | luôn bật |
+| `POST /api/v1/clash` | Phát hiện va chạm (clash) trong một mô hình hoặc giữa nhiều mô hình ([bên dưới](#clash-detection)) | có | luôn bật |
+| `GET\|POST /api/v1/convert` | Mô hình dưới dạng CSV, Excel, SQLite, Parquet, GLB, ... (tải xuống; [bên dưới](#convert)) | có | luôn bật |
+| `POST /api/v1/convert` kèm `output` | Chuyển đổi ra một file trong thư mục được phục vụ | có | `--allow-write` |
+| `PUT /api/v1/files/{path}` | Tải lên một file `.ifc`: một phiên bản mới của đường dẫn ([File](#files)) | có | `--allow-upload` |
+| `GET /api/v1/files/{path or id}` | Bản ghi của một file; với đường dẫn thì có mọi phiên bản | có | luôn bật |
+| `GET /api/v1/files/{path or id}/content` | Tải file xuống (với đường dẫn: phiên bản mới nhất) | có | luôn bật |
+| `GET /api/v1/files/{path or id}/link`, `GET /api/v1/projects/{p}/models/{path}/link` | Một [link tải](#links) không cần header, dùng trong 15 phút | có | luôn luôn |
+| `DELETE /api/v1/files/{path or id}` | Xóa một phiên bản (theo id) hoặc mọi phiên bản của một đường dẫn | có | `--allow-upload` |
+| `POST /api/v1/create` | Ghi một file IFC mới ([Tạo IFC](create-ifc.html)) | có | `--allow-write` |
+| `POST /api/v1/edit` | Sửa một mô hình: kết quả là một phiên bản mới, của chính nó hoặc của một đường dẫn khác ([Sửa IFC](edit-ifc.html)) | có | `--allow-write` |
+| `POST /mcp` | [Model Context Protocol](mcp.html) cho AI agent | có | bật (`--no-mcp` để tắt) |
+
+### Thao tác đọc {#read-operations}
+
+| `{op}` | Đối số | Phản hồi |
+|---|---|---|
+| `info` | `model` | Schema, số entity, kích thước và số lượng theo từng loại |
+| `count` | `model`, `types`, `where` | `{"count":n}` |
+| `group` | `model`, `types`, `where`, `by`, `sum` | Các hàng gồm key, số lượng và tổng |
+| `get` | `model`, `ids` | Entity thô |
+| `tree` | `model` | Cấu trúc không gian: `[{"id", "type", "name", "guid", "children"}]`, mỗi project một gốc; site, building, tầng, space và các phần tử mỗi nơi chứa |
+| `units` | `model`, `fields` | Đơn vị của project, và của từng `fields` (`Pset.Property`) |
+| `props` | `model`, `ids` (hoặc `types`, `where`, `limit`) | Mọi property set và quantity set của từng đối tượng: `[{"id","type","guid","name","properties":{"Pset":{"Prop":value}}}]`; mặc định 100 đối tượng, tối đa 1000 |
+| `fields` | `model`, `types`, `where` | Những gì `select` và `where` có thể gọi tên cho các đối tượng đó: các field có sẵn, và từng `Pset.Property` kèm số đối tượng có nó |
+| `elements` | `model`, `types`, `where`, `select`, `limit` | Stream NDJSON các bản ghi |
+| `entities` | `model`, `type` | Stream NDJSON các entity thô |
+| `version` | không có | Phiên bản thư viện và ABI |
+
+Các đối số giống như trong [tham chiếu thao tác](c-abi.html). Bộ lọc (`where`) dùng [cú pháp truy vấn](querying.html).
+
+## Xác thực {#authorization}
+
+Mọi yêu cầu trừ `/health` đều được xác thực: bằng token của server (được làm mọi thứ), bằng một [API key](#api-keys) (quyền và phạm vi của nó cho biết nó được đọc hoặc ghi những gì), hoặc không cần gì trên server cục bộ. Có ba cách chạy:
+
+| Chế độ | Khởi động bằng | Ai gọi được |
+|---|---|---|
+| **Cục bộ** (mặc định) | `ifcnext serve` | Các chương trình trên máy này. Không cần token. Trang web từ site khác bị chặn (xem bên dưới). |
+| **Token** | `IFCNEXT_TOKEN=… ifcnext serve --bind 0.0.0.0:8080` | Client gửi kèm token. Chế độ này bắt buộc cho mọi `--bind` không phải cục bộ. |
+| **Đăng nhập admin** | `IFCNEXT_ADMIN_USER=admin IFCNEXT_ADMIN_PASSWORD=… ifcnext serve --bind 0.0.0.0:8080` | Admin, bằng tên đăng nhập và mật khẩu ([xem dưới](#login)), và các thành viên được admin cấp [API key](#api-keys). Dùng cùng token hoặc thay cho token. |
+| **Sau proxy của bạn** | `ifcnext serve --bind 0.0.0.0:8080 --no-auth` | Bất cứ ai proxy của bạn cho qua (OAuth2 Proxy, Cloudflare Access, Tailscale, ...). Dùng cách này để phân quyền theo từng người dùng. |
+
+### Gửi token {#send-the-token}
+
+```sh
+export IFCNEXT_TOKEN=$(openssl rand -hex 32)     # 256-bit random token
+ifcnext serve --root /srv/ifc --bind 0.0.0.0:8080
+
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" https://ifc.example.com/api/v1/models
+```
+
+- Token bảo vệ `/api/v1/*` và `/mcp`. `/health` luôn mở.
+- Truyền nó qua `IFCNEXT_TOKEN` thay vì `--token`, để nó không lộ ra trong danh sách tiến trình.
+- Với `--bind` không phải cục bộ, server từ chối khởi động nếu token ngắn hơn 16 ký tự hoặc là một giá trị giữ chỗ như `change-me`, `secret` hay `password`.
+- Scheme không phân biệt hoa thường (`Bearer`, `bearer`), và phép so sánh mất cùng một khoảng thời gian với mọi token, nên không thể đoán giá trị của nó qua thời gian phản hồi.
+- Thiếu token hoặc sai token sẽ nhận `401` kèm `WWW-Authenticate: Bearer realm="ifcnext"`:
+
+```sh
+$ curl -si https://ifc.example.com/api/v1/models
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+WWW-Authenticate: Bearer realm="ifcnext"
+
+{"error":{"code":"unauthorized","message":"missing credentials: send X-API-Key: <API key> or Authorization: Bearer <token or API key>"}}
+```
+
+- **Xoay vòng** bằng cách đặt `IFCNEXT_TOKEN` mới rồi khởi động lại. Hãy giữ token cho những người vận hành server, và cấp cho mọi người khác một [API key](#api-keys): mỗi key được thu hồi riêng, không cần khởi động lại.
+- **Dùng TLS:** server chỉ nói HTTP thuần, nên hãy đặt nó sau reverse proxy mỗi khi token đi qua mạng ([Tự host](self-hosting.html#https-with-a-reverse-proxy)).
+
+### Đăng nhập admin {#login}
+
+Tên đăng nhập và mật khẩu của admin đặt trong cấu hình, không bao giờ trong store: `IFCNEXT_ADMIN_USER` và `IFCNEXT_ADMIN_PASSWORD` (trong `.env` với Docker, hoặc `admin_user` và `admin_password` trong `ifcnext.toml`). Chỉ có một admin; mọi người khác nhận một [API key](#api-keys) từ admin, giới hạn ở đúng phần họ cần.
+
+```sh
+# log in: an access token, for 12 hours
+TOKEN=$(curl -s https://ifc.example.com/api/v1/auth/login -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"…"}' | jq -r .access_token)
+
+# use it like the token, as Bearer or X-API-Key
+curl -H "Authorization: Bearer $TOKEN" https://ifc.example.com/api/v1/auth/status
+
+# give a member a key for one project
+curl -X POST https://ifc.example.com/api/v1/auth/api-keys -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"name":"Anna","scopes":["project:hospital"]}'
+```
+
+- `POST /api/v1/auth/login` trả về `{"access_token", "token_type": "bearer", "expires_in": 43200, "expires_at", "username"}`. Sai tên hoặc mật khẩu thì `401`.
+- Access token làm được mọi việc token của server làm được, cho tới khi hết hạn; sau đó đăng nhập lại. Token vẫn dùng được sau khi khởi động lại và trên mọi server dùng chung store; đổi mật khẩu thì mọi access token hết hiệu lực ngay.
+- Mọi request đăng nhập đều bị đếm, đúng hay sai: 10 lần mỗi phút cho mỗi địa chỉ client, quá thì `429`.
+- Với `--bind` không phải cục bộ, server không chịu chạy khi mật khẩu ngắn hơn 12 ký tự, hoặc có tên đăng nhập mà không có mật khẩu.
+
+### Quyền {#permissions}
+
+Có hai thứ quyết định một yêu cầu được làm gì. Server quyết định những kiểu ghi nào tồn tại, nên một bản triển khai chỉ đọc không thể thay đổi file dù ai gọi tới. Token hoặc key của người gọi quyết định nó được đọc và ghi những mô hình nào ([Quyền và phạm vi](#scopes)).
+
+| Cờ | Cho phép | Nếu không có |
+|---|---|---|
+| (không có) | Mọi thao tác đọc, `/api/v1/models`, các công cụ đọc của MCP |   |
+| `--allow-upload` / `IFCNEXT_ALLOW_UPLOAD=true` | `PUT /api/v1/files/{path}` | `403 forbidden` |
+| `--allow-write` / `IFCNEXT_ALLOW_WRITE=true` | `POST /api/v1/create`, `POST /api/v1/edit`, MCP `ifc_create` / `ifc_edit` | `403 forbidden` |
+
+Mọi đường dẫn, dù đọc hay ghi, phải nằm trong `--root`. `..`, đường dẫn tuyệt đối, ký tự ổ đĩa và liên kết dẫn ra ngoài đều nhận `403 forbidden`.
+
+### Gọi từ trình duyệt {#calling-from-a-browser}
+
+Server cục bộ không có token, nên nó tự bảo vệ trước các trang web cố gọi tới nó:
+
+- **Kiểm tra Host.** Khi bind vào loopback, header `Host` phải là `localhost`, `127.0.0.1` hoặc `[::1]` kèm cổng của server. Điều này chặn DNS rebinding.
+- **Kiểm tra Origin.** Yêu cầu có header `Origin` sẽ nhận `403`, trừ khi origin là của chính server hoặc được liệt kê trong `--cors`.
+- **Content type.** Body của POST phải là `application/json` và file tải lên phải là `application/octet-stream`. Mọi kiểu khác nhận `415`, nên một form HTML thông thường không chạm tới được API.
+
+Để web app của bạn gọi được API, hãy liệt kê origin của nó: `--cors https://app.example.com` (ngăn cách bằng dấu phẩy nếu có nhiều). `--cors '*'` chỉ được chấp nhận khi đi kèm token.
+
+## Dự án và API key {#projects}
+
+Một **dự án** gom các mô hình của một công việc: các mô hình của nó là những đường dẫn bắt đầu bằng id của nó, nên `hospital/Block A/ARC.ifc` thuộc dự án `hospital`. Một **API key** thuộc về một người hoặc một chương trình và có **quyền** (permission) trên các **phạm vi** (scope): nó được làm gì, và ở đâu. Cả hai được lưu trong kho (`.ifcnext/projects`, `.ifcnext/keys`), không cần cơ sở dữ liệu, nên mọi server trên cùng thư mục hoặc bucket đều dùng chung.
+
+```sh
+ADMIN="X-API-Key: $IFCNEXT_TOKEN"
+# 1. a project (admin)
+curl -H "$ADMIN" -H 'Content-Type: application/json' \
+  -d '{"project_id":"hospital","project_name":"City hospital","description":"Phase 1"}' https://ifc.example.com/api/v1/projects
+# 2. a key that may read the project's Block A folder; the reply holds it once ("api_key": "ifk_...")
+curl -H "$ADMIN" -H 'Content-Type: application/json' \
+  -d '{"name":"Anna, structural","permissions":["read"],"scopes":["project:hospital/Block A"],"expires_in_days":90}' \
+  https://ifc.example.com/api/v1/auth/api-keys
+# 3. upload into the project (a key with write, or the admin)
+curl -H "$ADMIN" -T ARC.ifc "https://ifc.example.com/api/v1/projects/hospital/models/Block%20A/ARC.ifc"
+# 4. the key queries what it may read
+curl -H "X-API-Key: ifk_..." "https://ifc.example.com/api/v1/projects/hospital/models/Block%20A/ARC.ifc/count?types=IfcWall"
+```
+
+Có thể làm điều tương tự mà không cần server đang chạy, ngay trên kho:
+
+```sh
+ifcnext projects create --root /srv/ifc hospital --name "City hospital"
+ifcnext keys create --root /srv/ifc --name ci --permissions read,write --scope project:hospital
+ifcnext keys list --root /srv/ifc
+ifcnext keys revoke --root /srv/ifc 3f9c2a7d41e08b56
+```
+
+### Dự án {#project-routes}
+
+| Yêu cầu | Tác dụng |
+|---|---|
+| `POST /api/v1/projects` | `{"project_id", "project_name"?, "description"?}`: `201` kèm dự án. Id gồm 1 đến 64 ký tự chữ thường, chữ số, `-` và `_` (admin) |
+| `GET /api/v1/projects` | Các dự án người gọi được xem, dưới dạng một [danh sách](#lists): `search` (id và tên), `sort_by` `created_at` (mặc định, mới nhất trước), `updated_at`, `project_id`, `project_name`, `model_count` |
+| `GET /api/v1/projects/{p}` | `{"project_id", "project_name", "description", "created_at", "updated_at", "model_count"}` |
+| `PATCH /api/v1/projects/{p}` | `{"project_name"?, "description"?}` (admin) |
+| `DELETE /api/v1/projects/{p}` | Chỉ với dự án không có mô hình nào (nếu không: `409`); `?cascade=true` xóa mọi phiên bản của các mô hình của nó trước (admin, `--allow-upload`) |
+| `GET /api/v1/projects/{p}/models[/{folder}]` | Các mô hình của nó, dưới dạng một [danh sách](#lists) (bên dưới) |
+| `PUT /api/v1/projects/{p}/models/{path}` | Tải lên một phiên bản mới (`201`); `If-None-Match: *` từ chối một đường dẫn đã có file |
+| `GET /api/v1/projects/{p}/models/{path}` | Phiên bản mới nhất của nó (`?version=N`: phiên bản đó), kèm `version_count` |
+| `GET /api/v1/projects/{p}/models/{path}/versions` | Các phiên bản của nó, dưới dạng một [danh sách](#lists): mới nhất trước, `version_from`, `version_to`; phản hồi có thêm `version_count` và `latest_version` |
+| `GET /api/v1/projects/{p}/models/{path}/content` | Nội dung file (`?version=N`), được nén cho client chấp nhận gzip |
+| `DELETE /api/v1/projects/{p}/models/{path}` | Mọi phiên bản, hoặc `?version=N` (`--allow-upload`) |
+| `GET\|POST /api/v1/projects/{p}/models/{path}/{op}` | Mọi thao tác trên nó (`info`, `count`, `elements`, `convert`, `clash`, `edit`, ...): mô hình lấy từ URL |
+
+### API key {#api-keys}
+
+Một key có dạng `ifk_<key_id>_<secret>`, gửi dưới dạng `X-API-Key: ifk_...` hoặc `Authorization: Bearer ifk_...`. Kho chỉ giữ SHA-256 của secret, không bao giờ giữ secret, nên key chỉ hiện một lần, lúc được tạo: hãy cất nó trong một trình quản lý secret. `POST /api/v1/auth/api-keys` (admin) nhận:
+
+| Trường | Ý nghĩa |
+|---|---|
+| `name` | Bắt buộc: ai hoặc cái gì dùng key (`"ci"`, `"Anna, structural"`) |
+| `permissions` | `["read"]` (mặc định), `"write"`, `"admin"` ([Quyền và phạm vi](#scopes)) |
+| `scopes` | `["full_access"]` (mặc định), hoặc `"project:<id>"`, `"project:<id>/<folder>"` |
+| `expires_in_days`, hoặc `expires_at` | Số ngày cho tới khi key hết hiệu lực, hoặc một ngày hay thời điểm UTC (`2027-06-30`); bỏ trống cả hai: key không bao giờ hết hạn |
+| `rate_limit` | Số yêu cầu mỗi phút riêng của key, thay cho `--rate-limit` của server |
+
+```sh
+HTTP/1.1 201 Created
+
+{"key_id":"3f9c2a7d41e08b56","api_key":"ifk_3f9c2a7d41e08b56_9c1e…","key_preview":"ifk_3f9c2a7d41e08b56_...a41f",
+ "name":"Anna, structural","permissions":["read"],"scopes":["project:hospital/Block A"],
+ "created_at":"2026-12-14T09:00:00Z","expires_at":"2027-03-14T09:00:00Z","rate_limit":null,"status":"active"}
+```
+
+- `GET /api/v1/auth/api-keys` liệt kê các key dưới dạng một [danh sách](#lists) (`search` trong tên), cùng các trường đó nhưng không có `api_key`; `status` là `active` hoặc `expired`. `GET /api/v1/auth/api-keys/{key_id}` trả về một key.
+- `DELETE /api/v1/auth/api-keys/{key_id}` thu hồi một key: server này từ chối nó ngay lập tức, các server khác trên cùng kho trong vòng 2 giây (thư mục) hoặc 30 giây (bucket).
+- `GET /api/v1/auth/status` cho client biết nó là ai: `auth_enabled`, `auth_type` (`api_key`, `token` hoặc `anonymous`), và với một key thì có các trường của key.
+- Chỉ token của server và các key `admin` mới quản lý được key và dự án; mọi key khác nhận `403`.
+
+### Quyền và phạm vi {#scopes}
+
+Một key được làm những gì quyền của nó cho phép, trên các mô hình mà phạm vi của nó bao gồm:
+
+| Quyền | Cho phép |
+|---|---|
+| `read` | Liệt kê, tải xuống, truy vấn (`info`, `count`, `elements`, ...), chuyển đổi thành file tải xuống, clash |
+| `write` | Đọc, và cả tải lên, `create`, `edit` và xóa (khi server cho phép: `--allow-upload`, `--allow-write`) |
+| `admin` | Mọi thứ, trên mọi mô hình bất kể phạm vi: cả dự án và key |
+
+| Phạm vi | Bao gồm |
+|---|---|
+| `full_access` | Mọi mô hình, thuộc dự án hay không |
+| `project:hospital` | Các mô hình của `hospital` |
+| `project:hospital/Block A` | Chỉ các mô hình trong `hospital/Block A/` (không gồm `hospital/Block AB/`) |
+
+Chúng được kiểm tra trên mọi mô hình mà một yêu cầu đọc hoặc ghi, dù nó được gọi tên theo cách nào (đường dẫn, id file, `models` của một clash, `output` của một lần sửa hay chuyển đổi), và cả qua MCP. Mô hình key không được chạm tới nhận `403 forbidden`; dự án key không có phạm vi nào thì coi như không tồn tại với nó (`404`), và `GET /api/v1/models` cùng `GET /api/v1/projects` chỉ liệt kê những gì nó được đọc. Đường dẫn được so sánh không phân biệt hoa thường, giống cách kho so sánh chúng. Để có quyền khác nhau trên các dự án khác nhau, hãy tạo mỗi dự án một key.
+
+### Danh sách: chia trang, tìm kiếm, sắp xếp, trường {#lists}
+
+Mọi danh sách (dự án, mô hình của chúng, phiên bản, API key) nhận cùng các đối số và trả lời theo cùng một cách:
+
+| Đối số | Ý nghĩa |
+|---|---|
+| `limit` | Số mục mỗi trang: mặc định 100, từ 1 đến 1000 |
+| `offset` | Số mục bỏ qua: `next_offset` của trang trước |
+| `search` | Các mục có tên chứa chuỗi này, không phân biệt hoa thường (với mô hình là tên file) |
+| `sort_by`, `order` | Một trường của các mục, và `asc` hoặc `desc`; trường `*_at` sắp xếp mới nhất trước nếu không chỉ định khác |
+| `fields` | Các trường của mỗi mục cần trả về: `fields=path,bytes` |
+
+Mô hình còn nhận `under` (một thư mục của dự án), `created_after` và `created_before` (một ngày hoặc một thời điểm UTC; các file được ghi qua API), và `sort_by` `path` (mặc định), `name`, `created_at`, `bytes` hoặc `version`. `GET /api/v1/models` cũng nhận các đối số này, kèm `project_id`.
+
+```sh
+$ curl -s -H "$AUTH" "https://ifc.example.com/api/v1/projects/hospital/models?under=Block%20A&sort_by=created_at&limit=2"
+{"data":[{"path":"hospital/Block A/STR.ifc","name":"STR.ifc","id":"0193…","version":3,"bytes":152331264,"stored_bytes":27770593,"created_at":"2026-12-14T09:12:40Z",…},
+         {"path":"hospital/Block A/ARC.ifc","name":"ARC.ifc","id":"0193…","version":1,…}],
+ "pagination":{"total":7,"limit":2,"offset":0,"returned":2,"has_more":true,"next_offset":2},
+ "filters_applied":{"project_id":"hospital","under":"block a","sort_by":"created_at","order":"desc"}}
+```
+
+Khi `has_more` là `false` thì không còn trang nào nữa. `GET /api/v1/models` (và công cụ MCP `ifc_list_models`) giữ tên cũ cho các mục, `models`, và mặc định liệt kê tới 1000 mục. Server đọc tối đa 100.000 object của một bucket: nếu có nhiều hơn, kết quả có thêm `note` cho biết danh sách bị cắt.
+
+### Giới hạn tốc độ {#rate-limits}
+
+Mỗi API key được gửi `--rate-limit` yêu cầu mỗi phút (`IFCNEXT_RATE_LIMIT`, `rate_limit` trong `ifcnext.toml`; mặc định 1000), hoặc theo `rate_limit` của chính key. Yêu cầu không có key trên server không có token, cùng các token hoặc key sai, được đếm theo địa chỉ client với giới hạn `--rate-limit-anonymous` (`IFCNEXT_RATE_LIMIT_ANONYMOUS`, `rate_limit_anonymous`; mặc định 100), nên việc đoán key trở nên chậm; trên server không có token, client chạy ngay trên máy đó (một viewer hay một script trên `localhost`) không bị đếm. `0` tắt một giới hạn. Token của chính server không bị đếm. Sau một reverse proxy trên cùng máy, địa chỉ là địa chỉ mà proxy thêm vào cuối cùng trong `X-Forwarded-For`.
+
+Mọi phản hồi được đếm đều cho biết người gọi đang ở mức nào ([RateLimit headers](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/)), và khi vượt giới hạn server trả về `429`:
+
+```sh
+HTTP/1.1 429 Too Many Requests
+RateLimit-Limit: 1000
+RateLimit-Remaining: 0
+RateLimit-Reset: 1
+Retry-After: 1
+
+{"error":{"code":"rate_limited","message":"more than 1000 requests a minute: retry in 1 s"}}
+```
+
+Một key có thể dùng hết hạn mức cả phút cùng lúc (burst), sau đó được một yêu cầu mỗi `60 / limit` giây. `RateLimit-Reset` là số giây cho tới khi hạn mức đầy trở lại; với `429`, là số giây cho tới khi được gửi yêu cầu tiếp theo.
+
+## Đối số {#arguments}
+
+Dùng GET với query string cho các lệnh đọc ngắn, và POST với JSON body cho mọi thứ dài. Bạn có thể gửi cả hai trong một yêu cầu; chúng sẽ được gộp lại.
+
+- Danh sách (`types`, `select`, `by`, `sum`, `ids`) nhận các giá trị ngăn cách bằng dấu phẩy và có thể lặp lại: `types=IfcWall,IfcSlab`.
+- `where` nhận một bộ lọc cho mỗi tham số, vì bộ lọc có thể chứa dấu phẩy. Lặp lại nó cho nhiều bộ lọc, và mã hóa `=` thành `%3D`, dấu cách thành `+`: `where=storey%3DLevel+1`.
+- Trong JSON body, danh sách là mảng: `{"types":["IfcWall"],"where":["storey=Level 1"]}`.
+
+## Ví dụ {#examples}
+
+Các ví dụ này được chạy với một server thật mỗi lần kiểm tra tài liệu, và đầu ra phải khớp.
+
+### Liệt kê mô hình {#list-models}
+
+```sh verify
+$ curl -s http://localhost:8080/api/v1/models
+{"filters_applied":{"order":"asc","sort_by":"path"},"models":[{"bytes":…,"indexed":false,"name":"broken.ifc","path":"broken.ifc"},…,{"bytes":…,"indexed":false,"name":"wall_opening.ifc","path":"wall_opening.ifc"}],"pagination":{"has_more":false,"limit":1000,"next_offset":null,"offset":0,"returned":7,"total":7}}
+```
+
+### Đếm {#count}
+
+```sh verify
+$ curl -s 'http://localhost:8080/api/v1/count?model=wall_opening.ifc&types=IfcWall'
+{"count":1}
+```
+
+### Nhóm (POST với JSON body) {#group-post-with-a-json-body}
+
+```sh verify
+$ curl -s http://localhost:8080/api/v1/group -H 'Content-Type: application/json' -d '{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"by":["storey"]}'
+{"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}
+```
+
+### Stream bản ghi {#stream-records}
+
+```sh verify
+$ curl -s 'http://localhost:8080/api/v1/elements?model=wall_opening.ifc&types=IfcWall,IfcSlab&select=id,name,storey'
+{"id":100,"name":"Wall 'A'","storey":"Level 1"}
+{"id":300,"name":"Slab","storey":"Level 1"}
+```
+
+Bản ghi được gửi ngay khi tạo ra, nên client có thể xử lý trước khi phần còn lại về tới và bộ nhớ của server luôn ổn định. Với một mô hình 1.09 GB, 2,220,001 bản ghi (139 MB NDJSON) được stream trong 3.1 s với bộ nhớ server đỉnh là 84 MB.
+
+### Lọc và chọn thuộc tính {#filter-and-select-properties}
+
+```sh verify
+$ curl -s 'http://localhost:8080/api/v1/elements?model=wall_opening.ifc&where=storey%3DLevel+1&where=name~wall&select=id,name,Pset_WallCommon.FireRating'
+{"id":100,"name":"Wall 'A'","Pset_WallCommon.FireRating":"REI60"}
+```
+
+### Entity thô {#raw-entities}
+
+```sh verify
+$ curl -s 'http://localhost:8080/api/v1/get?model=wall_opening.ifc&ids=100'
+[{"args":["0aS3BCk291UvhgP2a6eflL",null,"Wall 'A'",null,null,"#101","#110",null,"STANDARD"],"id":100,"type":"IFCWALL"}]
+```
+
+### Phát hiện va chạm {#clash-detection}
+
+`POST /api/v1/clash` nhận các phép kiểm tra trong JSON body, giống [ifcnext clash](cli.html#clash), và trả về báo cáo va chạm. Truyền `"model"` cho một mô hình (`"name"` đặt tên cho nó trong báo cáo), hoặc `"models"` để kiểm tra nhiều mô hình cùng lúc: đường dẫn trong thư mục gốc, hoặc `{"path","name"}`; `a` và `b` của mỗi phép kiểm tra chọn mô hình theo tên. Một request nhận tối đa 1000 phép kiểm tra. Phép kiểm tra có hơn 20 triệu cặp phần tử ở gần nhau thì không chạy: khi đó `errors` có một mục với id `0` cho biết điều này.
+
+```sh verify
+$ curl -s http://localhost:8080/api/v1/clash -H 'Content-Type: application/json' -d '{"model":"clash.ifc","tests":[{"kind":"duplicate"}]}'
+{"elements":5,"errors":[],"mesh_ms":…,"models":["clash"],"tests":[{"candidates":3,"checked":3,"clashes":[{"a":{"guid":"1imbKJ$rbU8vnC6J$fTCGl","id":36,"model":"clash","name":"Wall A","storey":"Level 1","type":"IFCWALL"},"b":{"guid":"0o_W5bz5zHfQHZwkLdRPL2","id":44,"model":"clash","name":"Wall A copy","storey":"Level 1","type":"IFCWALL"},"box":[[0.0,0.0,0.0],[4.0,0.2,3.0]],"distance":0.0,"key":"0o_W5bz5zHfQHZwkLdRPL2|1imbKJ$rbU8vnC6J$fTCGl","point":[2.0,0.1,1.5]}],"count":1,"listed":1,"ms":…,"test":{"a":{"models":[],"types":[],"where":[]},"b":null,"ignore":{"related":true,"same":[],"same_model":false},"kind":"duplicate","limit":10000,"name":"duplicate","tolerance":0.001}}],"triangles":60,"units":"m"}
+```
+
+```sh
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json"      -d '{"models":[{"path":"arch.ifc","name":"arch"},{"path":"mep/level2.ifc","name":"mep"}],
+          "tests":[{"name":"ducts x beams","kind":"hard","a":{"models":["mep"],"types":["IfcDuct*"]},"b":{"models":["arch"],"types":["IfcBeam"]}}]}'      https://ifc.example.com/api/v1/clash
+```
+
+Mô hình đã mở được giữ trong cache của server, nên chạy lại phép kiểm tra sau khi sửa một file chỉ mở lại đúng file đó. Đường dẫn nằm ngoài thư mục gốc bị từ chối (`403 forbidden`) như với mọi thao tác khác; `GET /api/v1/clash` trả về `405`, vì phép kiểm tra cần body.
+
+### Chuyển đổi {#convert}
+
+`/api/v1/convert` trả về mô hình ở định dạng khác dưới dạng tải xuống (`Content-Disposition: attachment`, đặt tên theo mô hình). Truyền `format` và các tùy chọn của [Chuyển đổi](convert.html#options) dưới dạng tham số query hoặc JSON body. Mọi định dạng chỉ gồm một file đều dùng được: tất cả trừ `obj` và `duckdb`. `?formats=true` liệt kê chúng.
+
+```sh verify
+$ curl -s 'http://localhost:8080/api/v1/convert?model=wall_opening.ifc&format=xlsx&types=IfcWall' -o walls.xlsx -w '%{http_code} %{content_type}\n'
+200 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+```
+
+Với `--allow-write`, `POST /api/v1/convert` kèm đường dẫn `output` (nằm trong thư mục gốc, có phần mở rộng của một định dạng) ghi file vào đó và trả về báo cáo. File đã có được giữ nguyên trừ khi `"overwrite": true` (`409 exists`). GET kèm `output` trả về `405`.
+
+```sh
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \
+     -d '{"model":"house.ifc","output":"exports/house.sqlite"}' https://ifc.example.com/api/v1/convert
+# {"bytes":…,"files":["exports/house.sqlite"],"format":"sqlite","model":"house.ifc","seconds":…,"tables":[…],"warnings":[]}
+```
+
+## Ghi file {#files}
+
+### Tải lên {#upload}
+
+```sh
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
+     -T ARC.ifc "https://ifc.example.com/api/v1/files/Hospital/Block%20A/ARC.ifc"
+# 201 {"id":"0193f6c2-…","path":"Hospital/Block A/ARC.ifc","version":1,"bytes":…,"sha256":"…","created":"2026-12-13T09:30:00Z",
+#      "encoding":"gzip","stored_bytes":…}
+
+# smaller and faster to send: the same upload, compressed
+gzip -c ARC.ifc | curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
+     -T - "https://ifc.example.com/api/v1/files/Hospital/Block%20A/ARC.ifc"
+```
+
+File được tải lên, tạo hoặc sửa qua server được lưu dưới một id riêng (một UUIDv7, nên id sắp xếp theo thời gian) trong `.ifcnext/files` của kho lưu trữ: một thư mục hoặc một bucket. Đường dẫn của nó chỉ là một cái tên, so sánh không phân biệt hoa thường: `Project/Building/Model.ifc` sắp xếp mô hình theo bất kỳ cách nào bạn muốn, và không có thư mục nào được tạo cho nó. Ghi lại một đường dẫn sẽ thêm một phiên bản; không bao giờ có gì bị ghi đè.
+
+- **Theo đường dẫn hoặc theo id.** Mọi `model=` đều nhận một đường dẫn (phiên bản mới nhất của nó) hoặc một id (đúng phiên bản đó), nên một link tới id vẫn hiển thị cùng mô hình sau các lần tải lên mới. Các file thường trong thư mục vẫn được phục vụ theo đường dẫn của chúng.
+- **Chỉ một lần.** Gửi `If-None-Match: *` để từ chối một đường dẫn đã có người dùng (`412 precondition_failed`).
+- **Lưu dạng nén.** Mọi file đều được giữ dưới dạng gzip (`<id>.ifc.gz`): một file IFC nén còn một phần năm hoặc ít hơn, nên chi phí bucket cũng giảm tương ứng. Gửi file thường hay gzip đều được (ifcnext xem các byte, không xem header); `bytes` và `sha256` là của file IFC, `stored_bytes` là dung lượng mà kho lưu trữ giữ. Để mở, file được giải nén một lần vào cache trên đĩa rồi memory-map, và được kiểm tra với `sha256` của nó. File tải xuống được gửi dạng nén (`Content-Encoding: gzip`) tới client chấp nhận điều đó: trình duyệt, `curl --compressed` và các thư viện HTTP đều chấp nhận.
+- **Chỉ IFC.** Body phải là một file IFC (bắt đầu bằng `ISO-10303-21;`), dạng thường hoặc gzip; mọi `Content-Type` đều được chấp nhận. Kết nối bị ngắt sẽ nhận `400` và không lưu gì.
+- **Kích thước.** Mặc định file tải lên giới hạn 1024 MB, cả khi gửi lẫn sau khi giải nén; đổi bằng `--max-upload-mb N` (`0`: không giới hạn). `Content-Length` lớn hơn bị từ chối với `413` trước khi đọc bất kỳ byte nào. Mỗi phiên bản giữ `sha256` của nó.
+
+```sh
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" "https://ifc.example.com/api/v1/files/Hospital/Block%20A/ARC.ifc"
+# {"path":"Hospital/Block A/ARC.ifc","versions":[{"id":…,"version":1,…},{"id":…,"version":2,…}]}
+curl --compressed -H "Authorization: Bearer $IFCNEXT_TOKEN" -o ARC.ifc "https://ifc.example.com/api/v1/files/0193f6c2-…/content"
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -X DELETE "https://ifc.example.com/api/v1/files/0193f6c2-…"   # one version
+```
+
+### Cho viewer {#links}
+
+Một viewer chạy trong trình duyệt (như [web viewer](https://github.com/chuongmep/ifc-next/tree/main/examples/web-viewer)) tải model về và tự đọc; viewer nhẹ hơn thì hiển thị GLB từ [`convert`](#convert) và hỏi server phần còn lại.
+
+- **Tải file.** `GET` và `HEAD` của `…/content` trả về `Content-Length`, `ETag` và `Last-Modified`. Client đã có version đó gửi `If-None-Match` và nhận `304`. Theo id thì version không bao giờ đổi (`Cache-Control: immutable`); theo đường dẫn thì trình duyệt hỏi lại (`no-cache`).
+- **Range.** `Range: bytes=…` (một khoảng) nhận `206` với một phần của file IFC, không nén; khoảng vượt quá cuối file nhận `416`.
+- **Link.** Trình duyệt không thể thêm `Authorization` vào mọi request mà worker của viewer hay một `<a href>` gửi đi. `GET …/link` trả về một URL có chữ ký của một version (`?expires=…&sig=…`), tự nó là thông tin xác thực, chỉ cho file đó, tới khi hết hạn (900 giây, `expires_in` tối đa một ngày). Ai đọc được model thì xin được link. Thu hồi key không làm các link nó đã tạo hết hiệu lực: hãy để thời hạn ngắn.
+- **Property.** Các node GLB mang tên là GlobalId và có `extras: {id, type, name}`; `props` với các id đó trả về mọi property set, `tree` trả về cấu trúc không gian, `fields` cho biết bộ lọc có thể gọi tên những gì.
+- **Model đã chuyển đổi.** File tải từ `convert` có `ETag` theo version của model và các tham số: cùng request đó kèm `If-None-Match` nhận `304` mà không chuyển đổi lại.
+
+```sh
+# a link anyone can open for 15 minutes (expires_in: seconds, at most 86400)
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/link"
+# {"url":"https://ifc.example.com/api/v1/files/0193f6c2-…/content?expires=1765706400&sig=9c1f…","path":"/api/v1/files/…","expires_in":900,"expires_at":"…"}
+
+# the viewer opens it as any URL: no header, streamed, kept in the browser's cache by its ETag
+#   https://viewer.example.com/?file=<url>
+
+# every property of an element (ids from a click: the GLB node's extras.id), and the fields to choose from
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/props?ids=120,121"
+# [{"id":120,"type":"IFCWALL","guid":"0Rl0…","name":"External wall South","properties":{"Pset_WallCommon":{"IsExternal":true},…}},…]
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/fields?types=IfcWall"
+# {"elements":6,"fields":["id","type",…],"properties":[{"field":"Pset_WallCommon.IsExternal","count":6},…]}
+```
+
+### Tạo và chỉnh sửa {#create-and-edit}
+
+```sh
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \
+     -d '{"model":"house.ifc","ops":[{"op":"set_property","element":100,"pset":"Pset_WallCommon","name":"FireRating","value":"REI90"}]}' \
+     https://ifc.example.com/api/v1/edit
+```
+
+`POST /api/v1/create` nhận `{"path","ops",…}` và trả về `201`. `POST /api/v1/edit` nhận `{"model","ops","output"?,"overwrite"?}` và lưu kết quả thành một phiên bản mới của mô hình, hoặc của `output`; phiên bản được sửa vẫn giữ nguyên. Cả hai đều trả về `id` và `version` của phiên bản mới, và từ chối một đường dẫn đã trỏ tới một mô hình trừ khi có `"overwrite": true` (`409 exists`); khi đó chúng thêm một phiên bản. Các thao tác được mô tả trong [Tạo IFC](create-ifc.html) và [Sửa IFC](edit-ifc.html).
+
+## Lỗi {#errors}
+
+Mọi lỗi đều có cùng dạng. Hãy rẽ nhánh theo `code`, vốn ổn định; `message` là để người đọc.
+
+```sh verify
+$ curl -s -w ' %{http_code}\n' 'http://localhost:8080/api/v1/elements?model=wall_opening.ifc&where=bad+filter'
+{"error":{"code":"bad_request","message":"filter \"bad filter\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}} 400
+$ curl -s -w ' %{http_code}\n' 'http://localhost:8080/api/v1/info?model=../secret.ifc'
+{"error":{"code":"forbidden","message":"model paths are relative to the served folder, without '..', '.' or empty parts: \"../secret.ifc\""}} 403
+```
+
+Đường dẫn mô hình là tương đối so với `--root` và ngăn cách bằng `/` (`\` được chấp nhận và đọc như `/`). Phần rỗng, `.` và `..` bị từ chối, nên hãy viết `sub/x.ifc`, không phải `./sub/x.ifc`.
+
+| Status | Mã | Ý nghĩa | Thử lại? |
+|---|---|---|---|
+| 400 | `bad_request` | Thiếu đối số, bộ lọc sai, body sai định dạng, tải lên chưa hoàn tất, tên file không hợp lệ | không, hãy sửa yêu cầu |
+| 401 | `unauthorized` | Token hoặc API key bị thiếu, sai, đã thu hồi hoặc đã hết hạn | không |
+| 403 | `forbidden` | Đường dẫn ngoài thư mục gốc hoặc có phần rỗng, `.` hay `..`, tải lên hoặc ghi đang tắt, `Host` / `Origin` lạ, mô hình nằm ngoài phạm vi hoặc quyền của key, quản lý dự án hoặc key mà không có admin key, đường dẫn trong thư mục `.ifcnext` của riêng server | không |
+| 404 | `not_found`, `unknown_op` | Không có mô hình đó, hoặc không có thao tác đó | không |
+| 405 | `method_not_allowed` | Sai method, ví dụ `GET /api/v1/edit` | không |
+| 409 | `exists` | File đích đã tồn tại và không có `"overwrite": true` | không |
+| 409 | `conflict` | File đang được dùng, hoặc đã thay đổi kể từ khi mở; không thể xóa một dự án vẫn còn mô hình, cũng như một dự án chưa liệt kê được hết mô hình | có |
+| 412 | `precondition_failed` | Điều kiện của request không thỏa: `If-None-Match: *` trên một đường dẫn đã có | không |
+| 413 | `too_large` | File tải lên hoặc body vượt giới hạn, hoặc mô hình vượt `--max-model-mb` | không |
+| 415 | `unsupported_media_type` | Sai `Content-Type` | không |
+| 422 | `ifc` | Không đọc được file dưới dạng IFC | không |
+| 429 | `rate_limited` | Vượt [giới hạn tốc độ](#rate-limits) của key hoặc của địa chỉ | có, sau `Retry-After` giây |
+| 500 | `io`, `internal` | Lỗi phía server | có thể |
+| 503 | `busy` | Quá nhiều yêu cầu đang xử lý (trên 512) | có, kèm backoff |
+
+Một stream đã gửi `200` ngay khi bắt đầu, nên lỗi xảy ra giữa chừng sẽ đến dưới dạng dòng cuối cùng, `{"error":{…}}`. Hãy kiểm tra key `error` trên từng dòng.
+
+## Client {#clients}
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import json, os, urllib.request
+
+BASE = "http://localhost:8080/api/v1"
+HEADERS = {"Authorization": f"Bearer {os.environ['IFCNEXT_TOKEN']}"} if "IFCNEXT_TOKEN" in os.environ else {}
+
+def call(op, **args):
+    req = urllib.request.Request(f"{BASE}/{op}", json.dumps(args).encode(),
+                                 {**HEADERS, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req) as r:
+        if r.headers.get_content_type() == "application/x-ndjson":
+            return [json.loads(line) for line in r]
+        return json.load(r)
+
+print(call("count", model="wall_opening.ifc", types=["IfcWall"]))   # {'count': 1}
+for rec in call("elements", model="wall_opening.ifc", select=["id", "name"]):
+    print(rec)
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const BASE = "http://localhost:8080/api/v1";
+const headers = { "Content-Type": "application/json" };
+if (process.env.IFCNEXT_TOKEN) headers.Authorization = `Bearer ${process.env.IFCNEXT_TOKEN}`;
+
+async function call(op, args) {
+  const res = await fetch(`${BASE}/${op}`, { method: "POST", headers, body: JSON.stringify(args) });
+  const text = await res.text();
+  if (!res.ok) throw new Error(JSON.parse(text).error.code);
+  return res.headers.get("content-type").includes("ndjson")
+    ? text.split("\n").filter(Boolean).map(JSON.parse)
+    : JSON.parse(text);
+}
+
+console.log(await call("count", { model: "wall_opening.ifc", types: ["IfcWall"] }));
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+using var http = new HttpClient { BaseAddress = new Uri("http://localhost:8080/api/v1/") };
+if (Environment.GetEnvironmentVariable("IFCNEXT_TOKEN") is { } token)
+    http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+var res = await http.PostAsJsonAsync("count", new { model = "wall_opening.ifc", types = new[] { "IfcWall" } });
+res.EnsureSuccessStatusCode();
+Console.WriteLine(await res.Content.ReadFromJsonAsync<JsonElement>());
+```
+
+</Tab>
+</Tabs>
+
+Với stream lớn, hãy đọc phản hồi từng dòng thay vì đọc hết một lần. Các SDK làm sẵn việc này; xem [Binding](bindings.html).
+
+## Tùy chọn server {#server-options}
+
+Mỗi tùy chọn cũng có thể đặt bằng biến môi trường ghi bên cạnh, đó là cách [Docker image](self-hosting.html#docker) được cấu hình.
+
+| Tùy chọn | Mặc định | Ý nghĩa |
+|---|---|---|
+| `--root DIR` | `.` | Thư mục được phục vụ, hoặc `s3://bucket/prefix`, `az://account/container/prefix`, `https://host/folder`: chỉ đọc, xem [Đọc từ S3, Azure, HTTP](cloud-storage.html#serve) |
+| `--bind ADDR` | `127.0.0.1:8080` | Địa chỉ lắng nghe. Địa chỉ không phải cục bộ cần token (ít nhất 16 ký tự, không phải giá trị giữ chỗ) hoặc `--no-auth`, và in cảnh báo khuyên dùng [reverse proxy](self-hosting.html#https-with-a-reverse-proxy) |
+| `--token T` / `IFCNEXT_TOKEN` | không có | Yêu cầu `Authorization: Bearer T` |
+| `--no-auth` | tắt | Cho phép bind không cục bộ mà không cần token, khi đặt sau auth proxy của riêng bạn |
+| `--cors ORIGINS` / `IFCNEXT_CORS` | không có | Các origin trình duyệt được phép gọi API |
+| `--allow-upload` / `IFCNEXT_ALLOW_UPLOAD=true` | tắt | Bật `PUT /api/v1/files/{path}` |
+| `--allow-write` / `IFCNEXT_ALLOW_WRITE=true` | tắt | Bật `create` và `edit` |
+| `--max-upload-mb N` / `IFCNEXT_MAX_UPLOAD_MB` | `1024` | Dung lượng tải lên tối đa theo MB; `0`: không giới hạn |
+| `--max-model-mb N` / `IFCNEXT_MAX_MODEL_MB` | `4096` | Dung lượng tối đa theo MB của mô hình giữ trong bộ nhớ: một `.ifc.gz` sau khi giải nén, hoặc mô hình từ `s3://`, `az://`, `https://`. File cục bộ thông thường được memory-map và không bị giới hạn. Vượt quá: `413 too_large`; `0`: không giới hạn |
+| `--max-connections N` / `IFCNEXT_MAX_CONNECTIONS` | `512` | Số kết nối được phục vụ cùng lúc; vượt quá, kết nối mới nhận `503` và bị đóng |
+| `--rate-limit N` / `IFCNEXT_RATE_LIMIT` | `1000` | Số yêu cầu mỗi phút cho mỗi API key ([Giới hạn tốc độ](#rate-limits)); `0`: không giới hạn. Token của server không bị giới hạn |
+| `--rate-limit-anonymous N` / `IFCNEXT_RATE_LIMIT_ANONYMOUS` | `100` | Số yêu cầu mỗi phút cho mỗi địa chỉ không có key, và cho thông tin xác thực sai; `0`: không giới hạn |
+| `--max-models N` / `IFCNEXT_MAX_MODELS` | `16` | Số mô hình giữ mở; mô hình ít dùng gần đây nhất bị đóng trước |
+| `--no-mcp` | tắt | Không phục vụ `/mcp` |
+| `-j N` | mọi nhân | Số yêu cầu xử lý mô hình cùng lúc. Một client chậm không bao giờ chặn các client khác |
+| `--no-index` | tắt | Bỏ qua các chỉ mục `.ifcx` đã lưu (một tùy chọn toàn cục: `ifcnext --no-index serve …`) |

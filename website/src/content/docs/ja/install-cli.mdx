@@ -1,0 +1,93 @@
+---
+title: "コマンドラインをインストール"
+description: "1 つのコマンドで Windows、macOS、Linux に ifcnext のコマンドラインをインストールし、動くことを確かめます。"
+updated: "2026-12-22"
+source: "59c3682cfb2a"
+---
+
+<p class="lead">1 つのコマンドで、あなたのユーザーだけに `ifcnext` というファイルを 1 つインストールします。管理者権限も、他のものも必要ありません。</p>
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+<Steps>
+
+1. **PowerShell を開きます。** スタートキーを押し、`PowerShell` と入力して Enter を押します。カーソルが点滅するウィンドウが開きます。
+2. **この行を貼り付けて Enter を押します：**
+
+   ```powershell
+   $ irm https://ifcnext.org/install.ps1 | iex
+   ```
+
+   `Downloading ifcnext …`、続いて `Installed ifcnext … to …\ifcnext.exe` と表示されます。
+3. **PowerShell を閉じて、もう一度開きます。** 新しいウィンドウでは `ifcnext` が見つかります。
+4. **これを入力して Enter を押します：**
+
+   ```powershell
+   $ ifcnext --version
+   ```
+
+   バージョンが表示されます。例：`ifcnext 0.6.0`。
+
+</Steps>
+
+</Tab>
+<Tab label="macOS">
+
+<Steps>
+
+1. **ターミナルを開きます。** <kbd>Cmd</kbd>+<kbd>Space</kbd> を押し、`Terminal` と入力して Enter を押します。
+2. **この行を貼り付けて Enter を押します：**
+
+   ```sh
+   $ curl -fsSL https://ifcnext.org/install.sh | sh
+   ```
+
+   `Installed ifcnext … to …/.local/bin/ifcnext` と表示されます。`Add … to your PATH` も表示された場合は、示された行を実行してから、新しいターミナルウィンドウを開きます。
+3. **これを入力して Enter を押します：**
+
+   ```sh
+   $ ifcnext --version
+   ```
+
+   バージョンが表示されます。例：`ifcnext 0.6.0`。
+
+</Steps>
+
+</Tab>
+<Tab label="Linux">
+
+<Steps>
+
+1. **ターミナルを開きます。**
+2. **この行を貼り付けて Enter を押します：**
+
+   ```sh
+   $ curl -fsSL https://ifcnext.org/install.sh | sh
+   ```
+
+   `Installed ifcnext … to …/.local/bin/ifcnext` と表示されます。`Add … to your PATH` も表示された場合は、示された行を実行してから、新しいターミナルを開きます。
+3. **これを入力して Enter を押します：**
+
+   ```sh
+   $ ifcnext --version
+   ```
+
+   バージョンが表示されます。例：`ifcnext 0.6.0`。
+
+</Steps>
+
+</Tab>
+</Tabs>
+
+<p class="done"><b>完了：</b>ifcnext のコマンドラインが入り、ターミナルから見つかるようになりました。</p>
+
+## 知っておくと便利なこと {#good-to-know}
+
+- **更新：** 同じインストールコマンドをもう一度実行します。
+- **アンインストール：** そのファイルを削除します。ファイルの場所と他のインストール方法は [インストール](installation.html#more-options) にあります。
+- **うまく動かない？** [トラブルシューティング](troubleshooting.html#not-found) を見てください。
+
+<Cards>
+<Card href="first-questions.html" title="次へ：モデルへの最初の質問">壁を数え、ドアを一覧にし、Excel に書き出します。</Card>
+</Cards>

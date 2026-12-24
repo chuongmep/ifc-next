@@ -1,0 +1,105 @@
+---
+title: "Export IFC from any app"
+badge: "beta"
+description: "The ifcnext IFC writer and exporters for Revit, ArchiCAD, Blender, SketchUp, Rhino, Tekla and any glTF/OBJ source."
+updated: "2026-12-08"
+---
+
+<p class="lead">ifcnext includes its own streaming IFC writer. An exporter takes geometry and data from a host application's API and passes them to the writer. The writer is reached through the C ABI, so it can be called from C# (Revit, Tekla), Python (ArchiCAD, Blender, Rhino), Ruby (SketchUp) or any other language.</p>
+
+<Callout type="warn">
+
+**Status** The writer library (`crates/ifcnext-write`), its ABI operations, the writer in every SDK and the `ifcnext write` / `ifcnext create` commands are available and tested. The host exporters are still being built; the status table below says exactly what is available. To model a building from scratch (walls, doors, windows, slabs, rooms), see [Create IFC files](create-ifc.html).
+
+</Callout>
+
+## Why write our own exporter?
+
+- **One writer for every host.** Each application only supplies what its API knows: storeys, elements, meshes or extrusions, types, materials and properties. IFC correctness lives in one place.
+- **Predictable output.** The same input gives the same IFC4 (or IFC2X3) structure, whichever tool it came from. Every file is checked by reading it back with ifcnext.
+- **Constant memory.** Entities are written as soon as they are added. The writer keeps only ids (8 bytes per element) for the relationship entities written at the end.
+- **Hosts without IFC export.** Any tool that can produce glTF or OBJ plus a JSON metadata file can produce IFC.
+
+## Architecture
+
+```text
+ Revit (C#) ──┐
+ Tekla (C#) ──┤
+ ArchiCAD (Py)┤   JSON ops + binary meshes   ┌───────────────────────┐
+ Blender (Py)─┼──────────────────────────────▶  ifcnext C ABI         │
+ Rhino (Py) ──┤   writer.new / storey /      │  → crates/ifcnext-write│──▶ model.ifc
+ SketchUp(Rb)─┤   element / mesh / pset /    └───────────────────────┘        │
+ glTF/OBJ ────┘   finish                                                     ▼
+ (ifcnext write)                                         ifcnext validate / elements (round trip)
+```
+
+## What the writer produces
+
+<table>
+<tr><th>Part</th><th>IFC4</th><th>IFC2X3</th></tr>
+<tr><td>Header and units</td><td colspan="2">FILE_DESCRIPTION / FILE_NAME / FILE_SCHEMA; SI units: a configurable length unit (for example metre or millimetre), square and cubic metre, radian, kilogram</td></tr>
+<tr><td>Spatial structure</td><td colspan="2">IfcProject → IfcSite → IfcBuilding → IfcBuildingStorey, with containment relationships</td></tr>
+<tr><td>Elements</td><td colspan="2">Any IfcProduct class (IfcWall, IfcDoor, IfcBuildingElementProxy, …), with GlobalIds in IFC's compressed base64 form, local placements, names and tags</td></tr>
+<tr><td>Mesh geometry</td><td>`IfcTriangulatedFaceSet`</td><td>`IfcFacetedBrep` / `IfcShellBasedSurfaceModel`</td></tr>
+<tr><td>Parametric geometry</td><td colspan="2">`IfcExtrudedAreaSolid` from a profile</td></tr>
+<tr><td>Types, materials</td><td colspan="2">Type objects with `IfcRelDefinesByType`; materials with `IfcRelAssociatesMaterial`</td></tr>
+<tr><td>Properties, quantities</td><td colspan="2">`IfcPropertySet` and `IfcElementQuantity` with `IfcRelDefinesByProperties`</td></tr>
+</table>
+
+## Using the writer from Rust
+
+```rust
+use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.6"
+
+let mut w = Writer::create("out.ifc", Options::default())?;
+let l1 = w.add_storey(&StoreyDef { name: "Level 1".into(), elevation: 0.0, ..Default::default() })?;
+let body = w.add_extrusion(&Extrusion::rectangle(4.0, 0.2, 3.0))?;   // 4 m × 0.2 m × 3 m
+w.add_element(&ElementDef {
+    class: "IfcWall".into(),
+    name: Some("W1".into()),
+    storey: Some(l1),
+    items: vec![body],
+    ..Default::default()
+})?;
+w.finish()?;   // writes the relationships and closes the file
+```
+
+## The ABI operations
+
+From other languages, the writer is an object created with `ifcnext_new`. Meshes travel as binary input, so large geometry never goes through JSON:
+
+| Operation | Request | Purpose |
+|---|---|---|
+| `writer.new` | `{"op":"writer.new","path","schema":"IFC4"\|"IFC2X3","project"?,"site"?,"building"?}` | Create the file and its spatial root |
+| `storey` | `{"op":"storey","name","elevation"}` | Add a storey; returns its id |
+| `mesh` | `{"op":"mesh","vertices":n,"triangles":m}` + binary `f64 xyz…, u32 ijk…` | Add a triangle mesh; returns a geometry id |
+| `element` | `{"op":"element","class","name","storey","items":[…],"placement"?,"type"?,"material"?}` | Add a product |
+| `pset` | `{"op":"pset","element","name","properties":{…}}` | Attach properties or quantities |
+| `finish` | `{"op":"finish"}` | Write relationships, close the file, return a summary |
+
+The exact fields will be in `docs/ABI.md` and returned by `{"op":"version"}` once the operations ship. Until then, the shapes above are the design, not a contract.
+
+## Host applications
+
+| Host | Language / API | Approach | Status |
+|---|---|---|---|
+| Writer library | Rust | `crates/ifcnext-write` | <span class="badge ok">Implemented</span>, round-trip tested |
+| Any tool via glTF/OBJ | CLI | `ifcnext write model.glb meta.json out.ifc` | <span class="badge wip">In development</span> |
+| Autodesk Revit | C# add-in, Revit API | Element geometry (`GeometryElement` → triangulated faces), levels, categories → IFC classes, parameters → psets | <span class="badge wip">In development</span>; verified in a live Revit session, rollback only |
+| Graphisoft ArchiCAD | Python, ArchiCAD JSON API | Elements, stories and properties through the API; geometry via a glTF/OBJ export plus metadata | <span class="badge wip">In development</span> |
+| Blender | Python add-on | Mesh objects and collections → elements and storeys; custom properties → psets | <span class="badge wip">In development</span> |
+| SketchUp | Ruby extension | Groups and components → elements; tags → storeys | <span class="badge wip">In development</span> |
+| Rhino | Python / RhinoCommon | Meshed Breps; layers → storeys or classes; user text → psets | <span class="badge wip">In development</span> |
+| Tekla Structures | C#, Tekla Open API | Parts → members with solid geometry and profiles | <span class="badge wip">In development</span> |
+
+Each exporter will live in `exporters/<host>/`, with installation steps for that application and its tested or untested status stated plainly.
+
+## Verification
+
+Every IFC file the writer produces is read back by the ifcnext reader:
+
+- `ifcnext validate` must report no problems (syntax, duplicate ids, dangling references).
+- Element counts, names, storeys and property values must match what was written (`ifcnext elements`).
+- The geometry of every element must tessellate (`ifcnext convert`, 0 failed).
+
+These checks run in `crates/ifcnext-write/tests/roundtrip.rs`.

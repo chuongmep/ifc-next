@@ -1,6 +1,8 @@
 //! `ifcnext write`: glTF / GLB / OBJ + sidecar → IFC, checked by reading the
 //! result back with the same binary (validate, elements, convert).
 
+mod common;
+
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -10,7 +12,7 @@ fn data(name: &str) -> String {
 }
 
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(args).output().expect("run ifcnext")
+    common::ifcnext().args(args).output().expect("run ifcnext")
 }
 
 fn ok(args: &[&str]) -> String {
@@ -231,10 +233,10 @@ fn edit_command() {
     assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("exists"));
     // in place, from stdin; a failing op leaves the file alone
     let before = std::fs::read(&src).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["edit", p(&src), "-"]).stdin(std::process::Stdio::piped()).output_with(r#"[{"op":"delete_element","id":99999}]"#);
+    let mut child = common::ifcnext().args(["edit", p(&src), "-"]).stdin(std::process::Stdio::piped()).output_with(r#"[{"op":"delete_element","id":99999}]"#);
     assert!(!child.status.success());
     assert_eq!(std::fs::read(&src).unwrap(), before);
-    child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["--format", "json", "edit", p(&src), "-"]).stdin(std::process::Stdio::piped()).output_with(&json!({"ops": [{"op": "set_attribute", "id": id("W1"), "attribute": "Tag", "value": "T-1"}]}).to_string());
+    child = common::ifcnext().args(["--format", "json", "edit", p(&src), "-"]).stdin(std::process::Stdio::piped()).output_with(&json!({"ops": [{"op": "set_attribute", "id": id("W1"), "attribute": "Tag", "value": "T-1"}]}).to_string());
     assert!(child.status.success(), "{}", String::from_utf8_lossy(&child.stderr));
     let v: Value = serde_json::from_slice(&child.stdout).unwrap();
     assert_eq!(v["saved"]["changed"], 1);

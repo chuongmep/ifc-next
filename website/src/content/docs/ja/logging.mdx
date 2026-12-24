@@ -1,0 +1,136 @@
+---
+title: "ログとバグ報告"
+badge: "新機能"
+description: "ifcnext が記録するもの・決して記録しないもの、CLI・SDK・ブラウザーでログを有効にする方法、メモリ内のログ、ifcnext doctor、バグ報告用の diagnostics 操作。"
+updated: "2026-12-11"
+source: "97523d16e5bc"
+---
+
+<p class="lead">ifcnext はデフォルトでは何も出力しません。問題が起きたときは、ログを有効にし、直近の レコードをメモリから読み、JSON レポートを 1 つバグ報告に添付できます。ログにモデルの内容や秘密情報が含まれることはありません。</p>
+
+## 記録される内容 {#what-is-logged}
+
+<table>
+<tr><th>ターゲット</th><th>レベル</th><th>内容</th></tr>
+<tr><td rowspan="3">`ifcnext::model`</td><td>info</td><td>モデルを開くたび：パス、バイト数、エンティティ数、保存済みインデックスを使ったかファイルをスキャンしたか（その理由：`none`、`stale`、`damaged`、`not used`）、インデックスを保存したか、時間。インデックスを保存するたび。</td></tr>
+<tr><td>debug</td><td>古くなったインデックス、gzip データ、`max_bytes` を超えるモデル</td></tr>
+<tr><td>warn</td><td>破損したインデックス、保存できないインデックス、失敗したオープン</td></tr>
+<tr><td>`ifcnext::step`</td><td>warn</td><td>解析できないエンティティ。`#id TYPE` とバイトオフセット付き（このような行は最大 20 行）</td></tr>
+<tr><td rowspan="3">`ifcnext::geom`</td><td>warn</td><td>ジオメトリのないプロダクト。三角形・点・警告の上限への到達（それぞれ 1 回、[制限](large-models.html#limits)を参照）</td></tr>
+<tr><td>debug</td><td>スキップされたプロダクトとその警告</td></tr>
+<tr><td>error</td><td>メッシュ化中のパニック</td></tr>
+<tr><td rowspan="3">`ifcnext::op`</td><td>debug</td><td>操作の開始と終了、およびその時間。ストリームでは `streamed N records in t`</td></tr>
+<tr><td>error</td><td>`io`、`ifc`、`panic`、`internal` の場合に `op failed: code: message`（パニックは 1 回だけ記録）</td></tr>
+<tr><td>warn</td><td>それ以外のすべてのエラーコードについて同上</td></tr>
+<tr><td>`ifcnext::http`</td><td>info</td><td>`ifcnext serve` のリクエストごとに 1 行（[後述](#server-request-logs)）</td></tr>
+</table>
+
+依存ライブラリ（HTTP と TLS のライブラリ）からのレコードは `warn` 以上のみ残されます。
+
+### 決して記録されないもの {#never-logged}
+
+- モデルの内容：エンティティの引数、プロパティの値、ジオメトリ。
+- 環境変数の値とトークン。
+- URL のクエリ文字列。したがって SAS トークン、セッショントークン、署名付き URL の署名は含まれません。URL はクエリを除いて表示されます。
+- エラーメッセージ内で（バッククォートで）引用されたファイルの内容は伏せられます。
+
+## 有効にする {#turn-it-on}
+
+| 場所 | 方法 |
+|---|---|
+| すべてのプログラム（CLI、SDK、サーバー） | `IFCNEXT_LOG=off\|error\|warn\|info\|debug\|trace`：そのレベル以上のレコードが stderr に出力されます。 `IFCNEXT_LOG_FILE=path`：代わりにそのファイルにレコードが追記されます。`IFCNEXT_LOG` で指定しない限りレベルは `info` で、stderr には何も出力されません。 |
+| CLI | `-v`（info）、`-vv`（debug）、`-vvv`（trace）で stderr へ。`--log-level LEVEL`、 `--log-file PATH`。標準出力は変わりません。[CLI リファレンス](cli.html#logging)を参照してください。 |
+| SDK と C ABI | 実行時に `log` 操作（後述）、または各 SDK の `set_log` / `setLog` ヘルパー |
+| ブラウザー | `load(src, { log: "debug", onLog })`、または `lib.followLog()`（[後述](#in-the-browser)） |
+
+```sh
+IFCNEXT_LOG=debug python my_script.py              # any SDK: the environment variable
+ifcnext -vv elements model.ifc -t IfcWall -l 3       # CLI: debug lines on stderr, records on stdout
+ifcnext --log-file ifcnext.log convert model.ifc model.glb
+```
+
+### `log` 操作 {#the-log-operation}
+
+静的な操作です。C ABI では `NULL` ハンドルで `ifcnext_call` を呼びます。Rust 以外のすべての SDK は、これと `diagnostics` をヘルパー（`set_log`/`setLog`、`log_records`/`logRecords`、 `diagnostics`）でラップしています。各ガイドの「ログとバグ報告」のセクションを参照してください。たとえば [Python](sdk-python.html#logging)、[Node](sdk-javascript.html#logging)、 [.NET](sdk-csharp.html#logging)、[C++](sdk-cpp.html#logging) です。
+
+```json
+{"op":"log","level":"debug","file":"ifcnext.log","stderr":false}
+→ {"level":"debug","file":"ifcnext.log","stderr":false,"capacity":500,"seq":42}
+```
+
+- `level`：`off`、`error`、`warn`、`info`、`debug`、`trace` のいずれか。 `file`：追記先のパス、または停止するなら `null`。`stderr`：stderr に出力するかどうか。 省略したフィールドは値が保たれるので、`{"op":"log"}` は設定を報告するだけです。
+- 不正な値は `bad_request` で失敗し、開けないファイルは `io` で失敗します。どちらの場合も何も 変わりません。
+- WebAssembly ではログはメモリ内にのみ存在します：`file` や `"stderr":true` は `bad_request` になります。
+
+## メモリ内のログ {#the-in-memory-log}
+
+直近 500 件のレコードは、`warn` 以上のものが常にメモリに保持されます（レベルの指定に応じてそれ以上も）。 各レコードには連番があります。
+
+```json
+{"seq":9,"time":"2026-12-11T12:21:21.435Z","level":"error","target":"ifcnext::op","op":"open","message":"open failed: io: ..."}
+```
+
+プログラムからログを追いかけるには、最後に見た `seq` を使って `{"op":"log","since":N}` を送ります。 応答の `records` はそれより後のレコードで、`seq` は最新の番号です。
+
+## バグを報告する {#reporting-a-bug}
+
+Issue には診断レポートを添付してください。レポートにはバージョン、プラットフォーム、スレッド数、ログ設定、設定されている `IFCNEXT_*`、`AWS_*`、`AZURE_*` 変数の*名前*（値は決して含みません）、 最近の警告とエラー、最後のエラーが入ります。モデルの内容や秘密情報は含まれません。
+
+<Tabs>
+<Tab label="CLI">
+
+```sh
+ifcnext doctor --json                           # the installation
+ifcnext doctor --json model.ifc                 # also opens the model and shows what was logged
+ifcnext doctor --json --geometry model.ifc      # also meshes every product
+```
+
+ファイルを指定すると、レポートに `file`（`path`、`ok`、`schema`、 `entities`、`bytes`、`duplicate_ids`、`seconds`、`records`）が加わります。 `--geometry` を付けると、ジオメトリのあるプロダクトとないプロダクト、失敗したもの、警告を数え、 失敗を最大 20 件一覧にします。ファイルまたはいずれかのプロダクトが失敗すると終了コードは 1 です。
+
+</Tab>
+<Tab label="SDK / C ABI">
+
+```json
+{"op":"diagnostics","recent":200}
+```
+
+静的な操作です（C ABI では `NULL` ハンドル）。`recent`：含めるレコードの数（デフォルト 200、最大 500）。応答：`version`, `abi`, `host`（`c-abi`、 `wasm`、`cli`、`library` のいずれか）、`target`（`os`、`arch`、 `family`、`pointer_width`）、`build`、`threads`、`log` （`level`、`file`、`stderr`、`installed`）、`env`（変数名）、 `recent`（レコード）、`last_error`（レコードまたは `null`）。
+
+</Tab>
+<Tab label="Browser">
+
+```js
+JSON.stringify(lib.diagnostics())   // lib = await load()
+```
+
+</Tab>
+</Tabs>
+
+`log` と `diagnostics` は、意図的に HTTP API や MCP では提供していません。サーバーのクライアントから サーバーの設定やログは見えません。
+
+## ブラウザーでの利用 {#in-the-browser}
+
+```js
+import { load, logToConsole } from "./ifcnext.js";
+const lib = await load(undefined, { log: "debug", onLog: (r) => console.debug(r.message) });
+lib.setLog({ level: "info" });     // change the level later
+lib.followLog("warn", logToConsole); // new records from warn up to the console; followLog(null) stops
+lib.version();
+lib.diagnostics({ recent: 50 });
+```
+
+`onLog` は新しいレコードを 1 件ずつ受け取ります。指定しない場合はコンソールに出力されます。ワーカーエンジン （`ifcnext-worker.js`）にはまだ診断機能がありません。
+
+## 独自のロガーを使う {#using-your-own-logger}
+
+ライブラリは Rust の [`log`](https://docs.rs/log) クレートを通してログを出します。初回使用時に独自のロガーを 導入しますが、プログラムがすでにロガーを導入している場合は導入しません。その場合、ライブラリのレコードはそのロガーに送られ（上記の `ifcnext::` ターゲットでフィルターしてください）、メモリ内のログには引き続き `diagnostics` 用に操作自身のレコードが残ります。
+
+## サーバーのリクエストログ {#server-request-logs}
+
+`ifcnext serve -v` は、リクエストごとに 1 行を `info` で記録します。内容はメソッド、クエリを除いた パス、ステータス、時間、送信バイト数です。ヘッダーとトークンは決して記録されません。
+
+```sh
+GET /api/v1/count 200 1.2 ms 345 bytes
+```
+
+`-v` がなければリクエストは記録されません。リバースプロキシのアクセスログも使えます（ [セルフホスティング](self-hosting.html#https-with-a-reverse-proxy)を参照）。

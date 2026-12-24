@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="9f4748004173">
+<meta name="ifcnext-source" content="65d18d8f8259">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Đọc IFC từ S3, Azure Blob hoặc HTTP · Tài liệu ifcnext</title>
 <meta name="description" content="Mở file IFC từ bộ nhớ hoặc từ bất kỳ stream nào (Amazon S3, Azure Blob Storage, Google Cloud Storage, HTTP, server của riêng bạn) trong mọi SDK và CLI, dạng thường hoặc gzip, không cần ghi ra đĩa.">
@@ -182,7 +182,7 @@ ifcnext::Model m = loader.finish();</code></pre>
 thường giải nén trước khi bạn nhận được; còn file <code>.ifc.gz</code> được phục vụ nguyên trạng thì engine sẽ giải nén.</p>
 
 <h2 id="in-the-browser">Trong trình duyệt</h2>
-<p><a href="../../../examples/web-viewer/">Trình xem web</a> và <code>bindings/web</code> đọc mô hình từ một
+<p><a href="https://github.com/chuongmep/ifc-next/tree/main/examples/web-viewer">Trình xem web</a> và <code>bindings/web</code> đọc mô hình từ một
 URL hoặc một file được kéo thả vào, dạng thường hoặc gzip. Gzip được nhận biết qua các byte đầu tiên, nên URL S3 hoặc Azure Blob đã ký không có
 <code>.gz</code> ở cuối cũng dùng được. <code>DecompressionStream</code> của trình duyệt giải nén trong lúc tải,
 thẳng vào bộ nhớ WebAssembly, và cache trong trình duyệt giữ nó ở dạng nén. Mô hình cũng được lập chỉ mục ngay khi

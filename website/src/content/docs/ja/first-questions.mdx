@@ -1,0 +1,112 @@
+---
+title: "モデルへの最初の質問"
+description: "ifcnext のコマンドラインで、モデルの壁を数え、ドアを階と一緒に一覧にし、Excel と CSV に書き出します。"
+updated: "2026-12-22"
+source: "f774efe9fb4a"
+---
+
+<p class="lead">ふだんの BIM の質問に答える 6 つのコマンドです。[コマンドライン](install-cli.html) が必要です。各コマンドをターミナルに入力して Enter を押します。</p>
+
+<Steps>
+
+1. **サンプルモデルをダウンロードします。** 壁 6 枚とドア 3 枚の小さなアパートです。
+
+   <Tabs>
+   <Tab label="Windows (PowerShell)">
+
+   ```powershell
+   $ irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/examples/web-viewer/samples/apartment.ifc -OutFile apartment.ifc
+   ```
+
+   </Tab>
+   <Tab label="macOS">
+
+   ```sh
+   $ curl -fsSL -o apartment.ifc https://raw.githubusercontent.com/chuongmep/ifc-next/main/examples/web-viewer/samples/apartment.ifc
+   ```
+
+   </Tab>
+   <Tab label="Linux">
+
+   ```sh
+   $ curl -fsSL -o apartment.ifc https://raw.githubusercontent.com/chuongmep/ifc-next/main/examples/web-viewer/samples/apartment.ifc
+   ```
+
+   </Tab>
+   </Tabs>
+
+   何も表示されません。ファイル `apartment.ifc` が、ターミナルのいるフォルダーに入りました。
+
+2. **モデルの中を見ます。** IFC のバージョン、単位、含まれているものが表示されます：
+
+   ```sh verify
+   $ ifcnext info apartment.ifc
+   file          apartment.ifc
+   size          0.03 MB
+   schema        IFC4
+   …
+   ```
+
+3. **壁を数えます。** `-t` で IFC クラスを選びます：
+
+   ```sh verify
+   $ ifcnext elements apartment.ifc -t IfcWall --count
+   6
+   ```
+
+4. **ドアを階と一緒に一覧にします。** `-s` で列を選び、`-f csv` で表を出力します：
+
+   ```sh verify
+   $ ifcnext -f csv elements apartment.ifc -t IfcDoor -s name,storey
+   name,storey
+   Entrance door D1,Level 1
+   WC door D2,Level 1
+   Bedroom door D3,Level 1
+   ```
+
+5. **階ごとにドアを数えます。** `-g` でグループにまとめます：
+
+   ```sh verify
+   $ ifcnext -f json elements apartment.ifc -t IfcDoor -g storey
+   [
+   {"count":3,"storey":"Level 1"}
+   ]
+   ```
+
+6. **モデル全体を Excel に書き出します。** 1 行がファイルの 1 シートです：
+
+   ```sh verify
+   $ ifcnext convert apartment.ifc apartment.xlsx
+   elements: 32 rows, 24 columns
+   properties: 54 rows, 6 columns
+   tree: 32 rows, 6 columns
+   model: 17 rows, 2 columns
+   … bytes in apartment.xlsx | parse …
+   ```
+
+   `apartment.xlsx` を Excel で開きます。`elements` シートには要素ごとに 1 行あります。
+
+7. **ドアだけを CSV に書き出します：**
+
+   ```sh verify
+   $ ifcnext convert apartment.ifc doors.csv -t IfcDoor -s name,storey
+   elements: 3 rows, 2 columns
+   … bytes in doors.csv | parse …
+   ```
+
+</Steps>
+
+<p class="done"><b>完了：</b>モデルの要素を数え、一覧にし、グループにまとめ、書き出しました。</p>
+
+## 自分のモデルを使う {#use-your-own-model}
+
+- `apartment.ifc` を自分のファイル名に置き換えます。フルパスを入力するには、ファイルをターミナルのウィンドウにドラッグします。
+- スペースを含むファイル名は引用符で囲みます：`"My model.ifc"`。
+- IFC2X3 のファイルでは、壁が `IfcWallStandardCase` であることがよくあります。すべての種類の壁を得るには `-t "IfcWall*"` と書きます。
+- 結果が出ない？ `ifcnext info model.ifc --top 0` でクラス名を調べ、[トラブルシューティング](troubleshooting.html#nothing-found) を見てください。
+
+<Cards>
+<Card href="querying.html" title="プロパティで絞り込む">`-w Pset_WallCommon.IsExternal=true` などのフィルター。</Card>
+<Card href="recipes.html" title="レシピ">よくある BIM の質問に、コピーしてすぐ使える答え。</Card>
+<Card href="convert.html" title="すべての書き出し形式">Excel、CSV、SQLite、Parquet、GLB など。</Card>
+</Cards>

@@ -1,0 +1,87 @@
+---
+title: "Hỏi trợ lý AI về mô hình của bạn (MCP)"
+description: "Kết nối Claude Desktop hoặc Claude Code với các mô hình IFC của bạn qua MCP server của ifcnext, rồi đặt câu hỏi bằng lời thường."
+updated: "2026-12-22"
+source: "0c1c01ac4a93"
+---
+
+<p class="lead">MCP cho phép một trợ lý AI dùng ifcnext như một công cụ. Bạn hỏi "mỗi tầng có bao nhiêu cửa?", và trợ lý lấy câu trả lời chính xác từ mô hình của bạn.</p>
+
+Bạn cần [công cụ dòng lệnh](install-cli.html) và một MCP client, ví dụ Claude Desktop hoặc Claude Code.
+
+<Steps>
+
+1. **Đặt các file IFC vào một thư mục**, ví dụ `C:\Projects\IFC` hoặc `~/Projects/IFC`. Trợ lý chỉ thấy các file trong thư mục này.
+2. **Tìm đường dẫn đầy đủ của ifcnext.** Trong một terminal:
+
+   <Tabs>
+   <Tab label="Windows (PowerShell)">
+
+   ```powershell
+   $ (Get-Command ifcnext).Source
+   ```
+
+   </Tab>
+   <Tab label="macOS">
+
+   ```sh
+   $ command -v ifcnext
+   ```
+
+   </Tab>
+   <Tab label="Linux">
+
+   ```sh
+   $ command -v ifcnext
+   ```
+
+   </Tab>
+   </Tabs>
+
+   Lệnh in ra một đường dẫn kết thúc bằng `ifcnext.exe` hoặc `ifcnext`. Hãy sao chép nó.
+
+3. **Kết nối trợ lý.**
+
+   <Tabs>
+   <Tab label="Claude Desktop">
+
+   Mở **Settings → Developer → Edit config**. Dán đoạn này vào `claude_desktop_config.json`, với hai đường dẫn của bạn. Trên Windows, viết mỗi dấu `\` thành `\\`.
+
+   ```json
+   {
+     "mcpServers": {
+       "ifcnext": {
+         "command": "C:\\tools\\ifcnext.exe",
+         "args": ["mcp", "--root", "C:\\Projects\\IFC"]
+       }
+     }
+   }
+   ```
+
+   Lưu file. Thoát Claude Desktop rồi mở lại.
+
+   </Tab>
+   <Tab label="Claude Code">
+
+   Chạy lệnh này một lần, với đường dẫn thư mục của bạn:
+
+   ```sh
+   $ claude mcp add ifcnext -- ifcnext mcp --root /path/to/models
+   ```
+
+   </Tab>
+   </Tabs>
+
+4. **Kiểm tra kết nối.** Hỏi: *Which IFC models can you see?* (Bạn thấy những mô hình IFC nào?) Trợ lý liệt kê các file trong thư mục của bạn, kèm kích thước.
+5. **Đặt một câu hỏi.** Ví dụ: *How many doors are on each storey of apartment.ifc?* (Mỗi tầng của apartment.ifc có bao nhiêu cửa?) Trợ lý trả lời số cửa theo từng tầng. Nếu có cửa không thuộc tầng nào, nó cho biết bao nhiêu cửa như vậy.
+
+</Steps>
+
+<p class="done"><b>Xong:</b> trợ lý AI của bạn đọc được các mô hình IFC và trả lời câu hỏi về chúng.</p>
+
+## Nên biết {#good-to-know}
+
+- Trợ lý chỉ được đọc. Khi bạn nhờ nó sửa, nó cho biết những gì sẽ thay đổi ([chạy thử](mcp.html#dry-run)) mà không ghi gì. Để cho nó tạo, sửa hoặc chuyển đổi file, thêm `"--allow-write"` vào `args` (hoặc `--allow-write` vào lệnh). Chỉ làm vậy với thư mục bạn tin tưởng: chữ bên trong một mô hình có thể điều khiển trợ lý.
+- Các câu hỏi khác để thử: *Tổng thể tích thực của các tường ngoài*, *Cửa nào chưa có cấp chống cháy?*, *Có ống gió nào đâm vào dầm không?*
+- VS Code, Cursor và các client khác, cùng server cho cả nhóm: xem [MCP server](mcp.html#connect-a-client).
+- Trợ lý không thấy ifcnext? Xem [Xử lý sự cố](troubleshooting.html#ai-assistant).

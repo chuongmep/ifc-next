@@ -115,6 +115,11 @@ impl Filter {
 
     /// Whether a record passes this filter.
     pub fn matches(&self, r: &Record) -> bool {
+        self.matches_value(r.get(&self.field))
+    }
+
+    /// Whether a record passes whose field has the value `v`.
+    pub(super) fn matches_value(&self, v: Option<&FieldValue>) -> bool {
         // `value` is a public field: re-parse it if it was changed after `parse`
         let fresh;
         let rhs = if self.rhs.src == self.value {
@@ -123,7 +128,7 @@ impl Filter {
             fresh = Rhs::new(&self.value);
             &fresh
         };
-        let Some(v) = r.get(&self.field).filter(|v| **v != FieldValue::Null) else {
+        let Some(v) = v.filter(|v| **v != FieldValue::Null) else {
             // null or absent: only "missing" and "not equal" hold
             return matches!(self.op, FilterOp::Missing | FilterOp::Ne);
         };

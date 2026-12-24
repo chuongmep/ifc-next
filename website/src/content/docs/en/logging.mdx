@@ -1,0 +1,135 @@
+---
+title: "Logging & bug reports"
+badge: "new"
+description: "What ifcnext logs and never logs, how to turn logging on in the CLI, the SDKs and the browser, the in-memory log, ifcnext doctor and the diagnostics operation for bug reports."
+updated: "2026-12-11"
+---
+
+<p class="lead">ifcnext prints nothing by default. When something goes wrong you can turn a log on, read the last records from memory, and attach one JSON report to a bug. The log never contains model contents or secrets.</p>
+
+## What is logged
+
+<table>
+<tr><th>Target</th><th>Level</th><th>What</th></tr>
+<tr><td rowspan="3">`ifcnext::model`</td><td>info</td><td>Each open: path, bytes, entities, whether a saved index was used or the file scanned (and why: `none`, `stale`, `damaged`, `not used`), whether the index was saved, time. Each index save.</td></tr>
+<tr><td>debug</td><td>A stale index, gzip data, a model over `max_bytes`</td></tr>
+<tr><td>warn</td><td>A damaged index, an index that cannot be saved, an open that fails</td></tr>
+<tr><td>`ifcnext::step`</td><td>warn</td><td>An entity that does not parse, with `#id TYPE` and its byte offset (at most 20 such lines)</td></tr>
+<tr><td rowspan="3">`ifcnext::geom`</td><td>warn</td><td>A product with no geometry; the triangle, point or warning limit reached (once each, see [limits](large-models.html#limits))</td></tr>
+<tr><td>debug</td><td>Skipped products and their warnings</td></tr>
+<tr><td>error</td><td>A panic while meshing</td></tr>
+<tr><td rowspan="3">`ifcnext::op`</td><td>debug</td><td>An operation started and finished, with its time; streams: `streamed N records in t`</td></tr>
+<tr><td>error</td><td>`op failed: code: message` for `io`, `ifc`, `panic` and `internal` (a panic is logged once)</td></tr>
+<tr><td>warn</td><td>The same for every other error code</td></tr>
+<tr><td>`ifcnext::http`</td><td>info</td><td>One line per request of `ifcnext serve` (see [below](#server-request-logs))</td></tr>
+</table>
+
+Records from dependencies (the HTTP and TLS libraries) are kept at `warn` and above.
+
+### Never logged
+
+- Model contents: entity arguments, property values, geometry.
+- The values of environment variables, and tokens.
+- URL query strings, so no SAS token, session token or presigned signature. URLs are shown without their query.
+- File contents quoted in an error message (in backticks) are redacted.
+
+## Turn it on
+
+| Where | How |
+|---|---|
+| Any program (CLI, SDK, server) | `IFCNEXT_LOG=off\|error\|warn\|info\|debug\|trace`: records at that level and above go to stderr. `IFCNEXT_LOG_FILE=path`: records are appended to that file instead, at `info` unless `IFCNEXT_LOG` says otherwise, and nothing goes to stderr. |
+| CLI | `-v` (info), `-vv` (debug), `-vvv` (trace) to stderr; `--log-level LEVEL`; `--log-file PATH`. Standard output does not change. See the [CLI reference](cli.html#logging). |
+| SDKs and the C ABI | The `log` operation, at run time (below), or each SDK's `set_log` / `setLog` helper |
+| Browser | `load(src, { log: "debug", onLog })`, or `lib.followLog()` ([below](#in-the-browser)) |
+
+```sh
+IFCNEXT_LOG=debug python my_script.py              # any SDK: the environment variable
+ifcnext -vv elements model.ifc -t IfcWall -l 3       # CLI: debug lines on stderr, records on stdout
+ifcnext --log-file ifcnext.log convert model.ifc model.glb
+```
+
+### The `log` operation
+
+A static operation: in the C ABI, `ifcnext_call` with a `NULL` handle. Every SDK but Rust wraps it and `diagnostics` in helpers (`set_log`/`setLog`, `log_records`/`logRecords`, `diagnostics`): see the "Logging and bug reports" section of each guide, for example [Python](sdk-python.html#logging), [Node](sdk-javascript.html#logging), [.NET](sdk-csharp.html#logging) or [C++](sdk-cpp.html#logging).
+
+```json
+{"op":"log","level":"debug","file":"ifcnext.log","stderr":false}
+→ {"level":"debug","file":"ifcnext.log","stderr":false,"capacity":500,"seq":42}
+```
+
+- `level`: `off`, `error`, `warn`, `info`, `debug` or `trace`. `file`: a path to append to, or `null` to stop. `stderr`: print to stderr or not. Fields left out keep their value, so `{"op":"log"}` only reports the settings.
+- A bad value fails with `bad_request`; a file that cannot be opened fails with `io`, and nothing changes.
+- In WebAssembly the log lives in memory only: `file` or `"stderr":true` is `bad_request`.
+
+## The in-memory log
+
+The last 500 records are always kept in memory, at `warn` and above (more when the level asks for more). Each record has a sequence number:
+
+```json
+{"seq":9,"time":"2026-12-11T12:21:21.435Z","level":"error","target":"ifcnext::op","op":"open","message":"open failed: io: ..."}
+```
+
+To follow the log from a program, send `{"op":"log","since":N}` with the last `seq` you saw: the reply's `records` are those after it, and its `seq` is the newest number.
+
+## Reporting a bug
+
+Attach a diagnostics report to the issue. It holds the version, platform, threads, log settings, the *names* of the `IFCNEXT_*`, `AWS_*` and `AZURE_*` variables that are set (never their values), the recent warnings and errors, and the last error. It contains no model contents and no secrets.
+
+<Tabs>
+<Tab label="CLI">
+
+```sh
+ifcnext doctor --json                           # the installation
+ifcnext doctor --json model.ifc                 # also opens the model and shows what was logged
+ifcnext doctor --json --geometry model.ifc      # also meshes every product
+```
+
+With a file, the report adds `file` (`path`, `ok`, `schema`, `entities`, `bytes`, `duplicate_ids`, `seconds`, `records`). With `--geometry` it counts the products with and without geometry, the failed ones and the warnings, and lists up to 20 failures. The exit code is 1 when the file or any product fails.
+
+</Tab>
+<Tab label="SDK / C ABI">
+
+```json
+{"op":"diagnostics","recent":200}
+```
+
+A static operation (`NULL` handle in the C ABI). `recent`: how many records to include (default 200, at most 500). The reply: `version`, `abi`, `host` (`c-abi`, `wasm`, `cli` or `library`), `target` (`os`, `arch`, `family`, `pointer_width`), `build`, `threads`, `log` (`level`, `file`, `stderr`, `installed`), `env` (variable names), `recent` (records) and `last_error` (a record or `null`).
+
+</Tab>
+<Tab label="Browser">
+
+```js
+JSON.stringify(lib.diagnostics())   // lib = await load()
+```
+
+</Tab>
+</Tabs>
+
+`log` and `diagnostics` are not offered by the HTTP API or MCP, on purpose: a server's clients do not see its settings or its log.
+
+## In the browser
+
+```js
+import { load, logToConsole } from "./ifcnext.js";
+const lib = await load(undefined, { log: "debug", onLog: (r) => console.debug(r.message) });
+lib.setLog({ level: "info" });     // change the level later
+lib.followLog("warn", logToConsole); // new records from warn up to the console; followLog(null) stops
+lib.version();
+lib.diagnostics({ recent: 50 });
+```
+
+`onLog` gets each new record; without it they go to the console. The worker engine (`ifcnext-worker.js`) has no diagnostics yet.
+
+## Using your own logger
+
+The library logs through the Rust [`log`](https://docs.rs/log) crate. On first use it installs its own logger, unless your program already installed one: then the library's records go to your logger (filter them by the `ifcnext::` targets above), and the in-memory log still keeps the operations' own records for `diagnostics`.
+
+## Server request logs
+
+`ifcnext serve -v` logs one line per request at `info`, with the method, the path without its query, the status, the time and the bytes sent. Headers and the token are never logged.
+
+```sh
+GET /api/v1/count 200 1.2 ms 345 bytes
+```
+
+Without `-v` requests are not logged; a reverse proxy's access log works too (see [Self-hosting](self-hosting.html#https-with-a-reverse-proxy)).

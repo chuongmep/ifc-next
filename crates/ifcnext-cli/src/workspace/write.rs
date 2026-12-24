@@ -9,7 +9,24 @@ use serde_json::{json, Value as Json};
 use std::fs;
 use std::path::PathBuf;
 
+/// Changed statements a dry run lists (all are counted).
+const CHANGES_SHOWN: usize = 50;
+
 impl Session {
+    /// Whether `args` ask for a dry run (`"dry_run": true`): always, when the
+    /// server only does those. Then `false` is refused, not ignored.
+    pub(super) fn wants_dry_run(&self, args: &Json, doing: &str) -> OpResult<bool> {
+        let asked = match args.get("dry_run") {
+            None | Some(Json::Null) => None,
+            Some(v) => Some(v.as_bool().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "\"dry_run\" must be true or false"))?),
+        };
+        if self.is_dry_run_only() && asked != Some(false) {
+            return Ok(true);
+        }
+        self.require_writable(doing)?;
+        Ok(asked == Some(true))
+    }
+
     /// `forbidden` unless writes are on; `doing` names the refused action.
     pub(super) fn require_writable(&self, doing: &str) -> OpResult<()> {
         if self.writable {
@@ -22,7 +39,7 @@ impl Session {
     /// (see `ifcnext_write::json::build`), as a new file. A path that names a
     /// model already is refused unless `"overwrite": true` (a new version).
     pub fn create(&self, args: &Json) -> OpResult<Json> {
-        self.require_writable("creating")?;
+        let dry_run = self.wants_dry_run(args, "creating")?;
         let st = self.root.store_for("creating models")?;
         let rel = args.get("path").and_then(Json::as_str).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing string argument \"path\" (e.g. \"new/house.ifc\")"))?;
         let path = model_path(rel)?;
@@ -33,9 +50,15 @@ impl Session {
         }
         let mut spec = args.clone();
         if let Some(m) = spec.as_object_mut() {
-            for k in ["op", "path", "overwrite", "model"] {
+            for k in ["op", "path", "overwrite", "model", "dry_run"] {
                 m.remove(k);
             }
+        }
+        if dry_run {
+            let mut out = ops::write::preview(&spec)?;
+            out["model"] = json!(path);
+            out["dry_run"] = json!(true);
+            return Ok(out);
         }
         let tmp = self.files.temp(st).map_err(|e| self.hide_server_paths(e))?;
         let out = ops::write::create_at(&tmp, &spec, true).map_err(|e| self.hide_server_paths(e));
@@ -82,7 +105,7 @@ impl Session {
     /// The result is a new file: the next version of the model's path, or of
     /// `output`. The model edited is not changed.
     pub fn edit(&self, args: &Json) -> OpResult<Json> {
-        self.require_writable("editing")?;
+        let dry_run = self.wants_dry_run(args, "editing")?;
         let st = self.root.store_for("editing models")?;
         let rel = model_arg(args)?;
         if !files::is_id(rel) {
@@ -116,6 +139,12 @@ impl Session {
             None => (path, false),
         };
         self.caller.require_access(&path, Access::Write)?;
+        if dry_run {
+            let mut out = ops::edit::preview_at(&input, args, CHANGES_SHOWN).map_err(|e| self.hide_server_paths(e))?;
+            out["model"] = json!(path);
+            out["dry_run"] = json!(true);
+            return Ok(out);
+        }
         let tmp = self.files.temp(st).map_err(|e| self.hide_server_paths(e))?;
         let out = ops::edit::edit_at(&input, Some(&tmp), args, true).map_err(|e| self.hide_server_paths(e));
         self.add_written(st, &path, tmp, out, only_new)

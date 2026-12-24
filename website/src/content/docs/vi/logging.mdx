@@ -1,0 +1,136 @@
+---
+title: "Ghi log & báo lỗi"
+badge: "mới"
+description: "ifcnext ghi log những gì và không bao giờ ghi gì, cách bật log trong CLI, các SDK và trình duyệt, log trong bộ nhớ, ifcnext doctor và operation diagnostics để báo lỗi."
+updated: "2026-12-11"
+source: "97523d16e5bc"
+---
+
+<p class="lead">Mặc định ifcnext không in gì. Khi có sự cố, bạn có thể bật log, đọc các bản ghi gần nhất từ bộ nhớ, và đính kèm một báo cáo JSON khi báo lỗi. Log không bao giờ chứa nội dung mô hình hay thông tin bí mật.</p>
+
+## Những gì được ghi log {#what-is-logged}
+
+<table>
+<tr><th>Target</th><th>Mức</th><th>Nội dung</th></tr>
+<tr><td rowspan="3">`ifcnext::model`</td><td>info</td><td>Mỗi lần mở: đường dẫn, số byte, số entity, có dùng chỉ mục đã lưu hay phải quét file (và lý do: `none`, `stale`, `damaged`, `not used`), chỉ mục có được lưu không, thời gian. Mỗi lần lưu chỉ mục.</td></tr>
+<tr><td>debug</td><td>Chỉ mục cũ, dữ liệu gzip, mô hình vượt `max_bytes`</td></tr>
+<tr><td>warn</td><td>Chỉ mục hỏng, chỉ mục không lưu được, lần mở bị lỗi</td></tr>
+<tr><td>`ifcnext::step`</td><td>warn</td><td>Entity không phân tích được, kèm `#id TYPE` và offset byte của nó (tối đa 20 dòng như vậy)</td></tr>
+<tr><td rowspan="3">`ifcnext::geom`</td><td>warn</td><td>Product không có hình học; chạm giới hạn tam giác, điểm hoặc cảnh báo (mỗi loại một lần, xem [giới hạn](large-models.html#limits))</td></tr>
+<tr><td>debug</td><td>Các product bị bỏ qua và cảnh báo của chúng</td></tr>
+<tr><td>error</td><td>Panic trong lúc tạo mesh</td></tr>
+<tr><td rowspan="3">`ifcnext::op`</td><td>debug</td><td>Operation bắt đầu và kết thúc, kèm thời gian; với stream: `streamed N records in t`</td></tr>
+<tr><td>error</td><td>`op failed: code: message` cho `io`, `ifc`, `panic` và `internal` (panic chỉ được ghi một lần)</td></tr>
+<tr><td>warn</td><td>Tương tự cho mọi mã lỗi khác</td></tr>
+<tr><td>`ifcnext::http`</td><td>info</td><td>Một dòng cho mỗi request của `ifcnext serve` (xem [bên dưới](#server-request-logs))</td></tr>
+</table>
+
+Bản ghi từ các phụ thuộc (thư viện HTTP và TLS) chỉ được giữ từ mức `warn` trở lên.
+
+### Không bao giờ được ghi log {#never-logged}
+
+- Nội dung mô hình: tham số entity, giá trị thuộc tính, hình học.
+- Giá trị của biến môi trường, và token.
+- Query string của URL, nên không có SAS token, session token hay chữ ký presigned. URL được hiển thị không kèm query.
+- Nội dung file được trích trong thông báo lỗi (trong dấu backtick) bị che đi.
+
+## Bật log {#turn-it-on}
+
+| Ở đâu | Cách làm |
+|---|---|
+| Mọi chương trình (CLI, SDK, server) | `IFCNEXT_LOG=off\|error\|warn\|info\|debug\|trace`: bản ghi từ mức đó trở lên được ghi ra stderr. `IFCNEXT_LOG_FILE=path`: bản ghi được nối vào file đó thay vì stderr, ở mức `info` trừ khi `IFCNEXT_LOG` chỉ định khác, và không có gì ra stderr. |
+| CLI | `-v` (info), `-vv` (debug), `-vvv` (trace) ra stderr; `--log-level LEVEL`; `--log-file PATH`. Standard output không thay đổi. Xem [tham chiếu CLI](cli.html#logging). |
+| Các SDK và C ABI | Operation `log`, lúc chạy (bên dưới), hoặc hàm hỗ trợ `set_log` / `setLog` của từng SDK |
+| Trình duyệt | `load(src, { log: "debug", onLog })`, hoặc `lib.followLog()` ([bên dưới](#in-the-browser)) |
+
+```sh
+IFCNEXT_LOG=debug python my_script.py              # any SDK: the environment variable
+ifcnext -vv elements model.ifc -t IfcWall -l 3       # CLI: debug lines on stderr, records on stdout
+ifcnext --log-file ifcnext.log convert model.ifc model.glb
+```
+
+### Operation `log` {#the-log-operation}
+
+Một operation tĩnh: trong C ABI, là `ifcnext_call` với handle `NULL`. Mọi SDK trừ Rust đều bọc nó và `diagnostics` trong các hàm hỗ trợ (`set_log`/`setLog`, `log_records`/`logRecords`, `diagnostics`): xem mục "Ghi log và báo lỗi" trong hướng dẫn của từng SDK, ví dụ [Python](sdk-python.html#logging), [Node](sdk-javascript.html#logging), [.NET](sdk-csharp.html#logging) hoặc [C++](sdk-cpp.html#logging).
+
+```json
+{"op":"log","level":"debug","file":"ifcnext.log","stderr":false}
+→ {"level":"debug","file":"ifcnext.log","stderr":false,"capacity":500,"seq":42}
+```
+
+- `level`: `off`, `error`, `warn`, `info`, `debug` hoặc `trace`. `file`: đường dẫn để nối log vào, hoặc `null` để dừng. `stderr`: có in ra stderr hay không. Trường nào bỏ trống thì giữ giá trị cũ, nên `{"op":"log"}` chỉ báo cáo các thiết lập.
+- Giá trị sai sẽ lỗi `bad_request`; file không mở được sẽ lỗi `io`, và không có gì thay đổi.
+- Trong WebAssembly, log chỉ nằm trong bộ nhớ: `file` hoặc `"stderr":true` là `bad_request`.
+
+## Log trong bộ nhớ {#the-in-memory-log}
+
+500 bản ghi gần nhất luôn được giữ trong bộ nhớ, từ mức `warn` trở lên (nhiều hơn khi mức log yêu cầu). Mỗi bản ghi có một số thứ tự:
+
+```json
+{"seq":9,"time":"2026-12-11T12:21:21.435Z","level":"error","target":"ifcnext::op","op":"open","message":"open failed: io: ..."}
+```
+
+Để theo dõi log từ một chương trình, gửi `{"op":"log","since":N}` với `seq` cuối cùng bạn đã thấy: `records` trong kết quả là các bản ghi sau nó, và `seq` của kết quả là số mới nhất.
+
+## Báo lỗi {#reporting-a-bug}
+
+Đính kèm báo cáo chẩn đoán vào issue. Báo cáo gồm phiên bản, nền tảng, số thread, thiết lập log, *tên* của các biến `IFCNEXT_*`, `AWS_*` và `AZURE_*` đã được đặt (không bao giờ có giá trị), các cảnh báo và lỗi gần đây, và lỗi cuối cùng. Báo cáo không chứa nội dung mô hình hay thông tin bí mật.
+
+<Tabs>
+<Tab label="CLI">
+
+```sh
+ifcnext doctor --json                           # the installation
+ifcnext doctor --json model.ifc                 # also opens the model and shows what was logged
+ifcnext doctor --json --geometry model.ifc      # also meshes every product
+```
+
+Khi có file, báo cáo thêm `file` (`path`, `ok`, `schema`, `entities`, `bytes`, `duplicate_ids`, `seconds`, `records`). Với `--geometry`, nó đếm các product có và không có hình học, các product lỗi và các cảnh báo, rồi liệt kê tối đa 20 lỗi. Mã thoát là 1 khi file hoặc bất kỳ product nào bị lỗi.
+
+</Tab>
+<Tab label="SDK / C ABI">
+
+```json
+{"op":"diagnostics","recent":200}
+```
+
+Một operation tĩnh (handle `NULL` trong C ABI). `recent`: số bản ghi cần đưa vào (mặc định 200, tối đa 500). Kết quả trả về: `version`, `abi`, `host` (`c-abi`, `wasm`, `cli` hoặc `library`), `target` (`os`, `arch`, `family`, `pointer_width`), `build`, `threads`, `log` (`level`, `file`, `stderr`, `installed`), `env` (tên biến), `recent` (các bản ghi) và `last_error` (một bản ghi hoặc `null`).
+
+</Tab>
+<Tab label="Browser">
+
+```js
+JSON.stringify(lib.diagnostics())   // lib = await load()
+```
+
+</Tab>
+</Tabs>
+
+`log` và `diagnostics` cố ý không có trong HTTP API hay MCP: client của một server không nhìn thấy thiết lập hay log của server đó.
+
+## Trong trình duyệt {#in-the-browser}
+
+```js
+import { load, logToConsole } from "./ifcnext.js";
+const lib = await load(undefined, { log: "debug", onLog: (r) => console.debug(r.message) });
+lib.setLog({ level: "info" });     // change the level later
+lib.followLog("warn", logToConsole); // new records from warn up to the console; followLog(null) stops
+lib.version();
+lib.diagnostics({ recent: 50 });
+```
+
+`onLog` nhận từng bản ghi mới; nếu không có nó, bản ghi được in ra console. Engine chạy trong worker (`ifcnext-worker.js`) chưa có diagnostics.
+
+## Dùng logger của riêng bạn {#using-your-own-logger}
+
+Thư viện ghi log qua crate Rust [`log`](https://docs.rs/log). Ở lần dùng đầu tiên, nó cài logger riêng, trừ khi chương trình của bạn đã cài một logger: khi đó bản ghi của thư viện đi tới logger của bạn (lọc chúng theo các target `ifcnext::` ở trên), và log trong bộ nhớ vẫn giữ bản ghi của các operation cho `diagnostics`.
+
+## Log request của server {#server-request-logs}
+
+`ifcnext serve -v` ghi một dòng cho mỗi request ở mức `info`, gồm method, đường dẫn không kèm query, status, thời gian và số byte đã gửi. Header và token không bao giờ được ghi log.
+
+```sh
+GET /api/v1/count 200 1.2 ms 345 bytes
+```
+
+Không có `-v` thì request không được ghi log; access log của reverse proxy cũng dùng được (xem [Tự host](self-hosting.html#https-with-a-reverse-proxy)).

@@ -47,7 +47,7 @@ What that gets you in practice:
 - `ifcnext validate` checks a model against buildingSMART IDS 1.0 files or your own rules
   (formulas, or a CSV / Excel table of checks) in one parallel pass.
 - `ifcnext mcp` lets Claude, VS Code or any other MCP client query models, and create and edit
-  them with `--allow-write`.
+  them with `--allow-write` (without it, they say what they would change).
 
 ## Install
 

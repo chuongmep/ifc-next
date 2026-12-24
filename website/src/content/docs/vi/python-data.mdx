@@ -1,0 +1,239 @@
+---
+title: "Phân tích dữ liệu bằng Python"
+description: "Biến mô hình IFC thành DataFrame pandas hoặc Polars: bóc khối lượng, đơn vị, kiểm tra chất lượng dữ liệu, nhiều mô hình, Excel, DuckDB và biểu đồ."
+updated: "2026-12-13"
+source: "d42f2c161d00"
+---
+
+<p class="lead">ifcnext trả về mỗi phần tử dưới dạng một bản ghi phẳng: mỗi phần tử một hàng, mỗi trường hay thuộc tính một cột. Đó đúng là thứ DataFrame cần, nên một mô hình trở thành một bảng chỉ với một dòng code, và từ đó bóc khối lượng, kiểm tra, báo cáo Excel và biểu đồ chỉ còn là code pandas hoặc Polars thông thường.</p>
+
+## Dùng thư viện nào {#libraries}
+
+| Thư viện | Dùng cho | Cài đặt |
+|---|---|---|
+| **pandas** | Lựa chọn mặc định: bảng, nhóm, Excel, dùng được với mọi thứ khác. Hãy bắt đầu từ đây. | `pip install pandas` |
+| **Polars** | Mô hình lớn (hàng triệu phần tử): nhanh hơn pandas và tốn ít bộ nhớ hơn. | `pip install polars` |
+| **DuckDB** | SQL trên các bảng của bạn hoặc trực tiếp trên file CSV, Parquet và NDJSON; join giữa nhiều mô hình. | `pip install duckdb` |
+| **openpyxl** | Cho phép pandas ghi file `.xlsx` cho những người làm việc bằng Excel. | `pip install openpyxl` |
+| **matplotlib** / **Plotly** | Biểu đồ: ảnh tĩnh (matplotlib) hoặc biểu đồ tương tác trong notebook và trang web (Plotly). | `pip install matplotlib plotly` |
+| **JupyterLab** | Notebook: chạy truy vấn, xem bảng, tinh chỉnh, vẽ biểu đồ. | `pip install jupyterlab` |
+
+Mọi thứ trên trang này chỉ cần `pip install ifcnext pandas`; các thư viện khác được nêu tên ở chỗ chúng được dùng. Các ví dụ chạy trên mô hình mẫu `wall_opening.ifc` (xem [Phân tích file](parse.html)).
+
+## 1. Mô hình thành DataFrame {#dataframe}
+
+`m.elements()` stream ra các dict, và `pd.DataFrame` nhận chúng ngay khi tới. Chọn cột bằng `select`: một mô hình có hàng trăm thuộc tính, và chỉ hỏi những gì bạn cần sẽ nhanh hơn nhiều.
+
+```python
+import ifcnext
+import pandas as pd
+
+with ifcnext.open("wall_opening.ifc") as m:
+    df = pd.DataFrame(m.elements(
+        types=["IfcWall", "IfcSlab"],
+        select=["id", "guid", "type", "name", "storey",
+                "Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating", "Pset_WallCommon.IsExternal"],
+    ))
+
+print(df[["id", "type", "name", "storey", "Qto_WallBaseQuantities.Length"]])
+```
+
+```text
+    id     type      name   storey  Qto_WallBaseQuantities.Length
+0  100  IFCWALL  Wall 'A'  Level 1                         4000.0
+1  300  IFCSLAB      Slab  Level 1                            NaN
+```
+
+Cột giữ nguyên tên IFC. Thuộc tính mà phần tử không có sẽ để trống (`NaN` hoặc `None`), không bao giờ là lỗi, nên một bảng có thể chứa cả tường, sàn và cửa đi. Đổi tên cột cho báo cáo bằng `df.rename(columns={"Qto_WallBaseQuantities.Length": "length"})`.
+
+## 2. Đơn vị: số thô hay đã quy đổi {#units}
+
+Số được trả về đúng như lưu trong file, theo đơn vị của file (ở đây là milimét). Giữ số thô khi làm việc trên một mô hình; thêm một cột đã quy đổi khi cần cộng dồn, so sánh hay báo cáo (xem [Truy vấn: giá trị và đơn vị](querying.html#units)):
+
+```python
+LEN = "Qto_WallBaseQuantities.Length"
+TO_SI = {"mm": 1e-3, "cm": 1e-2, "m": 1, "ft": 0.3048, "in": 0.0254,
+         "mm²": 1e-6, "cm²": 1e-4, "m²": 1, "ft²": 0.09290304, "in²": 0.00064516,
+         "mm³": 1e-9, "cm³": 1e-6, "m³": 1, "ft³": 0.028316846592, "L": 1e-3}
+
+with ifcnext.open("wall_opening.ifc") as m:
+    unit = m.units([LEN])["fields"]                       # {'Qto_WallBaseQuantities.Length': 'mm'}
+    df = pd.DataFrame(m.elements(types=["IfcWall"], select=["name", "storey", LEN]))
+
+df["length_m"] = df[LEN] * TO_SI[unit[LEN]]                # raw column kept, converted column added
+print(df)
+```
+
+```text
+       name   storey  Qto_WallBaseQuantities.Length  length_m
+0  Wall 'A'  Level 1                           4000       4.0
+```
+
+Để quy đổi mọi cột có đơn vị cùng một lúc:
+
+```python
+def add_si_columns(df, unit):
+    """For each column with a unit, add ' [m]' (or m², m³) next to the raw one."""
+    for col, sym in unit.items():
+        if col in df and sym in TO_SI:
+            si = "m" + sym[-1] if sym[-1] in "²³" else "m"
+            df[f"{col} [{si}]"] = df[col] * TO_SI[sym]
+    return df
+```
+
+## 3. Bóc khối lượng: tổng theo tầng và kiểu {#takeoff}
+
+Nhóm và cộng tổng giống pivot table trong bảng tính. Dùng `size` để đếm phần tử (`count` sẽ bỏ qua những phần tử không có thuộc tính đó):
+
+```python
+with ifcnext.open("wall_opening.ifc") as m:
+    df = pd.DataFrame(m.elements(types=["IfcWall", "IfcSlab"], select=["storey", "type", LEN]))
+
+takeoff = df.groupby(["storey", "type"]).agg(elements=("type", "size"), length=(LEN, "sum"))
+print(takeoff)
+```
+
+```text
+                 elements  length
+storey  type                     
+Level 1 IFCSLAB         1     0.0
+        IFCWALL         1  4000.0
+```
+
+Với mô hình rất lớn, hãy để engine làm việc nhóm và chỉ nhận về các tổng. `m.group()` đọc mô hình một lần trên mọi core và trả về mỗi nhóm một hàng, tức là một bảng nhỏ hơn nhiều:
+
+```python
+with ifcnext.open("wall_opening.ifc") as m:
+    g = m.group(["storey", "type"], types=["IfcWall", "IfcSlab"], sum=[LEN])
+
+takeoff = pd.DataFrame([[*r["keys"], r["count"], *r["sums"]] for r in g["rows"]],
+                       columns=[*g["by"], "count", *g["sum"]])
+```
+
+## 4. Kiểm tra chất lượng dữ liệu {#quality}
+
+Phần lớn các kiểm tra đều là "phần tử nào đang thiếu thứ gì đó". Hãy hỏi thuộc tính đó và giữ lại các hàng trống:
+
+```python
+FIRE = "Pset_WallCommon.FireRating"
+with ifcnext.open("wall_opening.ifc") as m:
+    df = pd.DataFrame(m.elements(types=["IfcWall", "IfcSlab"], select=["id", "guid", "type", "name", FIRE]))
+
+missing = df[df[FIRE].isna()]
+print(f"{len(missing)} of {len(df)} elements have no fire rating")
+missing.to_csv("missing_fire_rating.csv", index=False)
+```
+
+Cùng kiểm tra đó không cần Python, trên dòng lệnh: `ifcnext elements model.ifc -t IfcWall,IfcSlab -w '!Pset_WallCommon.FireRating?'`. Các kiểm tra hữu ích khác: tên trùng lặp (`df[df.duplicated("name", keep=False)]`), phần tử không thuộc tầng nào (`df[df["storey"].isna()]`), giá trị nằm ngoài khoảng hợp lệ (`df[df[LEN] <= 0]`).
+
+## 5. Nhiều mô hình trong một bảng {#several}
+
+Thêm một cột chứa tên mô hình, rồi nối các bảng lại. Hãy quy đổi sang SI trước nếu các mô hình có thể dùng đơn vị khác nhau:
+
+```python
+from pathlib import Path
+
+frames = []
+for path in Path("models").glob("*.ifc"):
+    with ifcnext.open(path) as m:
+        f = pd.DataFrame(m.elements(select=["type", "name", "storey"]))
+    f.insert(0, "model", path.name)
+    frames.append(f)
+
+everything = pd.concat(frames, ignore_index=True)
+print(everything.groupby(["model", "type"]).size())
+```
+
+## 6. Excel, CSV và Parquet {#export}
+
+```python
+# Excel, one sheet per table (pip install openpyxl)
+with pd.ExcelWriter("report.xlsx") as xl:
+    df.to_excel(xl, sheet_name="Elements", index=False)
+    takeoff.to_excel(xl, sheet_name="Take-off")
+
+df.to_csv("elements.csv", index=False)          # any tool
+df.to_parquet("elements.parquet")               # compact and typed, for DuckDB, Polars, Power BI (pip install pyarrow)
+```
+
+Không cần Python, dòng lệnh cũng ghi thẳng ra CSV: `ifcnext -f csv elements model.ifc -t IfcDoor -s guid,name,storey,Pset_DoorCommon.FireRating > doors.csv`.
+
+## 7. Mô hình lớn: Polars và DuckDB {#large}
+
+DataFrame giữ mọi hàng trong bộ nhớ. Với mô hình có hàng triệu phần tử, hãy chọn ít cột và lọc ngay trong truy vấn (`types`, `where`) để chỉ những hàng cần thiết được trả về. Polars dựng bảng nhanh hơn và nhỏ hơn pandas:
+
+```python
+import polars as pl
+
+with ifcnext.open("tower.ifc") as m:
+    walls = pl.DataFrame(m.elements(types=["IfcWall"], select=["storey", "type", LEN]))
+
+print(walls.group_by("storey").agg(pl.len().alias("walls"), pl.col(LEN).sum()))
+```
+
+Hoặc để dòng lệnh stream các bản ghi ra file rồi truy vấn bằng SQL. DuckDB đọc trực tiếp NDJSON, CSV và Parquet, không cần nạp toàn bộ file:
+
+```sh
+$ ifcnext -f ndjson elements tower.ifc -t IfcWall,IfcSlab -s storey,type,Qto_WallBaseQuantities.Length > tower.ndjson
+```
+
+```python
+import duckdb
+
+duckdb.sql("""
+    SELECT storey, type, count(*) AS elements, sum("Qto_WallBaseQuantities.Length") AS length
+    FROM read_json_auto('tower.ndjson')
+    GROUP BY ALL ORDER BY ALL
+""").show()
+```
+
+DuckDB cũng truy vấn được một DataFrame pandas theo tên biến của nó: `duckdb.sql("SELECT type, count(*) FROM df GROUP BY type")`.
+
+## 8. Biểu đồ {#charts}
+
+```python
+import matplotlib.pyplot as plt   # pip install matplotlib
+
+with ifcnext.open("wall_opening.ifc") as m:
+    by_type = pd.DataFrame(m.group(["type"])["rows"])
+by_type["type"] = by_type["keys"].str[0]
+by_type.plot.barh(x="type", y="count", legend=False, title="Elements per type")
+plt.tight_layout()
+plt.savefig("elements_per_type.png")
+```
+
+Trong notebook, Plotly cho một biểu đồ tương tác chỉ với một dòng: `plotly.express.bar(by_type, x="type", y="count")`.
+
+## 9. Cấu trúc không gian dưới dạng bảng {#tree}
+
+`m.tree()` có dạng lồng nhau; làm phẳng nó để có mỗi đối tượng một hàng kèm đường dẫn, tiện cho việc lọc theo building hoặc tầng và cho báo cáo:
+
+```python
+def rows(node, path=()):
+    here = (*path, node["name"] or node["type"])
+    yield {"id": node["id"], "type": node["type"], "name": node["name"],
+           "path": " / ".join(here), "depth": len(path)}
+    for child in node["children"]:
+        yield from rows(child, here)
+
+with ifcnext.open("wall_opening.ifc") as m:
+    structure = pd.DataFrame([r for root in m.tree() for r in rows(root)])
+
+print(structure[["id", "type", "path"]])
+```
+
+```text
+    id               type                                               path
+0    1         IFCPROJECT                                         Demo École
+1   30            IFCSITE                                  Demo École / Site
+2   40        IFCBUILDING                       Demo École / Site / Building
+3   50  IFCBUILDINGSTOREY             Demo École / Site / Building / Level 1
+4  100            IFCWALL  Demo École / Site / Building / Level 1 / Wall 'A'
+5  300            IFCSLAB      Demo École / Site / Building / Level 1 / Slab
+```
+
+## Mẹo {#tips}
+
+- **Chọn trường.** `select` với 5 trường bạn cần nhanh hơn nhiều lần so với lấy mọi thuộc tính của mọi phần tử.
+- **Lọc trong truy vấn, không phải trong pandas.** `types=` và `where=` chạy bên trong engine, trên mọi core, trước khi bất kỳ hàng nào tới được Python.
+- **Giữ GlobalId** (`guid`) trong bảng của bạn: đó là cách để tìm lại phần tử trong trình xem hoặc ghi thay đổi ngược vào file bằng [Editor](edit-ifc.html).

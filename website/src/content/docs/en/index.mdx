@@ -1,0 +1,440 @@
+---
+title: "ifcnext — query, validate and convert IFC at any size"
+description: "ifcnext is a fast, dependency-light Rust toolkit for IFC (BIM) files: open a 36 GB model in 0.07 s, query it like a database, convert geometry, and use it from any language or AI agent."
+---
+
+<section class="hero">
+
+<h1 class="rise">Ask your BIM model anything. <span>Get the answer in milliseconds.</span></h1>
+
+<p class="lede rise rise-3">ifcnext reads, checks, queries and converts IFC files with one small binary. Use it from the command line, from your own code, or let an AI agent drive it.</p>
+
+<div class="cta rise rise-3">
+
+<a class="btn primary" href="docs/start-here.html">
+
+New to ifcnext? Start here →
+
+</a>
+
+</div>
+
+<p class="links rise rise-3">No dependencies. Any file size. · [Quickstart](docs/quickstart.html) · [Benchmarks](docs/benchmarks.html)</p>
+
+<div class="choices rise rise-4">
+
+<a class="tile brand" href="docs/quickstart.html">
+
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6M12 19h8" /></svg>
+
+### Query a model in five minutes
+
+Install the binary, open the sample file and count, filter and export its elements.
+
+<span class="go">Start the quickstart</span>
+
+</a>
+
+<a class="tile" href="docs/bindings.html">
+
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m8 6-6 6 6 6M16 6l6 6-6 6" /></svg>
+
+### Use it from your code
+
+Python, JavaScript, C#, C++, Rust and more, over one native library.
+
+<span class="go">Pick your language</span>
+
+</a>
+
+</div>
+
+```sh title="Terminal"
+# ask a model anything, however large
+$ ifcnext -f json elements tower.ifc -t IfcDoor -g storey
+$ ifcnext -f csv elements tower.ifc -t "IfcWall*" -w Pset_WallCommon.IsExternal=true -s guid,name,storey
+$ ifcnext convert tower.ifc tower.glb
+```
+
+</section>
+
+<section class="section demo">
+
+## Open a model right here
+
+<p class="sub">This is the ifcnext engine itself, compiled to WebAssembly, reading an IFC file in your browser: no server, no conversion. Drag to orbit, scroll to zoom, click an element.</p>
+
+<View3D src="/samples/apartment.ifc" height="480" caption="apartment.ifc, a small IFC4 apartment, opened with @chuongmep/ifcnext-web" />
+
+</section>
+
+
+<section class="section overview">
+
+## One engine, every way in
+
+<p class="sub">An IFC model goes into one Rust engine that parses, queries, meshes and writes it. You use it from AI agents (MCP), SDKs in 12 languages, an HTTP API, the command line and the browser.</p>
+
+<img src="assets/overview.svg" width="1200" height="560" alt="ifcnext: an IFC model goes into one Rust engine (parse, query, geometry, write, one C ABI); you use it from AI agents (MCP), 12 SDKs, an HTTP API, the command line and the browser (WASM)" />
+
+</section>
+
+<section class="section">
+
+## Measured on one workstation
+
+<p class="sub">A 35.8 GB file with 550 million entities, run with `bench/scale.ps1`. Method and raw output are on the [benchmarks](docs/benchmarks.html) page.</p>
+
+<div class="grid4">
+
+<div class="tile stat">
+
+<b>0.07 s</b><span>to open the file with a saved index</span>
+
+</div>
+
+<div class="tile stat">
+
+<b>0.09 s</b><span>to count its 12.5 million walls</span>
+
+</div>
+
+<div class="tile stat">
+
+<b>\~1.1 GB</b><span>peak memory while scanning it the first time</span>
+
+</div>
+
+<div class="tile stat">
+
+<b>5.7×</b><span>less memory than our old in-RAM engine, same output</span>
+
+</div>
+
+</div>
+
+</section>
+
+<section class="section">
+
+## How it works
+
+<p class="sub">Index once, then every question is a lookup.</p>
+
+<div class="grid3">
+
+<a class="tile" href="docs/installation.html">
+
+<span class="num">1</span>
+
+### Install one binary
+
+One command, or `pip` / `npm` / `dotnet` / `cargo` for your language. No OpenCASCADE, no system libraries.
+
+</a>
+
+<a class="tile" href="docs/large-models.html">
+
+<span class="num">2</span>
+
+### Index the model
+
+The first command that opens a large file memory-maps it and saves an index in the cache.
+
+</a>
+
+<a class="tile" href="docs/querying.html">
+
+<span class="num">3</span>
+
+### Ask questions
+
+Filter, group, sum and count. Get text, JSON, NDJSON or CSV back.
+
+</a>
+
+</div>
+
+</section>
+
+<section class="section">
+
+## What it can do
+
+<p class="sub">One engine behind the CLI, the C library and every binding.</p>
+
+<div class="grid2">
+
+<div class="tile">
+
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></svg>
+
+### Files bigger than your RAM
+
+Memory-mapped, never copied. Tested up to 36 GB, designed for 1 TiB.
+
+</div>
+
+<div class="tile">
+
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M6 12h12M10 19h4" /></svg>
+
+### A query language for BIM
+
+Type, attribute, property set, quantity, storey or material, in one filter.
+
+</div>
+
+<div class="tile">
+
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z" /><path d="m3 7 9 5 9-5M12 12v10" /></svg>
+
+### Geometry from real exports
+
+Extrusions, sweeps, breps and openings, with fixes for what real files get wrong.
+
+</div>
+
+<div class="tile">
+
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14" /></svg>
+
+### Write IFC from your app <span class="tag">beta</span>
+
+Our own writer, behind the exporters for Revit, ArchiCAD and others.
+
+</div>
+
+</div>
+
+</section>
+
+<section class="section">
+
+<div class="split">
+
+<div>
+
+### Ask the model a question, get rows back
+
+Each object becomes a flat record: attributes, storey, type, material and every `Pset.Property`. Only what a query touches is computed.
+
+<div class="checks">
+
+- Doors without a fire rating, per storey
+- Net concrete volume by element type
+- All external walls as CSV for a spreadsheet
+
+</div>
+
+[Querying guide →](docs/querying.html)
+
+</div>
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey,Pset_WallCommon.FireRating
+{"id":100,"name":"Wall 'A'","storey":"Level 1","Pset_WallCommon.FireRating":"REI60"}
+```
+
+</div>
+
+</section>
+
+<section class="section">
+
+<div class="split">
+
+```sh verify
+$ ifcnext -f json validate crates/ifcnext-core/tests/data/broken.ifc
+{
+  "entities": 3,
+  "problem_count": 3,
+  "problems": [
+    "duplicate id #1",
+    "#2: dangling reference #99",
+    "#3: syntax error at offset 8 in `((0.,0.)`"
+  ],
+  "valid": false
+}
+```
+
+<div>
+
+### Output that scripts and agents can rely on
+
+Every command has a stable JSON shape. Errors come back as JSON with the codes `bad_input`, `io`, `ifc` and `internal`, and exit codes 0 to 3. One call to `ifcnext describe` teaches an agent the whole tool.
+
+Claude and other MCP clients connect with `ifcnext mcp`; a team shares models through `ifcnext serve`, an HTTP API you host.
+
+[AI agents & automation →](docs/agents.html) · [MCP server →](docs/mcp.html) · [Self-hosting →](docs/self-hosting.html)
+
+</div>
+
+</div>
+
+</section>
+
+<section class="section">
+
+## The same engine in your language
+
+<p class="sub">Install the package (`pip install ifcnext`, `npm install @chuongmep/ifcnext`, `dotnet add package Ifcnext`, …). The native library is inside; nothing to build. [Test status per language →](docs/bindings.html)</p>
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import ifcnext                      # pip install ifcnext
+
+with ifcnext.open("model.ifc") as m:
+    print(m.count(types=["IfcWall"]))
+    for rec in m.elements(types=["IfcDoor"], select=["guid", "name", "storey"]):
+        print(rec)
+```
+
+</Tab>
+<Tab label="Node / TypeScript">
+
+```js
+const ifcnext = require("@chuongmep/ifcnext");     // npm install @chuongmep/ifcnext
+
+const m = ifcnext.open("model.ifc");
+console.log(m.count({ types: ["IfcWall"] }));
+for (const rec of m.elements({ types: ["IfcDoor"], select: ["guid", "name"] })) console.log(rec);
+m.close();
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+// dotnet add package Ifcnext
+using var m = Ifcnext.Model.Open("model.ifc");
+Console.WriteLine(m.Count(types: new[] { "IfcWall" }));
+foreach (var rec in m.Elements(types: new[] { "IfcDoor" })) Console.WriteLine(rec);
+```
+
+</Tab>
+<Tab label="C++">
+
+```cpp
+#include "ifcnext.hpp"                 // C/C++ archive, header-only
+
+ifcnext::Model m("model.ifc");
+std::cout << m.count(R"(["IfcWall"])") << "\n";
+for (const auto& rec : m.elements(R"(["IfcDoor"])")) std::cout << rec << "\n";
+```
+
+</Tab>
+<Tab label="Rust">
+
+```rust
+let m = ifcnext::Model::open("model.ifc")?;
+let q = ifcnext::query::Query { types: vec!["IfcWall".into()], ..Default::default() };
+println!("{}", q.count(&m)?);
+```
+
+</Tab>
+</Tabs>
+
+<div class="badges" aria-label="Step-by-step guides">
+
+<a class="pill" href="docs/sdk-python.html">
+
+Python
+
+</a>
+
+<a class="pill" href="docs/sdk-javascript.html">
+
+JavaScript
+
+</a>
+
+<a class="pill" href="docs/sdk-csharp.html">
+
+C#
+
+</a>
+
+<a class="pill" href="docs/sdk-cpp.html">
+
+C++
+
+</a>
+
+<a class="pill" href="docs/sdk-c.html">
+
+C
+
+</a>
+
+<a class="pill" href="docs/sdk-rust.html">
+
+Rust
+
+</a>
+
+<a class="pill draft" href="docs/sdk-java.html" title="Written, waiting for a toolchain to test">
+
+Java
+
+</a>
+
+<a class="pill draft" href="docs/sdk-kotlin.html" title="Written, waiting for a toolchain to test">
+
+Kotlin
+
+</a>
+
+<a class="pill draft" href="docs/sdk-go.html" title="Written, waiting for a toolchain to test">
+
+Go
+
+</a>
+
+<a class="pill draft" href="docs/sdk-swift.html" title="Written, waiting for a toolchain to test">
+
+Swift
+
+</a>
+
+<a class="pill draft" href="docs/sdk-ruby.html" title="Written, waiting for a toolchain to test">
+
+Ruby
+
+</a>
+
+<a class="pill draft" href="docs/sdk-php.html" title="Written, waiting for a toolchain to test">
+
+PHP
+
+</a>
+
+</div>
+
+</section>
+
+<section class="closing">
+
+## Ready to open a model?
+
+Five minutes from clone to your first query.
+
+<div class="cta">
+
+<a class="btn primary" href="docs/quickstart.html">
+
+Start the quickstart →
+
+</a>
+
+<a class="btn" href="docs/introduction.html">
+
+Read the docs
+
+</a>
+
+</div>
+
+</section>

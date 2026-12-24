@@ -1,0 +1,79 @@
+---
+title: "Lỗi & mã thoát"
+description: "Mã lỗi, cấu trúc lỗi JSON và mã thoát của CLI và C ABI ifcnext."
+updated: "2026-12-08"
+source: "04362ffe63e4"
+---
+
+<p class="lead">ifcnext báo lỗi theo cùng một dạng ở mọi nơi, để script và agent xử lý được mà không phải phân tích câu chữ.</p>
+
+## Mã thoát của CLI {#cli-exit-codes}
+
+| Mã | Ý nghĩa | Nguyên nhân thường gặp | Cần làm gì |
+|---|---|---|---|
+| `0` | Thành công | — | — |
+| `1` | Không tìm thấy gì, hoặc có vấn đề khi kiểm tra hợp lệ | `elements` hoặc `query` không khớp gì; `validate` tìm thấy vấn đề | Không phải crash. Hãy coi là "rỗng" hoặc "mô hình không hợp lệ". |
+| `2` | Đầu vào sai | File không tồn tại hoặc không đọc được, tùy chọn không xác định, bộ lọc sai cú pháp, header IFC không đọc được | Sửa lời gọi hoặc file. Thông báo cho biết sai ở đâu. |
+| `3` | Lỗi nội bộ | Một bug trong ifcnext | Hãy báo lỗi kèm lệnh và, nếu có thể, file. |
+
+## Cấu trúc lỗi của CLI {#cli-error-shape}
+
+Với `-f json`, `ndjson` hoặc `csv`, lỗi được in ra **stderr** dưới dạng một dòng JSON. Khi đó stdout chỉ chứa dữ liệu, hoặc không có gì:
+
+```sh verify
+$ ifcnext -f json info no/such/file.ifc
+{"error":{"code":"io","message":"no/such/file.ifc: …"}}
+```
+
+```sh verify
+$ ifcnext -f json info crates/ifcnext-core/tests/data/geometry.ifc/not-a-dir.ifc
+{"error":{"code":"io","message":"…"}}
+$ echo "hello" > notifc.ifc && ifcnext -f json info notifc.ifc
+{"error":{"code":"ifc","message":"not a STEP file: missing ISO-10303-21 signature"}}
+```
+
+Ở định dạng `text`, cùng thông báo đó được in cho người đọc dưới dạng `error: …`.
+
+<Callout type="warn">
+
+**Một ngoại lệ: cú pháp tham số** Tùy chọn không xác định và tham số còn thiếu bị bộ phân tích tham số từ chối trước khi ifcnext chạy. Chúng luôn được in dưới dạng văn bản, kèm hướng dẫn sử dụng, và thoát với mã 2, kể cả khi có `-f json`. Agent có thể tránh chúng bằng cách xây lời gọi từ `ifcnext describe`.
+
+</Callout>
+
+| Mã | Ý nghĩa |
+|---|---|
+| `bad_input` | Tham số hoặc cú pháp bộ lọc không hợp lệ |
+| `io` | Không mở, đọc hoặc ghi được file |
+| `ifc` | File không phải là file IFC/STEP dùng được |
+| `internal` | Lỗi không lường trước (mã thoát 3) |
+
+## Status và mã lỗi của C ABI {#c-abi-status-and-error-codes}
+
+| Status | Hằng số | Ý nghĩa |
+|---|---|---|
+| `0` | `IFCNEXT_OK` | Thành công; `out_json` chứa kết quả |
+| `1` | `IFCNEXT_END` | Chỉ với `ifcnext_next`: stream đã hết |
+| `-1` | `IFCNEXT_ERROR` | `out_json` chứa `{"error":{"code","message"}}` |
+| `-2` | `IFCNEXT_PANIC` | Lỗi nội bộ được bắt tại ranh giới; mã `panic` |
+
+| Mã lỗi ABI | Ý nghĩa |
+|---|---|
+| `bad_request` | JSON không hợp lệ, thiếu `op`, sai kiểu tham số, bộ lọc sai cú pháp |
+| `unknown_op` | Thao tác không tồn tại cho đối tượng này. Kiểm tra bằng `{"op":"version"}`. |
+| `not_implemented` | Thao tác đã được lên kế hoạch nhưng chưa có trong bản build này |
+| `ifc` | Vấn đề trong dữ liệu IFC |
+| `io` | Vấn đề về hệ thống file |
+| `too_large` | Mô hình lớn hơn `max_bytes` mà request đưa ra (với gzip, tính sau khi giải nén) |
+| `panic` | Lỗi nội bộ, với status `-2` |
+
+Để xem điều gì dẫn tới một lỗi, hãy bật log (`-vv`, hoặc `IFCNEXT_LOG=debug`) hoặc đọc các bản ghi gần nhất bằng `ifcnext doctor` hay thao tác `diagnostics`: xem [Log & báo lỗi](logging.html).
+
+## Các thông báo thường gặp {#common-messages}
+
+| Thông báo | Cách sửa |
+|---|---|
+| `filter "…": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?` | Thêm một toán tử, và đặt bộ lọc trong dấu nháy ở shell: `-w "storey=Level 1"` |
+| Output rỗng và mã thoát là 1 | Không có gì khớp. Kiểm tra tên kiểu bằng `ifcnext info FILE --top 0` và tên thuộc tính bằng một bản ghi đầy đủ (`-l 1`). |
+| Chỉ mục đã lưu không được dùng | File IFC đã thay đổi (kích thước, thời gian hoặc nội dung), có `--no-index` hoặc `IFCNEXT_INDEX=off`, hoặc ổ đĩa gần đầy. Khi đó file được quét lại: kết quả vẫn như nhau. `ifcnext doctor --cache` cho biết những gì đã lưu. |
+| `convert` báo `failed` \> 0 | Một số product có hình học không dùng được. Chạy với `-vv` để xem là những product nào và vì sao, hoặc `ifcnext doctor --geometry FILE` để có danh sách lỗi. Phần còn lại của mô hình vẫn được ghi. |
+| `geometry exceeds the limit of 16777216 triangles` | Product (hoặc một mapped representation nó dùng) sẽ tạo ra hơn 2<sup>24</sup> tam giác, thường do các mapped item lồng nhau nhân số lượng lên. Product bị bỏ qua; xem [giới hạn](large-models.html#limits). |

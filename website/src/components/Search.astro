@@ -1,0 +1,16 @@
+---
+// The search dialog. The index (/search/<lang>.json, built by src/pages/search/[lang].json.ts)
+// is fetched the first time the dialog opens.
+import Icon from "./Icon.astro";
+import { t } from "../lib/site";
+interface Props { lang: string }
+const { lang } = Astro.props;
+---
+<dialog class="search" data-search data-lang={lang} data-noresults={t(lang, "noresults")} aria-label={t(lang, "search")}>
+  <form method="dialog" class="search-box">
+    <Icon name="search" size={18} />
+    <input type="search" placeholder={t(lang, "search")} autocomplete="off" spellcheck="false" aria-label={t(lang, "search")} />
+    <button class="iconbtn" value="close" aria-label={t(lang, "close")}><Icon name="x" /></button>
+  </form>
+  <ul class="search-results" role="listbox"></ul>
+</dialog>
