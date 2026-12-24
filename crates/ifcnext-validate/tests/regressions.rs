@@ -373,6 +373,8 @@ fn a_property_with_its_own_unit_is_read_in_the_units_of_the_project() {
     assert_eq!(value(&door_in_mm("IFCPROPERTYLISTVALUE('P',$,(IFCLENGTHMEASURE(1.),IFCLENGTHMEASURE(2.)),#20)"), "[Set.P]"), list(&[1000.0, 2000.0]));
     assert_eq!(value(&door_in_mm("IFCPROPERTYBOUNDEDVALUE('P',$,IFCLENGTHMEASURE(2.),IFCLENGTHMEASURE(1.),#20,$)"), "[Set.P]"), list(&[1000.0, 2000.0]));
 
+    assert_eq!(value(&door_in_mm("IFCPROPERTYBOUNDEDVALUE('P',$,IFCLENGTHMEASURE(3.),IFCLENGTHMEASURE(1.),#20,IFCLENGTHMEASURE(2.))"), "[Set.P]"), list(&[1000.0, 3000.0, 2000.0]));
+
     // a check with a unit, and convert()
     let m = door_in_mm("IFCPROPERTYSINGLEVALUE('P',$,IFCLENGTHMEASURE(3.),#20)");
     let r = run(&m, json!([{"types": "IfcDoor", "check": {"property": "Set.P", "op": "at least", "value": 2.5, "unit": "m"}}]));
@@ -400,4 +402,16 @@ fn ids_reads_a_property_in_its_own_unit() {
     assert_eq!((passed, errors, message.as_str()), (0, 0, "Set.P (IFCLENGTHMEASURE) must be '3' (is 3000 m)"), "3 km is not 3 m");
     let (passed, errors, message) = check("IFCPROPERTYSINGLEVALUE('P',$,IFCLENGTHMEASURE(3.),#25)");
     assert_eq!((passed, errors), (0, 1), "{message}");
+}
+
+#[test]
+fn the_set_point_of_a_bounded_value_is_read() {
+    let bounded = |values: &str| {
+        model(&format!("#1=IFCDOOR(@,$,'D1',$,$,$,$,'T1',2100.,900.,$,$,$);\n#2=IFCPROPERTYBOUNDEDVALUE('Range',$,{values});\n#3=IFCPROPERTYSET(@,$,'Set',$,(#2));\n#4=IFCRELDEFINESBYPROPERTIES(@,$,$,$,(#1),#3);\n"))
+    };
+    let list = |v: &[Option<f64>]| Ok(V::list(v.iter().map(|x| x.map_or(V::Null, V::Num)).collect()));
+    assert_eq!(value(&bounded("IFCREAL(3.),IFCREAL(1.),$,IFCREAL(2.)"), "[Set.Range]"), list(&[Some(1.0), Some(3.0), Some(2.0)]));
+    assert_eq!(value(&bounded("IFCREAL(3.),IFCREAL(1.),$,$"), "[Set.Range]"), list(&[Some(1.0), Some(3.0)]));
+    // IFC2X3: no such attribute
+    assert_eq!(value(&bounded("IFCREAL(3.),IFCREAL(1.),$"), "[Set.Range]"), list(&[Some(1.0), Some(3.0)]));
 }

@@ -9,7 +9,8 @@
 //! * A set without a name is kept under the name `""`.
 //! * Single and enumerated values are read from attribute 2, a list with a
 //!   single item standing for that item; list values from attribute 2;
-//!   bounded values from attributes 2 (upper) and 3 (lower); quantities
+//!   bounded values from attributes 2 (upper), 3 (lower) and 5 (set point,
+//!   kept only when it has a value); quantities
 //!   (`IfcQuantity*`) from attribute 3. Other property kinds are skipped.
 //! * An unknown logical (`.U.` / `.UNKNOWN.`) reads as `$` (null).
 //! * Later sets override earlier ones property by property (occurrence over
@@ -22,8 +23,16 @@ use crate::{attr, Model, Value};
 pub(crate) enum PropValue<'a> {
     /// A single value.
     One(Value<'a>),
-    /// `IfcPropertyBoundedValue`: upper and lower bound.
-    Bounded { upper: Option<Value<'a>>, lower: Option<Value<'a>> },
+    /// `IfcPropertyBoundedValue`: upper and lower bound, and the set point.
+    Bounded { upper: Option<Value<'a>>, lower: Option<Value<'a>>, set_point: Option<Value<'a>> },
+}
+
+/// A bounded value as JSON, each value written by `json`: `{"upper":3,"lower":1,"set_point":2}`.
+/// A missing bound is null; a missing set point is left out.
+pub(crate) fn bounded_json<'a>(upper: Option<Value<'a>>, lower: Option<Value<'a>>, set_point: Option<Value<'a>>, json: impl Fn(&Value<'a>) -> String) -> String {
+    let bound = |v: Option<Value<'a>>| v.as_ref().map_or("null".into(), &json);
+    let set_point = set_point.map(|v| format!(",\"set_point\":{}", json(&v))).unwrap_or_default();
+    format!("{{\"upper\":{},\"lower\":{}{set_point}}}", bound(upper), bound(lower))
 }
 
 impl<'a> PropValue<'a> {
@@ -40,7 +49,7 @@ impl<'a> PropValue<'a> {
         }
         match self {
             PropValue::One(v) => PropValue::One(map(v, f)),
-            PropValue::Bounded { upper, lower } => PropValue::Bounded { upper: upper.map(|v| map(v, f)), lower: lower.map(|v| map(v, f)) },
+            PropValue::Bounded { upper, lower, set_point } => PropValue::Bounded { upper: upper.map(|v| map(v, f)), lower: lower.map(|v| map(v, f)), set_point: set_point.map(|v| map(v, f)) },
         }
     }
 }
@@ -167,7 +176,7 @@ fn unit_of(ty: &str, a: &[Value]) -> UnitOf {
     match unit_at.and_then(|i| a.get(i)).and_then(|v| v.as_ref()) {
         Some(id) => UnitOf::Explicit(id),
         None if ty.starts_with("IFCQUANTITY") => quantity_unit_type(ty).map_or(UnitOf::None, |t| UnitOf::Type(t.into())),
-        None => [attr::PROP_VALUE, attr::BOUNDED_LOWER]
+        None => [attr::PROP_VALUE, attr::BOUNDED_LOWER, attr::BOUNDED_SET_POINT]
             .iter()
             .filter(|&&i| ty == "IFCPROPERTYBOUNDEDVALUE" || i == attr::PROP_VALUE)
             .find_map(|&i| a.get(i).and_then(value_unit_type))
@@ -184,7 +193,11 @@ fn take_value<'a>(ty: &str, a: &mut [Value<'a>]) -> Option<PropValue<'a>> {
             _ => PropValue::One(v),
         }),
         "IFCPROPERTYLISTVALUE" => take(a, attr::PROP_VALUE).map(PropValue::One),
-        "IFCPROPERTYBOUNDEDVALUE" => Some(PropValue::Bounded { upper: take(a, attr::BOUNDED_UPPER), lower: take(a, attr::BOUNDED_LOWER) }),
+        "IFCPROPERTYBOUNDEDVALUE" => Some(PropValue::Bounded {
+            upper: take(a, attr::BOUNDED_UPPER),
+            lower: take(a, attr::BOUNDED_LOWER),
+            set_point: take(a, attr::BOUNDED_SET_POINT).filter(|v| !v.is_null()),
+        }),
         t if t.starts_with("IFCQUANTITY") => take(a, attr::QUANTITY_VALUE).map(PropValue::One),
         _ => None,
     }
