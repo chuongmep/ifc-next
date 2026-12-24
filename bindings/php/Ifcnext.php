@@ -125,7 +125,8 @@ final class IfcException extends \RuntimeException
  *   type()); color ("#RRGGBB", "#RRGGBBAA" or [r, g, b]); placement (['origin' => [x, y, z],
  *   'x_axis' => .., 'z_axis' => ..] or a 16-number matrix); items (geometry items from mesh() /
  *   extrusion()); extrusions (inline: ['profile', 'depth', 'position'?, 'direction'?,
- *   'color'?]); overall_height / overall_width (doors, windows); psets (set name => property
+ *   'color'?]); overall_height / overall_width (doors, windows); attributes
+ *   (those only this class has, by name: ['NominalDiameter' => 0.016]); psets (set name => property
  *   name => value); quantities (set name => quantity name => value or ['type' => 'volume',
  *   'value' => 2.4]); ifc_class (IFC class, sent as "class").
  * - WallOpening: offset (distance along the wall from its start to the near edge); width;
@@ -343,6 +344,7 @@ final class IfcException extends \RuntimeException
  *     extrusions?: list<array<string, mixed>>,
  *     overall_height?: float,
  *     overall_width?: float,
+ *     attributes?: array<string, mixed>,
  *     psets?: array<string, array<string, mixed>>,
  *     quantities?: array<string, array<string, mixed>>,
  *     ifc_class?: string,
@@ -382,6 +384,7 @@ final class IfcException extends \RuntimeException
  *     extrusions?: list<array<string, mixed>>,
  *     overall_height?: float,
  *     overall_width?: float,
+ *     attributes?: array<string, mixed>,
  *     psets?: array<string, array<string, mixed>>,
  *     quantities?: array<string, array<string, mixed>>,
  *     ifc_class?: string,
@@ -408,6 +411,7 @@ final class IfcException extends \RuntimeException
  *     extrusions?: list<array<string, mixed>>,
  *     overall_height?: float,
  *     overall_width?: float,
+ *     attributes?: array<string, mixed>,
  *     psets?: array<string, array<string, mixed>>,
  *     quantities?: array<string, array<string, mixed>>,
  *     ifc_class?: string,
@@ -432,6 +436,7 @@ final class IfcException extends \RuntimeException
  *     extrusions?: list<array<string, mixed>>,
  *     overall_height?: float,
  *     overall_width?: float,
+ *     attributes?: array<string, mixed>,
  *     psets?: array<string, array<string, mixed>>,
  *     quantities?: array<string, array<string, mixed>>,
  *     ifc_class?: string,
@@ -460,6 +465,7 @@ final class IfcException extends \RuntimeException
  *     extrusions?: list<array<string, mixed>>,
  *     overall_height?: float,
  *     overall_width?: float,
+ *     attributes?: array<string, mixed>,
  *     psets?: array<string, array<string, mixed>>,
  *     quantities?: array<string, array<string, mixed>>,
  *     ifc_class?: string,
@@ -484,6 +490,7 @@ final class IfcException extends \RuntimeException
  *     extrusions?: list<array<string, mixed>>,
  *     overall_height?: float,
  *     overall_width?: float,
+ *     attributes?: array<string, mixed>,
  *     psets?: array<string, array<string, mixed>>,
  *     quantities?: array<string, array<string, mixed>>,
  *     ifc_class?: string,

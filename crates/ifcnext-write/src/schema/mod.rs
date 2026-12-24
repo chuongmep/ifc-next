@@ -71,19 +71,22 @@ impl Schema {
 /// One attribute slot after the common prefix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
-    /// `$`
-    Null,
-    /// PredefinedType (or 2X3 ShapeType): one of the values of this
+    /// PredefinedType (or 2X3 ShapeType, BarRole): one of the values of this
     /// enumeration, or `.NOTDEFINED.`
     Pt(&'static str),
-    /// Raw STEP text.
-    Lit(&'static str),
     /// Door / window OverallHeight.
     Height,
     /// Door / window OverallWidth.
     Width,
     /// Type objects: ElementType (a label).
     ElemType,
+    /// An attribute of this class only (`NominalDiameter`), given by name.
+    Own {
+        /// Its declaration.
+        attr: Attr,
+        /// What is written when it is not given; `None`: it must be given.
+        default: Option<&'static str>,
+    },
 }
 
 /// Occurrence + type definitions for one schema.
@@ -99,40 +102,60 @@ pub struct Def {
     pub ty: Option<(&'static str, Vec<Slot>)>,
 }
 
+impl Def {
+    /// The attributes that must be given but are not among the names `given`.
+    pub fn missing<'a>(&self, given: impl Iterator<Item = &'a str> + Clone) -> Vec<&'static str> {
+        let required = self.slots.iter().filter_map(|s| if let Slot::Own { attr, default: None } = s { Some(attr.name) } else { None });
+        required.filter(|name| !given.clone().any(|g| g.eq_ignore_ascii_case(name))).collect()
+    }
+}
+
 /// Attributes every `IfcElement` and every `IfcTypeProduct` has in front.
 const COMMON: usize = 8;
 const PROXY: &str = "IFCBUILDINGELEMENTPROXY";
 
 /// Whether `a` says what kind of `ty` an instance is: PredefinedType, or the
 /// attribute IFC2X3 has for it (`IfcStair.ShapeType`,
-/// `IfcTransportElement.OperationType`).
+/// `IfcTransportElement.OperationType`, `IfcReinforcingBar.BarRole`).
 fn is_predefined_type(ty: &str, a: &Attr) -> bool {
-    a.kind == Kind::Enumeration && (a.name == "PredefinedType" || a.ty.and_then(|t| t.strip_suffix("TYPEENUM")) == Some(ty))
+    let names_it = |suffix| a.ty.and_then(|t| t.strip_suffix(suffix)) == Some(ty);
+    a.kind == Kind::Enumeration && (a.name == "PredefinedType" || names_it("TYPEENUM") || names_it("ROLEENUM"))
 }
 
-/// The slots of `ty` after the common attributes; `None` when `ty` has a
-/// mandatory attribute the writer has no value for (the diameter of an
-/// IFC2X3 reinforcing bar).
-fn slots(t: &Tables, ty: &str) -> Option<Vec<Slot>> {
+/// The slots of `ty` after the common attributes.
+fn slots(t: &Tables, ty: &str) -> Vec<Slot> {
     let own = t.attributes(ty).into_iter().skip(COMMON);
     own.map(|(_, a)| match (a.name, a.kind) {
-        ("OverallHeight", _) => Some(Slot::Height),
-        ("OverallWidth", _) => Some(Slot::Width),
-        ("ElementType", _) => Some(Slot::ElemType),
-        _ if is_predefined_type(ty, &a) => a.ty.map(Slot::Pt),
-        _ if a.optional => Some(Slot::Null),
-        (_, Kind::Boolean) => Some(Slot::Lit(".F.")),
-        (_, Kind::Enumeration) if t.enumeration(a.ty?)?.contains(&"NOTDEFINED") => Some(Slot::Lit(".NOTDEFINED.")),
-        _ => None,
+        ("OverallHeight", _) => Slot::Height,
+        ("OverallWidth", _) => Slot::Width,
+        ("ElementType", _) => Slot::ElemType,
+        (_, Kind::Enumeration) if is_predefined_type(ty, &a) => Slot::Pt(a.ty.expect("an enumeration has a name")),
+        _ => Slot::Own { attr: a, default: default_value(t, &a) },
     })
     .collect()
+}
+
+/// What stands for `a` when no value is given; `None` when nothing can (the
+/// diameter of an IFC2X3 reinforcing bar).
+fn default_value(t: &Tables, a: &Attr) -> Option<&'static str> {
+    match a.kind {
+        _ if a.optional => Some("$"),
+        Kind::Boolean => Some(".F."),
+        Kind::Enumeration if t.enumeration(a.ty?)?.contains(&"NOTDEFINED") => Some(".NOTDEFINED."),
+        _ => None,
+    }
+}
+
+/// Whether an instance with these slots can only be written with values given for it.
+fn needs_values(slots: &[Slot]) -> bool {
+    slots.iter().any(|s| matches!(s, Slot::Own { default: None, .. }))
 }
 
 /// The type entity for occurrences of the classes `chain` (a class, then its
 /// supertypes): the first that has one, `IfcWallType` for `IfcWallStandardCase`.
 fn type_of(t: &Tables, chain: &[&'static str]) -> Option<(&'static str, Vec<Slot>)> {
     let named = |class: &&str| ["TYPE", "STYLE"].iter().find_map(|suffix| t.chain(&format!("{class}{suffix}")).first().copied());
-    chain.iter().filter_map(named).filter(|ty| t.is_concrete(ty)).find_map(|ty| Some((ty, slots(t, ty)?)))
+    chain.iter().filter_map(named).find(|ty| t.is_concrete(ty)).map(|ty| (ty, slots(t, ty)))
 }
 
 /// Whether `class` is written as an element of its own. Openings,
@@ -151,7 +174,8 @@ fn define(class: &str, home: &Tables, schema: Schema) -> Option<(Def, bool)> {
     // the occurrence: IfcSpaceHeaterType is an IfcEnergyConversionDeviceType
     let by_type = t.chain(&format!("{class}TYPE"));
     let chain: Vec<&'static str> = if t.has(class) || by_type.is_empty() { home.chain(class) } else { by_type.iter().filter_map(|ty| ty.strip_suffix("TYPE")).collect() };
-    let (entity, slots) = chain.iter().filter(|c| t.is_concrete(c) && is_element(t, c)).find_map(|c| Some((*c, slots(t, c)?)))?;
+    let elements = chain.iter().filter(|c| t.is_concrete(c) && is_element(t, c));
+    let (entity, slots) = elements.map(|c| (*c, slots(t, c))).find(|(_, slots)| !needs_values(slots))?;
     let ty = type_of(t, &chain);
     let kept = entity == class || ty.as_ref().is_some_and(|(ty, _)| ty.strip_suffix("TYPE") == Some(class));
     Some((Def { entity, slots, ty }, kept))
@@ -176,6 +200,25 @@ fn definitions(schema: Schema) -> &'static HashMap<&'static str, (Def, bool)> {
     })
 }
 
+/// The element classes of `schema` with mandatory attributes that only the
+/// caller knows: `IfcReinforcingBar`, `IfcReinforcingMesh`, `IfcTendon` of IFC2X3.
+fn demanding(schema: Schema) -> &'static HashMap<&'static str, Def> {
+    static ALL: [OnceLock<HashMap<&'static str, Def>>; 3] = [const { OnceLock::new() }; 3];
+    ALL[schema as usize].get_or_init(|| {
+        let t = schema.tables();
+        let elements = t.names().filter(|c| t.is_concrete(c) && is_element(t, c)).map(|c| (c, slots(t, c)));
+        let demanding = elements.filter(|(_, slots)| needs_values(slots));
+        demanding.map(|(entity, slots)| (entity, Def { entity, slots, ty: type_of(t, &t.chain(entity)) })).collect()
+    })
+}
+
+/// The definition of `class` when `schema` has it but its instances need
+/// values for some attributes ([`Def::missing`] names them). Without those
+/// values it is written as [`resolve`] says.
+pub fn needs_attributes(class: &str, schema: Schema) -> Option<&'static Def> {
+    demanding(schema).get(full_name(class).as_str())
+}
+
 /// How `schema` writes the element class `class` (any case, with or without
 /// `Ifc`), and whether the file keeps that class. When it does not, the
 /// definition is the nearest supertype the schema has, or
@@ -196,11 +239,26 @@ pub(crate) fn full_name(class: &str) -> String {
     }
 }
 
-/// The element classes `schema` can write as themselves (upper case, sorted).
+/// The element classes `schema` can write as themselves (upper case, sorted),
+/// some of them only with the attributes [`needs_attributes`] asks for.
 pub fn classes(schema: Schema) -> Vec<&'static str> {
-    let mut out: Vec<&str> = definitions(schema).iter().filter(|(class, (def, _))| def.entity == **class).map(|(class, _)| *class).collect();
+    let plain = definitions(schema).iter().filter(|(class, (def, _))| def.entity == **class).map(|(class, _)| *class);
+    let mut out: Vec<&str> = plain.chain(demanding(schema).keys().copied()).collect();
     out.sort_unstable();
     out
+}
+
+/// The attribute `name` (any case) as the schemas write it, when some element
+/// class or its type has it as one of its own.
+pub(crate) fn element_attribute(name: &str) -> Option<&'static str> {
+    static ALL: OnceLock<HashMap<String, &'static str>> = OnceLock::new();
+    let all = ALL.get_or_init(|| {
+        let schemas = [Schema::Ifc2x3, Schema::Ifc4, Schema::Ifc4x3];
+        let defs = schemas.into_iter().flat_map(|s| definitions(s).values().map(|(def, _)| def).chain(demanding(s).values()));
+        let slots = defs.flat_map(|def| def.slots.iter().chain(def.ty.iter().flat_map(|(_, slots)| slots)));
+        slots.filter_map(|s| if let Slot::Own { attr, .. } = s { Some((attr.name.to_ascii_lowercase(), attr.name)) } else { None }).collect()
+    });
+    all.get(&name.to_ascii_lowercase()).copied()
 }
 
 /// The value `given` as one of the enumeration `ty`, upper case and without
@@ -305,6 +363,12 @@ const FAMILIES: &[(&str, Family)] = &[
     ("IFCMATERIAL", Family::Material),
     ("IFCCLASSIFICATION", Family::Classification),
 ];
+
+/// Whether a value of the type `ty` may stand where `t` says `target` (the
+/// same type, or a select that has it as a member, at any depth).
+pub(crate) fn is_member(t: &Tables, target: &str, ty: &str) -> bool {
+    target == ty || t.type_def(target).is_some_and(|def| def.kind == Kind::Select && def.items.iter().any(|item| is_member(t, item, ty)))
+}
 
 /// The tables that have the entity `ty`: those of `schema`, else the newest.
 fn tables_with(ty: &str, schema: Option<Schema>) -> Option<&'static Tables> {
@@ -467,7 +531,7 @@ mod tests {
     }
 
     /// Every element class of a schema is written as itself; the only ones
-    /// left out need a value the writer is not given.
+    /// left out need values from the caller.
     #[test]
     fn every_element_class_is_known() {
         for (schema, left_out) in [(Schema::Ifc2x3, &["IFCREINFORCINGBAR", "IFCREINFORCINGMESH", "IFCTENDON"][..]), (Schema::Ifc4, &[]), (Schema::Ifc4x3, &[])] {
@@ -476,10 +540,25 @@ mod tests {
             missing.sort_unstable();
             assert_eq!(missing, left_out, "{schema:?}");
             for class in classes(schema) {
-                assert!(resolve(class, schema).1, "{class}");
+                assert!(resolve(class, schema).1 || needs_attributes(class, schema).is_some(), "{class}");
             }
         }
-        assert_eq!([Schema::Ifc2x3, Schema::Ifc4, Schema::Ifc4x3].map(|s| classes(s).len()), [44, 125, 145]);
+        assert_eq!([Schema::Ifc2x3, Schema::Ifc4, Schema::Ifc4x3].map(|s| classes(s).len()), [47, 125, 145]);
+    }
+
+    #[test]
+    fn classes_that_need_attributes() {
+        let bar = needs_attributes("IfcReinforcingBar", Schema::Ifc2x3).expect("IFC2X3 asks for its diameter");
+        assert_eq!(bar.missing(std::iter::empty()), ["NominalDiameter", "CrossSectionArea"]);
+        assert_eq!(bar.missing(["nominaldiameter"].into_iter()), ["CrossSectionArea"]);
+        assert!(bar.slots.contains(&Slot::Pt("IFCREINFORCINGBARROLEENUM")));
+        assert!(needs_attributes("IfcReinforcingBar", Schema::Ifc4).is_none());
+        assert!(needs_attributes("IfcWall", Schema::Ifc2x3).is_none());
+        for schema in [Schema::Ifc2x3, Schema::Ifc4, Schema::Ifc4x3] {
+            for (def, _) in definitions(schema).values() {
+                assert!(!def.ty.as_ref().is_some_and(|(_, slots)| needs_values(slots)), "{:?}", def.ty);
+            }
+        }
     }
 
     /// The first attribute after the common ones is where the writer continues.

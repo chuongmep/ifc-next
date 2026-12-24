@@ -670,6 +670,7 @@ module Ifcnext
     # @option kw [Array<Hash>] :extrusions Inline extrusions: { profile:, depth:, position:, direction:, color: }.
     # @option kw [Float] :overall_height OverallHeight (doors, windows).
     # @option kw [Float] :overall_width OverallWidth (doors, windows).
+    # @option kw [Hash{String=>Object}] :attributes Attributes only this class has, by name, e.g. { "NominalDiameter" => 0.016 }.
     # @option kw [Hash{String=>Hash{String=>Object}}] :psets Property sets: set name => property name => value, e.g. { "Pset_WallCommon" => { "FireRating" => "REI60" } }.
     # @option kw [Hash{String=>Hash{String=>Object}}] :quantities Quantity sets: set name => quantity name => value (type from the name, or { "type" => "volume", "value" => 2.4 }).
     # @option kw [String] :ifc_class IFC class, sent as "class".
@@ -733,6 +734,7 @@ module Ifcnext
     # @option kw [Array<Hash>] :extrusions Inline extrusions: { profile:, depth:, position:, direction:, color: }.
     # @option kw [Float] :overall_height OverallHeight (doors, windows).
     # @option kw [Float] :overall_width OverallWidth (doors, windows).
+    # @option kw [Hash{String=>Object}] :attributes Attributes only this class has, by name, e.g. { "NominalDiameter" => 0.016 }.
     # @option kw [Hash{String=>Hash{String=>Object}}] :psets Property sets: set name => property name => value, e.g. { "Pset_WallCommon" => { "FireRating" => "REI60" } }.
     # @option kw [Hash{String=>Hash{String=>Object}}] :quantities Quantity sets: set name => quantity name => value (type from the name, or { "type" => "volume", "value" => 2.4 }).
     # @option kw [String] :ifc_class IFC class, sent as "class".
@@ -769,6 +771,7 @@ module Ifcnext
     # @option kw [Array<Hash>] :extrusions Inline extrusions: { profile:, depth:, position:, direction:, color: }.
     # @option kw [Float] :overall_height OverallHeight (doors, windows).
     # @option kw [Float] :overall_width OverallWidth (doors, windows).
+    # @option kw [Hash{String=>Object}] :attributes Attributes only this class has, by name, e.g. { "NominalDiameter" => 0.016 }.
     # @option kw [Hash{String=>Hash{String=>Object}}] :psets Property sets: set name => property name => value, e.g. { "Pset_WallCommon" => { "FireRating" => "REI60" } }.
     # @option kw [Hash{String=>Hash{String=>Object}}] :quantities Quantity sets: set name => quantity name => value (type from the name, or { "type" => "volume", "value" => 2.4 }).
     # @option kw [String] :ifc_class IFC class, sent as "class".
@@ -800,6 +803,7 @@ module Ifcnext
     # @option kw [Array<Hash>] :extrusions Inline extrusions: { profile:, depth:, position:, direction:, color: }.
     # @option kw [Float] :overall_height OverallHeight (doors, windows).
     # @option kw [Float] :overall_width OverallWidth (doors, windows).
+    # @option kw [Hash{String=>Object}] :attributes Attributes only this class has, by name, e.g. { "NominalDiameter" => 0.016 }.
     # @option kw [Hash{String=>Hash{String=>Object}}] :psets Property sets: set name => property name => value, e.g. { "Pset_WallCommon" => { "FireRating" => "REI60" } }.
     # @option kw [Hash{String=>Hash{String=>Object}}] :quantities Quantity sets: set name => quantity name => value (type from the name, or { "type" => "volume", "value" => 2.4 }).
     # @option kw [String] :ifc_class IFC class, sent as "class".
@@ -834,6 +838,7 @@ module Ifcnext
     # @option kw [Array<Hash>] :extrusions Inline extrusions: { profile:, depth:, position:, direction:, color: }.
     # @option kw [Float] :overall_height OverallHeight (doors, windows).
     # @option kw [Float] :overall_width OverallWidth (doors, windows).
+    # @option kw [Hash{String=>Object}] :attributes Attributes only this class has, by name, e.g. { "NominalDiameter" => 0.016 }.
     # @option kw [Hash{String=>Hash{String=>Object}}] :psets Property sets: set name => property name => value, e.g. { "Pset_WallCommon" => { "FireRating" => "REI60" } }.
     # @option kw [Hash{String=>Hash{String=>Object}}] :quantities Quantity sets: set name => quantity name => value (type from the name, or { "type" => "volume", "value" => 2.4 }).
     # @option kw [String] :ifc_class IFC class, sent as "class".
@@ -866,6 +871,7 @@ module Ifcnext
     # @option kw [Array<Hash>] :extrusions Inline extrusions: { profile:, depth:, position:, direction:, color: }.
     # @option kw [Float] :overall_height OverallHeight (doors, windows).
     # @option kw [Float] :overall_width OverallWidth (doors, windows).
+    # @option kw [Hash{String=>Object}] :attributes Attributes only this class has, by name, e.g. { "NominalDiameter" => 0.016 }.
     # @option kw [Hash{String=>Hash{String=>Object}}] :psets Property sets: set name => property name => value, e.g. { "Pset_WallCommon" => { "FireRating" => "REI60" } }.
     # @option kw [Hash{String=>Hash{String=>Object}}] :quantities Quantity sets: set name => quantity name => value (type from the name, or { "type" => "volume", "value" => 2.4 }).
     # @option kw [String] :ifc_class IFC class, sent as "class".
@@ -898,6 +904,7 @@ module Ifcnext
     # @option kw [Array<Hash>] :extrusions Inline extrusions: { profile:, depth:, position:, direction:, color: }.
     # @option kw [Float] :overall_height OverallHeight (doors, windows).
     # @option kw [Float] :overall_width OverallWidth (doors, windows).
+    # @option kw [Hash{String=>Object}] :attributes Attributes only this class has, by name, e.g. { "NominalDiameter" => 0.016 }.
     # @option kw [Hash{String=>Hash{String=>Object}}] :psets Property sets: set name => property name => value, e.g. { "Pset_WallCommon" => { "FireRating" => "REI60" } }.
     # @option kw [Hash{String=>Hash{String=>Object}}] :quantities Quantity sets: set name => quantity name => value (type from the name, or { "type" => "volume", "value" => 2.4 }).
     # @option kw [String] :ifc_class IFC class, sent as "class".

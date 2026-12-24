@@ -462,6 +462,7 @@ module Ifcnext
         ?storey: String | Integer, ?material: String | Integer, ?type: String | Integer, ?color: color,
         ?placement: placement, ?items: Array[Integer], ?extrusions: Array[Hash[untyped, untyped]],
         ?overall_height: Numeric, ?overall_width: Numeric, ?psets: sets, ?quantities: sets,
+        ?attributes: Hash[untyped, untyped],
         ?ifc_class: String,
         **untyped
       ) -> element_result
@@ -484,6 +485,7 @@ module Ifcnext
         ?storey: String | Integer, ?material: String | Integer, ?type: String | Integer, ?color: color,
         ?placement: placement, ?items: Array[Integer], ?extrusions: Array[Hash[untyped, untyped]],
         ?overall_height: Numeric, ?overall_width: Numeric, ?psets: sets, ?quantities: sets,
+        ?attributes: Hash[untyped, untyped],
         ?ifc_class: String,
         **untyped
       ) -> element_result
@@ -496,6 +498,7 @@ module Ifcnext
         ?storey: String | Integer, ?material: String | Integer, ?type: String | Integer, ?color: color,
         ?placement: placement, ?items: Array[Integer], ?extrusions: Array[Hash[untyped, untyped]],
         ?overall_height: Numeric, ?overall_width: Numeric, ?psets: sets, ?quantities: sets,
+        ?attributes: Hash[untyped, untyped],
         ?ifc_class: String,
         **untyped
       ) -> element_result
@@ -508,6 +511,7 @@ module Ifcnext
         ?storey: String | Integer, ?material: String | Integer, ?type: String | Integer, ?color: color,
         ?placement: placement, ?items: Array[Integer], ?extrusions: Array[Hash[untyped, untyped]],
         ?overall_height: Numeric, ?overall_width: Numeric, ?psets: sets, ?quantities: sets,
+        ?attributes: Hash[untyped, untyped],
         ?ifc_class: String,
         **untyped
       ) -> element_result
@@ -520,6 +524,7 @@ module Ifcnext
         ?storey: String | Integer, ?material: String | Integer, ?type: String | Integer, ?color: color,
         ?placement: placement, ?items: Array[Integer], ?extrusions: Array[Hash[untyped, untyped]],
         ?overall_height: Numeric, ?overall_width: Numeric, ?psets: sets, ?quantities: sets,
+        ?attributes: Hash[untyped, untyped],
         ?ifc_class: String,
         **untyped
       ) -> element_result
@@ -532,6 +537,7 @@ module Ifcnext
         ?storey: String | Integer, ?material: String | Integer, ?type: String | Integer, ?color: color,
         ?placement: placement, ?items: Array[Integer], ?extrusions: Array[Hash[untyped, untyped]],
         ?overall_height: Numeric, ?overall_width: Numeric, ?psets: sets, ?quantities: sets,
+        ?attributes: Hash[untyped, untyped],
         ?ifc_class: String,
         **untyped
       ) -> element_result
@@ -543,6 +549,7 @@ module Ifcnext
         ?storey: String | Integer, ?material: String | Integer, ?type: String | Integer, ?color: color,
         ?placement: placement, ?items: Array[Integer], ?extrusions: Array[Hash[untyped, untyped]],
         ?overall_height: Numeric, ?overall_width: Numeric, ?psets: sets, ?quantities: sets,
+        ?attributes: Hash[untyped, untyped],
         ?ifc_class: String,
         **untyped
       ) -> element_result

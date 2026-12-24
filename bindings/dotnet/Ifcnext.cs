@@ -1911,6 +1911,8 @@ public class ElementFields : RequestFields
     public double? OverallHeight { get; set; }
     /// <summary>OverallWidth (doors, windows).</summary>
     public double? OverallWidth { get; set; }
+    /// <summary>Attributes only this class has, by name, e.g. <c>{ ["NominalDiameter"] = 0.016 }</c>.</summary>
+    public Dictionary<string, object?>? Attributes { get; set; }
     /// <summary>Property sets: set name → property name → value, e.g.
     /// <c>{ ["Pset_WallCommon"] = new() { ["FireRating"] = "REI60" } }</c>.</summary>
     public Dictionary<string, Dictionary<string, object?>>? Psets { get; set; }

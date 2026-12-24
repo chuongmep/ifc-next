@@ -306,7 +306,8 @@ tầng, và một thao tác thuộc về tầng được thêm gần nhất, tr�
 </table></div>
 <p>Mọi thao tác tạo phần tử còn nhận <code>name</code>, <code>description</code>, <code>tag</code>,
 <code>material</code> và <code>type</code> (theo tên hoặc id), <code>color</code>, <code>psets</code>
-(<code>{"Pset_WallCommon": {"FireRating": "REI60"}}</code>), <code>quantities</code>, và <code>key</code>, một id ổn định
+(<code>{"Pset_WallCommon": {"FireRating": "REI60"}}</code>), <code>quantities</code>,
+<code>attributes</code> (thuộc tính riêng của lớp: <code>{"NominalDiameter": 0.016}</code> cho <code>IfcReinforcingBar</code>), và <code>key</code>, một id ổn định
 của riêng bạn (UniqueId của Revit, khóa trong cơ sở dữ liệu) để cho ra cùng một GlobalId ở mọi lần export. Giá trị của bạn được ưu tiên hơn
 giá trị tính toán. Request và reply đầy đủ của từng thao tác nằm trong <code>docs/ABI.md</code> (Writer).</p>
 

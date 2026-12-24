@@ -304,7 +304,8 @@ $summary = $w-&gt;finish();</code></pre>
 </table></div>
 <p>すべての要素操作は、ほかに <code>name</code>、<code>description</code>、<code>tag</code>、
 <code>material</code> と <code>type</code>（名前または ID）、<code>color</code>、<code>psets</code>
-（<code>{"Pset_WallCommon": {"FireRating": "REI60"}}</code>）、<code>quantities</code>、そして <code>key</code> を受け取ります。
+（<code>{"Pset_WallCommon": {"FireRating": "REI60"}}</code>）、<code>quantities</code>、
+<code>attributes</code>（そのクラスだけが持つ属性。<code>IfcReinforcingBar</code> なら <code>{"NominalDiameter": 0.016}</code>）、そして <code>key</code> を受け取ります。
 これはユーザー側の安定した ID（Revit の UniqueId やデータベースのキーなど）で、エクスポートのたびに同じ GlobalId を生成します。
 指定した値は計算値より優先されます。各操作のリクエストと応答の全容は <code>docs/ABI.md</code>（Writer）にあります。</p>
 

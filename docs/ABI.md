@@ -309,10 +309,10 @@ file atomically), so a file at `path` is always complete:
 | `writer.new` | new | `path`, `overwrite`? (default `true`: `finish` replaces an existing file), `schema`? (`IFC4`, `IFC2X3`, `IFC4X3`), `units`? (`m` default, `cm`, `mm`, `ft`, `in`), `project`?, `site`?, `building`?, `author`?, `organization`?, `application`?, `application_version`?, `timestamp`? (Unix s), `seed`? (reproducible GlobalIds), `project_key`? | `{"kind":"writer","path","schema","ops"}` |
 | `storey` | call | `name`, `elevation`?, `long_name`?, `guid`?, `key`?, `psets`? | `{"id"}`; the same name returns the existing storey |
 | `material` | call | `name`, `color`?, `category`? | `{"id"}`; the same name returns the existing material |
-| `type` | call | `class` (`IfcWall` or `IfcWallType`), `name`?, `predefined_type`?, `element_type`?, `tag`?, `material`?, `psets`?, `guid`?, `key`? | `{"id"}` |
+| `type` | call | `class` (`IfcWall` or `IfcWallType`), `name`?, `predefined_type`?, `element_type`?, `tag`?, `material`?, `attributes`?, `psets`?, `guid`?, `key`? | `{"id"}` |
 | `mesh` | call | binary: `vertices`, `triangles`, `float`? (`f64` default, `f32`), `offset`?; or JSON `positions`, `indices`; `color`? | `{"item"}` |
 | `extrusion` | call | `profile`, `depth`, `position`?, `direction`?, `color`? | `{"item"}` |
-| `element` | call | `class`, `name`?, `description`?, `object_type`?, `tag`?, `predefined_type`?, `long_name`? (spaces), `guid`? / `key`?, `storey`?, `placement`?, `items`?, `mesh`?, `meshes`?, `extrusion`?, `extrusions`?, `type`?, `material`?, `color`?, `overall_height`?, `overall_width`?, `psets`?, `quantities`? | `{"id","guid"}` |
+| `element` | call | `class`, `name`?, `description`?, `object_type`?, `tag`?, `predefined_type`?, `long_name`? (spaces), `guid`? / `key`?, `storey`?, `placement`?, `items`?, `mesh`?, `meshes`?, `extrusion`?, `extrusions`?, `type`?, `material`?, `color`?, `overall_height`?, `overall_width`?, `attributes`? (below), `psets`?, `quantities`? | `{"id","guid"}` |
 | `opening` | call | `host` (element id), geometry as for `element` (world coordinates), `name`?, `guid`? / `key`?, `fill`? (an element id, or an element request that is created and placed in the opening) | `{"id","guid","fill"?}` |
 | `wall` | call | `start` [x,y], `end` [x,y], `thickness`, `height`, `base`?, `external`?, `load_bearing`?, `extend_start`?, `extend_end`?, `openings`? (below), plus any `element` field | `{"id","guid","openings":[{"id","fill"?}]}` |
 | `slab` | call | `rect` [x0,y0,x1,y1] or `outline` [[x,y],..], `thickness`, `elevation`? (top, default 0), `holes`?, `class`? (`IfcSlab`, `IfcRoof`, `IfcCovering`, ...) | as `element` |
@@ -358,8 +358,15 @@ Values and conventions:
   it (in IFC2X3 `IfcDuctSegment` becomes an `IfcFlowSegment` typed by `IfcDuctSegmentType`,
   and door / window types become styles). Any other class is written as
   `IfcBuildingElementProxy`. When the file cannot keep the class, `ObjectType` holds its name
-  and there is a warning. IFC2X3 `IfcReinforcingBar`, `IfcReinforcingMesh` and `IfcTendon` are
-  proxies too: they need a diameter and an area the writer is not given.
+  and there is a warning. IFC2X3 `IfcReinforcingBar`, `IfcReinforcingMesh` and `IfcTendon` need
+  their diameter and area (the mesh also its spacing) in `attributes`; without them they are
+  proxies too, and the warning names what is missing.
+- **Attributes.** `attributes` gives the attributes only one class has, by the name the schema
+  uses (any case): `{"NominalDiameter":0.016,"CrossSectionArea":0.000201,"SteelGrade":"B500B"}` for
+  a bar, `{"OperationType":"SINGLE_SWING_LEFT"}` for an IFC4 door. Values are strings, numbers,
+  booleans and enumeration values, checked against the schema; references and lists are refused.
+  An attribute only another class or schema has is left out with a warning, an unknown one is
+  refused. Name, Tag, PredefinedType and the others with a field of their own are given there.
 - **Predefined types** are checked against the schema. A value it does not have is written as
   `USERDEFINED` with the value in `ObjectType` (`ElementType` of a type), and a warning.
 - **Properties.** `{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"}}`: strings →
