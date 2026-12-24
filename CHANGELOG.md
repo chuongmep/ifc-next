@@ -155,6 +155,8 @@ when the minor version goes up, and each one is listed here.
   volume. They are now cut exactly.
 - Mirrored objects came out inside out in `ifcnext write` (glTF nodes with a negative scale) and in
   the Blender, SketchUp and Revit exporters. Their faces now look outward.
+- Swift: a value that JSON cannot hold (a coordinate that is NaN or infinite, a `Date`) ended the app.
+  It throws an `IfcError` with the code `bad_request` now.
 - A full circle or ellipse had a gap at its start when a surface was swept from it, in a centre line
   profile, and as a part of a composite or surface curve. A closed centre line profile missed the
   outer corner there.
