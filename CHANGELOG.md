@@ -135,6 +135,9 @@ when the minor version goes up, and each one is listed here.
   it again.
 - An edge whose curve is longer than the edge follows only the part between its two vertices.
 - A face set that lists a triangle twice is a closed solid again, so openings can cut it.
+- Thermal conductivity values (`IfcThermalConductivityMeasure`) had no unit in property lists, tables
+  and the viewer: the project unit has another name than the measure (`THERMALCONDUCTANCEUNIT`). The
+  same for `IfcSectionalAreaIntegralMeasure`.
 - The volume of a mesh far from the origin lost its digits: a 10 cm cube at map coordinates
   (500 km east, 5000 km north) measured 0.073 m³ instead of 0.001 m³. This also changed the
   volumes clash detection reports. The volume is now measured from a corner of the mesh.
