@@ -578,7 +578,7 @@ pub struct WriteArgs {
     /// JSON file that names the elements and the project
     #[arg(short, long, value_name = "FILE")]
     pub meta: Option<PathBuf>,
-    /// IFC4 (default) or IFC2X3
+    /// IFC4 (default), IFC2X3 or IFC4X3
     #[arg(long)]
     pub schema: Option<String>,
     /// Unit of the IFC file: m, cm, mm, ft or in

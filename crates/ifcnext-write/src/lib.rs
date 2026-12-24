@@ -1,4 +1,4 @@
-//! `ifcnext-write` — a streaming IFC4 / IFC2X3 STEP writer.
+//! `ifcnext-write` — a streaming IFC2X3 / IFC4 / IFC4X3 STEP writer.
 //!
 //! Host applications (Revit, ArchiCAD, Blender, ...) hand over what they
 //! know: storeys, elements with placements, triangle meshes or profile
@@ -7,7 +7,7 @@
 //! the writer only remembers ids (8 bytes per element) for the relationship
 //! entities written by [`Writer::finish`].
 //!
-//! Geometry is written as `IfcTriangulatedFaceSet` (IFC4) or
+//! Geometry is written as `IfcTriangulatedFaceSet` (IFC4, IFC4X3) or
 //! `IfcFacetedBrep` / `IfcShellBasedSurfaceModel` (IFC2X3), and as
 //! `IfcExtrudedAreaSolid` when a profile is given.
 //!
