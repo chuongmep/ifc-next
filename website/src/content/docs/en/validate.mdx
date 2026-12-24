@@ -238,7 +238,7 @@ A list function's test reads each item: `it` is the item, and its fields are rea
 
 **Over the rule's elements.** `count_of(x)` is how many elements of the rule's scope (its types and where) have the same value of `x`; `is_unique(x)` is `count_of(x) <= 1`. Text is compared without regard to case and outer spaces, `is_unique` of a missing value is missing (never a pass or a fail), and `is_unique(x, true)` compares exactly. GlobalIds are always compared exactly, as IFC defines them.
 
-**Units.** Values are in the model's units. `convert([OverallWidth], 'm')` converts from the project's length unit, `convert(x, 'ft', 'mm')` between two units.
+**Units.** Values are in the model's units; a property with a unit of its own is converted to the model's unit first. `convert([OverallWidth], 'm')` converts from the project's length unit, `convert(x, 'ft', 'mm')` between two units.
 
 ## Real-world rules {#examples}
 

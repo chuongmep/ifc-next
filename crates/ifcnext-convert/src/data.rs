@@ -90,6 +90,10 @@ pub(crate) fn feed(ds: &Dataset, tables: &[Table], w: &mut dyn TableSink, report
         let cols = ds.columns(t);
         w.begin_table(t, &cols, ds)?;
         if matches!(t, Table::Elements | Table::Properties) && w.takes_batches() {
+            if t == Table::Properties {
+                // once, before many threads ask for them
+                ds.units();
+            }
             ds.batches(|records| w.batch(ds, t, records))?;
         } else {
             ds.rows(t, |cells| w.row(cells))?;

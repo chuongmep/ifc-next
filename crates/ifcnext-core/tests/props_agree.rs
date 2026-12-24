@@ -18,15 +18,16 @@ const DATA: &str = "#10=IFCWALL('4aS3BCk291UvhgP2a6eflL',$,'W1',$,$,$,$,$,$);
 #25=IFCPROPERTYBOUNDEDVALUE('Range',$,IFCREAL(2.5),IFCLOGICAL(.U.),$,$);
 #26=IFCPROPERTYLISTVALUE('One',$,(IFCINTEGER(7)),$);
 #27=IFCPROPERTYSINGLEVALUE('Label',$,IFCLABEL('y'),$);
+#29=IFCPROPERTYBOUNDEDVALUE('SetPoint',$,IFCREAL(3.),IFCREAL(1.),$,IFCREAL(2.));
 #28=IFCPROPERTYREFERENCEVALUE('Ref',$,$,$);
-#30=IFCPROPERTYSET('0aS3BCk291UvhgP2a6eflL',$,'Pset_A',$,(#20,#21,#22,#23,#24,#25,#26,#28));
+#30=IFCPROPERTYSET('0aS3BCk291UvhgP2a6eflL',$,'Pset_A',$,(#20,#21,#22,#23,#24,#25,#29,#26,#28));
 #31=IFCPROPERTYSET('1aS3BCk291UvhgP2a6eflL',$,$,$,(#20));
 #32=IFCPROPERTYSET('2aS3BCk291UvhgP2a6eflL',$,'Pset_A',$,(#27));
 #33=IFCQUANTITYLENGTH('Width',$,$,200.,$);
 #34=IFCELEMENTQUANTITY('3aS3BCk291UvhgP2a6eflL',$,'Qto',$,$,(#33));
 #40=IFCRELDEFINESBYPROPERTIES('5aS3BCk291UvhgP2a6eflL',$,$,$,(#10),(#30,#31,#34,#32));";
 
-const EXPECTED: &str = r#"{"Pset_A":{"Label":"y","Status":"NEW","Modes":["A","B"],"Known":null,"Flag":null,"Range":{"upper":2.5,"lower":null},"One":[7]},"":{"Label":"x"},"Qto":{"Width":200}}"#;
+const EXPECTED: &str = r#"{"Pset_A":{"Label":"y","Status":"NEW","Modes":["A","B"],"Known":null,"Flag":null,"Range":{"upper":2.5,"lower":null},"SetPoint":{"upper":3,"lower":1,"set_point":2},"One":[7]},"":{"Label":"x"},"Qto":{"Width":200}}"#;
 
 #[test]
 fn properties_json_and_query_records_agree() {

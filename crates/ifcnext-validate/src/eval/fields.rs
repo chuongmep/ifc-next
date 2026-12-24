@@ -99,7 +99,7 @@ fn from_step(v: &ifcnext::Value) -> Value {
 }
 
 /// A record value as a formula value. Lists become lists; a bounded value
-/// becomes the list `(lower, upper)`.
+/// becomes the list `(lower, upper)`, with its set point last if it has one.
 fn from_val(v: &FieldValue) -> Value {
     match v {
         FieldValue::Null => Value::Null,
@@ -108,7 +108,8 @@ fn from_val(v: &FieldValue) -> Value {
         FieldValue::Str(s) => Value::str(s.as_str()),
         FieldValue::Json(j) => match serde_json::from_str::<serde_json::Value>(j) {
             Ok(serde_json::Value::Object(o)) if o.contains_key("upper") || o.contains_key("lower") => {
-                Value::list(vec![from_json(o.get("lower").unwrap_or(&serde_json::Value::Null)), from_json(o.get("upper").unwrap_or(&serde_json::Value::Null))])
+                let bounds = ["lower", "upper"].map(|k| from_json(o.get(k).unwrap_or(&serde_json::Value::Null)));
+                Value::list(bounds.into_iter().chain(o.get("set_point").map(from_json)).collect())
             }
             Ok(x) => from_json(&x),
             Err(_) => Value::str(j.as_str()),

@@ -78,6 +78,12 @@ fn transform(m: &[f64; 16], p: [f64; 3]) -> [f64; 3] {
     ]
 }
 
+/// Whether `m` mirrors: a mesh worked through it has its faces inside out.
+fn mirrors(m: &[f64; 16]) -> bool {
+    let cross = [m[1] * m[6] - m[2] * m[5], m[2] * m[4] - m[0] * m[6], m[0] * m[5] - m[1] * m[4]];
+    cross[0] * m[8] + cross[1] * m[9] + cross[2] * m[10] < 0.0
+}
+
 fn input_error(m: impl Into<String>) -> Fail {
     Fail::input(m)
 }
@@ -687,6 +693,14 @@ impl VertexTransform {
             VertexTransform::Matrix(m) => transform(m, v),
         }
     }
+
+    /// The corners of a triangle, in the order that keeps its outside outside.
+    fn corners(&self, t: [u32; 3]) -> [u32; 3] {
+        match self {
+            VertexTransform::Matrix(m) if mirrors(m) => [t[0], t[2], t[1]],
+            _ => t,
+        }
+    }
 }
 
 struct Storey {
@@ -823,7 +837,9 @@ impl<'a> IfcWriter<'a> {
         for v in part.positions.chunks_exact(3) {
             vertices.apply([v[0], v[1], v[2]]).iter().for_each(|x| bin.extend_from_slice(&x.to_le_bytes()));
         }
-        part.indices.iter().for_each(|i| bin.extend_from_slice(&i.to_le_bytes()));
+        for t in part.indices.chunks_exact(3) {
+            vertices.corners([t[0], t[1], t[2]]).iter().for_each(|i| bin.extend_from_slice(&i.to_le_bytes()));
+        }
         let request = json!({"vertices": part.positions.len() / 3, "triangles": part.indices.len() / 3, "color": part.color});
         let reply = match self.session.call("mesh", &request, &bin) {
             Ok(reply) => reply,

@@ -1,6 +1,6 @@
 //! The edits: attributes, properties, quantities, deletes.
 
-use crate::attr::{NAME, NOMINAL_VALUE, PLACEMENT_RELATIVE_TO, PRODUCT_PLACEMENT, PRODUCT_SHAPE, QUANTITY_VALUE, REL_DEFS, REL_OBJECTS, REL_RELATED, REL_RELATING, ROOT_GUID, ROOT_NAME, ROOT_OWNER_HISTORY, TYPE_PSETS};
+use crate::attr::{NAME, NOMINAL_VALUE, PLACEMENT_RELATIVE_TO, PRODUCT_PLACEMENT, PRODUCT_SHAPE, QUANTITY_VALUE, REL_DEFS, REL_OBJECTS, REL_RELATED, REL_RELATING, ROOT_GUID, ROOT_NAME, ROOT_OWNER_HISTORY, SHAPE_REPRESENTATIONS, TYPE_PSETS};
 use crate::indexes::type_psets;
 use crate::overlay::Operation;
 use crate::{bail, raw, Editor, Error, Result};
@@ -513,8 +513,9 @@ impl Editor {
     /// whose contents stay). References in relationships (`IfcRel*`) are
     /// removed; a relationship whose list becomes empty, or whose single
     /// reference was deleted, is deleted too, and so are property sets no
-    /// relationship uses any more. Geometry entities stay in the file,
-    /// unreferenced.
+    /// relationship uses any more, product shapes, their representations and
+    /// object placements. The items of the representations (solids, faces,
+    /// points) stay in the file, unreferenced.
     pub fn delete(&mut self, ids: &[u64]) -> Result<Deleted> {
         self.atomic(Operation::Edit, |ed| ed.delete_unguarded(ids))
     }
@@ -527,7 +528,7 @@ impl Editor {
         self.check_unreferenced(&gone)?;
         let mut out = Deleted::default();
         let orphan_sets = self.clean_relationships(&gone, &mut out)?;
-        out.elements = self.remove_with_geometry(&gone);
+        out.elements = self.remove_with_geometry(&gone)?;
         self.remove_orphan_sets(orphan_sets, &mut out)?;
         Ok(out)
     }
@@ -620,9 +621,10 @@ impl Editor {
         Ok(orphan_sets)
     }
 
-    /// Remove what goes, with the product shapes and object placements only
-    /// they use. Returns the ids removed (sorted), without shapes and placements.
-    fn remove_with_geometry(&mut self, gone: &HashSet<u64>) -> Vec<u64> {
+    /// Remove what goes, with the product shapes, their representations and the
+    /// object placements only they use. Returns the ids removed (sorted), without
+    /// shapes, representations and placements.
+    fn remove_with_geometry(&mut self, gone: &HashSet<u64>) -> Result<Vec<u64>> {
         // product shapes: IFC needs every IfcProductDefinitionShape to have a product
         let shapes = self.attribute_refs(gone, PRODUCT_SHAPE, "IFCPRODUCTDEFINITIONSHAPE");
         let shapes_kept = self.still_referenced(&shapes, gone, Placements::Skip);
@@ -645,10 +647,35 @@ impl Editor {
         for &e in &elements {
             self.remove(e);
         }
-        for s in shapes.into_iter().filter(|s| !shapes_kept.contains(s)).chain(places.into_iter().filter(|p| !places_kept.contains(p))) {
+        let shapes: Vec<u64> = shapes.into_iter().filter(|s| !shapes_kept.contains(s)).collect();
+        let representations = shapes.iter().filter_map(|&s| Some(self.args(s).ok()?.get(SHAPE_REPRESENTATIONS)?.as_refs())).flatten().collect();
+        for s in shapes.into_iter().chain(places.into_iter().filter(|p| !places_kept.contains(p))) {
             self.remove(s);
         }
-        elements
+        self.remove_unused_representations(representations)?;
+        Ok(elements)
+    }
+
+    /// Remove the shape representations of `candidates` that nothing uses any
+    /// more: IFC needs each to be in a product shape, a representation map or a
+    /// shape aspect (IfcShapeModel.WR11). Presentation layers lose them.
+    fn remove_unused_representations(&mut self, mut candidates: HashSet<u64>) -> Result<()> {
+        candidates.retain(|&r| matches!(self.type_of(r), Some("IFCSHAPEREPRESENTATION" | "IFCTOPOLOGYREPRESENTATION")));
+        let (layers, users): (Vec<u64>, Vec<u64>) = self.maybe_referring(&candidates).into_iter().partition(|&id| self.type_of(id).is_some_and(|t| t.starts_with("IFCPRESENTATIONLAYER")));
+        for used in self.targets_named_by(&users, &candidates) {
+            candidates.remove(&used);
+        }
+        for layer in layers {
+            let Some((_, args)) = self.type_and_args(layer) else { continue };
+            match without_refs(args, &candidates)? {
+                Some(args) => self.put_args(layer, args)?,
+                None => self.remove(layer),
+            }
+        }
+        for r in candidates {
+            self.remove(r);
+        }
+        Ok(())
     }
 
     /// The entities of type `ty` that argument `at` of `ids` refers to.

@@ -80,7 +80,9 @@ def export(context, path, schema="IFC4", selected_only=False, storeys_text="", a
                 # one geometry item per material slot
                 by_mat = {}
                 for t in mesh.loop_triangles:
-                    by_mat.setdefault(t.material_index, []).extend(t.vertices)
+                    a, b, c = t.vertices
+                    # a mirrored object would come out with its faces inside out
+                    by_mat.setdefault(t.material_index, []).extend((a, c, b) if mw.is_negative else (a, b, c))
                 items, material = [], None
                 for mi, idx in by_mat.items():
                     m = obj.material_slots[mi].material if mi < len(obj.material_slots) else None

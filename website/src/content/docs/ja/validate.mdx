@@ -2,7 +2,7 @@
 title: "検証：ルールでデータをチェック"
 description: "ifcnext で IFC モデルのデータをルールでチェックする：属性、プロパティ、リレーションに対する式、正規表現、集計、重大度とメッセージ。CLI、SDK、HTTP、MCP、ブラウザーから。"
 updated: "2026-12-24"
-source: "1cc8405992d5"
+source: "f35ca0b8118c"
 ---
 
 <p class="lead">`ifcnext validate` はモデルのデータを**ルール**でチェックします。ルールは要素の属性、プロパティ、 リレーションに対する式で、正規表現も使えます。エンジンはルールセット全体を 1 回の並列パスで実行し、ルールごとに 不合格の要素と、読み取った値を一覧にします。同じルールは、すべての SDK、HTTP、MCP 経由の AI エージェント、 ブラウザーでも動きます。</p>
@@ -239,7 +239,7 @@ rule M-04, row 11, Property: the formula does not compile: 1:1: unknown function
 
 <b>ルールの要素全体。</b>`count_of(x)` は、ルールの範囲（types と where）にある要素のうち `x` が同じ値のものの数です。`is_unique(x)` は `count_of(x) <= 1` です。テキストは 大文字小文字と前後の空白を無視して比較し、値がない場合 `is_unique` も「値なし」になります（合格でも不合格でもありません）。`is_unique(x, true)` は完全一致で比較します。GlobalId は IFC の定義どおり、常に完全一致で比較します。
 
-**単位。**値はモデルの単位です。`convert([OverallWidth], 'm')` はプロジェクトの長さ単位から変換し、 `convert(x, 'ft', 'mm')` は 2 つの単位の間で変換します。
+**単位。**値はモデルの単位です。独自の単位を持つプロパティは、先にモデルの単位へ変換されます。`convert([OverallWidth], 'm')` はプロジェクトの長さ単位から変換し、 `convert(x, 'ft', 'mm')` は 2 つの単位の間で変換します。
 
 ## 実用的なルール {#examples}
 

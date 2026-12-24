@@ -40,7 +40,7 @@ means built against the host's real SDK, not run inside the host.
 | Python hosts | `common/ifcnext_writer.py` | ctypes | **Tested** against the real library: `py exporters/common/test_python_client.py` (f64 / f32 meshes, extrusions, types, materials, psets, quantities, errors) |
 | .NET hosts | `common/IfcNext.cs` | P/Invoke | **Tested** outside any host with .NET 8 against the real library (writer, errors, `OpsRecorder` → `replay_ops.py` → validate clean) |
 | Revit | `revit/` | C#, Revit API (add-in, ribbon button) | **Compiles** against the Revit 2027 API (.NET 10); the csproj also targets 2025-2026 (.NET 8) and 2024 (net48). In-Revit run: see "Revit verification" below |
-| Tekla Structures | `tekla/` | C#, Tekla Open API (exe) | **Compiles** against `Tekla.Structures.Model` 2024.0.0 (NuGet). Face triangulator (holes, concave faces) **tested** by `tekla/TriangulatorTest` (10 cases). Not run inside Tekla (not installed here) |
+| Tekla Structures | `tekla/` | C#, Tekla Open API (exe) | **Compiles** against `Tekla.Structures.Model` 2024.0.0 (NuGet). Face triangulator (holes, concave faces) and grid levels **tested** by `tekla/TriangulatorTest` (15 cases). Not run inside Tekla (not installed here) |
 | Blender | `blender/` | Python add-on (`bpy`) | **Untested** (Blender not installed here). Uses the tested Python client; syntax-checked only |
 | Rhino 8 | `rhino/` | Python 3 + RhinoCommon | **Untested** (Rhino not installed). Uses the tested Python client; syntax-checked only |
 | SketchUp | `sketchup/` | Ruby extension (Fiddle) | **Untested** (SketchUp / Ruby not installed). Has its own Fiddle binding; note the Windows x64 by-value struct rule for `ifcnext_free` handled in the code |

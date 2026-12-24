@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="8f90965ff970">
+<meta name="ifcnext-source" content="ad93603209e4">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>校验：用规则检查数据 · ifcnext 文档</title>
 <meta name="description" content="用 ifcnext 按规则检查 IFC 模型数据：基于特性、属性和关系的公式，正则表达式，聚合，严重级别和消息，可通过命令行、SDK、HTTP、MCP 或浏览器完成。">
@@ -231,7 +231,7 @@ rule M-04, row 11, Property: the formula does not compile: 1:1: unknown function
 where）内 <code>x</code> 值相同的构件数量；<code>is_unique(x)</code> 即 <code>count_of(x) &lt;= 1</code>。文本比较时
 忽略大小写和首尾空格，缺失值的 <code>is_unique</code> 也是缺失（既不通过也不失败），<code>is_unique(x, true)</code>
 则精确比较。GlobalId 始终精确比较，这是 IFC 的定义。</p>
-<p><b>单位。</b>值使用模型的单位。<code>convert([OverallWidth], 'm')</code> 从项目的长度单位换算，
+<p><b>单位。</b>值使用模型的单位；带有自己单位的属性会先换算成模型的单位。<code>convert([OverallWidth], 'm')</code> 从项目的长度单位换算，
 <code>convert(x, 'ft', 'mm')</code> 在两个单位之间换算。</p>
 
 <h2 id="examples">实际规则</h2>

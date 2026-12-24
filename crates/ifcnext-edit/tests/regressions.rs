@@ -772,3 +772,28 @@ fn new_elements_between_edits_know_the_file_as_it_is() {
     ed.call("pset", &on(walls[1].0), &[]).unwrap();
     checked_len(&mut ed);
 }
+
+#[test]
+fn a_delete_takes_the_representations_nothing_else_uses() {
+    let deleted = |more: &str| {
+        let ifc = BASE.replace("#55=", &format!("{more}\n#55="));
+        let mut ed = Editor::from_bytes(tmp("representations.ifc"), ifc.into_bytes()).unwrap();
+        ed.call("delete_element", &json!({"id": 36}), &[]).unwrap();
+        let t = text(&mut ed);
+        assert!(dangling(&Model::from_bytes(t.clone().into_bytes()).unwrap()).is_empty(), "{t}");
+        assert!(!t.contains("#35="), "{t}");
+        t
+    };
+    // IFC needs a shape representation to be in a shape, a map or an aspect
+    let t = deleted("");
+    assert!(!t.contains("IFCSHAPEREPRESENTATION") && t.contains("#32=IFCEXTRUDEDAREASOLID"), "{t}");
+    // each of these still uses it
+    for user in ["#60=IFCREPRESENTATIONMAP(#16,#34);", "#60=IFCSHAPEASPECT((#34),$,$,.U.,#61);\n#61=IFCREPRESENTATIONMAP(#16,#34);", "#60=IFCBUILDINGELEMENTPROXY('1YiFkWFuXTUBRCLPUq1M3r',#5,$,$,$,#27,#61,$,$);\n#61=IFCPRODUCTDEFINITIONSHAPE($,$,(#34));"] {
+        let t = deleted(user);
+        assert!(t.contains("#34=IFCSHAPEREPRESENTATION"), "{user}\n{t}");
+    }
+    // a layer does not keep it: it loses it, and goes when nothing is left on it
+    let t = deleted("#60=IFCPRESENTATIONLAYERASSIGNMENT('A-WALL',$,(#34,#32),$);\n#61=IFCPRESENTATIONLAYERWITHSTYLE('A-ONLY',$,(#34),$,.T.,.F.,.F.,());");
+    assert!(!t.contains("IFCSHAPEREPRESENTATION") && !t.contains("A-ONLY"), "{t}");
+    assert!(line(&t, 60).ends_with("'A-WALL',$,(#32),$);"), "{t}");
+}
