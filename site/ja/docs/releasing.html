@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="895e323222ae">
+<meta name="ifcnext-source" content="9f402388d135">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CI/CD とリリース · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext がコミットごとにどうテストされ、各言語のパッケージがどうビルド・公開され、ドキュメントがどう Cloudflare Pages に届くか。">
@@ -32,7 +32,7 @@ Registry に公開されます。Maven Central はまだ設定されていませ
 <h2 id="workflows">ワークフロー</h2>
 <div class="table-wrap"><table>
 <tr><th>ファイル</th><th>実行タイミング</th><th>内容</th></tr>
-<tr><td><code>.github/workflows/ci.yml</code></td><td><code>main</code> または <code>dev</code> へのすべてのプッシュ、すべてのプルリクエスト</td><td>バージョンの確認、パッケージングのユニットテスト、<code>THIRD-PARTY-LICENSES.txt</code> と生成ドキュメントが最新かの確認。3 つの OS で Rust のテスト ＋ clippy ＋ <code>cargo publish --dry-run</code>。3 つの OS で各バインディングのユニットテスト、スモークテスト、ドキュメント掲載の例。その後 <code>build.yml</code></td></tr>
+<tr><td><code>.github/workflows/ci.yml</code></td><td><code>main</code> または <code>dev</code> へのすべてのプッシュ、すべてのプルリクエスト</td><td>バージョンの確認、パッケージングのユニットテスト、<code>THIRD-PARTY-LICENSES.txt</code> と生成ドキュメントが最新かの確認。3 つの OS で Rust のテスト ＋ clippy ＋ <code>cargo publish --dry-run</code>。3 つの OS で各バインディングのユニットテスト、スモークテスト、ドキュメント掲載の例（この 2 つを macOS で実行するのはプッシュ後だけで、プルリクエストでは実行しません）。その後 <code>build.yml</code></td></tr>
 <tr><td><code>.github/workflows/build.yml</code></td><td>ci と release から呼び出し</td><td>6 プラットフォーム向けのネイティブライブラリ、全パッケージ、<code>twine check</code>、Maven バンドルの検証、3 つの OS で全パッケージのクリーンインストールテスト。クロスコンパイルしたネイティブ（linux-arm64、win-arm64、osx-x64）は、それぞれのアーキテクチャのランナーでテスト</td></tr>
 <tr><td><code>.github/workflows/release.yml</code></td><td>タグ <code>vX.Y.Z</code>（semver。例：<code>v0.2.0</code>、<code>v0.2.0-rc.1</code>）、または手動でドライラン</td><td>タグがバージョンと一致することを確認。<code>build.yml</code>。<code>SHA256SUMS.txt</code> 付きの GitHub Release。レジストリごとに 1 ジョブ</td></tr>
 <tr><td><code>.github/workflows/docker.yml</code></td><td><code>main</code> へのプッシュ、タグ <code>vX.Y.Z</code>。プルリクエストではビルドのみ</td><td>GitHub Container Registry に amd64 と arm64 のサーバーイメージ：<code>main</code> からは <code>edge</code>、タグからは <code>X.Y.Z</code>、<code>X.Y</code>、<code>latest</code></td></tr>

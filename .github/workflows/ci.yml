@@ -2,6 +2,7 @@
 #   checks       version consistency, packaging unit tests, third-party licenses and
 #                generated docs up to date
 #   rust         unit and integration tests, clippy, crate packaging (Windows, Linux, macOS)
+#                (macOS, here and in bindings, only on a push to main or dev: its runners are few)
 #   convert      ifcnext-convert's outputs read back by the libraries other programs use
 #                (sqlite3, pyarrow, DuckDB, openpyxl, USD, pygltflib) and the duckdb program
 #   msrv         cargo check with the oldest supported Rust (rust-version in Cargo.toml)
@@ -64,7 +65,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15]
+        # a pull request is built and its packages are tested on macOS by build.yml only
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-15"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -179,20 +181,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # require: languages whose toolchain this job installs (or the image ships), so a
-        # SKIP fails the job. Not listed: wasm (not testable yet, see bindings/wasm/README.md)
-        # and swift on Windows (no Swift toolchain on the image).
-        include:
-          - os: ubuntu-latest
-            require: rust,c,cpp,python,node,bun,dotnet,java,kotlin,go,swift,ruby,php
-          - os: windows-latest
-            require: rust,c,cpp,python,node,bun,dotnet,java,kotlin,go,ruby,php
-          - os: macos-15
-            require: rust,c,cpp,python,node,bun,dotnet,java,kotlin,go,swift,ruby,php
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-15"]') }}
     runs-on: ${{ matrix.os }}
     env:
       IFCNEXT_FIXTURE: ${{ github.workspace }}/crates/ifcnext-core/tests/data/wall_opening.ifc
-      REQUIRE: ${{ matrix.require }}
+      # languages whose toolchain this job installs (or the image ships), so a SKIP fails the
+      # job. Not listed: wasm (not testable yet, see bindings/wasm/README.md) and swift on
+      # Windows (no Swift toolchain on the image).
+      REQUIRE: rust,c,cpp,python,node,bun,dotnet,java,kotlin,go,ruby,php${{ matrix.os != 'windows-latest' && ',swift' || '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
