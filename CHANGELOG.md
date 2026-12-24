@@ -146,6 +146,8 @@ when the minor version goes up, and each one is listed here.
   a shape. It now goes with the element when nothing else uses it, and leaves its presentation layer.
 - The `types` argument of the MCP tools and the HTTP API said subtypes are included. They are not
   (`IfcWall` does not select `IfcWallStandardCase`); the description says so now.
+- XER: two activities linked start to start and finish to finish kept only the first link. P6 takes
+  one link of each type between two activities; only a repeat of the same type is left out now.
 - IDS checks of pressure, power, force, temperature, thermal transmittance and every other measure but
   lengths, areas, volumes, angles, masses and times compared the number of the file with the SI value
   of the IDS: 5 kW did not pass `at least 4000 W`. Every measure is now converted from the project's
