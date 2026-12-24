@@ -397,6 +397,11 @@ impl<'m> Dataset<'m> {
 
     /// The matching records, many at a time: fewer when each has properties.
     pub fn batches(&self, mut f: impl FnMut(&[Record]) -> Result<()>) -> Result<()> {
+        // before `f` renders in parallel: finding the units is parallel work too, and a
+        // thread that waits for it may take up a row that needs the same units
+        if self.props {
+            self.units();
+        }
         let mut res = Ok(());
         self.query.run_batches(self.m, 64 * self.stretch(), |records| {
             res = f(records);

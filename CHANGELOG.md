@@ -102,6 +102,8 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
+- Excel, CSV and JSON exports of property tables could hang for ever, more often on machines with few
+  cores: threads waited for each other to find the units.
 - Elements added to an IFC4X3 file were laid out as in IFC4: `IfcCartesianPointList3D` lacked its
   `TagList`, and `IfcQuantityCount` had a real number where IFC4X3 wants a whole one.
 - Web viewer: a model removed from the browser's cache (**Settings**, Clear) while the page stayed open was
