@@ -1,0 +1,161 @@
+---
+title: "快速入门"
+description: "五分钟内安装 ifcnext，并在 IFC 模型上运行你的第一批查询。"
+updated: "2026-12-22"
+source: "471914e16ea6"
+---
+
+<p class="lead">安装命令行工具，打开一个模型，回答关于它的实际问题，全程大约五分钟。本页的每条命令都在仓库中的一个小示例文件上运行过，所以你在这里看到的输出就是你将得到的输出。</p>
+
+<Callout type="tip">
+
+**不是程序员？**[从这里开始](start-here.html)中的指南对每一步讲得更详细。
+
+</Callout>
+
+## 1. 安装 {#1-install}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$ irm https://ifcnext.org/install.ps1 | iex
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+$ curl -fsSL https://ifcnext.org/install.sh | sh
+```
+
+</Tab>
+</Tabs>
+
+一个独立的可执行文件，无需运行时。其他安装方式（下载、Docker、Cargo）见[安装](installation.html)。要使用同一个文件跟着操作，请下载示例模型：
+
+```sh
+$ mkdir -p crates/ifcnext-core/tests/data
+$ curl -fsSL -o crates/ifcnext-core/tests/data/wall_opening.ifc \
+    https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc
+```
+
+## 2. 查看模型内容 {#2-look-inside-a-model}
+
+仓库中有一个小型 IFC4 模型，包含一面墙、一个洞口和一块楼板。先输出它的文件头和统计信息：
+
+```sh verify
+$ ifcnext info crates/ifcnext-core/tests/data/wall_opening.ifc
+file          …crates/ifcnext-core/tests/data/wall_opening.ifc
+size          0.00 MB
+schema        IFC4
+description   ViewDefinition [ReferenceView]
+name          wall_opening.ifc
+timestamp     2026-01-01T00:00:00
+author        Tester
+organization  ifcnext
+application   ifcnext tests / ifcnext
+length unit   0.001 m
+angle unit    1 rad
+entities      69
+index         …
+open time     …
+types         37
+…
+```
+
+然后看看模型是如何组织的：
+
+```sh verify
+$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+  IFCSITE #30 "Site"
+    IFCBUILDING #40 "Building"
+      IFCBUILDINGSTOREY #50 "Level 1"
+        IFCWALL #100 "Wall 'A'"
+        IFCSLAB #300 "Slab"
+```
+
+
+### 以 3D 查看 {#see-it-in-3d}
+
+同一个文件，由浏览器版引擎打开。点击墙或楼板，查看它的类型和名称：
+
+<View3D src="/samples/wall_opening.ifc" height="360" caption="wall_opening.ifc：一面带洞口的墙和一块楼板" />
+
+## 3. 查询构件 {#3-query-elements}
+
+`elements` 把每个对象变成一条扁平记录，你可以对其进行筛选、投影和分组。列出对象及选定的几个字段：
+
+```sh verify
+$ ifcnext -f csv elements crates/ifcnext-core/tests/data/wall_opening.ifc -s id,type,name,storey
+id,type,name,storey
+1,IFCPROJECT,Demo École,
+30,IFCSITE,Site,
+40,IFCBUILDING,Building,
+50,IFCBUILDINGSTOREY,Level 1,
+100,IFCWALL,Wall 'A',Level 1
+200,IFCOPENINGELEMENT,Opening,
+300,IFCSLAB,Slab,Level 1
+```
+
+按属性筛选，并以 JSON 行的形式读取完整记录：
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -w Pset_WallCommon.IsExternal=true
+{"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","storey":"Level 1","container":"Level 1","props":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}
+```
+
+计数和分组：
+
+```sh verify
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall,IfcSlab --count
+{
+  "count": 2
+}
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall,IfcSlab -g storey
+[
+{"count":2,"storey":"Level 1"}
+]
+```
+
+## 4. 校验 {#4-validate}
+
+`validate` 报告语法错误、重复 id 以及指向不存在实体的引用。只要发现任何问题，它就以退出码 1 退出，因此可以直接用在 CI 中：
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
+duplicate id #1
+#2: dangling reference #99
+#3: syntax error at offset 8 in `((0.,0.)`
+3 entities checked, 3 problem(s)
+```
+
+## 5. 转换几何 {#5-convert-geometry}
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
+2 products, 44 triangles, 0 failed, 0 warnings
+… bytes in wall.glb | parse …
+```
+
+用任意 glTF 查看器（例如 Blender 或网页版 glTF 查看器）打开 `wall.glb`。墙上的洞口已被切出。每个节点以构件的 GlobalId 命名，并在 extras 中带有 `{id, type, name}`。同一条命令也能写出表格和进度计划，例如 `wall.xlsx`、`wall.sqlite`、`wall.parquet` 或 `plan.xer`：见 [转换](convert.html)。
+
+## 6. 让大文件也能瞬间打开 {#6-make-it-instant-for-big-files}
+
+对大型模型执行的第一条命令会自动保存索引。之后的每条命令都能在几毫秒内打开文件：
+
+```sh
+$ ifcnext info big.ifc           # saves the index in the cache
+$ ifcnext info big.ifc           # "index  saved (...)" and open time ~0.07 s
+```
+
+索引会根据文件的大小和修改时间进行检查，因此文件变化时会自动重建。详情请阅读[大型模型](large-models.html)。
+
+## 下一步 {#next-steps}
+
+<Cards>
+<Card href="concepts.html" title="核心概念">实体、构件、记录和索引。</Card>
+<Card href="querying.html" title="查询构件">完整的筛选语言及示例。</Card>
+<Card href="recipes.html" title="实用示例">常见 BIM 问题的现成答案，复制即用。</Card>
+</Cards>

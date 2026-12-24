@@ -1,0 +1,269 @@
+---
+title: "PHP SDK ガイド"
+badge: "ドラフト"
+description: "PHP から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
+updated: "2026-12-11"
+source: "d7ab63dd61a9"
+---
+
+<p class="lead">PHP 8.1+ から ifcnext を使います。名前付き引数を使い、レコードはジェネレーターから受け取り、エラーは例外になります。</p>
+
+<Callout type="warn">
+
+**新しい SDK** PHP SDK は新しく、ほかの SDK ほど使われていません。うまく動かない場合は [Issue を作成](https://github.com/chuongmep/ifc-next/issues/new/choose)してください。
+
+</Callout>
+
+## 1. インストール {#1-install}
+
+[GitHub Releases](https://github.com/chuongmep/ifc-next/releases) の `ifcnext-php-0.6.0.zip` は、 Windows x64・ARM64、Linux x64・ARM64（glibc 2.17+）、macOS x64・ARM64 用のネイティブライブラリを含む Composer パッケージです。フォルダーに置き、Composer にそのフォルダーを指定します。
+
+```json
+{
+  "repositories": [{ "type": "artifact", "url": "packages/" }],
+  "require": { "ifcnext/ifcnext": "0.6.0" }
+}
+```
+
+```php
+require "vendor/autoload.php";      // or unzip and: require "Ifcnext.php";
+```
+
+FFI を有効にした PHP 8.1+ が必要です（`php.ini` で `ffi.enable=1`、コマンド ラインでは `php -d ffi.enable=1`）。
+
+要件：`ffi` を有効にした PHP 8.1+。
+
+## 2. 完全な例 {#2-complete-example}
+
+この例はモデルを開き、スキーマを表示し、壁を数え、壁とスラブのレコードをストリーミングし、階ごとにグループ化し、 エラーがどのように返るかを示します。各部分は後続のセクションで説明します。
+
+```php source="bindings/php/example.php"
+<?php
+// ifcnext from PHP (8.1+, FFI extension): the example used in the docs (site/docs/sdk-php.html).
+// usage: IFCNEXT_LIB=<library> php -d ffi.enable=1 example.php <model.ifc>
+declare(strict_types=1);
+require __DIR__ . '/Ifcnext.php';
+
+use Ifcnext\IfcException;
+use Ifcnext\Model;
+
+$m = Model::open($argv[1]);
+try {
+    $info = $m->info();
+    echo "schema {$info['schema']}, {$info['entities']} entities\n";
+
+    echo 'walls: ', $m->count(types: ['IfcWall']), "\n";      // answered from the index
+
+    // elements: a lazy generator of arrays
+    foreach ($m->elements(types: ['IfcWall', 'IfcSlab'], select: ['id', 'name', 'storey']) as $rec) {
+        echo "{$rec['id']} {$rec['name']} {$rec['storey']}\n";
+    }
+
+    // group by storey and count (any other operation by name: $m->call('op', [...]))
+    foreach ($m->group(by: ['storey'], types: ['IfcWall', 'IfcSlab'])['rows'] as $row) {
+        echo "{$row['keys'][0]}: {$row['count']} elements\n";
+    }
+
+    // errors are IfcException with a machine-readable ->errorCode
+    try {
+        $m->elements(where: ['bad filter']);
+    } catch (IfcException $e) {
+        echo "error: {$e->errorCode}\n";
+    }
+} finally {
+    $m->close();
+}
+```
+
+### 実行する {#run-it}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+php -d ffi.enable=1 example.php C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+php -d ffi.enable=1 example.php ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+### 期待される出力 {#expected-output}
+
+サンプルモデル `crates/ifcnext-core/tests/data/wall_opening.ifc` の場合：
+
+```text source="bindings/example_output.txt"
+schema IFC4, 69 entities
+walls: 1
+100 Wall 'A' Level 1
+300 Slab Level 1
+Level 1: 2 elements
+error: bad_request
+```
+
+## 3. クエリ {#3-queries}
+
+すべての言語は[クエリガイド](querying.html)と同じクエリモデルを使います。
+
+| 引数 | 意味 | 値の例 |
+|---|---|---|
+| `types` | IFC クラスの完全一致。サブタイプは自分で列挙します（[理由](querying.html)） | `["IfcWall", "IfcSlab"]` |
+| `where` | フィルター。すべてに一致する必要があります（[構文](querying.html)） | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | 各レコードのフィールド（`id`, `type`, `name`, `storey`, `Pset.Prop`…） | `["id", "name", "storey"]` |
+| `limit` | N 件のレコードで停止 | `100` |
+
+型付きヘルパーのない操作は、汎用の呼び出しに操作名と引数を渡して実行します。引数は [操作リファレンス](c-abi.html)のとおりです。例では `group` でこれを行っています。ライブラリに追加された 新しい操作は、バインディングを更新しなくてもすぐに使えます。
+
+### プロパティ値：単位あり・単位なし {#units}
+
+プロパティと数量（quantity）の値はそのまま返ります：数値はファイル自身の単位、ほかにテキストと真偽値です。 `props` を選ぶと要素のすべてのプロパティセットを、`Pset.Property` で 1 つのフィールドを取得できます。数値を 単位付きで表示するには `$m->units($fields)` を使います：単位を持つ各フィールドの単位を返します（プロパティに指定された単位、なければ その種類の値に対するプロジェクトの単位）。テキスト、真偽値、個数には単位がありません。フィールドを渡さないとプロジェクトの単位だけを返します。
+
+```php
+$fields = ['Qto_WallBaseQuantities.Length', 'Pset_WallCommon.FireRating'];
+$unit = $m->units($fields)['fields']; // ['Qto_WallBaseQuantities.Length' => 'mm']: text has no unit
+foreach ($m->elements(types: ['IfcWall'], select: ['name', ...$fields]) as $w) {
+    foreach ($fields as $f) {
+        echo "{$w['name']} $f = {$w[$f]}\n";                                 // without unit
+        echo rtrim("{$w['name']} $f = {$w[$f]} " . ($unit[$f] ?? '')), "\n"; // with unit
+    }
+}
+
+echo 'length unit: ', $m->units()['project']['LENGTHUNIT'], "\n";
+```
+
+サンプルモデルでの出力：
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+値は換算されません：ミリメートル単位のモデルでは長さはミリメートルのままです。フィルターが値をどう比較するかは [値と単位](querying.html#units)を参照してください。
+
+## 4. 空間ツリー {#tree}
+
+`$m->tree()` はモデルの構造をツリーとして返します。プロジェクト、次にサイト、 建物、階、スペース、そしてそれぞれに含まれる要素です。各ノードは `id`、`type`、`name`、 `guid`、`children` を持ちます。アプリのツリービューを埋めたり、モデルを階ごとにたどったりするのに使えます。
+
+```php
+function show(array $node, int $depth = 0): void
+{
+    echo str_repeat('  ', $depth), $node['type'], ' ', $node['name'], "\n";
+    foreach ($node['children'] as $child) show($child, $depth + 1);
+}
+
+foreach ($m->tree() as $root) show($root);
+```
+
+サンプルモデルでは次のように出力されます。
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. 干渉チェック {#clash}
+
+`$m->clash($tests)` はモデル内の要素同士をチェックします。各テストには `kind` があります：`hard`（要素が重なる）、`clearance`（`tolerance` メートルより近い）、`duplicate`（同じ要素が 2 回ある）。`a` と `b` は、クエリと同じく `types` と `where` で両側の要素を選びます。`b` がなければ `a` 内のすべてのペアをチェックします。 `Ifcnext\clash($models, $tests)` は複数のファイルをまとめてチェックします（例：意匠モデルと設備（MEP）モデル）。
+
+```php
+$tests = [
+    ['name' => 'beam in wall', 'kind' => 'hard', 'a' => ['types' => ['IfcBeam']], 'b' => ['types' => ['IfcWall']]],
+    ['name' => 'rail near wall', 'kind' => 'clearance', 'tolerance' => 0.05,
+     'a' => ['types' => ['IfcMember']], 'b' => ['types' => ['IfcWall']]],
+];
+$report = $m->clash($tests);
+foreach ($report['tests'] as $t) {
+    echo "{$t['test']['name']}: {$t['count']} clashes\n";
+    foreach ($t['clashes'] as $c) {
+        echo "  {$c['a']['name']} x {$c['b']['name']}, distance {$c['distance']} m\n";
+    }
+}
+```
+
+サンプルモデル `crates/ifcnext-core/tests/data/clash.ifc` での出力：
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+距離はファイルの単位にかかわらずメートルです：負の値は要素が重なっている深さ、正の値は残っている隙間です。各干渉には両方の要素の `id`、`guid`、`type`、`storey` と、ズーム用の `point` と `box` も含まれます。テストのすべてのオプションは [clash リファレンス](cli.html#clash)にあります。
+
+## 6. ストリーミングと後片付け {#6-streaming-and-cleanup}
+
+`Records` はジェネレーターです。レコードは `foreach` が要求するたびに読み取られ、ストリームは終わりに達したときかエラー時に閉じます。
+
+モデルは一度開いて再利用してください。保存済みのインデックスがあれば、非常に大きなファイルでも 数ミリ秒で開けます（[大規模モデル](large-models.html)を参照）。
+
+## 7. エラー {#7-errors}
+
+失敗すると `Ifcnext\IfcException` がスローされます。コードは `->errorCode` です（PHP では `getCode()` が整数用に予約されているため）。
+
+コードはすべての言語で共通です：`bad_request`、`io`、`ifc`、`unknown_op`、… [エラーリファレンス](errors.html)を参照してください。
+
+### ログとバグ報告 {#logging}
+
+ライブラリは直近 500 件のログレコードをメモリに保持し、プロセス全体でファイルや stderr にも書き出せます。 モデルの内容や秘密情報はログに残しません。`IFCNEXT_LOG` と `IFCNEXT_LOG_FILE` 環境変数で起動時に同じ設定ができます。バグ報告には診断レポート（バージョン、プラットフォーム、ログ設定、最近の レコード、最後のエラー）を添付してください。詳しくは[ログと診断](logging.html)を参照してください。
+
+```php
+Ifcnext\setLog(['level' => 'debug', 'file' => 'ifcnext.log']); // 'file' => null stops
+foreach (Ifcnext\logRecords(0) as $r) echo $r['level'], ' ', $r['message'], "\n";
+$report = Ifcnext\diagnostics(200);                              // attach this to bug reports
+echo json_encode($report, JSON_PRETTY_PRINT), "\n";
+```
+
+## 8. API リファレンス {#8-api-reference}
+
+| 呼び出し | 戻り値 | 備考 |
+|---|---|---|
+| `Model::open($path)` | Model | `close()` を呼ぶ（デストラクターでも実行される） |
+| `$m->info()` | array |   |
+| `$m->count(types:, where:)` | int |   |
+| `$m->elements(types:, where:, select:, limit:)` | Records | `foreach` で回せ、配列を返す |
+| `$m->clash($tests, $name = null)` | array (ClashReport) | 干渉チェック：`tests` は [ifcnext clash](cli.html#clash) と同じ |
+| `Ifcnext\clash($models, $tests)` | array (ClashReport) | 複数ファイルをまとめてチェック。`models` はパスまたは `{path, name}` |
+| `$m->convert($output, $options = [])` | array (ConvertReport) | ファイルに変換：テーブル、P6 スケジュール、または 3D。形式は拡張子で決まる。オプションは [変換](convert.html) を参照 |
+| `$m->convertBytes($format, $options = [])` | \[string, array\] | メモリ上で変換（obj と duckdb 以外のすべての形式） |
+| `Ifcnext\convert($path, $output, $options = [])` | array (ConvertReport) | ファイルを開いたままにせずに変換。`Ifcnext\convertFormats()` で形式の一覧を取得 |
+| `$m->validate($rules, $options = [])` | array (ValidationReport) | ルール（式、ルールオブジェクト、ルールセット、ルールテキスト、または IDS ファイル）でデータをチェック。オプションは [検証](validate.html) を参照 |
+| `$m->evaluate($formula, $types, $where, $limit)` | array | 各要素での式の値 |
+| `Ifcnext\validate($path, $rules, $options = [])` | array (ValidationReport) | ファイルを開いたままにせずに検証。`Ifcnext\checkFormula($formula)` で式をコンパイル |
+| `$m->call($op, $args), $m->stream($op, $args)` | mixed, Records | 任意の操作 |
+| `Ifcnext\call($op, $args)` | mixed | `version` などの状態を持たない操作 |
+| `$m->units($fields)` | array | [プロパティ値と単位](#units) |
+| `Ifcnext\IfcException` | RuntimeException | `->errorCode`, `->detail` |
+| `$m->tree()` | list\<array\> | [空間ツリー](#tree) |
+
+## 9. IFC ファイルの作成 {#writing}
+
+バインディングは IFC の書き出しもできます。建築操作ごとに 1 つのメソッド（階、ドアと窓付きの壁、 スラブ、スペース、柱、梁、ボックス、要素、開口、pset）を持つ `Writer` と、1 回で済む `create(path, ops)` です。バインディングの スモークテストでは、ドアと窓のある壁と スラブを書き出して読み戻します。PHP のコードと操作言語については [IFC ファイルの作成](create-ifc.html)を参照してください。
+
+## ifcnext 自体を開発する場合 {#from-source}
+
+ここまでの内容はすべて公開済みのパッケージを使います。エンジンやバインディングを変更する場合や、ビルド済みライブラリのない プラットフォームを対象にする場合は、[ソースからのビルド：PHP](build-from-source.html#php)を参照してください。
+
+## 次のステップ {#next-steps}
+
+<Cards>
+<Card href="querying.html" title="要素のクエリ">フィルター、フィールド、グループ化の詳細。</Card>
+<Card href="create-ifc.html" title="IFC ファイルの作成">壁、ドア、窓、スラブ、部屋。</Card>
+<Card href="c-abi.html" title="操作">すべての操作とその引数。</Card>
+<Card href="bindings.html" title="すべての SDK">12 言語のバインディングの状況。</Card>
+</Cards>

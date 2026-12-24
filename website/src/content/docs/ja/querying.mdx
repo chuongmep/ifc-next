@@ -1,0 +1,405 @@
+---
+title: "要素のクエリ"
+description: "ifcnext elements で IFC オブジェクトをフィルター、選択、グループ化、合計、カウントします。"
+updated: "2026-12-08"
+source: "71669787ab51"
+---
+
+<p class="lead">`ifcnext elements`（別名 `select`）は、IFC モデル内のオブジェクトを対象とした小さなクエリエンジンです。 型を選び、任意のフィールドやプロパティでフィルターし、出力するフィールドを選んでから、グループ化、合計、カウントを行います。 どのクエリもコマンドライン 1 行で、出力はスプレッドシート、データベース、AI エージェントにそのまま渡せます。</p>
+
+```sh
+ifcnext [-f table|text|json|ndjson|csv] elements FILE
+        [-t TYPES]          # which object types (globs, comma separated or repeated)
+        [-w FILTER]...      # conditions, all must match
+        [-s FIELDS]         # which fields to output
+        [-g FIELDS [--sum FIELDS]]   # group, count and sum
+        [-l N] [--count]    # stop after N records / print only the count
+```
+
+このページの例はすべて、リポジトリにあるサンプルモデル `crates/ifcnext-core/tests/data/wall_opening.ifc` で実行しています。 プロジェクト、敷地、建物、階 1 つ、開口のある壁 1 枚、スラブ 1 枚を含みます。壁には `Pset_WallCommon`（`IsExternal = true`、`FireRating = "REI60"`）と数量 `Qto_WallBaseQuantities.Length = 4000` が付いています。
+
+## 型の選択 {#choosing-types}
+
+`-t` にはエンティティ型名またはグロブを指定し、大文字・小文字を区別せずに照合します。複数の値はカンマで区切るか、 `-t` オプションを繰り返して指定します。`-t` を省略すると、すべてのオブジェクト型が対象になります。 [オブジェクト](concepts.html#objects-the-things-in-the-building)を参照してください。
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t "IfcBuilding*" -s id,type,name
+{"id":40,"type":"IFCBUILDING","name":"Building"}
+{"id":50,"type":"IFCBUILDINGSTOREY","name":"Level 1"}
+```
+
+<Callout>
+
+**ヒント：サブタイプは明示的に指定します** IFC2X3 ファイルでは `IfcWallStandardCase`、IFC4 ファイルでは `IfcWall` がよく使われます。両方に一致させるには `-t "IfcWall*"` と書きます。
+
+</Callout>
+
+### IFC2X3 ファイルでの IFC4 クラス {#ifc2x3-classes}
+
+IFC2X3 には `IfcDuctSegment`、`IfcPipeSegment`、`IfcAirTerminal` など多くの設備クラスがありません。IFC2X3 のファイルは代わりに汎用のオカレンス（`IfcFlowSegment`、`IfcFlowTerminal`、...）を書き、それが何であるかはタイプオブジェクト（`IfcDuctSegmentType`）が示します。IFC4 のクラスを指定すれば、対応するタイプのオカレンスも選択されるので、1 つのクエリが両方のスキーマに使えます。これは buildingSMART の IDS にある IFC2X3 の対応表に従うもので、`elements`、`convert`、`clash`、`validate` のルールで同じように働きます。レコードの `type` はファイルに書かれたクラスのままで、`count` と `group` の応答にはそのことを知らせる警告が付きます。
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/mep_ifc2x3.ifc -t IfcDuctSegment -s id,type,name,type_name
+{"id":100,"type":"IFCFLOWSEGMENT","name":"Supply duct 1","type_name":"Rectangular duct"}
+{"id":110,"type":"IFCFLOWSEGMENT","name":"Supply duct 2","type_name":"Rectangular duct"}
+```
+
+タイプオブジェクトがない、または別のタイプのオカレンスは選択されません。すべての流路セグメントが必要なら `IfcFlowSegment` を指定してください。
+
+## フィルター {#filters}
+
+`-w` ごとに条件が 1 つ加わります。レコードはそのすべてを満たす必要があります（論理 AND）。シェルでは `<`、`>`、`!` に特別な意味があるので、フィルターは引用符で囲んでください。
+
+| 構文 | 意味 | 例 |
+|---|---|---|
+| `FIELD=VALUE` | 等しい。数値は数値として、テキストは大文字・小文字を区別せずに比較します。`*` と `?` はワイルドカードです。 | `Pset_WallCommon.FireRating=REI*` |
+| `FIELD!=VALUE` | 等しくない | `storey!=Level 1` |
+| `FIELD~TEXT` | 含む（大文字・小文字を区別しない） | `material~concrete` |
+| `FIELD>N`、`>=`、`<`、`<=` | 大小比較：両辺が数値なら数値として、それ以外はテキストとして比較 | `Qto_WallBaseQuantities.Length>=3000` |
+| `FIELD?` | フィールドが存在する（値がある） | `Pset_DoorCommon.FireRating?` |
+| `!FIELD?` | フィールドがない | `!Pset_DoorCommon.FireRating?` |
+
+### テキストとワイルドカード {#text-and-wildcards}
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "name~wall" -s id,name
+{"id":100,"name":"Wall 'A'"}
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "pset_wallcommon.firerating=rei*" -s id,Pset_WallCommon.FireRating
+{"id":100,"Pset_WallCommon.FireRating":"REI60"}
+```
+
+プロパティ名はまず完全一致で照合します。一致しなければ、オーサリングツールによって大文字・小文字の使い方がまちまちなため、 ifcnext は大文字・小文字を区別しない照合に切り替えます。
+
+### 数値と範囲 {#numbers-and-ranges}
+
+```sh verify
+$ ifcnext -f csv elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "Qto_WallBaseQuantities.Length>=3000" -s id,name,Qto_WallBaseQuantities.Length
+id,name,Qto_WallBaseQuantities.Length
+100,Wall 'A',4000
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "id>=100" -w "id<300" -s id,type
+{"id":100,"type":"IFCWALL"}
+{"id":200,"type":"IFCOPENINGELEMENT"}
+```
+
+### 有無の判定 {#presence-and-absence}
+
+データ品質のチェックでは、たいてい*欠けているもの*を探します。
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall,IfcSlab -w '!Pset_WallCommon.FireRating?' -s id,name
+{"id":300,"name":"Slab"}
+```
+
+## フィールドの選択 {#selecting-fields}
+
+`-s` を省略すると、各レコードには値を持つすべてのフィールドが含まれます。全プロパティセットを入れ子にしたオブジェクト `props` も含まれます。`-s` を指定すると、列挙したフィールドだけがその順に出力され、値がなければ `null` または空の CSV セルになります。ifcnext は求められたものだけを計算するので、フィールドを絞るほど速くもなります。 [フィールド一覧](concepts.html#element-records-objects-as-rows)を参照してください。
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
+{"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","storey":"Level 1","container":"Level 1","props":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}
+```
+
+## グループ化、カウント、合計 {#grouping-counting-and-sums}
+
+`-g` は 1 つ以上のフィールドでグループ化し、各グループの件数を数えます。`--sum` はほかのフィールドの数値合計を加えます。 SQL の `GROUP BY … COUNT(*), SUM(…)` と同じように動作します。
+
+```sh verify
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -g storey --sum Qto_WallBaseQuantities.Length
+[
+{"count":1,"storey":"Level 1","sum(Qto_WallBaseQuantities.Length)":4000.0}
+]
+$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -g type
+IFCBUILDING	1
+IFCBUILDINGSTOREY	1
+IFCOPENINGELEMENT	1
+IFCPROJECT	1
+IFCSITE	1
+IFCSLAB	1
+IFCWALL	1
+```
+
+`--count` は一致した件数だけを出力します。
+
+```sh verify
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall,IfcSlab --count
+{
+  "count": 2
+}
+```
+
+### 階ごとの件数：モデルが語らない部分 {#storey-coverage}
+
+`storey` と `container` はモデルの関係 （`IfcRelContainedInSpatialStructure`、`IfcRelAggregates`、`IfcRelNests`）から求め、 形状からは決して求めません。モデルがどの階にも置いていないドアには `storey` がないため、 `storey=Level 3` には一致せず、件数から黙って外れます。壁の開口を埋めているだけのドア （`IfcRelFillsElement`）や、名前のない階にある要素も同じです。
+
+そのため、`storey` または `container` のフィルターを持つ件数・グループは、その裏のデータも報告します。 `candidates`（他のフィルターを通過した空間と要素。プロジェクト、敷地、建物、階、タイプオブジェクト、開口は 構造に含まれる必要がないので数えません）、そのうち `unassigned`（未割り当て）の数、 `duplicate_storeys`（複数の階が共有する名前。階フィルターはそれらをまとめて一致させます。名前のない階も含みます）です。 階フィルターは、開口を埋めるドア・窓などの要素ごとに、その開口がある要素（ホスト）とも照合します。 `host_mismatch` はホストと別の階にある要素、またはホストは階にあるのに自身はどの階にもない要素を数え、 `host_mismatches` は最初の 20 件を両方の階とともに一覧します。壁が Level 3 にあるのにエクスポーターが Level 2 に置いたドアはここに現れます。 形状は読みません。`warnings` はこれらを文章で伝え、CLI はそれを stderr に出力します。
+
+```sh verify
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w 'storey=Level 1' --count
+{
+  "count": 2,
+  "spatial": {
+    "candidates": 2,
+    "duplicate_storeys": [],
+    "fields": [
+      "storey"
+    ],
+    "host_mismatch": 0,
+    "host_mismatches": [],
+    "unassigned": 0
+  },
+  "warnings": []
+}
+```
+
+この結果は「2 件中 2 件」と読みます。階に置けるすべての要素がどこかの階にあります。`unassigned` が 17 なら、 正直な答えは「2 件、ほかに 17 個の要素がどの階にもない」です。`-w '!storey?'` でそれらを一覧できます。 `storey` でグループ化すると、それらはキーが空の行に入り、該当があれば警告が付きます。
+
+文の区切りで途切れたファイル（コピー中、書き込み中、ダウンロード中）はエラーなく開けますが、モデルの一部しか含みません。 ファイルが `END-ISO-10303-21;` で終わっていない場合、`info`、`count`、`group` の応答には、 途切れている可能性があり件数が足りないかもしれないという警告が付きます。
+
+### 高速パス {#fast-paths}
+
+オブジェクト自体にまったく触れないクエリもあります。
+
+- フィルターなしの `--count` は、型ごとのインデックスから答えます。
+- フィルターも合計もない `-g type` は、型ごとのインデックスから答えます。
+- `id` と `type` だけを選択すると、属性を一切デコードしません。
+
+35.8 GB のベンチマークファイルでは、最初の 2 つはそれぞれ 0.09 s と 0.07 s です。[ベンチマーク](benchmarks.html)を参照してください。
+
+## 件数制限とストリーミング {#limits-and-streaming}
+
+`-l N` は N 件で停止します。ndjson と csv の出力は 65,536 件ずつまとめて生成されるので、読み手が読むのをやめれば 処理も止まります。巨大なファイルでも `head` へのパイプは低コストです。
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -l 2 -s id
+{"id":1}
+{"id":30}
+```
+
+## 空の結果とエラー {#empty-results-and-errors}
+
+何にも一致しないクエリは何も出力せず、コード **1** で終了します。そのためスクリプトで「見つかった」か「見つからない」かを判定できます。 不正なフィルターはコード **2** で終了し、機械可読なエラーを出力します。
+
+```sh verify
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "bad filter"
+{"error":{"code":"bad_input","message":"filter \"bad filter\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}}
+```
+
+[エラーと終了コード](errors.html)を参照してください。
+
+## コードから {#from-code}
+
+SDK はコマンドラインと同じ引数を受け取ります。`-t` は `types`、`-w` は `where`、`-s` は `select`、`-l` は `limit` です。`elements` はレコードを 1 件ずつストリームで返すので、数百万の要素をループしてもメモリはわずかしか使いません。
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import ifcnext
+
+with ifcnext.open("wall_opening.ifc") as m:
+    print(m.count(types=["IfcWall", "IfcSlab"]))                       # 2
+
+    for w in m.elements(types=["IfcWall"], where=["Pset_WallCommon.IsExternal=true"],
+                        select=["id", "name", "storey", "Pset_WallCommon.FireRating"]):
+        print(w["id"], w["name"], w["storey"], w["Pset_WallCommon.FireRating"])  # 100 Wall 'A' Level 1 REI60
+
+    g = m.group(["storey", "type"], types=["IfcWall", "IfcSlab"])
+    for row in g["rows"]:
+        print(row["keys"], row["count"])                                # ['Level 1', 'IFCSLAB'] 1 ...
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const ifcnext = require("@chuongmep/ifcnext");
+const m = ifcnext.open("wall_opening.ifc");
+
+console.log(m.count({ types: ["IfcWall", "IfcSlab"] }));               // 2
+for (const w of m.elements({ types: ["IfcWall"], where: ["Pset_WallCommon.IsExternal=true"],
+                             select: ["id", "name", "storey", "Pset_WallCommon.FireRating"] })) {
+  console.log(w.id, w.name, w.storey, w["Pset_WallCommon.FireRating"]);  // 100 Wall 'A' Level 1 REI60
+}
+const g = m.group({ by: ["storey", "type"], types: ["IfcWall", "IfcSlab"] });
+for (const row of g.rows) console.log(row.keys, row.count);
+m.close();
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+using Ifcnext;
+using var m = Model.Open("wall_opening.ifc");
+
+Console.WriteLine(m.Count(types: ["IfcWall", "IfcSlab"]));            // 2
+foreach (var w in m.Elements(types: ["IfcWall"], where: ["Pset_WallCommon.IsExternal=true"],
+                             select: ["id", "name", "storey", "Pset_WallCommon.FireRating"]))
+    Console.WriteLine($"{w.Id} {w.Name} {w.Storey} {w.Value("Pset_WallCommon.FireRating")}");
+foreach (var row in m.Group(by: ["storey", "type"], types: ["IfcWall", "IfcSlab"]).Rows)
+    Console.WriteLine($"{string.Join("/", row.Keys)} {row.Count}");
+```
+
+</Tab>
+</Tabs>
+
+完全なリファレンスは各 SDK のページにあります：[Python](sdk-python.html)、 [JavaScript](sdk-javascript.html)、[C#](sdk-csharp.html)、[その他](bindings.html)。
+
+## 値と単位 {#units}
+
+クエリは数値を**ファイルに保存されているとおりに**返します。壁の長さが `4000` なのは、このモデルの長さが ミリメートル単位だからです。メートル単位のモデルなら同じ壁は `4` になります。 これは安全な既定動作です（勝手に丸めたり変換したりしません）が、異なるモデルの数値を比較、合計、表示する前に単位を把握しておく必要があります。
+
+### 単位なし：生の数値 {#without-units-the-raw-numbers}
+
+一度に 1 つのモデルを扱う場合や、フィルター、並べ替えにはこれで十分です。
+
+```sh verify
+$ ifcnext -f csv elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s name,Qto_WallBaseQuantities.Length
+name,Qto_WallBaseQuantities.Length
+Wall 'A',4000
+```
+
+フィルターも生の数値で比較します。`-w "Qto_WallBaseQuantities.Length>=3000"` はファイルの単位で 3000 を意味します （ここでは 3 m、メートル単位のモデルなら 3000 m）。
+
+### 単位はモデルに尋ねる {#which-unit-ask-the-model}
+
+コマンドラインでは、`info` がプロジェクトの長さの単位を表示します（`length unit 0.001 m`：ミリメートル）。 コードでは、`units(fields)` が指定した各フィールドの単位を返します。プロパティ自体に宣言された単位を優先し、 なければその種類の量に対するプロジェクトの単位を使います。テキスト、真偽値、件数には単位がないので含まれません。
+
+<Tabs>
+<Tab label="Python">
+
+```python
+fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
+unit = m.units(fields)["fields"]          # {'Qto_WallBaseQuantities.Length': 'mm'}
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"];
+const unit = m.call("units", { fields }).fields;   // { 'Qto_WallBaseQuantities.Length': 'mm' }
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+string[] fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"];
+var unit = m.Call("units", new { fields }).GetProperty("fields");   // {"Qto_WallBaseQuantities.Length":"mm"}
+```
+
+</Tab>
+</Tabs>
+
+### 単位あり：値の横に表示する {#with-units-show-them-next-to-the-value}
+
+レポートやユーザーインターフェースでは、各値を単位付きで表示します。
+
+<Tabs>
+<Tab label="Python">
+
+```python
+for w in m.elements(types=["IfcWall"], select=["name", *fields]):
+    print(w["name"], *(f"{w[f]} {unit.get(f, '')}".strip() for f in fields))
+# Wall 'A' 4000 mm REI60
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+for (const w of m.elements({ types: ["IfcWall"], select: ["name", ...fields] })) {
+  console.log(w.name, ...fields.map((f) => `${w[f]} ${unit[f] ?? ""}`.trim()));
+}
+// Wall 'A' 4000 mm REI60
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+foreach (var w in m.Elements(types: ["IfcWall"], select: ["name", .. fields]))
+{
+    var parts = fields.Select(f => unit.TryGetProperty(f, out var u) ? $"{w.Value(f)} {u.GetString()}" : $"{w.Value(f)}");
+    Console.WriteLine($"{w.Name} {string.Join(" ", parts)}");
+}
+// Wall 'A' 4000 mm REI60
+```
+
+</Tab>
+</Tabs>
+
+### 単位あり：1 つの単位に換算する {#with-units-convert-to-one-unit}
+
+異なる単位を使うモデルを合計・比較するには、まずすべての値を 1 つの単位に換算します。通常はメートル（m、m²、m³）を選びます。 換算係数は厳密な値です。
+
+<Tabs>
+<Tab label="Python">
+
+```python
+TO_SI = {"mm": 1e-3, "cm": 1e-2, "m": 1, "ft": 0.3048, "in": 0.0254,
+         "mm²": 1e-6, "cm²": 1e-4, "m²": 1, "ft²": 0.09290304, "in²": 0.00064516,
+         "mm³": 1e-9, "cm³": 1e-6, "m³": 1, "ft³": 0.028316846592, "L": 1e-3}
+
+def in_si(value, symbol):
+    """A stored number in metres, square metres or cubic metres; None stays None."""
+    return None if value is None else value * TO_SI[symbol]
+
+f = "Qto_WallBaseQuantities.Length"
+for w in m.elements(types=["IfcWall"], select=["name", f]):
+    print(w["name"], in_si(w[f], unit[f]), "m")       # Wall 'A' 4.0 m
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const TO_SI = { mm: 1e-3, cm: 1e-2, m: 1, ft: 0.3048, in: 0.0254,
+                "mm²": 1e-6, "cm²": 1e-4, "m²": 1, "ft²": 0.09290304, "in²": 0.00064516,
+                "mm³": 1e-9, "cm³": 1e-6, "m³": 1, "ft³": 0.028316846592, L: 1e-3 };
+const inSi = (value, symbol) => (value == null ? null : value * TO_SI[symbol]);
+
+const f = "Qto_WallBaseQuantities.Length";
+for (const w of m.elements({ types: ["IfcWall"], select: ["name", f] })) {
+  console.log(w.name, inSi(w[f], unit[f]), "m");      // Wall 'A' 4 m
+}
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+var toSi = new Dictionary<string, double> {
+    ["mm"] = 1e-3, ["cm"] = 1e-2, ["m"] = 1, ["ft"] = 0.3048, ["in"] = 0.0254,
+    ["mm²"] = 1e-6, ["cm²"] = 1e-4, ["m²"] = 1, ["ft²"] = 0.09290304, ["in²"] = 0.00064516,
+    ["mm³"] = 1e-9, ["cm³"] = 1e-6, ["m³"] = 1, ["ft³"] = 0.028316846592, ["L"] = 1e-3 };
+
+var f = "Qto_WallBaseQuantities.Length";
+var symbol = unit.GetProperty(f).GetString()!;
+foreach (var w in m.Elements(types: ["IfcWall"], select: ["name", f]))
+    if (w.Value(f) is { } v) Console.WriteLine($"{w.Name} {v.GetDouble() * toSi[symbol]} m");   // Wall 'A' 4 m
+```
+
+</Tab>
+</Tabs>
+
+<Callout>
+
+**目安** `units()` は要素ごとではなく、モデルごとに 1 回だけ呼びます。複数のモデルの値を合計する前に換算します。同じファイルに書き戻すときは 生の数値のままにします。`convert` でエクスポートしたジオメトリと干渉距離は、すでにメートル単位です。
+
+</Callout>
+
+Python での表、合計、グラフについては [Python でのデータ分析](python-data.html)を参照してください。
+
+## 同じクエリをどの言語でも {#same-query-any-language}
+
+C ABI は同じエンジンを `count`、`group`、`elements` 操作として公開しています。 引数は CLI オプションを JSON にしたものです。
+
+| CLI | ABI リクエスト |
+|---|---|
+| `elements F -t IfcDoor --count` | `{"op":"count","types":["IfcDoor"]}` |
+| `elements F -t IfcDoor -g storey --sum Qto.Area` | `{"op":"group","types":["IfcDoor"],"by":["storey"],"sum":["Qto.Area"]}` |
+| `elements F -w "name=W2" -s id,name -l 10` | `{"op":"elements","where":["name=W2"],"select":["id","name"],"limit":10}`（ストリーム） |
+
+[C ABI と操作](c-abi.html)を参照してください。実際の課題については[レシピ](recipes.html)にまとめています。

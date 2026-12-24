@@ -1,0 +1,86 @@
+---
+title: "Ask an AI assistant about your model (MCP)"
+description: "Connect Claude Desktop or Claude Code to your IFC models with ifcnext's MCP server, then ask questions in plain words."
+updated: "2026-12-22"
+---
+
+<p class="lead">MCP lets an AI assistant use ifcnext as a tool. You ask "how many doors are on each storey?", and the assistant gets the exact answer from your model.</p>
+
+You need the [command line](install-cli.html) and an MCP client, such as Claude Desktop or Claude Code.
+
+<Steps>
+
+1. **Put your IFC files in one folder**, for example `C:\Projects\IFC` or `~/Projects/IFC`. The assistant sees only the files in this folder.
+2. **Find the full path of ifcnext.** In a terminal:
+
+   <Tabs>
+   <Tab label="Windows (PowerShell)">
+
+   ```powershell
+   $ (Get-Command ifcnext).Source
+   ```
+
+   </Tab>
+   <Tab label="macOS">
+
+   ```sh
+   $ command -v ifcnext
+   ```
+
+   </Tab>
+   <Tab label="Linux">
+
+   ```sh
+   $ command -v ifcnext
+   ```
+
+   </Tab>
+   </Tabs>
+
+   It prints a path that ends in `ifcnext.exe` or `ifcnext`. Copy it.
+
+3. **Connect the assistant.**
+
+   <Tabs>
+   <Tab label="Claude Desktop">
+
+   Open **Settings → Developer → Edit config**. Paste this into `claude_desktop_config.json`, with your two paths. On Windows, write each `\` as `\\`.
+
+   ```json
+   {
+     "mcpServers": {
+       "ifcnext": {
+         "command": "C:\\tools\\ifcnext.exe",
+         "args": ["mcp", "--root", "C:\\Projects\\IFC"]
+       }
+     }
+   }
+   ```
+
+   Save the file. Quit Claude Desktop and start it again.
+
+   </Tab>
+   <Tab label="Claude Code">
+
+   Run this once, with the path of your folder:
+
+   ```sh
+   $ claude mcp add ifcnext -- ifcnext mcp --root /path/to/models
+   ```
+
+   </Tab>
+   </Tabs>
+
+4. **Check the connection.** Ask: *Which IFC models can you see?* The assistant lists the files of your folder, with their sizes.
+5. **Ask a question.** For example: *How many doors are on each storey of apartment.ifc?* The assistant answers with the count per storey. If some doors are on no storey, it says how many.
+
+</Steps>
+
+<p class="done"><b>Done:</b> your AI assistant reads your IFC models and answers questions about them.</p>
+
+## Good to know
+
+- The assistant can only read. Ask it to change something and it tells you what would change ([dry run](mcp.html#dry-run)), without writing. To let it create, edit or convert files, add `"--allow-write"` to `args` (or `--allow-write` to the command). Do this only for folders you trust: text inside a model could steer the assistant.
+- More questions to try: *Total net volume of the external walls*, *Which doors have no fire rating?*, *Do any ducts hit the beams?*
+- VS Code, Cursor and other clients, and a server for a team: see [MCP server](mcp.html#connect-a-client).
+- The assistant does not see ifcnext? See [Troubleshooting](troubleshooting.html#ai-assistant).

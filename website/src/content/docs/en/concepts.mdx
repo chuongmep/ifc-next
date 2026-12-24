@@ -1,0 +1,84 @@
+---
+title: "Core concepts"
+description: "Entities, objects, element records, the index and output formats in ifcnext."
+updated: "2026-12-08"
+---
+
+<p class="lead">Five ideas explain how ifcnext works: entities, objects, element records, the index and machine output. Once you know them, every command and API call follows the same logic.</p>
+
+## Entities: the raw file
+
+An IFC file in STEP format (`.ifc`) is a list of numbered *entity instances*:
+
+```sh verify
+$ ifcnext query crates/ifcnext-core/tests/data/wall_opening.ifc '#100'
+#100=IFCWALL('0aS3BCk291UvhgP2a6eflL',$,'Wall ''A''',$,$,#101,#110,$,.STANDARD.);
+```
+
+Each entity has an id (`#100`), a type (`IFCWALL`) and positional arguments. Arguments can be strings, numbers, enums (`.STANDARD.`), references to other entities (`#101`), lists or "unset" (`$`). `ifcnext query` prints entities exactly as they appear in the file. Select them by id, by type, or by a glob such as `Ifc*Type`.
+
+ifcnext is **schema-agnostic**. It does not generate classes from the EXPRESS schemas. It relies on attribute positions, which are the same across IFC2X3, IFC4 and IFC4X3. Any file in that family works, including files that use vendor-specific entities.
+
+## Objects: the things in the building
+
+Most entities are plumbing: points, directions, placements, relationships. **Objects** are the entities a person cares about: the project, sites, buildings, storeys, walls, doors, spaces, and type objects such as `IfcWallType`. ifcnext treats an entity as an object when it is rooted (its first attribute is a 22-character GlobalId) and is not a relationship (`IfcRel*`) or a property definition (`IfcPropertySet`, `IfcElementQuantity`, templates).
+
+A **product** is an object with geometry. It has a GlobalId, an `ObjectPlacement` and a `Representation` that points to an `IfcProductDefinitionShape`. Products are what `convert` turns into meshes.
+
+## Element records: objects as rows
+
+`ifcnext elements` and the ABI `elements` operation flatten each object into a record. A record joins information that IFC spreads over many relationship entities:
+
+| Field | Meaning | Comes from |
+|---|---|---|
+| `id` | STEP id (`100` for `#100`) | the entity |
+| `type` | Entity type, upper case (`IFCWALL`) | the entity |
+| `guid` | GlobalId (22 characters) | attribute 1 |
+| `name`, `description`, `object_type` | Name, Description, ObjectType | attributes 3, 4, 5 |
+| `tag` | Tag (often the authoring tool's element id) | IfcElement attribute 8 |
+| `container` | Name of the nearest spatial container | `IfcRelContainedInSpatialStructure` |
+| `storey` | Name of the storey above the object | containment, then `IfcRelAggregates` / `IfcRelNests` upwards |
+| `type_name` | Name of the type object (for example "Basic Wall: 200mm") | `IfcRelDefinesByType` |
+| `material` | Material name(s), through layer, profile and constituent sets | `IfcRelAssociatesMaterial` |
+| `props` | All property sets and quantity sets as a nested object | `IfcRelDefinesByProperties`, type properties |
+| `Pset.Prop` | Any single property or quantity, for example `Pset_WallCommon.FireRating` | same as `props`; names are matched case-insensitively as a fallback |
+
+In a full JSON record, fields with no value are omitted. When you select fields explicitly with `-s`, missing values appear as `null`, and in CSV they are left empty, so every row has the same shape. Records are computed lazily. If you only select `id,type`, no attribute is decoded. If no field or filter needs property sets, the property index is never built. That is why `--count` on a 36 GB file takes 0.09 s.
+
+## The index
+
+ifcnext never reads a whole file into memory. It **memory-maps** the file: the operating system loads pages on demand and can evict them at any time. To find entities quickly, it builds an index with three parts:
+
+- For each id, the byte offset of the entity and its type, packed into one 64-bit word. A dense table is used when ids are compact, and a sorted sparse table when they are not.
+- For each type, the list of its entities (32-bit positions, or 64-bit when the file has more than 4 billion entities).
+- The type names.
+
+That costs about 7–12 bytes per entity. Building it is parallel and streams through the file in batches. The first command that opens a file of 8 MB or more saves the index in the [cache](large-models.html#cache). Later commands memory-map it instead of scanning. The index stores the IFC file's size and modification time, and is ignored and rebuilt when they change. See [Large models](large-models.html).
+
+## Output formats
+
+Every command can print for people or for machines. Choose with the global `-f` / `--format` option, placed before the command:
+
+| Format | Shape | Use it for |
+|---|---|---|
+| `text` (default) | Aligned, readable | Terminals |
+| `json` | One JSON document | Small results, APIs |
+| `ndjson` | One JSON object per line, streamed | Large results, pipes, agents, `\| head` |
+| `csv` | Header plus rows, streamed | Spreadsheets, databases, pandas |
+
+In machine formats, errors are also machine-readable. See [Errors & exit codes](errors.html).
+
+## One engine, three doors
+
+The same Rust library (`crates/ifcnext-core`) is behind every way of using ifcnext:
+
+```text
+                ┌──────────────────────────────┐
+ ifcnext CLI ──▶│                              │
+ C ABI ────────▶│  crates/ifcnext-core (Rust)  │──▶ memory-mapped .ifc + index
+ Rust crate ───▶│  parse · index · query · geom│
+                └──────────────────────────────┘
+ Python, C#, Java, Go, JS, ... ──▶ C ABI (JSON operations)
+```
+
+A query gives the same records whether it comes from `ifcnext elements`, from the ABI's `elements` stream, or from a language binding.

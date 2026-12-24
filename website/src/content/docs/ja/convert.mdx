@@ -1,0 +1,285 @@
+---
+title: "変換：テーブル、スケジュール、3D"
+description: "ifcnext で IFC モデルを CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL、USD に変換する：CLI、SDK、HTTP、MCP、ブラウザーから。"
+updated: "2026-12-13"
+source: "a0ec6c4e83a2"
+---
+
+<p class="lead">`ifcnext convert` は IFC モデルを別の形式で書き出します：スプレッドシートやデータベース向けの**テーブル**、 **Primavera P6 スケジュール**、ビューアーやゲームエンジン向けの **3D** です。形式は出力の拡張子で決まります。 同じ変換は、すべての SDK、HTTP、MCP 経由の AI エージェント、ブラウザーでも使えます。</p>
+
+<table>
+<tr><th>種類</th><th>形式</th><th>拡張子</th><th>用途</th></tr>
+<tr><td rowspan="6">テーブル</td><td>CSV, TSV</td><td>`.csv` `.tsv`</td><td>あらゆるスプレッドシートやスクリプト</td></tr>
+<tr><td>JSON, NDJSON</td><td>`.json` `.ndjson`</td><td>Web アプリ、`jq`、ログパイプライン</td></tr>
+<tr><td>Excel</td><td>`.xlsx`</td><td>人が読む数量拾い出しや一覧表。テーブルごとに 1 シート</td></tr>
+<tr><td>SQLite</td><td>`.sqlite` `.db`</td><td>あらゆる言語からモデルに SQL を実行</td></tr>
+<tr><td>Parquet</td><td>`.parquet`</td><td>pandas、Polars、Spark、DuckDB、データレイク</td></tr>
+<tr><td>DuckDB</td><td>`.duckdb`</td><td>高速な分析（`duckdb` プログラムが必要）</td></tr>
+<tr><td>スケジュール</td><td>Primavera P6</td><td>`.xer`</td><td>モデルの作業スケジュールを P6 に取り込む</td></tr>
+<tr><td rowspan="4">3D</td><td>GLB, glTF</td><td>`.glb` `.gltf`</td><td>Web ビューアー、three.js、Blender、ゲームエンジン</td></tr>
+<tr><td>OBJ + MTL</td><td>`.obj`</td><td>汎用的なメッシュのインポート</td></tr>
+<tr><td>STL</td><td>`.stl`</td><td>3D プリントやメッシュツール</td></tr>
+<tr><td>USD</td><td>`.usda`</td><td>NVIDIA Omniverse、Apple Reality Composer、USD パイプライン</td></tr>
+</table>
+
+どのテーブル形式にも同じテーブルが入ります（[テーブル](#tables)を参照）。 `ifcnext convert --formats` で形式の一覧を表示できます。
+
+## クイックスタート {#quick-start}
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.xlsx
+elements: 7 rows, 14 columns
+properties: 3 rows, 6 columns
+tree: 6 rows, 6 columns
+model: 15 rows, 2 columns
+… bytes in wall.xlsx | parse …
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc walls.csv -t IfcWall -s id,name,Pset_WallCommon.FireRating
+elements: 1 rows, 3 columns
+… bytes in walls.csv | parse …
+```
+
+```text
+id,name,Pset_WallCommon.FireRating
+100,Wall 'A',REI60
+```
+
+既存の出力は置き換えられます。`-n`（`--no-clobber`）を付けると既存の出力は残され、コマンドは終了コード 2 で終了します。 ファイルは完成した時点で初めて現れます：出力先の隣に書き込んでから所定の名前に変更するので、変換が失敗しても 書きかけのファイルが残ることはありません。1 つの出力を構成する複数のファイル（OBJ と `.mtl`、glTF と `.bin`）はまとめて置き換えられるか、どれも置き換えられないかのどちらかで、出力が入力ファイルや別の IFC ファイルになることはありません。`-t`（型、`*` グロブ）と `-w` （[フィルター](querying.html)）は、どの形式でも対象のオブジェクトを選びます。
+
+## テーブル {#tables}
+
+どのテーブル形式にも同じ列を持つ同じ 4 つのテーブルが入ります。そのため、CSV 用に書いたスクリプトは Parquet ファイルでも動き、 SQLite 用に書いたクエリは DuckDB でも動きます。
+
+| テーブル | 1 行が表すもの | 列 |
+|---|---|---|
+| `elements` | GlobalId を持つオブジェクト（関係やプロパティ定義を除く） | `id`、`type`、`guid`、`name`、`description`、`object_type`、`tag`、`storey`、`container`、`type_name`、`material`。横長レイアウトではさらにプロパティごとに 1 列（例：`Pset_WallCommon.FireRating`） |
+| `properties` | プロパティまたは数量の値 | `element_id`、`pset`、`name`、`value`（テキスト）、`number`（数値の場合）、`unit` |
+| `tree` | 空間構造のノード | `id`、`parent_id`、`depth`、`type`、`name`、`guid` |
+| `model` | ファイルに関する情報 | `key`、`value`：ソース、スキーマ、エンティティ数、ヘッダー、プロジェクト、単位 |
+
+| 形式 | 書き出されるテーブル | `elements` のレイアウト |
+|---|---|---|
+| CSV, TSV, JSON, NDJSON, Parquet | `elements`（1 ファイルに 1 テーブル） | 横長 |
+| Excel | 4 つすべて、それぞれ 1 シート | 横長 |
+| SQLite, DuckDB | 4 つすべて | 縦長：値は `properties` に入る |
+
+- `--tables properties,model` でテーブルを選びます。1 テーブルの形式では 1 つだけ指定できます： `--tables properties` でプロパティ値の CSV になります。
+- `--wide` / `--narrow` はレイアウトを変え、`-s`（`--select`）は `elements` の列とその順序を選び、`--no-properties` はプロパティ値を省きます。
+- 値は型を保ちます：SQLite、Parquet、Excel、JSON では数値は数値のままです。数量はファイル自身の単位で、 その単位は `unit` 列と `model` テーブルに記載されます。
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc model.sqlite
+elements: 7 rows, 11 columns
+properties: 3 rows, 6 columns
+tree: 6 rows, 6 columns
+model: 15 rows, 2 columns
+… bytes in model.sqlite | parse …
+```
+
+```sql
+-- sqlite3 model.sqlite
+SELECT e.storey, count(*), sum(p.number) AS length
+FROM elements e JOIN properties p ON p.element_id = e.id
+WHERE e.type = 'IFCWALL' AND p.name = 'Length'
+GROUP BY e.storey;
+```
+
+### 形式ごとの注意 {#format-notes}
+
+| 形式 | 詳細 |
+|---|---|
+| CSV, TSV | RFC 4180 のクォート、CRLF の改行、バイトオーダーマークなしの UTF-8 |
+| Excel | ヘッダー行は太字で、固定され、フィルターが付きます。Excel の上限 1,048,576 行を超えるテーブルは 別のシート（`elements 2`）に続き、セルに入りきらないテキストは切り詰められます。どちらも警告として報告されます。 |
+| SQLite | `elements.id` は `INTEGER PRIMARY KEY` なので、id による要素の検索は高速です。 クエリに必要なら `CREATE INDEX` でほかのインデックスを追加してください。 |
+| Parquet | 型付きの列（`STRING`、`INT64`、`DOUBLE`、`BOOLEAN`）、gzip 圧縮のページ。 プロパティ列の単位はファイルのメタデータ（`ifcnext.units`）に入ります |
+| DuckDB | DuckDB のファイル形式は文書化されていないため、テーブルを Parquet として書き出し、`duckdb` プログラムがそれを読み込みます。プログラムは `--duckdb`、`IFCNEXT_DUCKDB`、`PATH` の順で探され、 見つからなければコマンドは終了コード 3 で終了します。DuckDB は Parquet をそのまま読むこともできます：`SELECT * FROM 'walls.parquet'`。 |
+
+すべてのライターは ifcnext の一部で、SQLite、Arrow、Excel のライブラリを下に使っていません。そのため ブラウザーでも変換できます。
+
+## スケジュール：Primavera P6 XER {#schedules}
+
+`.xer` はモデルの 4D 作業スケジュールを、P6 インポートファイルの `PROJECT`、`CALENDAR`、`PROJWBS`、 `TASK`、`TASKPRED` テーブルとして書き出します：
+
+- プロジェクトが WBS のルートで、各作業スケジュール（`IfcWorkSchedule`、`IfcWorkPlan`）はその下の WBS ノードになります。
+- 入れ子のタスクを持つタスクは WBS ノードになります。持たないタスクはアクティビティ、またはマイルストーンになります。
+- 日付、期間、進捗は `IfcTaskTime`（IFC4）または `IfcScheduleTimeControl`（IFC2X3）から取られ、 関係とそのラグは `IfcRelSequence`（FS、SS、FF、SF）から取られます。
+- 期間は P6 の数え方どおり、週 5 日・1 日 8 時間のカレンダー（08:00〜12:00 と 13:00〜17:00）での作業時間で、時刻も保たれます：13:00 から 8 時間の作業は翌日 12:00 に終わります。経過時間（elapsed）の期間は実時間で数えます。
+- P6 が受け付けないものは警告付きで整理されます：重複したアクティビティコードには接尾辞（`-2`）が付き、自分自身へのリンク、重複したリンク、ループを作るリンクは省かれます。
+
+タスクのないモデルには書き出すスケジュールがありません。その場合は `--activities elements` を指定すると、要素ごとに 1 つのアクティビティを作り、建物と階でグループ化します。4D 計画の出発点として使えます：
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc plan.xer
+error: the model has no work schedule (no IfcTask): XER needs activities. Pass --activities elements for one activity per element, grouped by building and storey
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc plan.xer --activities elements
+CALENDAR: 1 rows, 13 columns
+PROJECT: 1 rows, 70 columns
+PROJWBS: 2 rows, 26 columns
+TASK: 2 rows, 60 columns
+TASKPRED: 0 rows, 11 columns
+… bytes in plan.xer | parse …
+```
+
+## 3D
+
+プロダクトは並列にメッシュ化されてファイルにストリーミングされるので、どんな大きさのモデルも限られたメモリで変換できます。 デフォルトは IfcOpenShell の `IfcConvert` と同じです：`IfcOpeningElement` と `IfcSpace` は省かれ、 開口は壁とスラブから差し引かれます。
+
+| 形式 | 構造 | 要素への対応 |
+|---|---|---|
+| GLB, glTF | プロダクトごとに 1 ノード、繰り返しのアイテムはインスタンス化されたメッシュ、マテリアルは IFC スタイルから。 `.gltf` には隣に `.bin` が付きます（`--embed` ならバッファーは中に入ります）。 | ノード名 = GlobalId。`extras`：`id`、`type`、`name` |
+| OBJ + MTL | プロダクトごとに 1 グループ | グループ名 = GlobalId |
+| STL | 1 つのバイナリの三角形の集まり | なし |
+| USD | `/Model` の下にプロダクトごとに 1 つの `Xform`、色ごとに 1 つの `Mesh` | `ifc:globalId`、`ifc:class`、`ifc:name`、`ifc:id` |
+
+座標はどの形式でもメートルです。GLB と glTF は glTF の要件どおり Y-up、OBJ、STL、USD は IFC と同じく Z-up です。 `--y-up` / `--z-up` で軸を変更でき、`--center` はジオリファレンス済みモデルを 原点に移動します。すべてのジオメトリオプションと IFC ジオメトリの対応範囲は[ジオメトリ](geometry.html)にあります。
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
+19 products, 7060 triangles, 0 failed, 0 warnings
+… bytes in model.usda | parse …
+```
+
+## オプション {#options}
+
+| CLI | JSON フィールド | デフォルト | 効果 |
+|---|---|---|---|
+| `--to F` | `format` | 出力の拡張子 | 形式：`csv`、`tsv`、`json`、`ndjson`、`xlsx`、`sqlite`、`parquet`、`duckdb`、`xer`、`obj`、`stl`、`glb`、`gltf`、`usd` |
+| `-n` | `overwrite` | CLI：置き換え、JSON：`false` | 既存の出力を残すか置き換えるか |
+| `-t T,…` | `types` | すべてのオブジェクト | IFC クラス。大文字小文字を区別せず、`*` グロブ可 |
+| `-w F` | `where` | なし | [フィルター](querying.html)。すべてに一致する必要がある |
+| `--tables T,…` | `tables` | 形式による | `elements`、`properties`、`tree`、`model` |
+| `--wide` / `--narrow` | `wide` | 形式による | `elements` でプロパティごとに 1 列 |
+| `-s C,…` | `select` | 組み込みの列（+ プロパティ） | `elements` の列とその順序 |
+| `--no-properties` | `properties` | `true` | プロパティと数量の値を含める |
+| `--activities` | `activities` | `tasks` | XER：モデルのタスク、または要素ごとに 1 アクティビティ |
+| `--exclude T,…` | `exclude` | `IfcOpeningElement,IfcSpace` | 3D：省くクラス |
+| `--no-openings` | `openings` | `true` | 3D：開口をホストから差し引く |
+| `--segments N` | `segments` | 24 | 3D：円 1 周あたりの最小分割数。半径が大きいほど細かく分割し、誤差を 1 mm 以内に保つ |
+| `--y-up` / `--z-up` | `y_up` | glTF と GLB は Y-up | 3D：上方向の軸 |
+| `--center` | `center` | オフ | 3D：モデルの中心を原点に移動 |
+| `--glb-split-mb N` | `split_mb` | 1536 | GLB：このサイズを超えたら新しい `.partN.glb` を開始（GLB の上限は 4 GiB） |
+| `--embed` | `embed` | オフ | glTF：バッファーを `.gltf` の中に入れる |
+| `--duckdb P` | （CLI と SDK のみ） | `IFCNEXT_DUCKDB`、`duckdb` | DuckDB：使うプログラム |
+
+形式に当てはまらないオプションは無視されます。不正なオプションはモデルを読み込む前にエラーになります。
+
+## プログラムから使う {#from-code}
+
+すべての SDK に `convert`（ファイルへ）と、ファイルをメモリ上で返すバイト列版があり、さらに 1 回の呼び出しのために IFC ファイルを開く静的な `convert` もあります。オプションは上記の JSON フィールドです。ファイルへの変換は レポートを返します：
+
+```sh verify
+$ ifcnext -f json convert crates/ifcnext-core/tests/data/wall_opening.ifc walls.glb -t IfcWall
+…
+{
+  "bytes": …,
+  "files": [
+    "walls.glb"
+  ],
+  "format": "glb",
+  "geometry": {
+    "errors": [],
+    "failed": 0,
+    "products": 1,
+    "triangles": 32,
+    "warnings": 0
+  },
+  "parse_seconds": …,
+  "seconds": …,
+  "tables": [],
+  "warnings": []
+}
+```
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import ifcnext
+
+m = ifcnext.open("model.ifc")
+report = m.convert("walls.xlsx", types=["IfcWall"])
+print([(t["name"], t["rows"]) for t in report["tables"]])
+
+data, report = m.convert_bytes("parquet", tables=["properties"])   # bytes, nothing on disk
+ifcnext.convert("model.ifc", "model.glb", center=True)             # without keeping it open
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const ifcnext = require("@chuongmep/ifcnext");
+
+const m = ifcnext.open("model.ifc");
+const report = m.convert("walls.xlsx", { types: ["IfcWall"] });
+console.log(report.tables.map((t) => `${t.name}: ${t.rows}`));
+
+const { data } = m.convertBytes("parquet", { tables: ["properties"] });  // a Buffer
+ifcnext.convert("model.ifc", "model.glb", { center: true });
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+using Ifcnext;
+
+using var m = Model.Open("model.ifc");
+var report = m.Convert("walls.xlsx", new ConvertOptions { Types = ["IfcWall"] });
+foreach (var t in report.Tables) Console.WriteLine($"{t.Name}: {t.Rows}");
+
+var (data, _) = m.ConvertBytes("parquet", new ConvertOptions { Tables = ["properties"] });
+Ifc.Convert("model.ifc", "model.glb", new ConvertOptions { Center = true });
+```
+
+</Tab>
+<Tab label="Rust">
+
+```rust
+use ifcnext::convert::{convert_bytes, convert_file, Format, Options};
+
+let m = ifcnext::Model::open("model.ifc")?;
+let report = convert_file(&m, "walls.xlsx".as_ref(), &Options { types: vec!["IfcWall".into()], ..Options::default() })?;
+let (data, _) = convert_bytes(&m, &Options { format: Some(Format::Parquet), ..Options::default() })?;
+```
+
+</Tab>
+</Tabs>
+
+各言語のメソッド名は [SDK ガイド](bindings.html)にあります。バイト列版は 1 ファイルで完結するすべての形式を扱えます。 つまり OBJ（2 ファイル）と DuckDB 以外のすべてです。メモリ上では GLB は分割されず、glTF はバッファーを埋め込みます。
+
+### HTTP と MCP から {#over-http-and-mcp}
+
+`ifcnext serve` は `GET /api/v1/convert?model=…&format=…` に変換したファイルをダウンロードとして返し、 `--allow-write` を指定すると、`output` パス付きの `POST /api/v1/convert` で提供フォルダーに書き込みます （[HTTP API](http-api.html#convert)を参照）。書き込みが許可されていれば、AI エージェントは `ifc_convert` ツールを使えます （[MCP サーバー](mcp.html)を参照）。
+
+### ブラウザーで {#in-the-browser}
+
+[Web パッケージ](web-viewer.html)はサーバーなしで WebAssembly で変換します：`model.convert(format, options)` は `{data, report}` を返し、そのままダウンロードできます。
+
+```js
+const { data } = model.convert("xlsx", { types: ["IfcWall"] });
+const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([data])), download: "walls.xlsx" });
+a.click();
+```
+
+## エラー {#errors}
+
+| エラー | 発生する場合 | CLI の終了コード | HTTP |
+|---|---|---|---|
+| `bad_request` | 不明な形式や拡張子、不正なオプション、またはその形式で表せないモデル（タスクのない XER） | 2 | 400 |
+| `exists` | 出力が存在し、上書きがオフ | 2 | 409 |
+| `io` | 読み込みまたは書き込みに失敗 | 2 | 500 |
+| `too_large` | 形式の上限（4 GiB を超える Excel ブックなど） | 2 | 413 |
+| `internal` | `duckdb` プログラムが見つからないか失敗した | 3 | 500 |
+
+## IfcConvert との比較 {#compared-with-ifcconvert}
+
+IfcOpenShell の [IfcConvert](https://docs.ifcopenshell.org/ifcconvert/usage.html) は OBJ、DAE、GLB、STEP、 IGES、XML、JSON、SVG の平面図、TTL、IFC を書き出します。ifcnext はデータチームや計画チームがモデルから最もよく必要とするものをカバーし、 CAD データ交換は IfcConvert に任せます：
+
+|   | ifcnext | IfcConvert |
+|---|---|---|
+| テーブル（CSV、Excel、SQLite、Parquet、DuckDB、JSON） | はい | いいえ |
+| Primavera P6 スケジュール | はい | いいえ |
+| OBJ、glTF / GLB | はい | はい |
+| STL、USD | はい | いいえ |
+| DAE、STEP、IGES、SVG、TTL | いいえ | はい |
+| ブラウザーで動作 | はい | いいえ |

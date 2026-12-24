@@ -102,6 +102,13 @@ fn default_memory_mb() -> u64 {
     machine_memory_mb().map_or(1024, |m| (m * 2 / 5).max(256))
 }
 
+/// Keep tables that are made in the background to 40% of the memory, where it is known.
+pub fn limit_table_memory() {
+    if let Some(mb) = machine_memory_mb() {
+        ifcnext::cache::set_table_memory((mb * 2 / 5).saturating_mul(MB));
+    }
+}
+
 /// The memory of the machine, or the limit of the container it runs in, in MB (Linux).
 fn machine_memory_mb() -> Option<u64> {
     if !cfg!(target_os = "linux") {
@@ -270,12 +277,14 @@ fn open_environment(s: &Environment, no_index: bool, has_login: bool) -> Result<
     Ok((ws, secret))
 }
 
-/// `ifcnext mcp`: ifc_create and ifc_edit only with `--allow-write`.
+/// `ifcnext mcp`: ifc_create, ifc_edit and ifc_convert write with `--allow-write`;
+/// without it they are dry runs.
 pub fn mcp(a: McpArgs, no_index: bool) -> CommandResult {
     let ws = workspace(&a.root, a.max_models)?;
     let ws = ws
         .with_cache(default_cache_dir(), crate::cli::DEFAULT_CACHE_MAX_MB.saturating_mul(MB))
         .with_writes(a.allow_write && !a.read_only)
+        .with_dry_runs(!a.read_only)
         .with_index(!no_index)
         .with_max_model_bytes(a.max_model_mb.saturating_mul(MB))
         .with_memory(a.memory_mb.and_then(|m| m.0).unwrap_or_else(default_memory_mb).saturating_mul(MB));
@@ -288,9 +297,7 @@ pub fn mcp(a: McpArgs, no_index: bool) -> CommandResult {
 /// temporary folder): `%LOCALAPPDATA%\ifcnext\cache`, `$XDG_CACHE_HOME/ifcnext`
 /// or `~/.cache/ifcnext`.
 fn default_cache_dir() -> std::path::PathBuf {
-    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
-    let dir = if cfg!(windows) { var("LOCALAPPDATA").map(|d| d.join("ifcnext").join("cache")) } else { var("XDG_CACHE_HOME").or_else(|| var("HOME").map(|h| h.join(".cache"))).map(|d| d.join("ifcnext")) };
-    dir.unwrap_or_else(|| std::env::temp_dir().join("ifcnext-cache"))
+    ifcnext::cache::Cache::user().map_or_else(|| std::env::temp_dir().join("ifcnext-cache"), |c| c.dir().to_path_buf())
 }
 
 /// The store `root` (a folder, or a bucket with the credentials in the

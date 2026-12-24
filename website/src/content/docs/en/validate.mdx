@@ -1,0 +1,355 @@
+---
+title: "Validate: check data with rules"
+description: "Check IFC model data against rules with ifcnext: formulas over attributes, properties and relations, regular expressions, aggregates, severities and messages, from the CLI, the SDKs, HTTP, MCP or the browser."
+updated: "2026-12-13"
+---
+
+<p class="lead">`ifcnext validate` checks a model's data against **rules**. A rule is a formula over an element's attributes, properties and relations, with regular expressions; the engine runs a whole rule set in one parallel pass and lists, for each rule, the elements that fail and the values it read. The same rules run in every SDK, over HTTP, for AI agents through MCP, and in the browser.</p>
+
+## Quick start
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc --rule "IfcWall: [Pset_WallCommon.FireRating] =~ '^REI\d+$'" --rule "IfcWall, IfcSlab: [Tag] is not null"
+PASS error   R01  IfcWall: [Pset_WallCommon.FireRating] =~ '^REI\d+$'  (1/1 passed)
+FAIL error   R02  IfcWall, IfcSlab: [Tag] is not null  (0/2 passed)
+       #100 IFCWALL "Wall 'A'": the check is false — [Tag] = null
+       #300 IFCSLAB "Slab": the check is false — [Tag] = null
+       note: no element in scope has a value for [Tag]
+2 rules: 1 passed, 1 failed (2 issues), 0 not checked, over 2 elements in … ms
+```
+
+The exit code is 1 when a rule of severity `error` fails, so a model can be checked in CI. Larger rule sets live in a file, one formula per line or JSON:
+
+```sh
+ifcnext validate model.ifc --rules rules.json
+ifcnext -f csv validate model.ifc --rules rules.json > issues.csv
+```
+
+## Rules
+
+A rule set is a JSON object with `rules` (or just the list). A rule is either a string `"TYPES: FORMULA"` or an object:
+
+```json
+{
+  "schema_version": 1,
+  "name": "Door data",
+  "rules": [
+    "IfcDoor, IfcWindow: exists([Identity Data].[Mark])",
+    {
+      "id": "DOOR-02",
+      "name": "A door is rated at least as high as its wall",
+      "severity": "error",
+      "types": ["IfcDoor"],
+      "where": ["storey=Level 1"],
+      "if": "exists([Host].[Pset_WallCommon.FireRating])",
+      "check": "rank([Pset_DoorCommon.FireRating], 'EI30,EI60,EI90') >= rank([Host].[Pset_WallCommon.FireRating], 'EI30,EI60,EI90')",
+      "message": "{[Name]} is {[Pset_DoorCommon.FireRating]} in a {[Host].[Pset_WallCommon.FireRating]} wall"
+    },
+    {"types": "IfcDoor", "check": "is_unique([Tag])", "severity": "warning"},
+    {"scope": "model", "check": "count(elements('IfcSpace')) > 0", "message": "the model has no spaces"}
+  ]
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `check` | The formula that must be true. Required. |
+| `types` | Entity types the rule applies to (`*` globs, case does not matter). Default: every element. |
+| `where` | [Filters](querying.html) (`storey=Level 1`, `Pset_WallCommon.IsExternal=true`), all must match. |
+| `if` | A formula: the rule applies only where it is true (doors in a fire-rated wall, ...). |
+| `severity` | `error` (default), `warning` or `info`. Only errors fail the run. |
+| `message` | Text for a failure, with `{formula}` parts: `"{[Name]} has no mark"`. `{{` is a brace. |
+| `scope` | `model`: the rule runs once on the model (no types, where or if). |
+| `id`, `name`, `description`, `tags` | Shown in the report. Ids default to `R01`, `R02`, ... |
+| `enabled` | `false` leaves the rule out. |
+
+A misspelt key, function, field name in a function position or regular expression is reported with the rule, the line and column, and a caret under the mistake. Every problem of a rule set is listed at once, before the model is read:
+
+```sh verify
+$ ifcnext validate --check "lenn([Name]) > 2"
+error: unknown function "lenn" (did you mean "len"?)
+  lenn([Name]) > 2
+  ^^^^
+```
+
+A key with a value of the wrong kind (`"scope": ["model"]`) is a mistake too, and so are two names of the same key in one rule: `check` and `formula`, `if` and `when`, `severity` and `level`.
+
+## Checks without formulas {#checks}
+
+A rule can also be written as conditions with names, the way a spreadsheet would: as a table with one condition per row (CSV, tab-separated, or `;`-separated as Excel saves it in locales with a decimal comma), or as JSON objects. Each condition becomes a formula, so the report and the speed are the same.
+
+```text
+Rule ID,Rule name,Severity,Logic,Property,Predicate,Value,Unit,Tolerance
+CK-01,Doors are wide enough,error,WHERE,Class,equals,IfcDoor,,
+,,,CHECK,OverallWidth,at least,813,mm,
+CK-02,Door width + height is 2000 mm,warning,WHERE,Class,equals,IfcDoor,,
+,,,CHECK,[OverallWidth] + [OverallHeight],equals,2000,mm,1
+CK-06,External walls have a U-value,warning,WHERE,Class,like,IfcWall*,,
+,,,AND,Pset_WallCommon.IsExternal,equals,true,,
+,,,CHECK,Pset_WallCommon.ThermalTransmittance,exists,,,
+```
+
+```sh
+ifcnext validate model.ifc --rules checks.csv
+```
+
+The same table can stay in an Excel workbook: `--rules checks.xlsx` reads every sheet whose first row names the columns (other sheets, such as instructions, are left out). CSV files may be UTF-8, UTF-16 or Windows-1252, as Excel saves them.
+
+`WHERE` and `AND` rows before the first `CHECK` choose the elements (a `Class` row gives the types); `CHECK` rows, and `AND` rows after one, must all hold. A row with an empty rule id continues the rule above it. The columns are Rule ID, Rule name, Description, Severity, Logic, Property, Predicate, Value, Unit, Tolerance, Message, Tags and Enabled; their order does not matter.
+
+| Predicate | Value |
+|---|---|
+| `exists`, `not exists` | none |
+| `equals`, `not equals` | a number, text or true/false (text compares without case); `30 min` also matches a label with that text |
+| `greater than`, `at least`, `less than`, `at most` | a number, with a unit |
+| `between` | `2000..2400` |
+| `in list`, `not in list` | `A; B; C` |
+| `contains`, `not contains`, `starts with`, `ends with` | text, without case |
+| `matches` | a regular expression matching the whole value, written as is (`D-\d{3}`) |
+| `like` | wildcards `*` and `?` (`D-*`) |
+| `equals property` | another property (`@host.Pset_WallCommon.FireRating`) |
+| `unique` | none: no other element of the rule has the same value |
+| `formula` | a formula, for anything else |
+
+A property is an attribute (`OverallWidth`), `Set.Property` (`Identity Data.Mark`), a related element's (`@host.Name`, `@storey.Name`, `@type.Pset_DoorCommon.FireRating`; through a list such as `@materials.Name`, one item must match), or a formula (`[OverallWidth] + [OverallHeight]`). With a unit, the model's value is converted first, so `813 mm` works on a model in feet; a value may carry its own unit (`813 mm`). A failure says what was asked and what the element has, as in `OverallWidth must be at least 813 mm (is 723.9 mm)`, unless a message is given.
+
+In JSON, `check` and `if` take the same conditions, one object or a list:
+
+```json
+{"id": "CK-01", "types": "IfcDoor",
+ "if": {"property": "Pset_DoorCommon.IsExternal", "op": "equals", "value": true},
+ "check": [{"property": "OverallWidth", "op": "at least", "value": 813, "unit": "mm"},
+           {"property": "Pset_DoorCommon.FireRating", "op": "exists"}]}
+```
+
+### Mistakes in a rule file {#mistakes}
+
+A rule file is checked before anything runs; every mistake is reported at once, with its row and column (in a workbook also its sheet, in JSON its condition) and how to fix it. Without a model, `ifcnext validate --rules FILE` only checks the file: it lists the rules it read, or the mistakes, with exit code 2.
+
+```text
+$ ifcnext validate --rules mistakes.csv
+rule M-01, row 4, Predicate: unknown predicate "at leest" (did you mean "at least"?): use exists, ...
+rule M-02, row 6, Value: at least needs a number, not "wide"
+rule M-03, row 8, Unit: unknown unit "milimeter" (did you mean "mm"?)
+rule M-04, row 11, Property: the formula does not compile: 1:1: unknown function "lenn" (did you mean "len"?)
+  lenn([Name]) + 1
+  ^^^^
+```
+
+When the file is right but a name matches nothing in the model, the report adds a note, such as `note: the model has no IFCDOR (did you mean "IFCDOOR"?)`.
+
+## Formulas
+
+### Fields and properties
+
+| Write | Reads |
+|---|---|
+| `[Name]` `[Tag]` `[GlobalId]` `[Class]` `[Description]` `[ObjectType]` | Attributes (`[Class]` is the entity type, `IFCDOOR`) |
+| `[OverallWidth]` `[Elevation]` `[LongName]` `[FlowDirection]` | Named attributes of doors, windows, storeys, spaces, ports, ... |
+| `[#8]`, `attr(8)` | Attribute 8 of the STEP record |
+| `ids_facet('{"facet":"property",...}')` | Whether the element passes one IDS facet, as the [IDS importer](#ids) writes it |
+| `[Pset_WallCommon.FireRating]`, `[Pset_WallCommon].[FireRating]` | A property of a set (also from the element's type) |
+| `[Identity Data].[Mark]` | Names with spaces, as Revit writes them |
+| `[Mark]` | A property of that name in any set |
+| `prop('Dims.v2', 'Width')` | A set whose name has a dot |
+
+Names are looked up exactly first, then without regard to case. A field no element in the rule's scope has is listed under `fields_without_value` in the report, which is usually a misspelt property.
+
+### Relations
+
+A relation gives the related element (or a list of them); a field after it reads that element: `[Host].[Name]`, `[Type].[Identity Data].[Type Mark]`, `[Storey].[Elevation]`. The spelling `[Type][Type Mark]` works too.
+
+| Relation | Gives |
+|---|---|
+| `[Type]`, `[Occurrences]` | The type object; a type's occurrences |
+| `[Host]`, `[Openings]`, `[Fillings]` | The wall a door or window sits in; a wall's openings; the doors and windows in them |
+| `[Storey]`, `[Building]`, `[Site]`, `[Project]`, `[Container]`, `[Contains]` | The spatial structure |
+| `[Space]`, `[Spaces]`, `[Boundaries]` | Spaces and their boundary elements |
+| `[Parent]`, `[Parts]`, `[Nested]` | Aggregation and nesting |
+| `[System]`, `[Systems]`, `[Zones]`, `[Groups]`, `[Members]` | Groups an element is in; a group's members |
+| `[Ports]`, `[ConnectedTo]` | Distribution ports; the elements connected through them |
+| `[Materials]`, `[Material]` | Materials (layers, profiles, constituents), from the type when the element has none |
+| `[Classifications]`, `[Classification]` | Classification references, with `[Identification]`, `[Name]`, `[Source]` |
+
+An element compared with text is compared by its name: `[Storey] == 'Level 1'`, `'Concrete' in [Materials]`.
+
+### Operators
+
+| Operators |   |
+|---|---|
+| `+ - * / % ^`, `&` | Arithmetic; `&` joins text |
+| `== != < <= > >=` (also `= <> ≤ ≥ ≠`) | Numbers compare as numbers (also when one side is text like `'10'`), text as text |
+| `=~ !~` | Regular expression match (case-sensitive; `(?i)` for any case) |
+| `and or xor not implies` | Logic (`&& \|\| !` too) |
+| `x in ('a', 'b')`, `x between 1 and 5` | Membership and range |
+| `x is null`, `x is empty`, `x is not null` | Missing values (empty: null or blank text) |
+
+**Missing values.** A property that is not there is `null`. A comparison with null is null, `and` / `or` follow three-valued logic (`null or true` is true, `null and false` is false), and an element whose check is null is reported as **missing**, never as passed. `exists(x)`, `coalesce(x, y)` and `if(...)` decide what a missing value means.
+
+### Functions
+
+| Kind | Functions |
+|---|---|
+| Logic | `if(c, a, b)` `ifs(c1, a, c2, b, else)` `switch(x, k1, a, k2, b, else)` `coalesce` `iferror` `exists` `is_null` `is_empty` `and` `or` `not` `xor` |
+| Text | `len` `upper` `lower` `trim` `contains` `starts_with` `ends_with` `substring` `left` `right` `mid` `replace` `split` `join` `concat` `index_of` `pad_left` `repeat` `same` (case and spaces aside) `format(x, decimals)` |
+| Regular expressions | `matches(x, pattern, 'imsx')` `capture(x, pattern, group)` `captures` `regex_replace(x, pattern, '$1')` `regex_split` `regex_count` `regex_findall` `regex_escape` |
+| Numbers | `round(x, n)` `round_up` `round_down` `floor` `ceiling` `abs` `min` `max` `clamp` `approx(a, b, tolerance)` `sqrt` `pow` `log` `sin` `cos` `atan2` `degrees` `radians` |
+| Kinds | `num` `text` `bool` (Yes/No, True/False, 1/0) `type_of` `is_number` `is_text` `is_guid` `is_date` `today()` |
+| Lists | `count(list, test)` `any` `all` `none` `first` `last` `at` `filter` `map` `sum` `avg` `min_by` `max_by` `distinct` `sort` `list` |
+| Model | `is_a('IfcWall*')` `has_pset('Pset_*')` `psets()` `schema()` `unit('length')` `convert(x, 'm')` `elements('IfcSpace', test)` `bbox_size('z')` `location('z')` `rank(x, 'EI30,EI60,EI90')` |
+| Over the rule's elements | `count_of(x)` `is_unique(x)` `distinct_of` `sum_of` `min_of` `max_of` `avg_of` |
+
+A list function's test reads each item: `it` is the item, and its fields are read directly, so `count([Ports], count([ConnectedTo]) == 0)` counts the open ports. `outer` is the element being checked: `all([Materials], [Name] != outer.[Name])`. Function names ignore case and `_` (`IsUnique`, `is_unique` and `isunique` are one function); `checkFormula()` in the SDKs (with no formula) lists them all.
+
+**Over the rule's elements.** `count_of(x)` is how many elements of the rule's scope (its types and where) have the same value of `x`; `is_unique(x)` is `count_of(x) <= 1`. Text is compared without regard to case and outer spaces, `is_unique` of a missing value is missing (never a pass or a fail), and `is_unique(x, true)` compares exactly. GlobalIds are always compared exactly, as IFC defines them.
+
+**Units.** Values are in the model's units. `convert([OverallWidth], 'm')` converts from the project's length unit, `convert(x, 'ft', 'mm')` between two units.
+
+## Real-world rules {#examples}
+
+Four rule sets ship in `crates/ifcnext-validate/rules/`; on Revit's sample MEP project (376 000 entities) they find the 17 doors without a Mark, 1 068 ducts and pipes in no system and the 50 fittings with an open port.
+
+| Check | Formula |
+|---|---|
+| Doors and windows have a unique Mark | `exists([Identity Data].[Mark]) and count_of([Class] & '\|' & [Identity Data].[Mark]) == 1` |
+| Names follow a pattern | `[Name] =~ '^(EXT\|INT)-[A-Z]{2}-\d{3}$'` |
+| Elements are on a storey | `exists([Storey]) or exists([Parent])` |
+| A door is in its wall's fire class | `rank(capture([Pset_DoorCommon.FireRating], '(\d+)'), '30,60,90,120') >= rank(capture([Host].[Pset_WallCommon.FireRating], '(\d+)'), '30,60,90,120')` |
+| Ducts are in a system, with no open port | `exists([System]) and count([Ports], count([ConnectedTo]) == 0) == 0` |
+| Walls have a material and a classification | `count([Materials]) > 0 and count([Classifications]) > 0` |
+| External doors keep heat in | `[Pset_DoorCommon.IsExternal] implies [Pset_DoorCommon.ThermalTransmittance] <= 1.8` |
+| Spaces are numbered once | `exists([LongName]) and is_unique([Name])` |
+| Doors are at least 0.9 m wide | `convert([OverallWidth], 'm') >= 0.9` |
+| The model is in millimetres (model rule) | `unit('length') == 'mm'` |
+
+## Command line {#cli}
+
+```sh
+ifcnext validate FILE --rules RULES.json [--rules ..]   # rule sets: JSON, IDS, a CSV check table, or one formula per line (- is stdin)
+ifcnext validate FILE --rule "IfcDoor: exists([Tag])"   # rules on the command line (repeatable)
+                 [--only ID,..] [--severity error|warning|info] [--no-values] [--max N]
+ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER]   # a formula's value on each element
+ifcnext validate --check FORMULA                         # compile only
+ifcnext validate FILE                                    # syntax, duplicate ids, dangling references
+```
+
+`--eval` is the way to try a formula before writing a rule:
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc --eval "[Name] & ' / ' & [Storey]" -t IfcWall,IfcSlab
+#100 IFCWALL "Wall 'A'": Wall 'A' / Level 1
+#300 IFCSLAB "Slab": Slab / Level 1
+```
+
+Each rule's line starts with its status: `PASS`, `FAIL`, `ERR` (the formula failed on an element, such as text added to a number), `NONE` (no element in scope) or `N/A` (no element where its `if` holds). `-f json` prints the report, `-f csv` one row per failure (`rule,severity,id,guid,type,name,result,message`, safe to open in a spreadsheet) and `-f ndjson` one failure per line. Exit codes: 0 when no error rule fails, 1 when one does, 2 for a rule that does not compile.
+
+## The report {#report}
+
+```json
+{
+  "name": "Door data", "schema": "IFC4", "ok": false, "elements": 124, "ms": 12.4,
+  "summary": {"rules": 4, "rules_passed": 3, "rules_failed": 1, "issues": 17, "empty": 0, "not_applicable": 0, "error": {..}, "warning": {..}, "info": {..}},
+  "rules": [{
+    "id": "R01", "name": "IfcDoor, IfcWindow: exists([Identity Data].[Mark])", "severity": "error", "status": "failed",
+    "scope": 124, "applicable": 124, "passed": 107, "failed": 17, "missing": 0, "errors": 0, "truncated": false,
+    "failures": [{"id": 209843, "guid": "…", "type": "IFCDOOR", "name": "…", "result": "fail", "message": "the check is false",
+                  "values": {"[Identity Data].[Mark]": null}}],
+    "fields_without_value": []
+  }]
+}
+```
+
+`result` is `fail` (the check is false), `missing` (it read no value) or `error`. `max_failures` limits the failures listed; every failure is counted.
+
+## In the SDKs {#sdks}
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import ifcnext
+
+m = ifcnext.open("model.ifc")
+r = m.validate([
+    "IfcDoor, IfcWindow: exists([Identity Data].[Mark])",
+    {"types": "IfcDoor", "if": "exists([Host])", "check": "[Host].[Pset_WallCommon.FireRating] is null or exists([Pset_DoorCommon.FireRating])",
+     "message": "{[Name]} in {[Host].[Name]} has no fire rating"},
+], max_failures=20)
+for rule in r["rules"]:
+    print(rule["status"], rule["name"], rule["failed"])
+
+print(m.evaluate("[Host].[Name]", types=["IfcDoor"], limit=5))
+print(ifcnext.check_formula("lenn([Name])")["problem"]["message"])
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const ifcnext = require("@chuongmep/ifcnext");
+
+const m = ifcnext.open("model.ifc");
+const r = m.validate(["IfcDoor: exists([Identity Data].[Mark])", { types: "IfcDoor", check: "is_unique([Tag])", severity: "warning" }]);
+console.log(r.ok, r.rules.map((x) => `${x.status} ${x.name}`));
+console.log(m.evaluate("[Storey]", { types: ["IfcDoor"], limit: 3 }));
+```
+
+</Tab>
+<Tab label="Rust">
+
+```rust
+use ifcnext::validate::{validate, Options, RuleSet};
+
+let m = ifcnext::Model::open("model.ifc")?;
+let rules = RuleSet::parse(r#"["IfcDoor: exists([Identity Data].[Mark])", {"types": "IfcDoor", "check": "is_unique([Tag])"}]"#)?;
+let report = validate(&m, &rules, &Options { max_failures: Some(20), ..Options::default() });
+println!("{}", report.to_text(5));
+std::process::exit(if report.ok() { 0 } else { 1 });
+```
+
+</Tab>
+</Tabs>
+
+Every language has `validate`, `evaluate` and `checkFormula` (see the [SDK guides](bindings.html)); the report is the same JSON everywhere.
+
+### Over HTTP and MCP
+
+`ifcnext serve` answers `POST /api/v1/validate` with `{"model", "rules"}` (or `"rules_file"`, a rule set in the served folder), `POST /api/v1/evaluate` and `POST /api/v1/validate_check` (see [HTTP API](http-api.html)). AI agents get the tools `ifc_validate`, `ifc_evaluate` and `ifc_validate_check` (see [MCP server](mcp.html)), so an assistant can write a rule, try it on a few elements and run it on the model.
+
+### In the browser
+
+The [web package](web-viewer.html) validates in WebAssembly, with no server:
+
+```js
+const report = model.validate(["IfcDoor: exists([Tag])"]);
+const ids = report.rules.flatMap((r) => r.failures.map((f) => f.id));   // e.g. to colour them in the viewer
+```
+
+## Speed
+
+Rules are compiled once: names resolve to fields, properties and relations, and a constant regular expression is built once for the whole run. The engine reads only what the rules need (properties only when a rule reads one, the relation graph only for the relations used) and checks the elements in parallel. On Revit's MEP sample (376 000 entities, 13 700 elements) the eight Revit export rules run in about 0.2 s after the model is open.
+
+Limits keep a rule set from using all the memory: 10,000 rules, 1 MiB for a text that a formula builds, 64 MiB for a list, 8 MiB for one regular expression and about 1 GiB for those of a rule set, and 2,000,000 cells with 256 MiB of text for a workbook. Over a limit, the result is an error.
+
+## IDS files {#ids}
+
+A buildingSMART [Information Delivery Specification](https://technical.buildingsmart.org/projects/information-delivery-specification-ids/) (IDS 1.0, `.ids`) is a rule set too: pass it to `--rules`, or as the rules text in the SDKs. Each specification becomes a rule: its applicability gives the types and the `if`, its requirements the `check`. Each facet is checked by `ids_facet()`, a formula function that follows the IDS 1.0 rules exactly: on the 333 cases of buildingSMART's IDS test suite, all 333 give the expected result. `minOccurs` is 1 when the file leaves it out: a specification something must match (`minOccurs="1"`) or that nothing may match (`maxOccurs="0"`) also gets a model rule, `ID-applies`.
+
+```sh
+ifcnext validate model.ifc --rules crates/ifcnext-validate/rules/basic.ids
+```
+
+| Facet | Reads |
+|---|---|
+| entity | The exact class (no subtypes; names in upper case, as IDS writes them), and the predefined type: the element's, its `ObjectType` when it is `USERDEFINED`, else its type object's. IFC2X3 classes such as `IFCAIRTERMINAL` map to their occurrence and type. |
+| attribute | An attribute by name (or by a pattern for names), never a property. Empty strings and lists fail; derived and inverse attributes cannot be checked. |
+| property | Property sets of the element, its type (the element's own win), its materials, predefined property sets and quantities. Every property the names match must pass; `dataType` must match the value's type. |
+| classification | The system (the root `IfcClassification`) and the code of each reference; the element's references replace its type's for the same system. Materials' references count too. |
+| material | The names and categories of materials, layers, profiles and constituents, and the names of their sets |
+| partOf | Aggregation, containment (also of the whole an element is part of), groups and systems, voids and fillings, nesting; indirect parents count |
+
+Values are a simple value or a restriction: enumerations, patterns (matching the whole value, as XSD defines them), bounds and lengths. IDS values are in SI units (metres, square metres, radians, ...): the model's values are converted first, and numbers compare within 10<sup>-6</sup> relative plus 10<sup>-6</sup>. Cardinality `required`, `optional` and `prohibited` work on every facet. A mistake in the file (a class name in lower case or misspelt, a pattern that is not a regular expression, a bound that is not a number) is reported with the specification and a hint, before the model is read.
+
+## Spreadsheet-style names {#spreadsheet-names}
+
+Formulas in the style of spreadsheet and BIM-tool validators work as written: `[Param]`, `[A].[B]` chains, `IF`, `AND`, `OR`, `NOT`, `Regex(text, pattern)` and `IsMatch` (which ignore case), `IsNullOrEmpty`, `CountOf`, `IsUnique`. Rules also get types, filters, an `if`, severities and messages, and each failure lists the values it read.

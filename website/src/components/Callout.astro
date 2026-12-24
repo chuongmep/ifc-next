@@ -1,0 +1,8 @@
+---
+// <Callout> a note, <Callout type="warn"> a warning, <Callout type="tip"> a tip.
+import Icon from "./Icon.astro";
+interface Props { type?: "note" | "warn" | "tip" }
+const { type = "note" } = Astro.props;
+const icon = { note: "info", warn: "alert", tip: "zap" }[type];
+---
+<aside class={`callout ${type}`}><Icon name={icon} class="callout-icon" /><div class="callout-body"><slot /></div></aside>

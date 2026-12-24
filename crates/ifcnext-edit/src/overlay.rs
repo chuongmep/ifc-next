@@ -2,7 +2,8 @@
 //! after the edits, changing them, and running an operation atomically.
 
 use crate::indexes::Change;
-use crate::{Editor, Error, Result, Stmt, Transaction, UndoStep};
+use crate::statements::Stmt;
+use crate::{Editor, Error, Result, Transaction, UndoStep};
 use ifcnext::Value;
 use serde_json::{json, Number, Value as Json};
 
@@ -86,22 +87,20 @@ impl Editor {
 
     fn rollback(&mut self, transaction: Transaction) {
         for step in transaction.undo.into_iter().rev() {
+            self.update_indexes(step.id, Change::Remove);
             match step.statement {
                 Some(statement) => self.overlay.insert(step.id, statement),
-                None => self.overlay.remove(&step.id),
-            };
+                None => self.overlay.remove(step.id),
+            }
             if step.deleted {
                 self.deleted.insert(step.id);
             } else {
                 self.deleted.remove(&step.id);
             }
+            self.update_indexes(step.id, Change::Add);
         }
         self.next = transaction.next;
         self.warnings.truncate(transaction.warnings);
-        // rebuilt on next use
-        self.defined_by = None;
-        self.members = None;
-        self.set_users = None;
     }
 
     /// Remember the state of `#id` before the running operation changes it.
@@ -144,18 +143,22 @@ impl Editor {
     pub fn ids_of(&self, ty: &str) -> Vec<u64> {
         let u = ty.to_ascii_uppercase();
         let mut v: Vec<u64> = self.model.by_type(&u).map(|e| e.id()).filter(|id| !self.deleted.contains(id)).collect();
-        let mut added: Vec<u64> = self.overlay.iter().filter(|(k, s)| **k >= self.first_new && s.ty == u).map(|(k, _)| *k).collect();
-        added.sort_unstable();
-        v.extend(added);
+        v.extend(self.overlay.of_type(&u, self.first_new));
         v
+    }
+
+    /// The first of [`Editor::ids_of`] the upper-case type `ty`.
+    pub(crate) fn first_of(&self, ty: &str) -> Option<u64> {
+        let original = self.model.by_type(ty).map(|e| e.id()).find(|id| !self.deleted.contains(id));
+        original.or_else(|| self.overlay.of_type(ty, self.first_new).next())
     }
 
     /// Type names present after the edits.
     pub(crate) fn type_names(&self) -> Vec<String> {
         let mut names: Vec<String> = self.model.type_names().to_vec();
-        for s in self.overlay.values() {
-            if !names.contains(&s.ty) {
-                names.push(s.ty.clone());
+        for ty in self.overlay.types() {
+            if !names.contains(ty) {
+                names.push(ty.clone());
             }
         }
         names
@@ -189,7 +192,9 @@ impl Editor {
     pub(crate) fn put(&mut self, id: u64, ty: &str, args: impl Into<Vec<u8>>) {
         self.record(id);
         self.update_indexes(id, Change::Remove);
-        self.overlay.insert(id, Stmt { ty: ty.to_ascii_uppercase(), args: args.into() });
+        let new = Stmt { ty: ty.to_ascii_uppercase(), args: args.into() };
+        self.note_references(id, &new);
+        self.overlay.insert(id, new);
         self.deleted.remove(&id);
         self.update_indexes(id, Change::Add);
     }
@@ -213,7 +218,7 @@ impl Editor {
     pub(crate) fn remove(&mut self, id: u64) {
         self.record(id);
         self.update_indexes(id, Change::Remove);
-        self.overlay.remove(&id);
+        self.overlay.remove(id);
         if id < self.first_new && self.model.contains(id) {
             self.deleted.insert(id);
         }

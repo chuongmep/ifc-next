@@ -31,10 +31,51 @@ pub(crate) struct ZipWriter<W: Write> {
 /// An entry being written: deflated into memory.
 pub(crate) struct EntryWriter {
     name: String,
+    /// Compressed so far; `enc` goes on after it.
+    data: Vec<u8>,
     enc: DeflateEncoder<Vec<u8>>,
     crc: Crc,
     /// Uncompressed bytes (the CRC's own count is a u32 and wraps at 4 GiB).
     size: u64,
+}
+
+/// A stretch of an entry, compressed on its own (on any thread).
+pub(crate) struct Part {
+    /// Whole deflate blocks, ending at a byte.
+    data: Vec<u8>,
+    crc: Crc,
+    size: u64,
+}
+
+fn encoder() -> DeflateEncoder<Vec<u8>> {
+    DeflateEncoder::new(Vec::new(), Compression::new(6))
+}
+
+impl Part {
+    pub fn new(b: &[u8]) -> io::Result<Part> {
+        let mut enc = encoder();
+        enc.write_all(b)?;
+        enc.flush()?;
+        let mut crc = Crc::new();
+        crc.update(b);
+        Ok(Part { data: std::mem::take(enc.get_mut()), crc, size: b.len() as u64 })
+    }
+}
+
+impl EntryWriter {
+    /// Add `p` after what was written.
+    pub fn append(&mut self, p: Part) -> io::Result<()> {
+        if self.enc.total_in() > 0 {
+            self.enc.flush()?;
+            self.data.append(self.enc.get_mut());
+            // a new one: what comes later must not refer back past `p`
+            self.enc = encoder();
+        }
+        self.data.extend_from_slice(&p.data);
+        self.crc.combine(&p.crc);
+        self.size += p.size;
+        Ok(())
+    }
 }
 
 impl Write for EntryWriter {
@@ -60,7 +101,7 @@ impl<W: Write> ZipWriter<W> {
 
     /// Start an entry named `name` (ASCII, `/` separated).
     pub fn entry(&self, name: &str) -> EntryWriter {
-        EntryWriter { name: name.to_string(), enc: DeflateEncoder::new(Vec::new(), Compression::new(6)), crc: Crc::new(), size: 0 }
+        EntryWriter { name: name.to_string(), data: Vec::new(), enc: encoder(), crc: Crc::new(), size: 0 }
     }
 
     /// Add a whole entry.
@@ -74,7 +115,8 @@ impl<W: Write> ZipWriter<W> {
     pub fn finish(&mut self, e: EntryWriter) -> Result<()> {
         let size = u32::try_from(e.size).map_err(|_| limit())?;
         let crc = e.crc.sum();
-        let data = e.enc.finish()?;
+        let mut data = e.data;
+        data.append(&mut e.enc.finish()?);
         let compressed = u32::try_from(data.len()).map_err(|_| limit())?;
         let offset = u32::try_from(self.pos).map_err(|_| limit())?;
         if self.entries.len() >= 0xFFFF {
@@ -140,11 +182,11 @@ impl<W: Write> ZipWriter<W> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Read back the entries of a ZIP written by [`ZipWriter`] (stored names, deflate).
-    fn read(zip: &[u8]) -> Vec<(String, Vec<u8>)> {
+    pub(crate) fn read(zip: &[u8]) -> Vec<(String, Vec<u8>)> {
         use std::io::Read;
         let eocd = zip.len() - 22;
         assert_eq!(&zip[eocd..eocd + 4], &0x0605_4b50u32.to_le_bytes());
@@ -167,6 +209,34 @@ mod tests {
             at += 46 + nlen;
         }
         out
+    }
+
+    /// Parts compressed apart, between text written as it comes, read back as one.
+    #[test]
+    fn parts_and_text_are_one_entry() {
+        let text = |k: usize| (0..k * 700).map(|i| format!("<c r=\"A{}\">same text again {}</c>", i % 90, i % 7)).collect::<String>();
+        let mut z = ZipWriter::new(Vec::new());
+        let mut e = z.entry("sheet.xml");
+        let mut want = String::new();
+        for k in 0..12 {
+            if k % 3 != 1 {
+                e.write_all(text(k % 4).as_bytes()).unwrap();
+                want += &text(k % 4);
+            }
+            e.append(Part::new(text(k % 5).as_bytes()).unwrap()).unwrap();
+            want += &text(k % 5);
+        }
+        e.write_all(b"</end>").unwrap();
+        want += "</end>";
+        z.finish(e).unwrap();
+        let mut e = z.entry("parts.xml");
+        e.append(Part::new(b"a").unwrap()).unwrap();
+        e.append(Part::new(b"").unwrap()).unwrap();
+        z.finish(e).unwrap();
+        // the reader checks the CRC of each entry
+        let got = read(&z.close().unwrap());
+        assert!(got[0].1 == want.as_bytes(), "{} {}", got[0].1.len(), want.len());
+        assert_eq!(got[1].1, b"a");
     }
 
     #[test]

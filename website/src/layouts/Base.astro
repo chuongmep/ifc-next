@@ -1,0 +1,51 @@
+---
+// Every page: <head>, the top bar, the search dialog and the footer.
+import "../styles/global.css";
+import Header from "../components/Header.astro";
+import Footer from "../components/Footer.astro";
+import Search from "../components/Search.astro";
+import { t } from "../lib/site";
+interface Props { title: string; description?: string; lang: string; slug: string; kind: "home" | "doc" | "404" }
+const { title, description, lang, slug, kind } = Astro.props;
+const full = kind === "home" ? title : `${title} · ifcnext docs`;
+const image = "https://ifcnext.org/assets/overview-social.png";
+---
+<!doctype html>
+<html lang={lang} data-kind={kind}>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{full}</title>
+  {description && <meta name="description" content={description} />}
+  {kind === "404" && <meta name="robots" content="noindex" />}
+  <link rel="icon" href="/assets/logo.svg" type="image/svg+xml" />
+  <meta property="og:title" content={full} />
+  {description && <meta property="og:description" content={description} />}
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content={image} />
+  <meta property="og:image:width" content="2400" />
+  <meta property="og:image:height" content="1260" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="theme-color" content="#0b1412" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <!-- before the first paint: the saved theme, else the system's -->
+  <script is:inline>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("ifcnext-theme"); } catch (e) {}
+      if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+</head>
+<body data-copy={t(lang, "copy")} data-copied={t(lang, "copied")}>
+  <a class="skip" href="#content">Skip to content</a>
+  <Header lang={lang} slug={slug} kind={kind} />
+  <slot />
+  <Footer lang={lang} />
+  <Search lang={lang} />
+  <script>
+    import "../scripts/site.js";
+  </script>
+</body>
+</html>

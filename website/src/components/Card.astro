@@ -1,0 +1,11 @@
+---
+import Icon from "./Icon.astro";
+interface Props { title: string; href?: string; icon?: string }
+const { title, href, icon } = Astro.props;
+const Tag = href ? "a" : "div";
+---
+<Tag class="card" href={href}>
+  {icon && <Icon name={icon} class="card-icon" size={20} />}
+  <span class="card-title">{title}{href && <Icon name="arrow-right" size={15} class="card-go" />}</span>
+  <span class="card-text"><slot /></span>
+</Tag>
