@@ -17,7 +17,7 @@ updated: "2026-12-08"
 
 | File | Runs on | What it does |
 |---|---|---|
-| `.github/workflows/ci.yml` | every push to `main` or `dev`, every pull request | Version check, packaging unit tests, `THIRD-PARTY-LICENSES.txt` and generated docs up to date; Rust tests + clippy + `cargo publish --dry-run` on 3 OSes; each binding's unit tests, smoke tests and documented examples on 3 OSes; then `build.yml` |
+| `.github/workflows/ci.yml` | every push to `main` or `dev`, every pull request | Version check, packaging unit tests, `THIRD-PARTY-LICENSES.txt` and generated docs up to date; Rust tests + clippy + `cargo publish --dry-run` on 3 OSes; each binding's unit tests, smoke tests and documented examples on 3 OSes (these two on macOS only after a push, not on a pull request); then `build.yml` |
 | `.github/workflows/build.yml` | called by ci and release | Native library for 6 platforms, every package, `twine check`, Maven bundle validation, clean-install test of every package on 3 OSes; the cross-compiled natives (linux-arm64, win-arm64, osx-x64) tested on runners of their own architecture |
 | `.github/workflows/release.yml` | tag `vX.Y.Z` (semver, e.g. `v0.2.0`, `v0.2.0-rc.1`), or by hand as a dry run | Tag must match the version; `build.yml`; GitHub Release with `SHA256SUMS.txt`; one job per registry |
 | `.github/workflows/docker.yml` | pushes to `main`, tags `vX.Y.Z`; pull requests build only | Server image for amd64 and arm64 on GitHub Container Registry: `edge` from `main`, `X.Y.Z`, `X.Y` and `latest` from a tag |
