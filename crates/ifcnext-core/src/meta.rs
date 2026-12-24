@@ -188,11 +188,7 @@ pub fn pset_index(m: &Model) -> FxMap<u64, Vec<u64>> {
 pub fn properties_json(m: &Model, index: &FxMap<u64, Vec<u64>>, id: u64) -> String {
     let sets = crate::pset::merged(m, &crate::pset::sets_of(m, index, id), |v| match v {
         PropValue::One(v) => value_json(&v),
-        PropValue::Bounded { upper, lower } => format!(
-            r#"{{"upper":{},"lower":{}}}"#,
-            upper.as_ref().map(value_json).unwrap_or("null".into()),
-            lower.as_ref().map(value_json).unwrap_or("null".into())
-        ),
+        PropValue::Bounded { upper, lower, set_point } => crate::pset::bounded_json(upper, lower, set_point, value_json),
     });
     let body: Vec<String> = sets
         .iter()

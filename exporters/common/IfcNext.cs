@@ -7,6 +7,7 @@
 //       long l0 = w.Id(w.Call("storey", Json.Obj("name", "Ground", "elevation", 0.0)));
 //       long item = w.Id(w.Mesh(positions, indices, color), "item");
 //       w.Call("element", Json.Obj("class", "IfcWall", "storey", l0, "items", new[] { item }));
+//       w.Call("finish", null);   // without it no file is written
 //   }
 //
 // IIfcOps is the seam between an exporter and the writer: IfcNextWriter calls
@@ -256,11 +257,15 @@ namespace IfcNext.Exporters
             return reply;
         }
 
+        /// <summary>
+        /// Release the writer. Only <c>Call("finish", null)</c> completes the file: when an export throws
+        /// before it, the end of the <c>using</c> block leaves a file already at the path as it was.
+        /// </summary>
         public void Dispose()
         {
             if (_h == IntPtr.Zero) return;
-            try { if (Summary == null) Summary = Call("finish", null); }
-            finally { ifcnext_close(_h); _h = IntPtr.Zero; }
+            ifcnext_close(_h);
+            _h = IntPtr.Zero;
         }
     }
 
