@@ -31,6 +31,7 @@ export default {
   "settings.invertZoom": "Invert wheel zoom", "settings.pivot": "Orbit around the point under the mouse", "settings.orbitSelection": "Orbit around the selection",
   "settings.display": "Display", "settings.navCube": "Navigation cube", "settings.units": "Show units", "settings.ghost": "Fade the rest when selecting", "settings.stats": "Statistics",
   "settings.language": "Language", "settings.reset": "Reset to defaults",
+  "settings.storage": "Models kept in this browser", "settings.storageUsed": "{used} of at most {limit}, {models} models", "settings.storageClean": "Clean up", "settings.storageClear": "Delete all",
   "tree.title": "Structure", "tree.search": "Filter by name, type or #id", "tree.empty": "Open a model to see its structure.",
   "tree.reading": "Reading the structure…", "tree.none": "Nothing matches.", "tree.noStructure": "This model has no spatial structure.",
   "tree.more": "Show {n} more", "tree.show": "Show", "tree.hide": "Hide", "tree.isolate": "Show only this", "tree.fit": "Zoom to",

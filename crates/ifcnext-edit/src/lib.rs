@@ -34,16 +34,21 @@ mod indexes;
 pub mod json;
 mod overlay;
 pub mod raw;
+mod referrers;
 mod save;
 mod session;
+mod statements;
 
-pub use save::Saved;
+pub use save::{Change, Saved};
 
-use ifcnext::{FxMap, Model};
+use ifcnext::{FxMap, Model, OpenOptions};
 use ifcnext_write::json::Session;
 use ifcnext_write::{atomic, Schema};
 pub use ifcnext_write::{Error, ErrorKind, Result};
+use referrers::Referrers;
 use save::file_stamp;
+use session::Known;
+use statements::{Guid, Statements, Stmt};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -59,14 +64,6 @@ macro_rules! bail {
 }
 pub(crate) use bail;
 
-/// An entity of the overlay: upper-case type and parenthesised arguments.
-#[derive(Clone, Debug)]
-struct Stmt {
-    ty: String,
-    /// Bytes, not text: the file may hold strings that are not UTF-8.
-    args: Vec<u8>,
-}
-
 /// An IFC file opened for editing. See the crate documentation.
 pub struct Editor {
     path: PathBuf,
@@ -75,7 +72,7 @@ pub struct Editor {
     first_new: u64,
     next: u64,
     /// Entities added or changed, by id.
-    overlay: FxMap<u64, Stmt>,
+    overlay: Statements,
     deleted: HashSet<u64>,
     /// object → `IfcRelDefinesByProperties` naming it (built on first use).
     defined_by: Option<FxMap<u64, Vec<u64>>>,
@@ -84,7 +81,11 @@ pub struct Editor {
     /// property / quantity set → number of objects relationships give it to (built on first use).
     set_users: Option<FxMap<u64, u32>>,
     /// GlobalId → id of the original file (built on first use).
-    guids: Option<Arc<FxMap<String, u64>>>,
+    guids: Option<Arc<FxMap<Guid, u64>>>,
+    /// Object, shape, placement or set → what refers to it (built by the first delete).
+    referrers: Option<Referrers>,
+    /// What a writer session needs to know of the original file (built on first use).
+    known: Option<Arc<Known>>,
     /// Writer appending new elements (between two other edits).
     session: Option<Session<Vec<u8>>>,
     /// Notes for the caller (e.g. relationships merged), from the writer.
@@ -127,7 +128,8 @@ impl Editor {
     pub fn open(path: impl AsRef<Path>) -> Result<Editor> {
         let path = path.as_ref().to_path_buf();
         let stamp = file_stamp(&path);
-        let model = Model::open(&path).map_err(unreadable)?;
+        // (no index is saved for a file about to change)
+        let model = Model::open_with(&path, &OpenOptions { use_index: true, ..OpenOptions::default() }).map_err(unreadable)?;
         let mut ed = Editor::with_model(path, model);
         ed.stamp = stamp;
         Ok(ed)
@@ -162,12 +164,14 @@ impl Editor {
             model,
             first_new,
             next: first_new,
-            overlay: FxMap::default(),
+            overlay: Statements::default(),
             deleted: HashSet::new(),
             defined_by: None,
             members: None,
             set_users: None,
             guids: None,
+            referrers: None,
+            known: None,
             session: None,
             warnings: vec![],
             transaction: None,

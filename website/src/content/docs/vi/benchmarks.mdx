@@ -1,0 +1,92 @@
+---
+title: "Benchmark"
+description: "Hiệu năng và bộ nhớ đo được của ifcnext trên các file IFC từ 1 GB tới 35.8 GB, kèm phương pháp và các bước tái lập."
+updated: "2026-12-08"
+source: "2819d69efed9"
+---
+
+<p class="lead">Mọi con số trên trang này được đo bằng các script trong `bench/`, trên một máy, với bản build release. Không có gì được ngoại suy trừ khi có ghi rõ. Kết quả thô nằm trong `bench/RESULTS.md`.</p>
+
+## Thiết lập {#setup}
+
+| Hạng mục | Giá trị |
+|---|---|
+| Máy | Windows 11, 20 nhân logic, 64 GB RAM, NVMe SSD |
+| Build | `cargo build --release` |
+| Mô hình | Tổng hợp, sinh bằng `cargo run --release --example gen -- out.ifc CELLS`. Mỗi ô có một tường với hai lỗ mở, một cột mapped, một sàn và một món nội thất tam giác hóa. Tức khoảng 61 byte mỗi entity, điển hình cho file xuất thực tế. |
+| Cách đo | `bench/measure.ps1`: thời gian thực, bộ nhớ private đỉnh và working set đỉnh của tiến trình; `bench/scale.ps1` chạy mọi bước trên một file |
+| Lưu ý | Trong một số lần chạy, các bản build khác cũng đang chạy trên cùng máy, nên thời gian đo được là thận trọng |
+
+<Callout>
+
+**Bộ nhớ private so với working set** **Bộ nhớ private** là phần chính tiến trình sở hữu: chỉ mục và heap. Đó là con số dùng để chọn cấu hình máy. **Working set** còn tính cả các trang của file được memory-map. Những trang đó là cache: hệ điều hành chia sẻ chúng và thu hồi khi cần bộ nhớ.
+
+</Callout>
+
+## Khả năng mở rộng: 1 GB → 35.8 GB {#scaling-1-gb-35-8-gb}
+
+Thời gian / bộ nhớ private đỉnh:
+
+| Bước | 1.0 GB<br />16.3 M entity | 10.4 GB<br />163 M entity | 35.8 GB<br />550 M entity |
+|---|--:|--:|--:|
+| `info`, quét không có chỉ mục lưu sẵn | 0.52 s / 312 MB | 10.5 s / 1108 MB | 77.2 s / 1157 MB |
+| `query #id`, quét | 0.53 s / 311 MB | 11.0 s / 1108 MB | 80.2 s / 1158 MB |
+| `index` (quét + lưu `.ifcx`) | 0.70 s / 311 MB | 23.7 s / 1107 MB | 69.7 s / 1158 MB |
+| `info` với chỉ mục lưu sẵn | 0.07 s / 4 MB | 0.07 s / 26 MB | **0.07 s / 0 MB** |
+| `query #id` với chỉ mục lưu sẵn | 0.08 s / 1 MB | 0.09 s / 0 MB | **0.08 s / 1 MB** |
+| `elements -t IfcWall --count` | 0.48 s / 64 MB ¹ | 0.10 s / 0 MB | **0.09 s / 1 MB** |
+| `elements` tường, lọc theo tên, `--limit 5` | 0.23 s / 9 MB | 0.75 s / 56 MB | 4.89 s / 183 MB ² |
+| `elements -g type` (mọi đối tượng) | 1.34 s / 83 MB ¹ | 0.07 s / 26 MB | **0.07 s / 86 MB** |
+| `validate` (giải mã mọi entity) | 0.82 s / 6 MB | 10.9 s / 28 MB | 56.0 s / 88 MB |
+
+¹ Đo trước khi số đếm và nhóm theo kiểu được trả lời từ chỉ mục. Trên file 10 GB, hai bước đó mất 6.3 s và 17.5 s trước thay đổi này.<br /> ² Năm kết quả khớp đầu tiên nằm sâu hơn trong file 36 GB, nên phải đọc nhiều hơn từ cache nguội trước khi đạt giới hạn.
+
+Cả 9 bước trên file 35.8 GB đều hoàn thành thành công (mã thoát 0). `validate` giải mã toàn bộ 550,000,015 entity và báo 0 vấn đề. Chỉ mục lưu sẵn có kích thước 6.6 GB.
+
+### Đọc các con số {#reading-the-numbers}
+
+- **Khi có chỉ mục lưu sẵn, chi phí không còn tăng theo kích thước file.** Mở, đếm và nhóm theo kiểu đều mất 0.07–0.09 s từ 1 GB tới 36 GB.
+- **Bộ nhớ khi quét giữ nguyên ở mức phẳng từ 10 GB trở lên.** Khoảng 1.1 GB bộ nhớ private cho cả 163 M lẫn 550 M entity, nhờ lập chỉ mục theo lô, dạng stream.
+- **Ở kích thước lớn, lượt quét đầu bị giới hạn bởi I/O.** File 36 GB cộng mọi thứ khác không vừa page cache, nên lượt quét đó đọc từ SSD (khoảng 0.5 GB/s, so với khoảng 1 GB/s trên file 10 GB đã được cache).
+
+## Engine cũ so với engine mới (1 GB) {#old-engine-vs-new-engine-1-gb}
+
+Phiên bản trước của ifcnext đọc toàn bộ file vào RAM. Phiên bản hiện tại memory-map nó:
+
+| Bước | Cũ: thời gian / bộ nhớ private | Mới: thời gian / bộ nhớ private |
+|---|--:|--:|
+| `info` | 2.08 s / 1784 MB | 0.52 s / 312 MB |
+| `query #id` | 1.04 s / 1728 MB | 0.53 s / 311 MB |
+| `query #id` với chỉ mục lưu sẵn | không áp dụng | 0.08 s / 1 MB |
+| `convert` sang STL (1.48 M product, 113 M tam giác) | 57.9 s / 2001 MB | 54.1 s / 334 MB |
+
+Hai file STL output (mỗi file 5,661,000,084 byte) có cùng hash SHA-256. Việc viết lại đã thay đổi mức dùng bộ nhớ, không thay đổi kết quả.
+
+## Thông lượng hình học {#geometry-throughput}
+
+Mô hình 56 MB, 880 k entity, 80 k product (40 k có hai lỗ mở mỗi cái), 5.3 M tam giác output:
+
+| Bước | Thời gian |
+|---|--:|
+| Phân tích và lập chỉ mục | 0.06 s |
+| Hình học kể cả phép boolean, 20 thread | 0.47 s |
+| Hình học, 1 thread | 4.3 s |
+| Ghi GLB / STL / OBJ | 0.39 s / 0.15 s / 0.94 s |
+
+## Những gì là ước tính, không phải đo {#what-is-projected-not-measured}
+
+- File lớn hơn 35.8 GB. Máy test không đủ dung lượng ổ đĩa cho file cùng chỉ mục của nó. Chi phí lập chỉ mục tuyến tính theo số entity (khoảng 7–12 byte mỗi entity), nên một file 500 GB (≈ 8 tỷ entity) sẽ cần khoảng 60–90 GB RAM để lập chỉ mục một lần, và gần như không tốn gì sau đó.
+- Chuyển đổi hình học trên 10 GB. Placement được giải cho toàn bộ mô hình trước, nên bộ nhớ của convert tăng theo số placement (xem [giới hạn](large-models.html#limits)).
+
+## Tái lập {#reproduce}
+
+```powershell
+# 1. build
+$ cargo build --release
+# 2. generate a model: about 2.7 KB and 44 entities per cell, so 370000 cells ≈ 1 GB
+$ cargo run --release --example gen -- C:\bench\g1g.ifc 370000
+# 3. run every step and print one JSON line per step
+$ bench\scale.ps1 -Exe target\release\ifcnext.exe -File C:\bench\g1g.ifc
+```
+
+Mỗi dòng output có `file_gb`, `step`, `seconds`, `peak_private_MB`, `peak_ws_MB`, `exit` và vài dòng output đầu tiên, để bạn kiểm tra rằng mỗi bước thực sự đã làm việc.

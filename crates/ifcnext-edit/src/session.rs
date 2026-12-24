@@ -4,12 +4,14 @@
 use crate::attr::{ASSIGNED_UNITS, CONTEXT_IDENTIFIER, CONTEXT_TYPE, CONVERSION_NAME, NAME, PRODUCT_PLACEMENT, PROJECT_UNITS, REL_DEFS, REL_OBJECTS, REL_RELATED, REL_RELATING, ROOT_NAME, SI_PREFIX, UNIT_TYPE};
 use crate::edits::can_have_sets;
 use crate::overlay::Operation;
+use crate::statements::Guid;
 use crate::{bail, raw, Editor, Error, Result};
-use ifcnext::Value;
+use ifcnext::{FxMap, Value};
 use ifcnext_write::json::{NameKind, Session};
 use ifcnext_write::{layout, schema, Base, BaseStorey, LengthUnit, Options, Role};
 use std::collections::HashSet;
 use std::convert::Infallible;
+use std::sync::Arc;
 
 /// A relationship the writer's are merged into: one relating object and a
 /// list, at these arguments.
@@ -24,6 +26,44 @@ const AGGREGATES: RelationKind = RelationKind { entity: "IFCRELAGGREGATES", rela
 const OF_TYPE: RelationKind = RelationKind { entity: "IFCRELDEFINESBYTYPE", relating_at: REL_DEFS, list_at: REL_OBJECTS };
 const OF_MATERIAL: RelationKind = RelationKind { entity: "IFCRELASSOCIATESMATERIAL", relating_at: REL_DEFS, list_at: REL_OBJECTS };
 
+/// What a writer session is told about the original file. Reading it is a pass
+/// over the objects, so it is kept: a session starts whenever a writer
+/// operation follows another edit.
+pub(crate) struct Known {
+    roles: FxMap<u64, Role>,
+    /// The name of every storey, material and type object, in file order.
+    names: Vec<(NameKind, u64, Option<String>)>,
+}
+
+/// What an entity of the upper-case type `ty` can be to a new element.
+fn role_of(ty: &str, rooted: bool) -> Option<Role> {
+    const MATERIALS: &[&str] = &[
+        "IFCMATERIAL", "IFCMATERIALLIST", "IFCMATERIALLAYER", "IFCMATERIALLAYERSET", "IFCMATERIALLAYERSETUSAGE", "IFCMATERIALPROFILE",
+        "IFCMATERIALPROFILESET", "IFCMATERIALPROFILESETUSAGE", "IFCMATERIALPROFILESETUSAGETAPERING", "IFCMATERIALCONSTITUENT", "IFCMATERIALCONSTITUENTSET",
+    ];
+    if MATERIALS.contains(&ty) {
+        return Some(Role::Material);
+    }
+    if !rooted {
+        return None;
+    }
+    // a type object lists its sets itself (`set_property` does that): no relationship may name it
+    if schema::family(ty, true, false) == schema::Family::TypeObject {
+        return Some(Role::Type);
+    }
+    (can_have_sets(ty, true) && !schema::is_type_name(ty)).then_some(Role::Target)
+}
+
+/// The Name of a storey, material or type object from its raw arguments.
+fn name_of(kind: NameKind, args: &[u8]) -> Option<String> {
+    // type objects are rooted: GlobalId first, Name third
+    if kind == NameKind::Type && raw::guid_of(args).is_none() {
+        return None;
+    }
+    let at = if kind == NameKind::Material { NAME } else { ROOT_NAME };
+    ifcnext::parse_args(args).ok()?.get(at).and_then(|v| v.as_str()).map(|s| s.into_owned())
+}
+
 impl Editor {
     /// Tells the writer which GlobalIds the file uses now, so that new
     /// objects cannot repeat one (edits between writer operations end the
@@ -32,48 +72,57 @@ impl Editor {
         let index = self.guid_index();
         // original entities that were replaced or deleted: their GlobalIds are checked below
         let dead: HashSet<u64> = self.deleted.iter().chain(self.overlay.keys()).copied().collect();
-        let live: HashSet<String> = self.overlay.values().filter_map(|s| raw::guid_of(&s.args).map(|g| String::from_utf8_lossy(g).into_owned())).collect();
-        Box::new(move |g: &str| live.contains(g) || index.get(g).is_some_and(|id| !dead.contains(id)))
+        let live: HashSet<Guid> = self.overlay.guids().collect();
+        Box::new(move |g: &str| {
+            let Ok(guid) = Guid::try_from(g.as_bytes()) else { return false };
+            live.contains(&guid) || index.get(&guid).is_some_and(|id| !dead.contains(id))
+        })
     }
 
     /// Tells the writer what the objects of the file are, so that a type,
     /// material or property set target given by id must exist and be of the
     /// right kind (a snapshot, like [`Editor::guid_check`]).
-    pub(crate) fn external_check(&mut self) -> ifcnext_write::ExternalCheck {
-        const MATERIALS: &[&str] = &[
-            "IFCMATERIAL", "IFCMATERIALLIST", "IFCMATERIALLAYER", "IFCMATERIALLAYERSET", "IFCMATERIALLAYERSETUSAGE", "IFCMATERIALPROFILE",
-            "IFCMATERIALPROFILESET", "IFCMATERIALPROFILESETUSAGE", "IFCMATERIALPROFILESETUSAGETAPERING", "IFCMATERIALCONSTITUENT", "IFCMATERIALCONSTITUENTSET",
-        ];
-        // a type object lists its sets itself (`set_property` does that): no relationship may name it
-        let target_ty = |t: &str| can_have_sets(t, true) && !schema::is_type_name(t);
-        let mut types: HashSet<u64> = HashSet::new();
-        let mut materials: HashSet<u64> = HashSet::new();
-        for t in self.type_names() {
-            if MATERIALS.contains(&t.as_str()) {
-                materials.extend(self.ids_of(&t));
-            } else if ifcnext_write::schema::family(&t, true, false) == ifcnext_write::schema::Family::TypeObject {
-                types.extend(self.ids_of(&t).into_iter().filter(|&id| self.rooted(id)));
-            }
-        }
-        let index = self.guid_index();
-        let mut targets: HashSet<u64> = index.values().copied().filter(|&id| !self.overlay.contains_key(&id) && !self.deleted.contains(&id) && self.type_of(id).is_some_and(target_ty)).collect();
-        for (&id, s) in &self.overlay {
-            if raw::guid_of(&s.args).is_some() && target_ty(&s.ty) {
-                targets.insert(id);
-            }
-        }
+    fn external_check(&self, known: Arc<Known>) -> ifcnext_write::ExternalCheck {
+        // what the edits made of the entities they touched
+        let mut edited: FxMap<u64, Option<Role>> = self.deleted.iter().map(|&id| (id, None)).collect();
+        edited.extend(self.overlay.iter().map(|(&id, s)| (id, role_of(&s.ty, s.guid().is_some()))));
         Box::new(move |id, role| {
-            let (ok, what) = match role {
-                Role::Type => (types.contains(&id), "a type object (IfcTypeObject) of the file"),
-                Role::Material => (materials.contains(&id), "a material of the file"),
-                Role::Target => (targets.contains(&id), "an object of the file (element, space, storey, ...; the sets of a type object are changed with set_property and set_quantity)"),
+            let what = match role {
+                Role::Type => "a type object (IfcTypeObject) of the file",
+                Role::Material => "a material of the file",
+                Role::Target => "an object of the file (element, space, storey, ...; the sets of a type object are changed with set_property and set_quantity)",
             };
-            if ok {
+            let is = edited.get(&id).copied().unwrap_or_else(|| known.roles.get(&id).copied());
+            if is == Some(role) {
                 Ok(())
             } else {
                 Err(format!("#{id} is not {what}"))
             }
         })
+    }
+
+    /// See [`Known`].
+    fn known(&mut self) -> Arc<Known> {
+        if self.known.is_none() {
+            let model = &self.model;
+            let mut roles = FxMap::default();
+            let mut names = vec![];
+            for ty in model.type_names() {
+                // only a rooted entity can be a type object or a target
+                if role_of(ty, true).is_some() || role_of(ty, false).is_some() {
+                    roles.extend(model.by_type(ty).filter_map(|e| Some((e.id(), role_of(ty, raw::guid_of(e.raw_args()).is_some())?))));
+                }
+                let kind = match ty.as_str() {
+                    "IFCBUILDINGSTOREY" => NameKind::Storey,
+                    "IFCMATERIAL" => NameKind::Material,
+                    _ if schema::is_type_name(ty) => NameKind::Type,
+                    _ => continue,
+                };
+                names.extend(model.by_type(ty).map(|e| (kind, e.id(), name_of(kind, e.raw_args()))));
+            }
+            self.known = Some(Arc::new(Known { roles, names }));
+        }
+        self.known.clone().expect("built")
     }
 
     /// What the writer needs to append to this file.
@@ -149,26 +198,32 @@ impl Editor {
     pub(crate) fn session(&mut self) -> Result<&mut Session<Vec<u8>>> {
         if self.session.is_none() {
             let (opts, base) = self.base()?;
+            let known = self.known();
             let mut s = Session::append(Vec::new(), opts, &base)?;
             let check = self.guid_check();
             s.writer()?.set_guid_check(check);
-            let check = self.external_check();
-            s.writer()?.set_external_check(check);
-            for st in &base.storeys {
-                if let Some(n) = self.str_arg(st.id, ROOT_NAME) {
-                    s.name(NameKind::Storey, &n, st.id);
+            s.writer()?.set_external_check(self.external_check(known.clone()));
+            // a storey without a placement cannot take elements
+            let usable = |kind: NameKind, id: u64| kind != NameKind::Storey || base.storeys.iter().any(|st| st.id == id);
+            for (kind, id, name) in &known.names {
+                if self.deleted.contains(id) || !usable(*kind, *id) {
+                    continue;
+                }
+                let edited = self.overlay.get(id).map(|st| name_of(*kind, &st.args));
+                if let Some(n) = edited.as_ref().unwrap_or(name) {
+                    s.name(*kind, n, *id);
                 }
             }
-            for m in self.ids_of("IFCMATERIAL") {
-                if let Some(n) = self.str_arg(m, NAME) {
-                    s.name(NameKind::Material, &n, m);
-                }
-            }
-            for t in self.type_names().into_iter().filter(|t| schema::is_type_name(t)) {
-                // type objects are rooted: GlobalId first, Name third
-                for id in self.ids_of(&t).into_iter().filter(|&id| self.rooted(id)) {
-                    if let Some(n) = self.str_arg(id, ROOT_NAME) {
-                        s.name(NameKind::Type, &n, id);
+            for ty in self.overlay.types() {
+                let kind = match ty.as_str() {
+                    "IFCBUILDINGSTOREY" => NameKind::Storey,
+                    "IFCMATERIAL" => NameKind::Material,
+                    _ if schema::is_type_name(ty) => NameKind::Type,
+                    _ => continue,
+                };
+                for id in self.overlay.of_type(ty, self.first_new).filter(|&id| usable(kind, id)) {
+                    if let Some(n) = name_of(kind, &self.overlay[&id].args) {
+                        s.name(kind, &n, id);
                     }
                 }
             }
@@ -273,7 +328,7 @@ impl Editor {
 
     /// `#oh` for new rooted entities (`$` in IFC4 files that have none).
     pub(crate) fn owner_history(&mut self) -> String {
-        if let Some(oh) = self.ids_of("IFCOWNERHISTORY").first() {
+        if let Some(oh) = self.first_of("IFCOWNERHISTORY") {
             return format!("#{oh}");
         }
         if !self.ifc2x3() {

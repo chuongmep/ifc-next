@@ -56,6 +56,19 @@ test("tree: the spatial structure, the walls inside it", () => {
   m.close();
 });
 
+test("light: the model without geometry answers the same", () => {
+  for (const name of ["wall_opening.ifc", "geometry.ifc", "ifc2x3_feet.ifc"]) {
+    const m = ifc.open(bytes(name)), { ifc: small, info, leftOut } = m.light();
+    assert.ok(small.length < bytes(name).length && leftOut.length > 0, name);
+    assert.deepEqual(info, m.info());
+    const l = ifc.open(small);
+    for (const ask of [(x) => x.tree(), (x) => x.elements(), (x) => x.group({ by: ["type", "storey"] }), (x) => x.units([]), (x) => x.elements().map((e) => x.properties(e.id))]) assert.deepEqual(ask(l), ask(m), name);
+    for (const t of leftOut) assert.equal(l.count({ types: [t] }).count, 0);
+    l.close();
+    m.close();
+  }
+});
+
 test("elements: flat records with the chosen fields", () => {
   const m = ifc.open(bytes("wall_opening.ifc"));
   const recs = m.elements({ types: ["IfcWall"], select: ["id", "storey", "Pset_WallCommon.FireRating", "material"] });

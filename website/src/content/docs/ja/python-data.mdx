@@ -1,0 +1,239 @@
+---
+title: "Python でのデータ分析"
+description: "IFC モデルを pandas や Polars の DataFrame に変換：数量拾い、単位、データ品質チェック、複数モデル、Excel、DuckDB、グラフ。"
+updated: "2026-12-13"
+source: "d42f2c161d00"
+---
+
+<p class="lead">ifcnext はすべての要素をフラットなレコードとして返します。1 要素につき 1 行、1 フィールドまたはプロパティにつき 1 列です。 これはまさに DataFrame が求める形なので、モデルは 1 行で表になり、そこから先の数量拾い、チェック、Excel レポート、グラフは 普通の pandas や Polars のコードで書けます。</p>
+
+## どのライブラリを使うか {#libraries}
+
+| ライブラリ | 用途 | インストール |
+|---|---|---|
+| **pandas** | 標準の選択肢：表、グループ化、Excel。ほかのあらゆるツールと連携します。まずはこれから。 | `pip install pandas` |
+| **Polars** | 大規模モデル（数百万要素）：pandas より速く、メモリ使用量も少なくなります。 | `pip install polars` |
+| **DuckDB** | 表に対して、または CSV、Parquet、NDJSON ファイルに直接 SQL を実行。複数モデルにまたがる結合。 | `pip install duckdb` |
+| **openpyxl** | Excel を使う人向けに、pandas で `.xlsx` ファイルを書き出せるようにします。 | `pip install openpyxl` |
+| **matplotlib** / **Plotly** | グラフ：静的な画像（matplotlib）や、ノートブックと Web ページ用のインタラクティブなグラフ（Plotly）。 | `pip install matplotlib plotly` |
+| **JupyterLab** | ノートブック：クエリを実行し、表を見て、絞り込み、グラフにします。 | `pip install jupyterlab` |
+
+このページの内容に必要なのは `pip install ifcnext pandas` だけです。ほかのライブラリは使う箇所で示します。 例はサンプルモデル `wall_opening.ifc` で実行しています（[解析](parse.html)を参照）。
+
+## 1. モデルを DataFrame にする {#dataframe}
+
+`m.elements()` は dict をストリームで返し、`pd.DataFrame` はそれを届いたまま受け取ります。列は `select` で選びます。モデルには数百のプロパティがあるので、必要なものだけを求めるほうがずっと速くなります。
+
+```python
+import ifcnext
+import pandas as pd
+
+with ifcnext.open("wall_opening.ifc") as m:
+    df = pd.DataFrame(m.elements(
+        types=["IfcWall", "IfcSlab"],
+        select=["id", "guid", "type", "name", "storey",
+                "Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating", "Pset_WallCommon.IsExternal"],
+    ))
+
+print(df[["id", "type", "name", "storey", "Qto_WallBaseQuantities.Length"]])
+```
+
+```text
+    id     type      name   storey  Qto_WallBaseQuantities.Length
+0  100  IFCWALL  Wall 'A'  Level 1                         4000.0
+1  300  IFCSLAB      Slab  Level 1                            NaN
+```
+
+列名は IFC の名前のままです。要素が持たないプロパティは空（`NaN` または `None`）になり、 エラーにはならないので、壁、スラブ、ドアを 1 つの表にまとめられます。レポート用に列名を変えるには `df.rename(columns={"Qto_WallBaseQuantities.Length": "length"})` を使います。
+
+## 2. 単位：生の数値か換算値か {#units}
+
+数値はファイルに保存されているとおり、ファイルの単位（ここではミリメートル）で届きます。1 つのモデルを扱うときは生のままにし、 合計、比較、レポートをするときは換算した列を追加します（[クエリ：値と単位](querying.html#units)を参照）。
+
+```python
+LEN = "Qto_WallBaseQuantities.Length"
+TO_SI = {"mm": 1e-3, "cm": 1e-2, "m": 1, "ft": 0.3048, "in": 0.0254,
+         "mm²": 1e-6, "cm²": 1e-4, "m²": 1, "ft²": 0.09290304, "in²": 0.00064516,
+         "mm³": 1e-9, "cm³": 1e-6, "m³": 1, "ft³": 0.028316846592, "L": 1e-3}
+
+with ifcnext.open("wall_opening.ifc") as m:
+    unit = m.units([LEN])["fields"]                       # {'Qto_WallBaseQuantities.Length': 'mm'}
+    df = pd.DataFrame(m.elements(types=["IfcWall"], select=["name", "storey", LEN]))
+
+df["length_m"] = df[LEN] * TO_SI[unit[LEN]]                # raw column kept, converted column added
+print(df)
+```
+
+```text
+       name   storey  Qto_WallBaseQuantities.Length  length_m
+0  Wall 'A'  Level 1                           4000       4.0
+```
+
+測定値の列をまとめて換算するには：
+
+```python
+def add_si_columns(df, unit):
+    """For each column with a unit, add ' [m]' (or m², m³) next to the raw one."""
+    for col, sym in unit.items():
+        if col in df and sym in TO_SI:
+            si = "m" + sym[-1] if sym[-1] in "²³" else "m"
+            df[f"{col} [{si}]"] = df[col] * TO_SI[sym]
+    return df
+```
+
+## 3. 数量拾い：階と型ごとの合計 {#takeoff}
+
+スプレッドシートのピボットテーブルと同じようにグループ化して合計します。要素を数えるには `size` を使います（`count` では そのプロパティを持たない要素が除外されます）。
+
+```python
+with ifcnext.open("wall_opening.ifc") as m:
+    df = pd.DataFrame(m.elements(types=["IfcWall", "IfcSlab"], select=["storey", "type", LEN]))
+
+takeoff = df.groupby(["storey", "type"]).agg(elements=("type", "size"), length=(LEN, "sum"))
+print(takeoff)
+```
+
+```text
+                 elements  length
+storey  type                     
+Level 1 IFCSLAB         1     0.0
+        IFCWALL         1  4000.0
+```
+
+非常に大きなモデルでは、グループ化をエンジンに任せて合計だけを受け取ります。`m.group()` は全コアでモデルを 一度だけ読み、グループごとに 1 行を返すので、表はずっと小さくなります。
+
+```python
+with ifcnext.open("wall_opening.ifc") as m:
+    g = m.group(["storey", "type"], types=["IfcWall", "IfcSlab"], sum=[LEN])
+
+takeoff = pd.DataFrame([[*r["keys"], r["count"], *r["sums"]] for r in g["rows"]],
+                       columns=[*g["by"], "count", *g["sum"]])
+```
+
+## 4. データ品質チェック {#quality}
+
+チェックの大半は「どの要素に何が欠けているか」です。プロパティを要求し、空の行を残します。
+
+```python
+FIRE = "Pset_WallCommon.FireRating"
+with ifcnext.open("wall_opening.ifc") as m:
+    df = pd.DataFrame(m.elements(types=["IfcWall", "IfcSlab"], select=["id", "guid", "type", "name", FIRE]))
+
+missing = df[df[FIRE].isna()]
+print(f"{len(missing)} of {len(df)} elements have no fire rating")
+missing.to_csv("missing_fire_rating.csv", index=False)
+```
+
+同じチェックを Python なしでコマンドラインから行うには：`ifcnext elements model.ifc -t IfcWall,IfcSlab -w '!Pset_WallCommon.FireRating?'`。ほかにも役立つチェックとして、名前の重複（`df[df.duplicated("name", keep=False)]`）、階のない要素（`df[df["storey"].isna()]`）、範囲外の値 （`df[df[LEN] <= 0]`）があります。
+
+## 5. 複数のモデルを 1 つの表に {#several}
+
+モデル名の列を追加してから連結します。モデルごとに単位が異なる可能性があるなら、先に SI に換算してください。
+
+```python
+from pathlib import Path
+
+frames = []
+for path in Path("models").glob("*.ifc"):
+    with ifcnext.open(path) as m:
+        f = pd.DataFrame(m.elements(select=["type", "name", "storey"]))
+    f.insert(0, "model", path.name)
+    frames.append(f)
+
+everything = pd.concat(frames, ignore_index=True)
+print(everything.groupby(["model", "type"]).size())
+```
+
+## 6. Excel、CSV、Parquet {#export}
+
+```python
+# Excel, one sheet per table (pip install openpyxl)
+with pd.ExcelWriter("report.xlsx") as xl:
+    df.to_excel(xl, sheet_name="Elements", index=False)
+    takeoff.to_excel(xl, sheet_name="Take-off")
+
+df.to_csv("elements.csv", index=False)          # any tool
+df.to_parquet("elements.parquet")               # compact and typed, for DuckDB, Polars, Power BI (pip install pyarrow)
+```
+
+Python をまったく使わなくても、コマンドラインから直接 CSV を書き出せます： `ifcnext -f csv elements model.ifc -t IfcDoor -s guid,name,storey,Pset_DoorCommon.FireRating > doors.csv`。
+
+## 7. 大規模モデル：Polars と DuckDB {#large}
+
+DataFrame はすべての行をメモリに保持します。数百万の要素を持つモデルでは、列を絞り、クエリ内でフィルターして （`types`、`where`）必要な行だけが届くようにします。Polars は pandas より速く、小さく表を作ります。
+
+```python
+import polars as pl
+
+with ifcnext.open("tower.ifc") as m:
+    walls = pl.DataFrame(m.elements(types=["IfcWall"], select=["storey", "type", LEN]))
+
+print(walls.group_by("storey").agg(pl.len().alias("walls"), pl.col(LEN).sum()))
+```
+
+あるいは、コマンドラインでレコードをファイルにストリーム出力し、SQL でクエリします。DuckDB は NDJSON、CSV、Parquet を ファイル全体を読み込まずに直接読めます。
+
+```sh
+$ ifcnext -f ndjson elements tower.ifc -t IfcWall,IfcSlab -s storey,type,Qto_WallBaseQuantities.Length > tower.ndjson
+```
+
+```python
+import duckdb
+
+duckdb.sql("""
+    SELECT storey, type, count(*) AS elements, sum("Qto_WallBaseQuantities.Length") AS length
+    FROM read_json_auto('tower.ndjson')
+    GROUP BY ALL ORDER BY ALL
+""").show()
+```
+
+DuckDB は pandas の DataFrame も変数名でクエリできます：`duckdb.sql("SELECT type, count(*) FROM df GROUP BY type")`。
+
+## 8. グラフ {#charts}
+
+```python
+import matplotlib.pyplot as plt   # pip install matplotlib
+
+with ifcnext.open("wall_opening.ifc") as m:
+    by_type = pd.DataFrame(m.group(["type"])["rows"])
+by_type["type"] = by_type["keys"].str[0]
+by_type.plot.barh(x="type", y="count", legend=False, title="Elements per type")
+plt.tight_layout()
+plt.savefig("elements_per_type.png")
+```
+
+ノートブックでは、Plotly を使えば 1 行でインタラクティブなグラフになります： `plotly.express.bar(by_type, x="type", y="count")`。
+
+## 9. 空間構造を表にする {#tree}
+
+`m.tree()` は入れ子になっています。平坦化してオブジェクトごとにパス付きの 1 行にすると、建物や階での フィルターやレポートに便利です。
+
+```python
+def rows(node, path=()):
+    here = (*path, node["name"] or node["type"])
+    yield {"id": node["id"], "type": node["type"], "name": node["name"],
+           "path": " / ".join(here), "depth": len(path)}
+    for child in node["children"]:
+        yield from rows(child, here)
+
+with ifcnext.open("wall_opening.ifc") as m:
+    structure = pd.DataFrame([r for root in m.tree() for r in rows(root)])
+
+print(structure[["id", "type", "path"]])
+```
+
+```text
+    id               type                                               path
+0    1         IFCPROJECT                                         Demo École
+1   30            IFCSITE                                  Demo École / Site
+2   40        IFCBUILDING                       Demo École / Site / Building
+3   50  IFCBUILDINGSTOREY             Demo École / Site / Building / Level 1
+4  100            IFCWALL  Demo École / Site / Building / Level 1 / Wall 'A'
+5  300            IFCSLAB      Demo École / Site / Building / Level 1 / Slab
+```
+
+## ヒント {#tips}
+
+- **フィールドを選択する。**必要な 5 つのフィールドを `select` で指定すると、全要素の全プロパティを取得するより何倍も速くなります。
+- <b>pandas ではなくクエリでフィルターする。</b>`types=` と `where=` は、行が Python に届く前に エンジン内で全コアを使って実行されます。
+- **表に GlobalId**（`guid`）**を残す**：ビューアーで要素を見つけ直したり、[エディター](edit-ifc.html)で 変更を書き戻したりするのに使います。

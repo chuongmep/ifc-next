@@ -1,0 +1,93 @@
+---
+title: "Cài công cụ dòng lệnh"
+description: "Cài công cụ dòng lệnh ifcnext trên Windows, macOS hoặc Linux bằng một lệnh, rồi kiểm tra xem nó chạy được không."
+updated: "2026-12-22"
+source: "59c3682cfb2a"
+---
+
+<p class="lead">Một lệnh cài một file duy nhất, `ifcnext`, chỉ cho tài khoản của bạn. Bạn không cần quyền quản trị và không cần gì khác.</p>
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+<Steps>
+
+1. **Mở PowerShell.** Nhấn phím Start, gõ `PowerShell` rồi nhấn Enter. Một cửa sổ có con trỏ nhấp nháy mở ra.
+2. **Dán dòng này rồi nhấn Enter:**
+
+   ```powershell
+   $ irm https://ifcnext.org/install.ps1 | iex
+   ```
+
+   Bạn thấy `Downloading ifcnext …`, rồi `Installed ifcnext … to …\ifcnext.exe`.
+3. **Đóng PowerShell rồi mở lại.** Cửa sổ mới sẽ tìm thấy `ifcnext`.
+4. **Gõ dòng này rồi nhấn Enter:**
+
+   ```powershell
+   $ ifcnext --version
+   ```
+
+   Bạn thấy số phiên bản, ví dụ `ifcnext 0.6.0`.
+
+</Steps>
+
+</Tab>
+<Tab label="macOS">
+
+<Steps>
+
+1. **Mở Terminal.** Nhấn <kbd>Cmd</kbd>+<kbd>Space</kbd>, gõ `Terminal` rồi nhấn Enter.
+2. **Dán dòng này rồi nhấn Enter:**
+
+   ```sh
+   $ curl -fsSL https://ifcnext.org/install.sh | sh
+   ```
+
+   Bạn thấy `Installed ifcnext … to …/.local/bin/ifcnext`. Nếu bạn còn thấy `Add … to your PATH`, hãy chạy dòng lệnh mà nó hiện ra, rồi mở một cửa sổ Terminal mới.
+3. **Gõ dòng này rồi nhấn Enter:**
+
+   ```sh
+   $ ifcnext --version
+   ```
+
+   Bạn thấy số phiên bản, ví dụ `ifcnext 0.6.0`.
+
+</Steps>
+
+</Tab>
+<Tab label="Linux">
+
+<Steps>
+
+1. **Mở một terminal.**
+2. **Dán dòng này rồi nhấn Enter:**
+
+   ```sh
+   $ curl -fsSL https://ifcnext.org/install.sh | sh
+   ```
+
+   Bạn thấy `Installed ifcnext … to …/.local/bin/ifcnext`. Nếu bạn còn thấy `Add … to your PATH`, hãy chạy dòng lệnh mà nó hiện ra, rồi mở một terminal mới.
+3. **Gõ dòng này rồi nhấn Enter:**
+
+   ```sh
+   $ ifcnext --version
+   ```
+
+   Bạn thấy số phiên bản, ví dụ `ifcnext 0.6.0`.
+
+</Steps>
+
+</Tab>
+</Tabs>
+
+<p class="done"><b>Xong:</b> bạn đã có công cụ dòng lệnh ifcnext, và terminal của bạn tìm thấy nó.</p>
+
+## Nên biết {#good-to-know}
+
+- **Cập nhật:** chạy lại đúng lệnh cài đặt.
+- **Gỡ cài đặt:** xóa file đó. File nằm ở đâu, và các cách cài khác, có ở trang [Cài đặt](installation.html#more-options).
+- **Không chạy được?** Xem [Xử lý sự cố](troubleshooting.html#not-found).
+
+<Cards>
+<Card href="first-questions.html" title="Tiếp theo: những câu hỏi đầu tiên cho mô hình">Đếm tường, liệt kê cửa, xuất ra Excel.</Card>
+</Cards>

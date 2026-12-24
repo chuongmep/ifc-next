@@ -1,0 +1,239 @@
+---
+title: "Python 数据分析"
+description: "把 IFC 模型转换为 pandas 或 Polars DataFrame：工程量统计、单位、数据质量检查、多模型、Excel、DuckDB 和图表。"
+updated: "2026-12-13"
+source: "d42f2c161d00"
+---
+
+<p class="lead">ifcnext 把每个构件都表示为一条扁平记录：每个构件一行，每个字段或属性一列。这正是 DataFrame 需要的格式， 因此一行代码就能把模型变成表格，之后的工程量统计、检查、Excel 报表和图表都只是普通的 pandas 或 Polars 代码。</p>
+
+## 用哪些库 {#libraries}
+
+| 库 | 用途 | 安装 |
+|---|---|---|
+| **pandas** | 默认选择：表格、分组、Excel，能与其他所有工具配合。从这里开始。 | `pip install pandas` |
+| **Polars** | 大型模型（数百万个构件）：比 pandas 更快，内存占用更少。 | `pip install polars` |
+| **DuckDB** | 对表格或直接对 CSV、Parquet、NDJSON 文件执行 SQL；可跨多个模型做 join。 | `pip install duckdb` |
+| **openpyxl** | 让 pandas 为使用 Excel 的同事写出 `.xlsx` 文件。 | `pip install openpyxl` |
+| **matplotlib** / **Plotly** | 图表：静态图片（matplotlib），或在 notebook 和网页中的交互式图表（Plotly）。 | `pip install matplotlib plotly` |
+| **JupyterLab** | Notebook：运行查询、查看表格、调整、绘图。 | `pip install jupyterlab` |
+
+本页所有内容只需要 `pip install ifcnext pandas`；其他库在用到的地方会注明。示例基于示例模型 `wall_opening.ifc`（见[解析](parse.html)）。
+
+## 1. 把模型变成 DataFrame {#dataframe}
+
+`m.elements()` 以流的形式返回 dict，`pd.DataFrame` 可以直接接收。用 `select` 选择列： 一个模型有数百个属性，只请求所需的内容会快得多。
+
+```python
+import ifcnext
+import pandas as pd
+
+with ifcnext.open("wall_opening.ifc") as m:
+    df = pd.DataFrame(m.elements(
+        types=["IfcWall", "IfcSlab"],
+        select=["id", "guid", "type", "name", "storey",
+                "Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating", "Pset_WallCommon.IsExternal"],
+    ))
+
+print(df[["id", "type", "name", "storey", "Qto_WallBaseQuantities.Length"]])
+```
+
+```text
+    id     type      name   storey  Qto_WallBaseQuantities.Length
+0  100  IFCWALL  Wall 'A'  Level 1                         4000.0
+1  300  IFCSLAB      Slab  Level 1                            NaN
+```
+
+列名保留 IFC 中的名称。构件没有的属性为空（`NaN` 或 `None`），绝不会报错，因此一张表可以同时容纳墙、楼板和门。 做报表时可用 `df.rename(columns={"Qto_WallBaseQuantities.Length": "length"})` 重命名列。
+
+## 2. 单位：原始数字或换算后的值 {#units}
+
+数字与文件中存储的完全一致，使用文件的单位（此处为毫米）。只处理一个模型时保留原始值即可；需要累加、比较或出报表时， 再添加一列换算值（见[查询：值与单位](querying.html#units)）：
+
+```python
+LEN = "Qto_WallBaseQuantities.Length"
+TO_SI = {"mm": 1e-3, "cm": 1e-2, "m": 1, "ft": 0.3048, "in": 0.0254,
+         "mm²": 1e-6, "cm²": 1e-4, "m²": 1, "ft²": 0.09290304, "in²": 0.00064516,
+         "mm³": 1e-9, "cm³": 1e-6, "m³": 1, "ft³": 0.028316846592, "L": 1e-3}
+
+with ifcnext.open("wall_opening.ifc") as m:
+    unit = m.units([LEN])["fields"]                       # {'Qto_WallBaseQuantities.Length': 'mm'}
+    df = pd.DataFrame(m.elements(types=["IfcWall"], select=["name", "storey", LEN]))
+
+df["length_m"] = df[LEN] * TO_SI[unit[LEN]]                # raw column kept, converted column added
+print(df)
+```
+
+```text
+       name   storey  Qto_WallBaseQuantities.Length  length_m
+0  Wall 'A'  Level 1                           4000       4.0
+```
+
+一次性换算所有带单位的列：
+
+```python
+def add_si_columns(df, unit):
+    """For each column with a unit, add ' [m]' (or m², m³) next to the raw one."""
+    for col, sym in unit.items():
+        if col in df and sym in TO_SI:
+            si = "m" + sym[-1] if sym[-1] in "²³" else "m"
+            df[f"{col} [{si}]"] = df[col] * TO_SI[sym]
+    return df
+```
+
+## 3. 工程量统计：按楼层和类型汇总 {#takeoff}
+
+像电子表格的数据透视表那样分组求和。用 `size` 统计构件数（`count` 会跳过没有该属性的构件）：
+
+```python
+with ifcnext.open("wall_opening.ifc") as m:
+    df = pd.DataFrame(m.elements(types=["IfcWall", "IfcSlab"], select=["storey", "type", LEN]))
+
+takeoff = df.groupby(["storey", "type"]).agg(elements=("type", "size"), length=(LEN, "sum"))
+print(takeoff)
+```
+
+```text
+                 elements  length
+storey  type                     
+Level 1 IFCSLAB         1     0.0
+        IFCWALL         1  4000.0
+```
+
+对于非常大的模型，让引擎来分组，只取回汇总结果。`m.group()` 在所有核心上读取一遍模型，每组返回一行， 得到的表格要小得多：
+
+```python
+with ifcnext.open("wall_opening.ifc") as m:
+    g = m.group(["storey", "type"], types=["IfcWall", "IfcSlab"], sum=[LEN])
+
+takeoff = pd.DataFrame([[*r["keys"], r["count"], *r["sums"]] for r in g["rows"]],
+                       columns=[*g["by"], "count", *g["sum"]])
+```
+
+## 4. 数据质量检查 {#quality}
+
+大多数检查都是在问“哪些构件缺了什么”。请求该属性，然后保留为空的行：
+
+```python
+FIRE = "Pset_WallCommon.FireRating"
+with ifcnext.open("wall_opening.ifc") as m:
+    df = pd.DataFrame(m.elements(types=["IfcWall", "IfcSlab"], select=["id", "guid", "type", "name", FIRE]))
+
+missing = df[df[FIRE].isna()]
+print(f"{len(missing)} of {len(df)} elements have no fire rating")
+missing.to_csv("missing_fire_rating.csv", index=False)
+```
+
+不用 Python，在命令行中做同样的检查：`ifcnext elements model.ifc -t IfcWall,IfcSlab -w '!Pset_WallCommon.FireRating?'`。其他常用检查：重复名称（`df[df.duplicated("name", keep=False)]`）、没有楼层的构件（`df[df["storey"].isna()]`）、超出范围的值 （`df[df[LEN] <= 0]`）。
+
+## 5. 多个模型合成一张表 {#several}
+
+添加一列模型名称，然后拼接。如果各模型的单位可能不同，先换算为 SI 单位：
+
+```python
+from pathlib import Path
+
+frames = []
+for path in Path("models").glob("*.ifc"):
+    with ifcnext.open(path) as m:
+        f = pd.DataFrame(m.elements(select=["type", "name", "storey"]))
+    f.insert(0, "model", path.name)
+    frames.append(f)
+
+everything = pd.concat(frames, ignore_index=True)
+print(everything.groupby(["model", "type"]).size())
+```
+
+## 6. Excel、CSV 与 Parquet {#export}
+
+```python
+# Excel, one sheet per table (pip install openpyxl)
+with pd.ExcelWriter("report.xlsx") as xl:
+    df.to_excel(xl, sheet_name="Elements", index=False)
+    takeoff.to_excel(xl, sheet_name="Take-off")
+
+df.to_csv("elements.csv", index=False)          # any tool
+df.to_parquet("elements.parquet")               # compact and typed, for DuckDB, Polars, Power BI (pip install pyarrow)
+```
+
+完全不用 Python，命令行也能直接写出 CSV： `ifcnext -f csv elements model.ifc -t IfcDoor -s guid,name,storey,Pset_DoorCommon.FireRating > doors.csv`。
+
+## 7. 大型模型：Polars 与 DuckDB {#large}
+
+DataFrame 会把每一行都放在内存中。对于有数百万个构件的模型，只选少量列，并在查询中筛选（`types`、`where`）， 让到达的只有你需要的行。Polars 构建表格比 pandas 更快，占用也更小：
+
+```python
+import polars as pl
+
+with ifcnext.open("tower.ifc") as m:
+    walls = pl.DataFrame(m.elements(types=["IfcWall"], select=["storey", "type", LEN]))
+
+print(walls.group_by("storey").agg(pl.len().alias("walls"), pl.col(LEN).sum()))
+```
+
+也可以让命令行把记录流式写入文件，再用 SQL 查询。DuckDB 直接读取 NDJSON、CSV 和 Parquet，无需加载整个文件：
+
+```sh
+$ ifcnext -f ndjson elements tower.ifc -t IfcWall,IfcSlab -s storey,type,Qto_WallBaseQuantities.Length > tower.ndjson
+```
+
+```python
+import duckdb
+
+duckdb.sql("""
+    SELECT storey, type, count(*) AS elements, sum("Qto_WallBaseQuantities.Length") AS length
+    FROM read_json_auto('tower.ndjson')
+    GROUP BY ALL ORDER BY ALL
+""").show()
+```
+
+DuckDB 还能按变量名查询 pandas DataFrame：`duckdb.sql("SELECT type, count(*) FROM df GROUP BY type")`。
+
+## 8. 图表 {#charts}
+
+```python
+import matplotlib.pyplot as plt   # pip install matplotlib
+
+with ifcnext.open("wall_opening.ifc") as m:
+    by_type = pd.DataFrame(m.group(["type"])["rows"])
+by_type["type"] = by_type["keys"].str[0]
+by_type.plot.barh(x="type", y="count", legend=False, title="Elements per type")
+plt.tight_layout()
+plt.savefig("elements_per_type.png")
+```
+
+在 notebook 中，Plotly 一行代码即可生成交互式图表： `plotly.express.bar(by_type, x="type", y="count")`。
+
+## 9. 把空间结构变成表格 {#tree}
+
+`m.tree()` 是嵌套结构；把它展平，即可得到每个对象一行并附带其路径，便于按建筑或楼层筛选以及制作报表：
+
+```python
+def rows(node, path=()):
+    here = (*path, node["name"] or node["type"])
+    yield {"id": node["id"], "type": node["type"], "name": node["name"],
+           "path": " / ".join(here), "depth": len(path)}
+    for child in node["children"]:
+        yield from rows(child, here)
+
+with ifcnext.open("wall_opening.ifc") as m:
+    structure = pd.DataFrame([r for root in m.tree() for r in rows(root)])
+
+print(structure[["id", "type", "path"]])
+```
+
+```text
+    id               type                                               path
+0    1         IFCPROJECT                                         Demo École
+1   30            IFCSITE                                  Demo École / Site
+2   40        IFCBUILDING                       Demo École / Site / Building
+3   50  IFCBUILDINGSTOREY             Demo École / Site / Building / Level 1
+4  100            IFCWALL  Demo École / Site / Building / Level 1 / Wall 'A'
+5  300            IFCSLAB      Demo École / Site / Building / Level 1 / Slab
+```
+
+## 提示 {#tips}
+
+- **选择字段。**用 `select` 只取所需的 5 个字段，比读取每个构件的全部属性快很多倍。
+- <b>在查询中筛选，而不是在 pandas 中。</b>`types=` 和 `where=` 在引擎内部、在所有核心上运行， 在任何行到达 Python 之前就已完成。
+- **在表中保留 GlobalId**（`guid`）：凭它可以在查看器中重新找到构件，或用[编辑器](edit-ifc.html)把修改写回。

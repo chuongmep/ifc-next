@@ -1,0 +1,34 @@
+---
+title: "Open a model in your browser"
+description: "Look at an IFC model in 3D with nothing to install: turn it, select an element and read its properties, then open your own file."
+updated: "2026-12-22"
+---
+
+<p class="lead">The 3D view below is the ifcnext engine running in your browser. Nothing to install, nothing uploaded.</p>
+
+<View3D src="/samples/apartment.ifc" height="520" tools open caption="apartment.ifc, a small IFC4 apartment" />
+
+<Steps>
+
+1. **Wait for the 3D view above to load.** It opens a small sample apartment. If you see **Load 3D view**, click it. You see the model and a toolbar along its bottom edge.
+2. **Drag with the left mouse button.** The model turns. On a phone or tablet, drag with one finger.
+3. **Turn the mouse wheel.** The view zooms toward the pointer. On a touch screen, pinch with two fingers.
+4. **Drag with the right mouse button.** The view moves sideways. On a touch screen, drag with two fingers.
+5. **Click a wall.** It is highlighted, and the **Properties** panel opens. It shows the wall's name, its IFC class and one section per property set. The bar under the view shows the class and name too.
+6. **Press <kbd>Esc</kbd>.** The selection is cleared.
+7. **Click Fit the model**, the square icon in the bar under the view. The whole model fits in the view again.
+8. **Click Open your .ifc** in the bar under the view, and pick an `.ifc` file from your computer. You can also drag the file onto the view. Your model replaces the apartment. It is read in the browser and never leaves your computer.
+
+</Steps>
+
+<p class="done"><b>Done:</b> you have opened a model in 3D, read the properties of an element, and opened your own file.</p>
+
+## Good to know
+
+- Large files take longer. The model appears first, then fills in. You can turn it while it loads.
+- `.ifc` and `.ifc.gz` files open. Unzip an `.ifczip` file first.
+- The toolbar has more: the model structure, element types, a data table, section planes and settings. [Using the viewer](web-viewer.html#using) explains each one.
+
+<Cards>
+<Card href="install-cli.html" title="Next: install the command line">Count, list and export elements of any model.</Card>
+</Cards>

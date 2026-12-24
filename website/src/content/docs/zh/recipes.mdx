@@ -1,0 +1,162 @@
+---
+title: "实用示例"
+description: "可直接复制使用的 ifcnext 命令，解答常见 BIM 问题：明细表、工程量、数据质量、协调和数据流水线。"
+updated: "2026-12-08"
+source: "4c754af0aea8"
+---
+
+<p class="lead">BIM 团队每天都会遇到的问题，这里有现成的答案。把 `model.ifc` 换成你的文件即可。属性集名称遵循 buildingSMART 标准（`Pset_…Common`、`Qto_…BaseQuantities`）。你的建模工具可能使用不同的名称：请先用 `-l 1` 查看一条完整记录。</p>
+
+<Callout>
+
+**引号** 包含 `!` 或 `$` 的筛选条件要用单引号括起来（`'!Pset_X.Y?'`）。在 bash 和 zsh 中，双引号内的 `!` 会触发历史扩展，而 `$`（在 GlobalId 中很常见）会被当作变量开头。单引号在 bash、zsh 和 PowerShell 中都可用。在 Windows cmd 中请使用双引号。
+
+</Callout>
+
+## 探索一个陌生的模型 {#explore-an-unknown-model}
+
+```sh
+# schema, units, authoring tool and every entity type with its count
+$ ifcnext info model.ifc --top 0
+# building structure
+$ ifcnext tree model.ifc
+# how many objects of each type (instant, from the index)
+$ ifcnext elements model.ifc -g type
+# what properties do doors carry in this model?
+$ ifcnext -f json elements model.ifc -t IfcDoor -l 1
+```
+
+## 明细表 {#schedules}
+
+### 将门明细表导出为 CSV {#door-schedule-to-csv}
+
+```sh
+$ ifcnext -f csv elements model.ifc -t IfcDoor -s guid,tag,name,type_name,storey,Pset_DoorCommon.FireRating,Pset_DoorCommon.IsExternal > doors.csv
+```
+
+### 房间（空间）及其面积 {#rooms-spaces-with-areas}
+
+```sh
+$ ifcnext -f csv elements model.ifc -t IfcSpace -s name,description,storey,Qto_SpaceBaseQuantities.NetFloorArea > rooms.csv
+```
+
+### 按楼层和类型统计构件数量 {#count-elements-per-storey-and-type}
+
+```sh
+$ ifcnext -f csv elements model.ifc -t "IfcWall*,IfcDoor,IfcWindow,IfcSlab,IfcColumn,IfcBeam" -g storey,type > counts.csv
+```
+
+## 工程量 {#quantities}
+
+### 按类型统计墙体积 {#wall-volume-by-type}
+
+```sh
+$ ifcnext -f json elements model.ifc -t "IfcWall*" -g type_name --sum Qto_WallBaseQuantities.NetVolume,Qto_WallBaseQuantities.NetSideArea
+```
+
+### 按楼层统计混凝土体积 {#concrete-volume-by-storey}
+
+```sh
+$ ifcnext -f json elements model.ifc -w "material~concrete" -g storey --sum Qto_WallBaseQuantities.NetVolume,Qto_SlabBaseQuantities.NetVolume,Qto_ColumnBaseQuantities.NetVolume
+```
+
+分组会汇总每个构件所具有的列出工程量。没有该值的构件对相应列没有贡献。
+
+## 数据质量检查 {#data-quality-checks}
+
+### 没有防火等级的门 {#doors-without-a-fire-rating}
+
+```sh
+$ ifcnext -f csv elements model.ifc -t IfcDoor -w '!Pset_DoorCommon.FireRating?' -s guid,name,storey
+```
+
+### 未放置在楼层上的构件 {#elements-not-placed-on-a-storey}
+
+```sh
+$ ifcnext -f csv elements model.ifc -t "IfcWall*,IfcDoor,IfcWindow,IfcSlab,IfcColumn,IfcBeam" -w '!storey?' -s guid,type,name
+```
+
+### 没有类型或材料的构件 {#elements-without-a-type-or-material}
+
+```sh
+$ ifcnext elements model.ifc -t "IfcWall*" -w '!type_name?' --count
+$ ifcnext elements model.ifc -t "IfcWall*" -w '!material?' --count
+```
+
+### 文件的结构完整性 {#structural-integrity-of-the-file}
+
+```sh
+$ ifcnext -f json validate model.ifc > validation.json || echo "model has problems"
+```
+
+## 协调 {#coordination}
+
+### 某一层的外墙 {#external-walls-on-one-level}
+
+```sh
+$ ifcnext -f ndjson elements model.ifc -t "IfcWall*" -w Pset_WallCommon.IsExternal=true -w "storey=Level 2" -s guid,name,type_name
+```
+
+### 按 GlobalId 查找构件（例如来自 BCF 问题） {#find-an-element-by-globalid-for-example-from-a-bcf-issue}
+
+```sh
+$ ifcnext -f json elements model.ifc -w 'guid=2O2Fr$t4X7Zf8NOew3FLOH'
+# the raw STEP line, using the returned id
+$ ifcnext query model.ifc "#1234"
+```
+
+### 名称包含某个关键词的所有对象 {#everything-whose-name-contains-a-keyword}
+
+```sh
+$ ifcnext -f csv elements model.ifc -w "name~fire" -s guid,type,name,storey
+```
+
+## 几何 {#geometry}
+
+### 每个专业一个文件 {#one-discipline-per-file}
+
+```sh
+$ ifcnext convert model.ifc structure.glb --include IfcColumn,IfcBeam,IfcSlab,IfcFooting,IfcWall,IfcWallStandardCase
+$ ifcnext convert model.ifc mep.glb --include IfcFlowSegment,IfcFlowFitting,IfcFlowTerminal,IfcPipeSegment,IfcDuctSegment
+```
+
+### 用于网页查看器的地理参考模型 {#georeferenced-model-for-a-web-viewer}
+
+```sh
+$ ifcnext convert site.ifc site.glb --center
+```
+
+### 用于 3D 打印的网格 {#mesh-for-3d-printing}
+
+```sh
+$ ifcnext convert model.ifc print.stl --exclude IfcSpace,IfcOpeningElement,IfcFurnishingElement
+```
+
+## 数据流水线 {#pipelines}
+
+### 将记录载入 Python / pandas {#load-records-into-python-pandas}
+
+```python
+import io, subprocess
+import pandas as pd
+
+csv = subprocess.run(
+    ["ifcnext", "-f", "csv", "elements", "model.ifc", "-t", "IfcWall*",
+     "-s", "guid,name,storey,type_name,Qto_WallBaseQuantities.NetVolume"],
+    capture_output=True, text=True, check=False).stdout
+df = pd.read_csv(io.StringIO(csv))
+print(df.groupby("storey")["Qto_WallBaseQuantities.NetVolume"].sum())
+```
+
+### 载入 DuckDB {#load-into-duckdb}
+
+```sh
+$ ifcnext -f ndjson elements model.ifc -s guid,type,name,storey,type_name,material > elements.ndjson
+$ duckdb -c "SELECT storey, type, count(*) FROM read_json_auto('elements.ndjson') GROUP BY ALL ORDER BY 3 DESC"
+```
+
+### 每晚校验一个文件夹 {#nightly-validation-of-a-folder}
+
+```sh
+$ for f in models/*.ifc; do ifcnext -f json validate "$f" > "reports/${f##*/}.json"; done
+```

@@ -18,6 +18,6 @@
   .ifc-toolbar-body::-webkit-scrollbar { display: none; }
   .ifc-toolbar-group { gap: 2px; }
   .ifc-toolbar-group + .ifc-toolbar-group::before { margin: 0 3px; }
-  .ifc-panel { left: var(--ifc-gap) !important; right: var(--ifc-gap); width: auto !important; top: auto !important; bottom: calc(var(--ifc-button-size) + 3 * var(--ifc-gap)); max-height: 55%; }
+  .ifc-panel { left: var(--ifc-gap) !important; right: var(--ifc-gap); width: auto !important; top: auto !important; bottom: calc(var(--ifc-button-size) + 3 * var(--ifc-gap)); max-height: 38%; }
   .ifc-panel-resize { display: none; }
 }

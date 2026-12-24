@@ -1,7 +1,7 @@
 # ifcnext CLI — for people, scripts and AI agents
 
 ```
-ifcnext [-j THREADS] [-f text|json|ndjson|csv] [--no-index] [-v...] [--log-level LEVEL] [--log-file PATH] <command> ...
+ifcnext [-j THREADS] [-f table|text|json|ndjson|csv] [--no-index] [-v...] [--log-level LEVEL] [--log-file PATH] <command> ...
 ```
 
 Run `ifcnext describe` to get this whole interface as JSON: commands, arguments,
@@ -27,12 +27,12 @@ or `cargo install ifcnext-cli`.
 
 | | |
 |---|---|
-| Output | `text` for people; `json` (one document), `ndjson` (one record per line, streamed), `csv` (header + rows) |
+| Output | `table` for people: what `elements` prints in a terminal (the first 20 rows, `-l` for more, and the total), also for `query` with `-f table`; `text`, the default of everything else and when another program reads the output: all rows, tabs between the fields; `json` (one document), `ndjson` (one record per line, streamed), `csv` (header + rows) |
 | Errors | machine formats print `{"error":{"code":"...","message":"..."}}` on stderr; codes `bad_input`, `io`, `ifc`, `internal` |
 | Exit codes | `0` success · `1` nothing found / validation problems · `2` bad input · `3` internal error |
 | Streaming | `ndjson` / `csv` results are produced in bounded batches, so `| head` stops the work early |
-| Big files | the file is memory-mapped; `ifcnext index FILE` saves `FILE.ifcx` and later commands open instantly |
-| Any source | `FILE` may be `-` (standard input), a gzip file (`.ifc.gz`), or a location: `https://...`, `s3://bucket/key`, `az://account/container/blob` (credentials from `AWS_*` / `AZURE_STORAGE_*` variables, see `ifcnext --help`), for every reading command; these are read into memory |
+| Big files | the file is memory-mapped; the first command that opens a file of 8 MB or more saves its index in the cache, and later commands open it instantly (see [The cache](#the-cache)) |
+| Any source | `FILE` may be `-` (standard input), a gzip file (`.ifc.gz`), or a location: `https://...`, `s3://bucket/key`, `az://account/container/blob` (credentials from `AWS_*` / `AZURE_STORAGE_*` variables, see `ifcnext info --help`), for every reading command; these are read into memory |
 
 S3 and Azure requests follow no redirect, so their signature headers never go to another
 host: a redirect is an error (HTTP 3xx). For S3, set `AWS_REGION` to the bucket's region
@@ -46,7 +46,7 @@ session tokens or presigned signatures.
 |---|---|
 | `info FILE` | header, schema, units, entity and type counts, index status; with `-f json` the `info` operation's record (`schema`, `entities`, `bytes`, `duplicates`, `type_count`, `types`) plus `file`, `schemas` (all names in the header), `header`, `units`, `index`, `open_seconds` |
 | `validate FILE` | syntax errors, duplicate ids, dangling references; with `--rules` / `--rule` the data against rules, see [validate](#validate) |
-| `index FILE` | build and save the index (`FILE.ifcx`) |
+| `index FILE [-o PATH]` | rarely needed (the first commands on a file do it by themselves; not in `--help`): build and save the index and the table for queries in the cache, or only the index at `PATH` (`FILE.ifcx` next to the file is used too) |
 | `query FILE SEL...` | raw STEP entities by `#id`, type, or glob (`Ifc*Type`); in machine formats an entity whose arguments do not parse is an error (`ifc`, exit 2) |
 | `elements FILE` (alias `select`) | objects as flat records with filters, projection, grouping |
 | `tree FILE` | spatial decomposition |
@@ -55,9 +55,40 @@ session tokens or presigned signatures.
 | `create SPEC -o OUT.ifc [--overwrite]` | build an IFC file from JSON operations (walls with doors and windows, slabs, spaces, ...; see docs/ABI.md, Writer); an existing `OUT` is kept (exit 2) unless `--overwrite` (or `"overwrite": true` in the spec); the file appears only when every operation succeeded |
 | `edit FILE SPEC [-o OUT.ifc]` | edit an existing file: attributes, properties, quantities, deletes, new elements in its storeys; in place (atomically) unless `-o`; see docs/ABI.md, Editor |
 | `doctor [FILE] [--geometry] [--json]` | a report for bug reports: version, platform, threads, log settings, names of the `IFCNEXT_*` / `AWS_*` / `AZURE_*` variables that are set (never values), recent warnings and errors, last error; with `FILE` it opens the model and shows what was logged (`file`: `path`, `ok`, `schema`, `entities`, `bytes`, `duplicate_ids`, `seconds`, `records`); `--geometry` also meshes every product (products with and without geometry, failed, warnings, up to 20 failures); exit 1 if the file or a product fails |
+| `doctor --cache`, `--clean`, `--clean-all` `[--dry-run] [--json]` | what the cache holds and may hold; clean it; empty it: see [The cache](#the-cache) |
+| `upgrade [VERSION] [--check] [--force]` | replace this program with the latest release from GitHub (or `VERSION`, or the mirror `IFCNEXT_DOWNLOAD`), checked against its `SHA256SUMS.txt` and run once first; `--check` only looks; a program of Cargo, a package manager or a container is left alone (exit 2) unless `--force`. JSON: `current`, `version`, `update_available`, `installed`, `path`. Never looks for updates on its own |
 | `keys create\|list\|revoke --root STORE` | API keys of a store, for `serve`: `create --name N [--permissions read,write,admin] [--scope full_access\|project:ID[/FOLDER]]... [--expires-in-days N] [--rate-limit N]` prints the key once; see [Projects and API keys](#projects-and-api-keys) |
 | `projects create\|list\|delete --root STORE` | projects of a store: `create ID [--name] [--description]`; `delete` refuses a project with models |
 | `describe` | machine-readable description of everything above |
+
+## The cache
+
+Saved indexes (`index/*.idx`), tables of the objects of a file and their properties, for `elements`,
+`count` and `group` (`index/*.tab`), and the models a server unpacked or fetched (`ID.ifc`) are kept in one
+folder: `%LOCALAPPDATA%\ifcnext\cache`, or `$XDG_CACHE_HOME/ifcnext` / `~/.cache/ifcnext`. All of it can
+be made again. ifcnext cleans it when it adds something, and at most once an hour when it uses
+something. The first query of a file of 8 MB to 2 GB gives its answer and then starts a process
+(`make-table`, half of the cores, low priority) that makes the table for the next ones and ends; in `serve`,
+`mcp` and the SDKs it is a thread. It reads the file into memory (about twice its size in all) and does
+not keep it open, so the file can be replaced meanwhile. Nothing else runs in the background.
+
+- **How much it may hold:** the least of 10 GB (or `IFCNEXT_CACHE_MAX_MB`; `0` = no limit of its own),
+  a tenth of the free space (only without `IFCNEXT_CACHE_MAX_MB`), and what leaves 2 % of the disk
+  (at most 5 GB) free. What the cache holds counts as free. On a nearly full disk that is nothing: the
+  cache empties itself and nothing is saved.
+- **What goes first:** indexes whose file is gone or changed, those of another version, files left behind
+  by a program that was stopped, and what nobody used for 90 days; then the longest unused.
+- **By hand:** `doctor --cache` lists it, `doctor --clean` does the above now and also finds damaged
+  indexes, `doctor --clean-all` removes everything; `--dry-run` only says what would go. Only files
+  with the cache's own names are ever removed.
+- **A changed file is never answered from what was saved of the one before.** Besides size, modification time
+  and samples of the contents, an entry holds when the file system last recorded a change of the file and which
+  file it is (NTFS, ext4, APFS, ...): a file of the same name, size and date is told apart too. A file written
+  within the last 20 ms (2 s where times are whole seconds), or changed while it is read, is not relied on. On
+  file systems without such records (FAT, some network drives) size, time and samples are all there is.
+- `IFCNEXT_CACHE_DIR` is another folder. Indexes there are trusted (their header is checked, not every
+  slot), so only people you trust should be able to write to it. An index next to a model is checked
+  in full each time. `IFCNEXT_INDEX=off` saves and reads no index in the cache.
 
 ## convert
 
@@ -168,8 +199,7 @@ ifcnext -f json elements model.ifc -w material~concrete -g type --sum Qto_WallBa
 # doors that lack a fire rating
 ifcnext -f ndjson elements model.ifc -t IfcDoor -w "!Pset_DoorCommon.FireRating?" -s id,name,storey
 
-# index a huge file once, then query it instantly
-ifcnext index huge.ifc
+# the first command on a huge file saves its index, the next ones are instant
 ifcnext -f json elements huge.ifc -t IfcWall --count
 ```
 
@@ -215,7 +245,7 @@ the host, other buckets or other containers (see below). Off the loopback a toke
 sent as `Authorization: Bearer ...`, scheme in any case), or an admin login (`--admin-user` / `IFCNEXT_ADMIN_USER` and
 `IFCNEXT_ADMIN_PASSWORD`, at least 12 characters: `POST /api/v1/auth/login` gives an access token for 12 hours), unless `--no-auth`. Writes need
 `--allow-write` (`create`, `edit`) and `--allow-upload` (`PUT /api/v1/files/PATH`).
-`--no-index` (before `serve` or `mcp`) makes the server ignore saved indexes.
+`--no-index` (before `serve` or `mcp`) makes the server ignore saved indexes and save none.
 The options also read environment variables (for Docker): `IFCNEXT_ALLOW_UPLOAD`,
 `IFCNEXT_ALLOW_WRITE` (`true` / `false`), `IFCNEXT_MAX_UPLOAD_MB`, `IFCNEXT_MAX_MODEL_MB`,
 `IFCNEXT_MAX_MODELS`, `IFCNEXT_CORS`, `IFCNEXT_ROOT`, `IFCNEXT_BIND`, `IFCNEXT_CACHE_DIR`,

@@ -1,0 +1,161 @@
+---
+title: "Recipes"
+description: "Copy-paste ifcnext commands for common BIM questions: schedules, quantities, data quality, coordination and pipelines."
+updated: "2026-12-08"
+---
+
+<p class="lead">Ready-to-use answers to questions BIM teams ask every day. Replace `model.ifc` with your file. Property set names follow the buildingSMART standard (`Pset_…Common`, `Qto_…BaseQuantities`). Your authoring tool may use different names: check one full record first with `-l 1`.</p>
+
+<Callout>
+
+**Quoting** Filters that contain `!` or `$` are written in single quotes (`'!Pset_X.Y?'`). In bash and zsh, `!` inside double quotes triggers history expansion, and `$` (common in GlobalIds) starts a variable. Single quotes work in bash, zsh and PowerShell. In Windows cmd, use double quotes.
+
+</Callout>
+
+## Explore an unknown model
+
+```sh
+# schema, units, authoring tool and every entity type with its count
+$ ifcnext info model.ifc --top 0
+# building structure
+$ ifcnext tree model.ifc
+# how many objects of each type (instant, from the index)
+$ ifcnext elements model.ifc -g type
+# what properties do doors carry in this model?
+$ ifcnext -f json elements model.ifc -t IfcDoor -l 1
+```
+
+## Schedules
+
+### Door schedule to CSV
+
+```sh
+$ ifcnext -f csv elements model.ifc -t IfcDoor -s guid,tag,name,type_name,storey,Pset_DoorCommon.FireRating,Pset_DoorCommon.IsExternal > doors.csv
+```
+
+### Rooms (spaces) with areas
+
+```sh
+$ ifcnext -f csv elements model.ifc -t IfcSpace -s name,description,storey,Qto_SpaceBaseQuantities.NetFloorArea > rooms.csv
+```
+
+### Count elements per storey and type
+
+```sh
+$ ifcnext -f csv elements model.ifc -t "IfcWall*,IfcDoor,IfcWindow,IfcSlab,IfcColumn,IfcBeam" -g storey,type > counts.csv
+```
+
+## Quantities
+
+### Wall volume by type
+
+```sh
+$ ifcnext -f json elements model.ifc -t "IfcWall*" -g type_name --sum Qto_WallBaseQuantities.NetVolume,Qto_WallBaseQuantities.NetSideArea
+```
+
+### Concrete volume by storey
+
+```sh
+$ ifcnext -f json elements model.ifc -w "material~concrete" -g storey --sum Qto_WallBaseQuantities.NetVolume,Qto_SlabBaseQuantities.NetVolume,Qto_ColumnBaseQuantities.NetVolume
+```
+
+Groups sum whichever of the listed quantities each element has. Elements without a value contribute nothing to that column.
+
+## Data quality checks
+
+### Doors without a fire rating
+
+```sh
+$ ifcnext -f csv elements model.ifc -t IfcDoor -w '!Pset_DoorCommon.FireRating?' -s guid,name,storey
+```
+
+### Elements not placed on a storey
+
+```sh
+$ ifcnext -f csv elements model.ifc -t "IfcWall*,IfcDoor,IfcWindow,IfcSlab,IfcColumn,IfcBeam" -w '!storey?' -s guid,type,name
+```
+
+### Elements without a type or material
+
+```sh
+$ ifcnext elements model.ifc -t "IfcWall*" -w '!type_name?' --count
+$ ifcnext elements model.ifc -t "IfcWall*" -w '!material?' --count
+```
+
+### Structural integrity of the file
+
+```sh
+$ ifcnext -f json validate model.ifc > validation.json || echo "model has problems"
+```
+
+## Coordination
+
+### External walls on one level
+
+```sh
+$ ifcnext -f ndjson elements model.ifc -t "IfcWall*" -w Pset_WallCommon.IsExternal=true -w "storey=Level 2" -s guid,name,type_name
+```
+
+### Find an element by GlobalId (for example, from a BCF issue)
+
+```sh
+$ ifcnext -f json elements model.ifc -w 'guid=2O2Fr$t4X7Zf8NOew3FLOH'
+# the raw STEP line, using the returned id
+$ ifcnext query model.ifc "#1234"
+```
+
+### Everything whose name contains a keyword
+
+```sh
+$ ifcnext -f csv elements model.ifc -w "name~fire" -s guid,type,name,storey
+```
+
+## Geometry
+
+### One discipline per file
+
+```sh
+$ ifcnext convert model.ifc structure.glb --include IfcColumn,IfcBeam,IfcSlab,IfcFooting,IfcWall,IfcWallStandardCase
+$ ifcnext convert model.ifc mep.glb --include IfcFlowSegment,IfcFlowFitting,IfcFlowTerminal,IfcPipeSegment,IfcDuctSegment
+```
+
+### Georeferenced model for a web viewer
+
+```sh
+$ ifcnext convert site.ifc site.glb --center
+```
+
+### Mesh for 3D printing
+
+```sh
+$ ifcnext convert model.ifc print.stl --exclude IfcSpace,IfcOpeningElement,IfcFurnishingElement
+```
+
+## Pipelines
+
+### Load records into Python / pandas
+
+```python
+import io, subprocess
+import pandas as pd
+
+csv = subprocess.run(
+    ["ifcnext", "-f", "csv", "elements", "model.ifc", "-t", "IfcWall*",
+     "-s", "guid,name,storey,type_name,Qto_WallBaseQuantities.NetVolume"],
+    capture_output=True, text=True, check=False).stdout
+df = pd.read_csv(io.StringIO(csv))
+print(df.groupby("storey")["Qto_WallBaseQuantities.NetVolume"].sum())
+```
+
+### Load into DuckDB
+
+```sh
+$ ifcnext -f ndjson elements model.ifc -s guid,type,name,storey,type_name,material > elements.ndjson
+$ duckdb -c "SELECT storey, type, count(*) FROM read_json_auto('elements.ndjson') GROUP BY ALL ORDER BY 3 DESC"
+```
+
+### Nightly validation of a folder
+
+```sh
+$ for f in models/*.ifc; do ifcnext -f json validate "$f" > "reports/${f##*/}.json"; done
+```

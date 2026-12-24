@@ -1,0 +1,111 @@
+---
+title: "Your first questions to a model"
+description: "Count the walls of a model, list its doors with their storey, and export it to Excel and CSV with the ifcnext command line."
+updated: "2026-12-22"
+---
+
+<p class="lead">Six commands that answer everyday BIM questions. You need the [command line](install-cli.html). Type each command in your terminal and press Enter.</p>
+
+<Steps>
+
+1. **Download the sample model.** It is a small apartment with 6 walls and 3 doors.
+
+   <Tabs>
+   <Tab label="Windows (PowerShell)">
+
+   ```powershell
+   $ irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/examples/web-viewer/samples/apartment.ifc -OutFile apartment.ifc
+   ```
+
+   </Tab>
+   <Tab label="macOS">
+
+   ```sh
+   $ curl -fsSL -o apartment.ifc https://raw.githubusercontent.com/chuongmep/ifc-next/main/examples/web-viewer/samples/apartment.ifc
+   ```
+
+   </Tab>
+   <Tab label="Linux">
+
+   ```sh
+   $ curl -fsSL -o apartment.ifc https://raw.githubusercontent.com/chuongmep/ifc-next/main/examples/web-viewer/samples/apartment.ifc
+   ```
+
+   </Tab>
+   </Tabs>
+
+   Nothing is printed. The file `apartment.ifc` is now in the folder your terminal is in.
+
+2. **Look inside the model.** You see its IFC version, its units and what it contains:
+
+   ```sh verify
+   $ ifcnext info apartment.ifc
+   file          apartment.ifc
+   size          0.03 MB
+   schema        IFC4
+   …
+   ```
+
+3. **Count the walls.** `-t` picks the IFC class:
+
+   ```sh verify
+   $ ifcnext elements apartment.ifc -t IfcWall --count
+   6
+   ```
+
+4. **List the doors with their storey.** `-s` picks the columns, `-f csv` prints a table:
+
+   ```sh verify
+   $ ifcnext -f csv elements apartment.ifc -t IfcDoor -s name,storey
+   name,storey
+   Entrance door D1,Level 1
+   WC door D2,Level 1
+   Bedroom door D3,Level 1
+   ```
+
+5. **Count the doors per storey.** `-g` groups them:
+
+   ```sh verify
+   $ ifcnext -f json elements apartment.ifc -t IfcDoor -g storey
+   [
+   {"count":3,"storey":"Level 1"}
+   ]
+   ```
+
+6. **Export the whole model to Excel.** Each line is one sheet of the file:
+
+   ```sh verify
+   $ ifcnext convert apartment.ifc apartment.xlsx
+   elements: 32 rows, 24 columns
+   properties: 54 rows, 6 columns
+   tree: 32 rows, 6 columns
+   model: 17 rows, 2 columns
+   … bytes in apartment.xlsx | parse …
+   ```
+
+   Open `apartment.xlsx` in Excel. The `elements` sheet has one row per element.
+
+7. **Export only the doors to CSV:**
+
+   ```sh verify
+   $ ifcnext convert apartment.ifc doors.csv -t IfcDoor -s name,storey
+   elements: 3 rows, 2 columns
+   … bytes in doors.csv | parse …
+   ```
+
+</Steps>
+
+<p class="done"><b>Done:</b> you have counted, listed, grouped and exported the elements of a model.</p>
+
+## Use your own model
+
+- Replace `apartment.ifc` with the name of your file. To type its full path, drag the file onto the terminal window.
+- A file name with spaces needs quotes: `"My model.ifc"`.
+- An IFC2X3 file often has `IfcWallStandardCase` walls. Write `-t "IfcWall*"` to get every kind of wall.
+- No result? Find the class names with `ifcnext info model.ifc --top 0`, and see [Troubleshooting](troubleshooting.html#nothing-found).
+
+<Cards>
+<Card href="querying.html" title="Filter by property">`-w Pset_WallCommon.IsExternal=true` and other filters.</Card>
+<Card href="recipes.html" title="Recipes">Copy-paste answers to common BIM questions.</Card>
+<Card href="convert.html" title="All export formats">Excel, CSV, SQLite, Parquet, GLB and more.</Card>
+</Cards>
