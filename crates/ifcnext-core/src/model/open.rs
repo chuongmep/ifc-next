@@ -166,12 +166,14 @@ impl Model {
     /// overwrite it as long as it is.
     pub(crate) fn open_apart(file: &Path, cache: &Cache) -> Result<Model> {
         let io = |e: std::io::Error| crate::Error(format!("{}: {e}", file.display()));
-        let mut f = std::fs::File::open(file).map_err(io)?;
-        let stamp = Stamp::of(&f).map_err(io)?;
-        let mut bytes = Vec::with_capacity(stamp.len as usize);
-        std::io::Read::read_to_end(&mut f, &mut bytes).map_err(io)?;
-        let buf = Buf::Owned(bytes);
-        drop(f);
+        // the file is closed at the end of this block, before the slow part
+        let (stamp, buf) = {
+            let mut f = std::fs::File::open(file).map_err(io)?;
+            let stamp = Stamp::of(&f).map_err(io)?;
+            let mut bytes = Vec::with_capacity(stamp.len as usize);
+            std::io::Read::read_to_end(&mut f, &mut bytes).map_err(io)?;
+            (stamp, Buf::Owned(bytes))
+        };
         let origin = Some(Origin { path: file.to_path_buf(), stamp, cache: cache.clone() });
         match Model::load_index(&buf, &cache.entry_path(file), stamp, Trust::Own) {
             Ok((m, _)) => {

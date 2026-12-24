@@ -217,12 +217,12 @@ mod tests {
 
     #[test]
     fn columns_line_up() {
-        let t = table(&["id", "name", "area"], &[&["9", "Tường ngoài", "2.5"], &["1200", "外壁\n2", ""]], 1234);
+        let t = table(&["id", "name", "area"], &[&["9", "Façade nord", "2.5"], &["1200", "外壁\n2", ""]], 1234);
         let want = "\
 ┌──────┬─────────────┬──────┐
 │ id   │ name        │ area │
 ├──────┼─────────────┼──────┤
-│    9 │ Tường ngoài │  2.5 │
+│    9 │ Façade nord │  2.5 │
 │ 1200 │ 外壁 2      │      │
 └──────┴─────────────┴──────┘
 2 of 1,234 rows. More: -l 100
