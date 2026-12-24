@@ -35,12 +35,12 @@ jobs:
           - { name: osx, os: macos-15, targets: "x86_64-apple-darwin,aarch64-apple-darwin" }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
           targets: ${{ matrix.targets }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ matrix.name }}
       - name: build (glibc 2.17 via zig, so the wheels are manylinux2014)
@@ -84,12 +84,12 @@ jobs:
             if [ -f ifcnext.exe ]; then cp ifcnext.exe "$cli/"; else cp ifcnext "$cli/"; fi
             ls -la "$cli"
           done
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: native-${{ matrix.name }}
           path: natives
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cli-${{ matrix.name }}
           path: cli
@@ -100,19 +100,19 @@ jobs:
     name: web package
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
           targets: wasm32-unknown-unknown, wasm32-wasip1-threads
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v7
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: "22" }
       - run: sh bindings/web/build.sh
       - run: node --test bindings/web/test.mjs
       - name: npm pack (chuongmep-ifcnext-web-X.tgz)
         run: mkdir -p web-dist && cd bindings/web && npm pack --pack-destination ../../web-dist && ls -la ../../web-dist
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: web-package
           path: web-dist
@@ -122,13 +122,13 @@ jobs:
     needs: [natives, web]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: native-*
           path: natives
           merge-multiple: true
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: cli-*
           path: cli
@@ -139,22 +139,22 @@ jobs:
             ls -R $top
             test "$(ls $top | wc -l)" -eq 6 || { echo "::error::$top: expected 6 platforms"; exit 1; }
           done
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with: { python-version: "3.12" }
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: "20" }
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with: { dotnet-version: "8.0.x" }
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with: { distribution: temurin, java-version: "${{ env.JAVA_VERSION }}" }
       - uses: ./.github/actions/kotlin
         with: { version: "${{ env.KOTLIN_VERSION }}" }
-      - uses: ruby/setup-ruby@v1
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
         with: { ruby-version: "3.3" }
       - run: python packaging/version.py check
       - name: build every package (fails if any tool is missing)
         run: python packaging/build.py --natives natives --cli cli --out dist --strict
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: web-package, path: dist }
       - name: validate metadata
         run: |
@@ -162,7 +162,7 @@ jobs:
           twine check --strict dist/*.whl
           python packaging/maven_bundle.py --dist dist --out "$RUNNER_TEMP/maven-bundle.zip" --no-sign
           ls -la dist
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: packages
           path: dist
@@ -177,8 +177,8 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: packages, path: dist }
       - uses: ./.github/actions/toolchains
         with:
@@ -223,16 +223,16 @@ jobs:
     env:
       IFCNEXT_FIXTURE: ${{ github.workspace }}/crates/ifcnext-core/tests/data/wall_opening.ifc
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-python@v7
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with: { python-version: "3.12", architecture: "${{ matrix.arch }}" }
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: "20", architecture: "${{ matrix.arch }}" }
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with: { dotnet-version: "8.0.x" }
       - name: the runner and its toolchains are ${{ matrix.rid }}
         shell: bash
@@ -254,7 +254,7 @@ jobs:
           echo "== python"; python bindings/python/smoke_test.py "$IFCNEXT_FIXTURE"
           echo "== node";   (cd bindings/node && npm ci --no-audit --no-fund && node smoke_test.js "$IFCNEXT_FIXTURE")
           echo "== dotnet"; dotnet run --project bindings/dotnet/Smoke -- "$IFCNEXT_FIXTURE"
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: packages, path: dist }
       - name: install the published packages (this platform's native) and run the example
         run: python packaging/test_packages.py --dist dist --only python,node,nuget,cli --require python,node,nuget,cli

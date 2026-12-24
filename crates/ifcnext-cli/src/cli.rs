@@ -839,6 +839,9 @@ pub struct ValidateArgs {
     /// One rule, e.g. "IfcDoor: exists([Name])"
     #[arg(long, value_name = "RULE")]
     pub rule: Vec<String>,
+    /// Check the file against its IFC schema, WHERE rules included
+    #[arg(long, conflicts_with_all = ["eval", "check"])]
+    pub schema: bool,
     /// Show the value of a formula for each element
     #[arg(short, long, conflicts_with_all = ["rules", "rule", "check"], value_name = "FORMULA")]
     pub eval: Option<String>,

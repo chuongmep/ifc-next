@@ -145,7 +145,7 @@ pub fn tools(writes: Writes) -> Json {
             "description": VALIDATE_HELP,
             "inputSchema": {"type": "object", "properties": {
                 "model": model,
-                "rules": {"description": "Rules: a list of rules (strings \"TYPES: FORMULA\" or objects), {name, rules}, text with one formula per line, a check table (CSV header Rule ID,Logic,Property,Predicate,Value,Unit; rows WHERE/AND/CHECK), or the XML of a buildingSMART IDS file", "anyOf": [
+                "rules": {"description": "Rules: a list of rules (strings \"TYPES: FORMULA\" or objects), {name, rules}, text with one formula per line, a check table (CSV header Rule ID,Logic,Property,Predicate,Value,Unit; rows WHERE/AND/CHECK), or the XML of a buildingSMART IDS file; or \"schema\" to check the file against its IFC schema (attributes, types, WHERE rules)", "anyOf": [
                     {"type": "array", "items": {"anyOf": [{"type": "string"}, {"type": "object", "properties": {"check": {"type": "string"}}}]}},
                     {"type": "object", "properties": {"rules": {"type": "array"}}, "required": ["rules"]},
                     {"type": "string"},

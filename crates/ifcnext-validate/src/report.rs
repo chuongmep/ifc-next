@@ -291,7 +291,9 @@ impl Report {
                 if r.status == Status::Empty {
                     c = "no element in scope".into();
                 }
-                if r.status == Status::NotApplicable {
+                if r.status == Status::NotApplicable && r.scope == 0 {
+                    c = "not checked".into();
+                } else if r.status == Status::NotApplicable {
                     c = format!("{} in scope, none where \"if\" holds", r.scope);
                 }
                 format!("  ({c})")

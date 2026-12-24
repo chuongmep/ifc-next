@@ -1,7 +1,7 @@
 ---
 title: "Validate: check data with rules"
 description: "Check IFC model data against rules with ifcnext: formulas over attributes, properties and relations, regular expressions, aggregates, severities and messages, from the CLI, the SDKs, HTTP, MCP or the browser."
-updated: "2026-12-13"
+updated: "2026-12-24"
 ---
 
 <p class="lead">`ifcnext validate` checks a model's data against **rules**. A rule is a formula over an element's attributes, properties and relations, with regular expressions; the engine runs a whole rule set in one parallel pass and lists, for each rule, the elements that fail and the values it read. The same rules run in every SDK, over HTTP, for AI agents through MCP, and in the browser.</p>
@@ -24,6 +24,41 @@ The exit code is 1 when a rule of severity `error` fails, so a model can be chec
 ifcnext validate model.ifc --rules rules.json
 ifcnext -f csv validate model.ifc --rules rules.json > issues.csv
 ```
+
+## The IFC schema {#schema}
+
+`--schema` checks a file against the standard itself, with no rule to write. The rules come from the EXPRESS files of buildingSMART for IFC4 ADD2 TC1 and IFC4X3 ADD2; the file says which one applies.
+
+```sh
+ifcnext validate model.ifc --schema
+ifcnext validate model.ifc --schema --rules office.ids      # with your own rules, in one run
+ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType
+```
+
+| Group | Checks |
+|---|---|
+| `schema.entities` | Every entity is in the schema, is not abstract and has the right number of attributes |
+| `schema.attributes` | Mandatory values are there; numbers, text, enumeration values, references and the sizes of lists are what the attribute declares; a `GlobalId` is one |
+| `schema.inverses` | As many instances refer to an instance as the schema allows |
+| `schema.unique` | Values that must be unique, such as `GlobalId` |
+| `schema.where` | The WHERE rules of entities and types, and the rules on the whole file (one `IfcProject`), with the functions they call |
+
+A group that holds is one line. A rule that does not is listed by its name in the standard, `IFCWALL.CorrectPredefinedType`, with the instances that break it. A rule that reads a missing value is not broken, as EXPRESS defines it.
+
+For IFC2X3 the entities, the values and `GlobalId` are checked. The WHERE rules, inverse attributes and list sizes are not, and the report says that the first two were not checked.
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/mep_ifc4.ifc --schema
+PASS error   schema.entities  Entities the schema has, with all their attributes  (111/111 passed)
+PASS error   schema.attributes  Attribute values of the declared type  (111/111 passed)
+PASS error   schema.inverses  Number of instances of inverse attributes  (111/111 passed)
+PASS error   schema.unique  Values no two instances share  (111/111 passed)
+FAIL error   IFCOWNERHISTORY.CorrectChangeAction  WHERE rules  (0/1 passed)
+       #2 IFCOWNERHISTORY "": breaks (EXISTS(LastModifiedDate) OR …
+5 rules: 4 passed, 1 failed (1 issues), 0 not checked, over 111 elements in … ms
+```
+
+In the SDKs, over HTTP and for MCP, give the text `"schema"` as the rules: `m.validate("schema")`. The report is [the same](#report).
 
 ## Rules
 
@@ -230,6 +265,7 @@ ifcnext validate FILE --rule "IfcDoor: exists([Tag])"   # rules on the command l
                  [--only ID,..] [--severity error|warning|info] [--no-values] [--max N]
 ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER]   # a formula's value on each element
 ifcnext validate --check FORMULA                         # compile only
+ifcnext validate FILE --schema                           # the IFC schema: attributes, types, WHERE rules
 ifcnext validate FILE                                    # syntax, duplicate ids, dangling references
 ```
 

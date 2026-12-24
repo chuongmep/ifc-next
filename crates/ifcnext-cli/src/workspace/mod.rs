@@ -306,7 +306,9 @@ impl Session {
             let path = self.root.resolve(&rel)?;
             req["rules_file"] = Json::String(path.to_string_lossy().into_owned());
         }
-        ops::validate::rule_set(&req)?; // refuse bad rules before opening the model
+        if !ops::validate::is_schema(&req) {
+            ops::validate::rule_set(&req)?; // refuse bad rules before opening the model
+        }
         self.model(model_arg(&req)?)?.call("validate", &req, &[])
     }
 

@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="f7e239d473d7">
+<meta name="ifcnext-source" content="ff9529c0476f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI 参考 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 命令行完整参考：全局选项、所有命令、参数、输出结构和示例。">
@@ -129,7 +129,7 @@ duplicate id #1
 #2: dangling reference #99
 #3: syntax error at offset 8 in `((0.,0.)`
 3 entities checked, 3 problem(s)</code></pre>
-<p>JSON 结构：<code>{"entities", "problem_count", "problems": [..], "valid"}</code>。这里检查的是文件结构，不检查 EXPRESS where 规则（见 <a href="roadmap.html">路线图</a>）。</p>
+<p>JSON 结构：<code>{"entities", "problem_count", "problems": [..], "valid"}</code>。这里检查的是文件结构，不检查 IFC schema 及其 WHERE 规则：请用 <a href="validate.html#schema"><code>--schema</code></a>。</p>
 
 <h2 id="index">index</h2>
 <pre data-lang="sh"><code>ifcnext index FILE [-o, --output PATH]</code></pre>

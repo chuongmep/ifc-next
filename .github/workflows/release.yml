@@ -16,6 +16,7 @@
 # Required reviewers, plus Deployment branches and tags = tag v*.*.* and branch main
 # (main for manual dry runs, which also wait for approval), and
 # move the registry secrets into the environment so only approved jobs can read them.
+# Each token is given only to the step that publishes with it, not to the actions of its job.
 # build.yml must pass first, including the arm64 tests on native runners.
 name: release
 
@@ -46,7 +47,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - id: v
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then
@@ -68,7 +69,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: packages, path: dist }
       - name: checksums
         run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
@@ -96,7 +97,7 @@ jobs:
     env:
       VER: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: tag bindings/go/v<version> (an existing tag is kept)
         run: |
           tag="bindings/go/v$VER"
@@ -116,10 +117,10 @@ jobs:
     permissions:
       id-token: write   # PyPI trusted publishing (no token needed once configured on pypi.org)
     env:
-      TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+      HAS_TOKEN: ${{ secrets.PYPI_API_TOKEN != '' }}
       VER: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: packages, path: dist }
       - run: mkdir pypi && mv dist/*.whl pypi/ && pip install twine && twine check --strict pypi/*
       - name: already published?
@@ -127,11 +128,11 @@ jobs:
         run: |
           code=$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/ifcnext/$VER/json")
           echo "published=$([ "$code" = 200 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-      - if: env.TOKEN == '' && vars.PYPI_TRUSTED_PUBLISHING != 'true'
+      - if: env.HAS_TOKEN != 'true' && vars.PYPI_TRUSTED_PUBLISHING != 'true'
         run: echo "::notice::PYPI_API_TOKEN not set and trusted publishing not enabled (variable PYPI_TRUSTED_PUBLISHING), PyPI skipped"
       - name: publish
-        if: env.DRY_RUN != 'true' && steps.have.outputs.published != 'true' && (env.TOKEN != '' || vars.PYPI_TRUSTED_PUBLISHING == 'true')
-        uses: pypa/gh-action-pypi-publish@release/v1
+        if: env.DRY_RUN != 'true' && steps.have.outputs.published != 'true' && (env.HAS_TOKEN == 'true' || vars.PYPI_TRUSTED_PUBLISHING == 'true')
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
           packages-dir: pypi/
           password: ${{ secrets.PYPI_API_TOKEN }}
@@ -155,14 +156,13 @@ jobs:
       contents: read
       id-token: write   # npm trusted publishing and provenance
     env:
-      NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
       TRUSTED: ${{ vars.NPM_TRUSTED_PUBLISHING == 'true' }}
       VER: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: packages, path: dist }
-      - uses: oven-sh/setup-bun@v2
-      - uses: actions/setup-node@v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: "24", registry-url: "https://registry.npmjs.org" }
       - name: already published?
         id: have
@@ -180,6 +180,8 @@ jobs:
           npm publish "dist/ifcnext-$VER.tgz" --access public
       - name: publish (bun, token)
         if: env.DRY_RUN != 'true' && steps.have.outputs.published != 'true' && env.TRUSTED != 'true'
+        env:
+          NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           [ -n "$NPM_CONFIG_TOKEN" ] || { echo "::notice::NPM_TOKEN not set and NPM_TRUSTED_PUBLISHING not enabled, npm skipped"; exit 0; }
           # bun publishes the folder it runs in: the unpacked tarball, exactly what CI tested
@@ -204,6 +206,8 @@ jobs:
           npm publish "dist/chuongmep-ifcnext-web-$VER.tgz" --access public
       - name: web package, publish (bun, token)
         if: env.DRY_RUN != 'true' && steps.web.outputs.published != 'true' && steps.web.outputs.trusted != 'true'
+        env:
+          NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           [ -n "$NPM_CONFIG_TOKEN" ] || { echo "::warning::NPM_TOKEN not set, @chuongmep/ifcnext-web skipped (its first release needs the token)"; exit 0; }
           rm -rf package && tar -xzf "dist/chuongmep-ifcnext-web-$VER.tgz"
@@ -223,24 +227,24 @@ jobs:
       id-token: write   # NuGet trusted publishing
     env:
       USER: ${{ secrets.NUGET_USER || vars.NUGET_USER }}   # a profile name, not a secret: either works
-      KEY: ${{ secrets.NUGET_API_KEY }}
+      HAS_KEY: ${{ secrets.NUGET_API_KEY != '' }}
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: packages, path: dist }
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with: { dotnet-version: "8.0.x" }
       - if: env.DRY_RUN == 'true'
         run: unzip -l dist/*.nupkg
-      - if: env.DRY_RUN != 'true' && env.USER == '' && env.KEY == ''
+      - if: env.DRY_RUN != 'true' && env.USER == '' && env.HAS_KEY != 'true'
         run: echo "::notice::NUGET_USER (trusted publishing) and NUGET_API_KEY not set, NuGet skipped"
       - name: trusted publishing key (valid 1 hour)
         id: login
         if: env.DRY_RUN != 'true' && env.USER != ''
-        uses: NuGet/login@v1
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
         with:
           user: ${{ env.USER }}
       - name: publish (an existing version is skipped)
-        if: env.DRY_RUN != 'true' && (env.USER != '' || env.KEY != '')
+        if: env.DRY_RUN != 'true' && (env.USER != '' || env.HAS_KEY == 'true')
         env:
           API_KEY: ${{ steps.login.outputs.NUGET_API_KEY || secrets.NUGET_API_KEY }}
         run: dotnet nuget push "dist/*.nupkg" --api-key "$API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
@@ -250,14 +254,15 @@ jobs:
     runs-on: ubuntu-latest
     environment: release
     env:
-      GEM_HOST_API_KEY: ${{ secrets.RUBYGEMS_API_KEY }}
       VER: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: packages, path: dist }
-      - uses: ruby/setup-ruby@v1
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
         with: { ruby-version: "3.3" }
       - name: publish (an existing version is skipped)
+        env:
+          GEM_HOST_API_KEY: ${{ secrets.RUBYGEMS_API_KEY }}
         run: |
           gem spec "dist/ifcnext-$VER.gem" > /dev/null
           if [ "$DRY_RUN" = true ]; then gem spec "dist/ifcnext-$VER.gem" files; exit 0; fi
@@ -284,24 +289,24 @@ jobs:
       contents: read
       id-token: write   # crates.io trusted publishing
     env:
-      TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      HAS_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
       TRUSTED: ${{ vars.CRATES_TRUSTED_PUBLISHING == 'true' }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
       - run: python3 packaging/publish_crates.py --list
       - if: env.DRY_RUN == 'true'
         run: python3 packaging/publish_crates.py --dry-run
-      - if: env.DRY_RUN != 'true' && env.TOKEN == '' && env.TRUSTED != 'true'
+      - if: env.DRY_RUN != 'true' && env.HAS_TOKEN != 'true' && env.TRUSTED != 'true'
         run: echo "::notice::CARGO_REGISTRY_TOKEN not set and trusted publishing not enabled (variable CRATES_TRUSTED_PUBLISHING), crates.io skipped"
       - name: trusted publishing token
         id: auth
-        if: env.DRY_RUN != 'true' && env.TOKEN == '' && env.TRUSTED == 'true'
-        uses: rust-lang/crates-io-auth-action@v1
+        if: env.DRY_RUN != 'true' && env.HAS_TOKEN != 'true' && env.TRUSTED == 'true'
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1
       - name: publish
-        if: env.DRY_RUN != 'true' && (env.TOKEN != '' || env.TRUSTED == 'true')
+        if: env.DRY_RUN != 'true' && (env.HAS_TOKEN == 'true' || env.TRUSTED == 'true')
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}
         run: python3 packaging/publish_crates.py
@@ -311,16 +316,17 @@ jobs:
     runs-on: ubuntu-latest
     environment: release
     env:
-      MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
-      MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
-      MAVEN_GPG_PRIVATE_KEY: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
-      MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
       VER: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: packages, path: dist }
       - name: publish (an existing version is skipped)
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          MAVEN_GPG_PRIVATE_KEY: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
         run: |
           if [ "$DRY_RUN" = true ]; then python3 packaging/maven_bundle.py --dist dist --out bundle.zip --no-sign; exit 0; fi
           if [ -z "$MAVEN_CENTRAL_USERNAME" ] || [ -z "$MAVEN_GPG_PRIVATE_KEY" ]; then

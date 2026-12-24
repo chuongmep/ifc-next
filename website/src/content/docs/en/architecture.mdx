@@ -97,7 +97,7 @@ The [OpenAPI document](http-api.html#endpoints) is made from the server's own ta
 
 | Decision | Why | Trade-off |
 |---|---|---|
-| Schema-agnostic, position-based access | No code generation; any IFC2X3/IFC4/IFC4X3 file works; a small binary | No compile-time types per entity, and no EXPRESS rule validation |
+| Schema-agnostic, position-based access | No code generation; any IFC2X3/IFC4/IFC4X3 file works; a small binary | No compile-time types per entity |
 | Memory mapping instead of reading | File size is bounded by disk, not RAM | Performance depends on the OS page cache and disk speed on the first scan |
 | Offset + type packed in one `u64` | About 12 bytes per entity of index | File size limit of 1 TiB, 16 M type names |
 | JSON operations over a frozen ABI | Bindings are written once; adding features never breaks them | JSON encoding cost per call; bulk data uses the binary side buffer |

@@ -86,6 +86,9 @@ struct Entity {
 pub struct Type {
     /// What a value of the type is.
     pub kind: Kind,
+    /// The defined type it is made from (`IFCLENGTHMEASURE` for
+    /// `IFCPOSITIVELENGTHMEASURE`).
+    pub base: Option<&'static str>,
     /// The values of an enumeration or the members of a select.
     pub items: Vec<&'static str>,
 }
@@ -115,7 +118,7 @@ impl Tables {
                 let mut parts = head.split(':');
                 let name = parts.next().unwrap_or("");
                 let kind = Kind::parse(parts.next().unwrap_or(""));
-                tables.types.insert(name, Type { kind, items: tokens.collect() });
+                tables.types.insert(name, Type { kind, base: parts.next(), items: tokens.collect() });
                 continue;
             }
             let name = first.trim_start_matches('*');
@@ -171,9 +174,26 @@ impl Tables {
         std::iter::successors(first, |t| self.entities.get(t).and_then(|e| e.sup)).collect()
     }
 
+    /// The defined type `ty` and the types it is made from, `ty` first; empty
+    /// when the schema does not have it.
+    pub fn bases(&self, ty: &str) -> Vec<&'static str> {
+        let first = self.types.get_key_value(ty).map(|(name, _)| *name);
+        std::iter::successors(first, |t| self.types.get(t).and_then(|d| d.base)).collect()
+    }
+
     /// Whether `ty` is `sup` or one of its subtypes.
     pub fn is_a(&self, ty: &str, sup: &str) -> bool {
         self.chain(ty).contains(&sup)
+    }
+
+    /// Whether an entity or a value of the type `ty` may stand where the
+    /// schema says `target`: the same type, a supertype, or a select that has
+    /// one of these as a member, at any depth.
+    pub fn accepts(&self, target: &str, ty: &str) -> bool {
+        match self.types.get(target) {
+            Some(select) if select.kind == Kind::Select => select.items.iter().any(|item| self.accepts(item, ty)),
+            _ => target == ty || self.is_a(ty, target),
+        }
     }
 
     /// Every explicit attribute of `ty` with its position in the file
