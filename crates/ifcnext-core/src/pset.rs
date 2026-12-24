@@ -26,6 +26,25 @@ pub(crate) enum PropValue<'a> {
     Bounded { upper: Option<Value<'a>>, lower: Option<Value<'a>> },
 }
 
+impl<'a> PropValue<'a> {
+    /// The value with every number in it changed by `f`.
+    pub(crate) fn map_numbers(self, f: &impl Fn(f64) -> f64) -> PropValue<'a> {
+        fn map<'a>(v: Value<'a>, f: &impl Fn(f64) -> f64) -> Value<'a> {
+            match v {
+                Value::Real(x) => Value::Real(f(x)),
+                Value::Int(i) => Value::Real(f(i as f64)),
+                Value::List(items) => Value::List(items.into_iter().map(|v| map(v, f)).collect()),
+                Value::Typed(ty, inner) => Value::Typed(ty, Box::new(map(*inner, f))),
+                v => v,
+            }
+        }
+        match self {
+            PropValue::One(v) => PropValue::One(map(v, f)),
+            PropValue::Bounded { upper, lower } => PropValue::Bounded { upper: upper.map(|v| map(v, f)), lower: lower.map(|v| map(v, f)) },
+        }
+    }
+}
+
 /// One property set or element quantity.
 pub(crate) struct PsetView<'a> {
     /// Set name (`""` when unset).

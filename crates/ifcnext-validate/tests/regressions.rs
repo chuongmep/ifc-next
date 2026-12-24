@@ -342,3 +342,62 @@ fn ids_angles_in_degrees_keep_all_their_digits() {
         assert_eq!((r("229183.12"), r("229183.")), (1, 0), "{size}");
     }
 }
+
+/// Door #1 with one property (or quantity) in a model in millimetres and square metres;
+/// #20 to #27 are units a property may name.
+fn door_in_mm(property: &str) -> Model {
+    let set = if property.starts_with("IFCQUANTITY") { "IFCELEMENTQUANTITY(@,$,'Set',$,$,(#2))" } else { "IFCPROPERTYSET(@,$,'Set',$,(#2))" };
+    model(&format!(
+        "#1=IFCDOOR(@,$,'D1',$,$,$,$,'T1',2100.,900.,$,$,$);\n#2={property};\n#3={set};\n#4=IFCRELDEFINESBYPROPERTIES(@,$,$,$,(#1),#3);\n\
+         #10=IFCPROJECT(@,$,'P',$,$,$,$,$,#11);\n#11=IFCUNITASSIGNMENT((#12,#13));\n#12=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n#13=IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.);\n\
+         #20=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);\n#21=IFCCONVERSIONBASEDUNIT($,.LENGTHUNIT.,'FOOT',#22);\n#22=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(0.3048),#20);\n#23=IFCSIUNIT(*,.AREAUNIT.,.MILLI.,.SQUARE_METRE.);\n\
+         #24=IFCSIUNIT(*,.POWERUNIT.,.KILO.,.WATT.);\n#25=IFCCONTEXTDEPENDENTUNIT($,.LENGTHUNIT.,'SHAKU');\n"
+    ))
+}
+
+#[test]
+fn a_property_with_its_own_unit_is_read_in_the_units_of_the_project() {
+    let num = |property: &str| match value(&door_in_mm(property), "[Set.P]") {
+        Ok(V::Num(x)) => x,
+        other => panic!("{property}: {other:?}"),
+    };
+    assert_eq!(num("IFCPROPERTYSINGLEVALUE('P',$,IFCLENGTHMEASURE(2.3),#20)"), 2300.0);
+    assert_eq!(num("IFCPROPERTYSINGLEVALUE('P',$,IFCLENGTHMEASURE(3000.),$)"), 3000.0);
+    assert_eq!(num("IFCPROPERTYSINGLEVALUE('P',$,IFCLENGTHMEASURE(3000.),#12)"), 3000.0);
+    assert!((num("IFCPROPERTYSINGLEVALUE('P',$,IFCLENGTHMEASURE(10.),#21)") - 3048.0).abs() < 1e-9);
+    assert_eq!(num("IFCQUANTITYLENGTH('P',$,#20,3.,$)"), 3000.0);
+    assert_eq!(num("IFCQUANTITYAREA('P',$,#23,2500000.,$)"), 2.5);
+    assert_eq!(num("IFCPROPERTYSINGLEVALUE('P',$,IFCPOWERMEASURE(1.5),#24)"), 1500.0, "the project has no unit of power: SI");
+    assert_eq!(num("IFCPROPERTYSINGLEVALUE('P',$,IFCLENGTHMEASURE(4.),#25)"), 4.0, "nobody knows how long a unit is: as it is");
+    let list = |v: &[f64]| Ok(V::list(v.iter().map(|x| V::Num(*x)).collect()));
+    assert_eq!(value(&door_in_mm("IFCPROPERTYLISTVALUE('P',$,(IFCLENGTHMEASURE(1.),IFCLENGTHMEASURE(2.)),#20)"), "[Set.P]"), list(&[1000.0, 2000.0]));
+    assert_eq!(value(&door_in_mm("IFCPROPERTYBOUNDEDVALUE('P',$,IFCLENGTHMEASURE(2.),IFCLENGTHMEASURE(1.),#20,$)"), "[Set.P]"), list(&[1000.0, 2000.0]));
+
+    // a check with a unit, and convert()
+    let m = door_in_mm("IFCPROPERTYSINGLEVALUE('P',$,IFCLENGTHMEASURE(3.),#20)");
+    let r = run(&m, json!([{"types": "IfcDoor", "check": {"property": "Set.P", "op": "at least", "value": 2.5, "unit": "m"}}]));
+    assert_eq!(r.rules[0].passed, 1, "{}", r.to_text(5));
+    assert_eq!(value(&m, "convert([Set.P], 'm')"), Ok(V::Num(3.0)));
+}
+
+#[test]
+fn ids_reads_a_property_in_its_own_unit() {
+    // the length is 3 m
+    let check = |property: &str| {
+        let xml = r#"<ids xmlns="http://standards.buildingsmart.org/IDS" xmlns:xs="http://www.w3.org/2001/XMLSchema"><info><title>T</title></info><specifications><specification name="S" ifcVersion="IFC4"><applicability minOccurs="0"><entity><name><simpleValue>IFCDOOR</simpleValue></name></entity></applicability><requirements><property dataType="IFCLENGTHMEASURE"><propertySet><simpleValue>Set</simpleValue></propertySet><baseName><simpleValue>P</simpleValue></baseName><value><simpleValue>3</simpleValue></value></property></requirements></specification></specifications></ids>"#;
+        let r = validate(&door_in_mm(property), &RuleSet::parse(xml).unwrap(), &Options::default());
+        (r.rules[0].passed, r.rules[0].errors, r.rules[0].failures.first().map(|f| f.message.clone()).unwrap_or_default())
+    };
+    let pass = (1, 0, String::new());
+    assert_eq!(check("IFCPROPERTYSINGLEVALUE('P',$,IFCLENGTHMEASURE(3.),#20)"), pass);
+    assert_eq!(check("IFCPROPERTYSINGLEVALUE('P',$,IFCLENGTHMEASURE(3000.),$)"), pass);
+    assert_eq!(check("IFCPROPERTYSINGLEVALUE('P',$,IFCLENGTHMEASURE(9.84251968503937),#21)"), pass);
+    assert_eq!(check("IFCQUANTITYLENGTH('P',$,#20,3.,$)"), pass);
+    assert_eq!(check("IFCPROPERTYLISTVALUE('P',$,(IFCLENGTHMEASURE(1.),IFCLENGTHMEASURE(3.)),#20)"), pass);
+    assert_eq!(check("IFCPROPERTYBOUNDEDVALUE('P',$,IFCLENGTHMEASURE(3.),IFCLENGTHMEASURE(1.),#20,$)"), pass);
+    assert_eq!(check("IFCPROPERTYTABLEVALUE('P',$,(IFCREAL(1.)),(IFCLENGTHMEASURE(3.)),$,$,#20,$)"), pass);
+    let (passed, errors, message) = check("IFCPROPERTYSINGLEVALUE('P',$,IFCLENGTHMEASURE(3000.),#20)");
+    assert_eq!((passed, errors, message.as_str()), (0, 0, "Set.P (IFCLENGTHMEASURE) must be '3' (is 3000 m)"), "3 km is not 3 m");
+    let (passed, errors, message) = check("IFCPROPERTYSINGLEVALUE('P',$,IFCLENGTHMEASURE(3.),#25)");
+    assert_eq!((passed, errors), (0, 1), "{message}");
+}

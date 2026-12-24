@@ -116,6 +116,10 @@ when the minor version goes up, and each one is listed here.
   now tells them apart.
 - Web viewer: a URL whose file changed could show the version before, from the browser's cache of it, or when it
   changed between two requests; so could bytes that differ only in the middle.
+- Validation read a property that has its own `Unit` as if it were in the project's unit: 3 m in a
+  model in millimetres was 3 mm, and failed or passed wrongly. Rules, check tables and IDS checks now
+  convert it first. In rules `[Set.Property]` is then in the project's unit. Rust:
+  `RecordBuilder::in_project_units`, `Units::in_project_unit`, `units::unit_symbol`.
 - In IFC2X3 models, asking for an IFC4 building service class (`IfcDuctSegment`, `IfcPipeSegment`,
   `IfcAirTerminal`, ...) found nothing, since IFC2X3 writes a generic `IfcFlowSegment`,
   `IfcFlowTerminal`, ... typed by `IfcDuctSegmentType`, ... It now selects those occurrences, as the

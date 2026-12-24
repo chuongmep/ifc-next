@@ -386,29 +386,41 @@ pub(super) fn measure_unit(ty: &str) -> Option<(&'static str, &'static str)> {
     SI_UNITS.iter().find(|u| u.0 == unit_type).map(|&(t, si)| (si, t))
 }
 
-/// A value of measure `ty` in the project's unit, in SI units.
-fn to_si(cx: &Ctx, ty: Option<&str>, x: f64) -> ValueState {
+/// A value of measure `ty` in its unit `own`, else in the project's, in SI units.
+fn to_si(cx: &Ctx, ty: Option<&str>, own: Option<u64>, x: f64) -> ValueState {
     let real = |x: f64| ValueState::Is(ModelValue::Real(x));
     let Some((si, unit_type)) = ty.and_then(measure_unit) else { return real(x) };
-    let Some(from) = cx.units.symbol(unit_type) else { return real(x) };
+    let (from, scale, whose) = match own {
+        Some(id) => (ifcnext::units::unit_symbol(cx.model, id).unwrap_or_else(|| format!("#{id}")), ifcnext::units::si_scale(cx.model, id), "property's own unit"),
+        None => match cx.units.symbol(unit_type) {
+            Some(symbol) => (symbol.to_string(), cx.units.si_scale(unit_type), "project's"),
+            None => return real(x),
+        },
+    };
     // the symbol of IfcSIUnit days is `d`
-    let from = if from == "d" { "day" } else { from };
+    let from = if from == "d" { "day" } else { &from };
     // as the file defines the unit, but by its name when that is the same unit with more
     // digits (files write a degree as 0.01745) and when the definition cannot be followed
     let named = crate::units::convert(1.0, from, si);
-    if let Some(scale) = cx.units.si_scale(unit_type) {
+    if let Some(scale) = scale {
         if !named.as_ref().is_ok_and(|n| (n / scale.factor - 1.0).abs() < 1e-3) {
             return real(scale.to_si(x));
         }
     }
     match named.map(|n| x * n) {
         Ok(x) => real(x),
-        Err(e) => ValueState::UnknownUnit(format!("the project's {unit_type} cannot be converted to {si}: {e}")),
+        Err(e) => ValueState::UnknownUnit(format!("the {whose} {unit_type} cannot be converted to {si}: {e}")),
     }
 }
 
-/// A raw value of the model under kind `kind` (`None`: from its own type).
+/// A raw value of the model under kind `kind` (`None`: from its own type), in
+/// the project's unit.
 fn value_state(cx: &Ctx, v: &Value, kind: Option<Kind>, ty: Option<&str>) -> ValueState {
+    value_in(cx, v, kind, ty, None)
+}
+
+/// As [`value_state`], in the unit `own` if it has one.
+fn value_in(cx: &Ctx, v: &Value, kind: Option<Kind>, ty: Option<&str>, own: Option<u64>) -> ValueState {
     match v {
         Value::Null | Value::Derived => ValueState::Absent,
         Value::List(l) if l.is_empty() => ValueState::Empty,
@@ -418,7 +430,7 @@ fn value_state(cx: &Ctx, v: &Value, kind: Option<Kind>, ty: Option<&str>) -> Val
                 return ValueState::Other;
             }
             let t = std::str::from_utf8(t).unwrap_or("").to_ascii_uppercase();
-            value_state(cx, inner, None, Some(&t))
+            value_in(cx, inner, None, Some(&t), own)
         }
         _ if matches!(kind, Some(Kind::Entity | Kind::Select | Kind::Aggregate | Kind::Binary)) => ValueState::Other,
         Value::Str(_) => match v.as_str() {
@@ -438,12 +450,12 @@ fn value_state(cx: &Ctx, v: &Value, kind: Option<Kind>, ty: Option<&str>) -> Val
         }
         Value::Int(i) => {
             if matches!(kind, Some(Kind::Real)) || ty.is_some_and(|t| measure_unit(t).is_some()) {
-                to_si(cx, ty, *i as f64)
+                to_si(cx, ty, own, *i as f64)
             } else {
                 ValueState::Is(ModelValue::Int(*i))
             }
         }
-        Value::Real(r) => to_si(cx, ty, *r),
+        Value::Real(r) => to_si(cx, ty, own, *r),
     }
 }
 
@@ -611,16 +623,16 @@ impl Eval<'_, '_> {
 
     // ------------------------------------------------------------ properties
 
-    /// The typed value of one property value.
-    fn typed_value(&self, v: Option<&Value>) -> TypedValue {
+    /// The typed value of one property value, in the unit `own` if it has one.
+    fn typed_value(&self, v: Option<&Value>, own: Option<u64>) -> TypedValue {
         let Some(v) = v else { return TypedValue { ty: None, state: ValueState::Absent } };
         let ty = v.type_name().map(str::to_ascii_uppercase);
-        TypedValue { state: value_state(self.cx, v, None, ty.as_deref()), ty }
+        TypedValue { state: value_in(self.cx, v, None, ty.as_deref(), own), ty }
     }
 
-    fn typed_values(&self, v: Option<&Value>) -> Vec<TypedValue> {
+    fn typed_values(&self, v: Option<&Value>, own: Option<u64>) -> Vec<TypedValue> {
         match v.and_then(|v| v.as_list()) {
-            Some(l) => l.iter().map(|x| self.typed_value(Some(x))).collect(),
+            Some(l) => l.iter().map(|x| self.typed_value(Some(x), own)).collect(),
             None => Vec::new(),
         }
     }
@@ -630,12 +642,15 @@ impl Eval<'_, '_> {
         let e = self.model.get(id)?;
         let a = e.args().ok()?;
         let name = a.first()?.as_str()?.into_owned();
-        let quantity = |ty: &str| PropertyValue::List(vec![TypedValue { state: a.get(3).map(|v| value_state(self.cx, v, Some(Kind::Real), Some(ty))).unwrap_or(ValueState::Absent), ty: Some(ty.to_string()) }]);
+        // the Unit attribute, at `i`
+        let unit = |i: usize| a.get(i).and_then(|v| v.as_ref());
+        let quantity = |ty: &str| PropertyValue::List(vec![TypedValue { state: a.get(3).map(|v| value_in(self.cx, v, Some(Kind::Real), Some(ty), unit(2))).unwrap_or(ValueState::Absent), ty: Some(ty.to_string()) }]);
         let pv = match e.type_name() {
-            "IFCPROPERTYSINGLEVALUE" => PropertyValue::List(vec![self.typed_value(a.get(2))]),
-            "IFCPROPERTYENUMERATEDVALUE" | "IFCPROPERTYLISTVALUE" => PropertyValue::List(self.typed_values(a.get(2))),
-            "IFCPROPERTYTABLEVALUE" => PropertyValue::List(self.typed_values(a.get(2)).into_iter().chain(self.typed_values(a.get(3))).collect()),
-            "IFCPROPERTYBOUNDEDVALUE" => PropertyValue::Bounded { upper: self.typed_value(a.get(2)), lower: self.typed_value(a.get(3)), set: self.typed_value(a.get(5)) },
+            "IFCPROPERTYSINGLEVALUE" => PropertyValue::List(vec![self.typed_value(a.get(2), unit(3))]),
+            "IFCPROPERTYENUMERATEDVALUE" => PropertyValue::List(self.typed_values(a.get(2), None)),
+            "IFCPROPERTYLISTVALUE" => PropertyValue::List(self.typed_values(a.get(2), unit(3))),
+            "IFCPROPERTYTABLEVALUE" => PropertyValue::List(self.typed_values(a.get(2), unit(5)).into_iter().chain(self.typed_values(a.get(3), unit(6))).collect()),
+            "IFCPROPERTYBOUNDEDVALUE" => PropertyValue::Bounded { upper: self.typed_value(a.get(2), unit(4)), lower: self.typed_value(a.get(3), unit(4)), set: self.typed_value(a.get(5), unit(4)) },
             "IFCPROPERTYREFERENCEVALUE" => PropertyValue::List(vec![TypedValue { ty: None, state: if a.get(3).is_some_and(|v| !v.is_null()) { ValueState::Other } else { ValueState::Absent } }]),
             "IFCQUANTITYLENGTH" => quantity("IFCLENGTHMEASURE"),
             "IFCQUANTITYAREA" => quantity("IFCAREAMEASURE"),

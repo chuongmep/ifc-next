@@ -30,6 +30,20 @@ impl SiScale {
     pub fn to_si(self, value: f64) -> f64 {
         (value - self.offset) * self.factor
     }
+
+    /// `value`, in this unit, in the unit `to` of the same kind.
+    pub fn convert(self, value: f64, to: SiScale) -> f64 {
+        // metres to millimetres is 1000, not 1 / 0.001 with its rounding
+        let (ratio, inverse) = (self.factor / to.factor, to.factor / self.factor);
+        let whole = |x: f64| (x >= 1.0 && (x / x.round() - 1.0).abs() < 1e-12).then(|| x.round());
+        let x = value - self.offset;
+        let x = match (whole(ratio), whole(inverse)) {
+            (Some(r), _) => x * r,
+            (None, Some(i)) => x / i,
+            (None, None) => x * ratio,
+        };
+        x + to.offset
+    }
 }
 
 /// Where the unit of one property value comes from.
@@ -81,6 +95,18 @@ impl Units {
         self.si.get(unit_type).copied()
     }
 
+    /// `value`, in the unit entity `own`, in the project's unit of the same type
+    /// (the SI unit when the project has none). `None` when the file does not say
+    /// what one of the two units is worth.
+    pub fn in_project_unit(&self, m: &Model, own: u64, value: f64) -> Option<f64> {
+        let (unit_type, _) = named_unit(m, own)?;
+        let project = match self.symbol(&unit_type) {
+            Some(_) => self.si_scale(&unit_type)?,
+            None => SiScale { factor: 1.0, offset: 0.0 },
+        };
+        Some(si_scale(m, own)?.convert(value, project))
+    }
+
     /// Every unit type of the project with its symbol.
     pub fn all(&self) -> impl Iterator<Item = (&str, &str)> {
         self.by_type.iter().map(|(k, v)| (k.as_str(), v.as_str()))
@@ -91,7 +117,7 @@ impl Units {
         match u {
             UnitOf::None => None,
             UnitOf::Type(t) => self.symbol(t).map(str::to_string),
-            UnitOf::Explicit(id) => named_unit(m, *id).map(|(_, s)| s),
+            UnitOf::Explicit(id) => unit_symbol(m, *id),
         }
     }
 }
@@ -132,6 +158,11 @@ pub(crate) fn quantity_unit_type(entity_type: &str) -> Option<&'static str> {
         "IFCQUANTITYTIME" => "TIMEUNIT",
         _ => return None,
     })
+}
+
+/// The symbol of the unit entity `id` (`mm`, `kW`); `None` when it is not a unit.
+pub fn unit_symbol(m: &Model, id: u64) -> Option<String> {
+    named_unit(m, id).map(|(_, symbol)| symbol)
 }
 
 /// `(unit type, symbol)` of a unit entity: SI, conversion based, derived or monetary.
@@ -592,6 +623,13 @@ END-ISO-10303-21;
         assert_eq!(u.si_scale("LENGTHUNIT"), Some(SiScale { factor: 1e-3, offset: 0.0 }));
         assert_eq!(u.si_scale("THERMODYNAMICTEMPERATUREUNIT"), Some(SiScale { factor: 1.0, offset: -273.15 }));
         assert_eq!(u.si_scale("POWERUNIT"), None);
+        // from a value's own unit to the project's: mm, °C, and SI where it has none
+        assert_eq!((u.in_project_unit(&m, 1, 2.3), u.in_project_unit(&m, 6, 1.5)), (Some(2.3), Some(1500.0)));
+        assert!((u.in_project_unit(&m, 10, 212.0).unwrap() - 100.0).abs() < 1e-9 && u.in_project_unit(&m, 8, 293.15) == Some(20.0));
+        assert_eq!(u.in_project_unit(&m, 22, 5.0), None);
+        let metre = SiScale { factor: 1.0, offset: 0.0 };
+        let mm = SiScale { factor: 1e-3, offset: 0.0 };
+        assert_eq!((metre.convert(2.3, mm), mm.convert(2300.0, metre)), (2300.0, 2.3), "no digits lost");
     }
 
     #[test]
