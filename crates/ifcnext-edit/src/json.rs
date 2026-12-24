@@ -14,7 +14,7 @@
 //! | writer ops | `storey`, `material`, `type`, `mesh`, `extrusion`, `element`, `opening`, `pset`, `wall`, `slab`, `space`, `column`, `beam`, `box` | as for writers |
 
 use crate::overlay::Operation;
-use crate::{Editor, Error, Result};
+use crate::{Editor, Error, Result, Saved};
 use ifcnext_write::{args, QuantityKind};
 use serde_json::{json, Value as Json};
 use std::path::Path;
@@ -216,8 +216,36 @@ pub fn edit(input: &Path, output: Option<&Path>, spec: &Json) -> Result<Json> {
 /// `output`) stay locked from opening to saving, so concurrent edits of one
 /// file in this process run one after the other and none is lost.
 pub fn edit_with(input: &Path, output: Option<&Path>, spec: &Json, overwrite: bool) -> Result<Json> {
+    let mut ed = None;
+    let results = run(spec, || Ok(ed.insert(Editor::open_locked(input, output)?)))?;
+    let ed = ed.as_mut().ok_or_else(|| Error::refused("nothing was opened"))?;
+    let r = ed.save_with(output, overwrite)?;
+    Ok(json!({"path": r.path.to_string_lossy(), "saved": saved_json(&r, ed), "results": results}))
+}
+
+/// What [`edit_with`] would do, without writing anything: `{"would_save",
+/// "changes": [{"id","before"?,"after"?}], "changes_total", "results"}` with the
+/// first `limit` changed statements. It fails as the edit would.
+pub fn preview(input: &Path, spec: &Json, limit: usize) -> Result<Json> {
+    /// Characters shown of a statement (some list thousands of ids).
+    const SHOWN: usize = 400;
+    let short = |s: &Option<String>| s.as_ref().map(|s| if s.chars().count() > SHOWN { s.chars().take(SHOWN).chain(['…']).collect() } else { s.clone() });
+    let mut ed = None;
+    let results = run(spec, || Ok(ed.insert(Editor::open(input)?)))?;
+    let ed = ed.as_mut().ok_or_else(|| Error::refused("nothing was opened"))?;
+    let (r, changes) = ed.preview(limit)?;
+    let changes: Vec<Json> = changes.iter().map(|c| json!({"id": c.id, "before": short(&c.before), "after": short(&c.after)})).collect();
+    Ok(json!({"would_save": saved_json(&r, ed), "changes": changes, "changes_total": r.changed + r.added + r.deleted, "results": results}))
+}
+
+fn saved_json(r: &Saved, ed: &Editor) -> Json {
+    json!({"bytes": r.bytes, "entities": r.entities, "changed": r.changed, "added": r.added, "deleted": r.deleted, "warnings": ed.warnings()})
+}
+
+/// Run `spec["ops"]` on the editor `open` gives: the reply of each.
+fn run<'a>(spec: &Json, open: impl FnOnce() -> Result<&'a mut Editor>) -> Result<Vec<Json>> {
     let ops = spec.get("ops").and_then(Json::as_array).ok_or_else(|| Error::refused("the spec needs \"ops\": [{\"op\": \"set_property\", ...}, ...]"))?;
-    let mut ed = Editor::open_locked(input, output)?;
+    let ed = open()?;
     let mut results = Vec::with_capacity(ops.len());
     for (i, o) in ops.iter().enumerate() {
         let op = o.get("op").and_then(Json::as_str).ok_or_else(|| Error::refused(format!("ops[{i}] has no \"op\"")))?;
@@ -226,12 +254,7 @@ pub fn edit_with(input: &Path, output: Option<&Path>, spec: &Json, overwrite: bo
         }
         results.push(ed.call(op, o, &[]).map_err(|e| e.within(format!("ops[{i}] ({op})")))?);
     }
-    let r = ed.save_with(output, overwrite)?;
-    Ok(json!({
-        "path": r.path.to_string_lossy(),
-        "saved": {"bytes": r.bytes, "entities": r.entities, "changed": r.changed, "added": r.added, "deleted": r.deleted, "warnings": ed.warnings()},
-        "results": results,
-    }))
+    Ok(results)
 }
 
 #[cfg(test)]

@@ -1,0 +1,79 @@
+---
+title: "错误与退出码"
+description: "ifcnext CLI 和 C ABI 的错误码、JSON 错误格式和退出码。"
+updated: "2026-12-08"
+source: "04362ffe63e4"
+---
+
+<p class="lead">ifcnext 在所有地方都以相同的格式报告失败，因此脚本和智能体无需解析文字就能处理它们。</p>
+
+## CLI 退出码 {#cli-exit-codes}
+
+| 代码 | 含义 | 常见原因 | 处理方法 |
+|---|---|---|---|
+| `0` | 成功 | — | — |
+| `1` | 未找到结果，或校验发现问题 | `elements` 或 `query` 没有匹配项；`validate` 发现问题 | 不是崩溃。将其视为“空结果”或“模型无效”。 |
+| `2` | 输入有误 | 文件缺失或无法读取、未知选项、筛选条件格式错误、IFC 文件头无法读取 | 修正调用或文件。消息会说明问题所在。 |
+| `3` | 内部错误 | ifcnext 的缺陷 | 请附上命令报告问题，如有可能请附上文件。 |
+
+## CLI 错误格式 {#cli-error-shape}
+
+使用 `-f json`、`ndjson` 或 `csv` 时，错误以一行 JSON 输出到 **stderr**。此时 stdout 只包含数据，或者什么都没有：
+
+```sh verify
+$ ifcnext -f json info no/such/file.ifc
+{"error":{"code":"io","message":"no/such/file.ifc: …"}}
+```
+
+```sh verify
+$ ifcnext -f json info crates/ifcnext-core/tests/data/geometry.ifc/not-a-dir.ifc
+{"error":{"code":"io","message":"…"}}
+$ echo "hello" > notifc.ifc && ifcnext -f json info notifc.ifc
+{"error":{"code":"ifc","message":"not a STEP file: missing ISO-10303-21 signature"}}
+```
+
+在 `text` 格式下，同样的消息以 `error: …` 的形式输出给人阅读。
+
+<Callout type="warn">
+
+**一个例外：参数语法** 未知选项和缺失的参数在 ifcnext 运行之前就会被参数解析器拒绝。它们始终以文本形式输出并附带用法说明，退出码为 2，即使指定了 `-f json` 也是如此。智能体可以根据 `ifcnext describe` 构造调用来避免这类错误。
+
+</Callout>
+
+| 代码 | 含义 |
+|---|---|
+| `bad_input` | 参数或筛选语法无效 |
+| `io` | 无法打开、读取或写入文件 |
+| `ifc` | 文件不是可用的 IFC/STEP 文件 |
+| `internal` | 意外失败（退出码 3） |
+
+## C ABI 状态码与错误码 {#c-abi-status-and-error-codes}
+
+| 状态 | 常量 | 含义 |
+|---|---|---|
+| `0` | `IFCNEXT_OK` | 成功；`out_json` 中是结果 |
+| `1` | `IFCNEXT_END` | 仅用于 `ifcnext_next`：流已读完 |
+| `-1` | `IFCNEXT_ERROR` | `out_json` 中是 `{"error":{"code","message"}}` |
+| `-2` | `IFCNEXT_PANIC` | 在边界处捕获的内部错误；代码为 `panic` |
+
+| ABI 错误码 | 含义 |
+|---|---|
+| `bad_request` | 不是有效的 JSON、缺少 `op`、参数类型错误、筛选条件格式错误 |
+| `unknown_op` | 该对象不存在此操作。请查看 `{"op":"version"}`。 |
+| `not_implemented` | 该操作已在计划中，但当前构建中尚不可用 |
+| `ifc` | IFC 数据有问题 |
+| `io` | 文件系统问题 |
+| `too_large` | 模型超过请求中给出的 `max_bytes`（gzip 文件按解压后的大小计） |
+| `panic` | 内部错误，状态为 `-2` |
+
+要查看导致错误的原因，可以打开日志（`-vv` 或 `IFCNEXT_LOG=debug`），或通过 `ifcnext doctor` 或 `diagnostics` 操作读取最近的记录：参见 [日志与问题报告](logging.html)。
+
+## 常见消息 {#common-messages}
+
+| 消息 | 解决方法 |
+|---|---|
+| `filter "…": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?` | 添加运算符，并在 shell 中给筛选条件加上引号：`-w "storey=Level 1"` |
+| 输出为空且退出码为 1 | 没有匹配项。用 `ifcnext info FILE --top 0` 检查类型名称，用一条完整记录（`-l 1`）检查属性名称。 |
+| 没有使用已保存的索引 | IFC 文件已改变（大小、时间或内容），指定了 `--no-index` 或 `IFCNEXT_INDEX=off`，或磁盘快满了。此时会扫描文件，结果相同。`ifcnext doctor --cache` 显示已保存的内容。 |
+| `convert` 报告 `failed` \> 0 | 某些产品的几何无法使用。用 `-vv` 运行可以查看是哪些产品及原因，或用 `ifcnext doctor --geometry FILE` 列出失败项。模型的其余部分仍会写出。 |
+| `geometry exceeds the limit of 16777216 triangles` | 该产品（或它使用的映射表示）会生成超过 2<sup>24</sup> 个三角形，通常是因为嵌套的映射项使数量成倍增加。该产品会被跳过；参见[限制](large-models.html#limits)。 |

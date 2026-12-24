@@ -1,0 +1,276 @@
+[
+  {
+    "section": "Start here",
+    "pages": [
+      {
+        "slug": "start-here",
+        "title": "What ifcnext is"
+      },
+      {
+        "slug": "open-in-browser",
+        "title": "Open a model in your browser"
+      },
+      {
+        "slug": "install-cli",
+        "title": "Install the command line"
+      },
+      {
+        "slug": "first-questions",
+        "title": "Your first questions"
+      },
+      {
+        "slug": "ask-ai",
+        "title": "Ask an AI assistant (MCP)"
+      },
+      {
+        "slug": "troubleshooting",
+        "title": "Troubleshooting"
+      }
+    ]
+  },
+  {
+    "section": "Get started",
+    "pages": [
+      {
+        "slug": "introduction",
+        "title": "Introduction"
+      },
+      {
+        "slug": "quickstart",
+        "title": "Quickstart"
+      },
+      {
+        "slug": "installation",
+        "title": "Installation"
+      },
+      {
+        "slug": "concepts",
+        "title": "Core concepts"
+      }
+    ]
+  },
+  {
+    "section": "Use ifcnext",
+    "pages": [
+      {
+        "slug": "parse",
+        "title": "Parse: open and inspect",
+        "tag": "new"
+      },
+      {
+        "slug": "querying",
+        "title": "Query: filter, group, units"
+      },
+      {
+        "slug": "geometry",
+        "title": "Geometry: export meshes"
+      },
+      {
+        "slug": "convert",
+        "title": "Convert: tables, schedules, 3D",
+        "tag": "new"
+      },
+      {
+        "slug": "validate",
+        "title": "Validate: check data with rules",
+        "tag": "new"
+      },
+      {
+        "slug": "create-ifc",
+        "title": "Write: create IFC files"
+      },
+      {
+        "slug": "edit-ifc",
+        "title": "Write: edit IFC files"
+      },
+      {
+        "slug": "python-data",
+        "title": "Data analysis in Python",
+        "tag": "new"
+      }
+    ]
+  },
+  {
+    "section": "Guides",
+    "pages": [
+      {
+        "slug": "large-models",
+        "title": "Large models (100+ GB)"
+      },
+      {
+        "slug": "cloud-storage",
+        "title": "Read from S3, Azure, HTTP"
+      },
+      {
+        "slug": "web-viewer",
+        "title": "Web viewer & UI framework"
+      },
+      {
+        "slug": "agents",
+        "title": "AI agents & automation"
+      },
+      {
+        "slug": "recipes",
+        "title": "Recipes"
+      }
+    ]
+  },
+  {
+    "section": "Reference",
+    "pages": [
+      {
+        "slug": "cli",
+        "title": "CLI reference"
+      },
+      {
+        "slug": "c-abi",
+        "title": "C ABI & operations"
+      },
+      {
+        "slug": "errors",
+        "title": "Errors & exit codes"
+      },
+      {
+        "slug": "logging",
+        "title": "Logging & bug reports",
+        "tag": "new"
+      }
+    ]
+  },
+  {
+    "section": "Integrations",
+    "pages": [
+      {
+        "slug": "bindings",
+        "title": "Language bindings",
+        "tag": "beta"
+      },
+      {
+        "slug": "ifc-export",
+        "title": "Export IFC from any app",
+        "tag": "beta"
+      }
+    ]
+  },
+  {
+    "section": "Servers",
+    "pages": [
+      {
+        "slug": "self-hosting",
+        "title": "Self-hosting",
+        "tag": "new"
+      },
+      {
+        "slug": "http-api",
+        "title": "HTTP API",
+        "tag": "new"
+      },
+      {
+        "slug": "mcp",
+        "title": "MCP server for AI agents",
+        "tag": "new"
+      }
+    ]
+  },
+  {
+    "section": "SDK guides",
+    "pages": [
+      {
+        "slug": "sdk-python",
+        "title": "Python"
+      },
+      {
+        "slug": "sdk-javascript",
+        "title": "JavaScript / TypeScript"
+      },
+      {
+        "slug": "sdk-csharp",
+        "title": "C# / .NET"
+      },
+      {
+        "slug": "sdk-cpp",
+        "title": "C++"
+      },
+      {
+        "slug": "sdk-c",
+        "title": "C"
+      },
+      {
+        "slug": "sdk-rust",
+        "title": "Rust"
+      },
+      {
+        "slug": "sdk-java",
+        "title": "Java",
+        "tag": "draft"
+      },
+      {
+        "slug": "sdk-kotlin",
+        "title": "Kotlin",
+        "tag": "draft"
+      },
+      {
+        "slug": "sdk-go",
+        "title": "Go",
+        "tag": "draft"
+      },
+      {
+        "slug": "sdk-swift",
+        "title": "Swift",
+        "tag": "draft"
+      },
+      {
+        "slug": "sdk-ruby",
+        "title": "Ruby",
+        "tag": "draft"
+      },
+      {
+        "slug": "sdk-php",
+        "title": "PHP",
+        "tag": "draft"
+      }
+    ]
+  },
+  {
+    "section": "Project",
+    "pages": [
+      {
+        "slug": "architecture",
+        "title": "Architecture"
+      },
+      {
+        "slug": "benchmarks",
+        "title": "Benchmarks"
+      },
+      {
+        "slug": "geometry-fixes",
+        "title": "Geometry fixes"
+      },
+      {
+        "slug": "roadmap",
+        "title": "Roadmap & limits"
+      },
+      {
+        "slug": "faq",
+        "title": "FAQ & troubleshooting"
+      },
+      {
+        "slug": "contributing",
+        "title": "Contributing"
+      },
+      {
+        "slug": "build-from-source",
+        "title": "Build from source"
+      },
+      {
+        "slug": "releasing",
+        "title": "CI/CD & releasing",
+        "tag": "new"
+      },
+      {
+        "slug": "writing-docs",
+        "title": "Writing docs"
+      }
+    ]
+  }
+]

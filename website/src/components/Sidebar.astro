@@ -1,0 +1,22 @@
+---
+import { href, nav, t } from "../lib/site";
+interface Props { lang: string; slug: string }
+const { lang, slug } = Astro.props;
+---
+<aside class="sidebar" id="sidebar" aria-label="Docs">
+  <nav>
+    {nav(lang).map((s) => (
+      <section class="nav-group">
+        <h2>{s.title}</h2>
+        <ul>
+          {s.pages.map((p) => (
+            <li><a href={href(lang, p.slug)} aria-current={p.slug === slug ? "page" : undefined}>
+              <span>{p.title}</span>{p.tag && <span class={`tag ${p.tag}`}>{t(lang, p.tag)}</span>}
+            </a></li>
+          ))}
+        </ul>
+      </section>
+    ))}
+  </nav>
+</aside>
+<div class="scrim" data-scrim hidden></div>

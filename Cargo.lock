@@ -645,6 +645,7 @@ dependencies = [
  "ifcnext-ops",
  "ifcnext-validate",
  "ifcnext-write",
+ "libc",
  "log",
  "rayon",
  "rustls",
@@ -675,6 +676,7 @@ dependencies = [
 name = "ifcnext-core"
 version = "0.6.0"
 dependencies = [
+ "libc",
  "log",
  "memchr",
  "memmap2",

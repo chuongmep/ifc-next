@@ -1,0 +1,79 @@
+---
+title: "エラーと終了コード"
+description: "ifcnext の CLI と C ABI のエラーコード、JSON エラーの形、終了コード。"
+updated: "2026-12-08"
+source: "04362ffe63e4"
+---
+
+<p class="lead">ifcnext はどこでも同じ形で失敗を報告するため、スクリプトやエージェントは文章を解析せずに処理できます。</p>
+
+## CLI の終了コード {#cli-exit-codes}
+
+| コード | 意味 | 典型的な原因 | 対処 |
+|---|---|---|---|
+| `0` | 成功 | — | — |
+| `1` | 該当なし、または検証で問題あり | `elements` や `query` に何も一致しなかった。`validate` が問題を見つけた | クラッシュではありません。「空」または「無効なモデル」として扱ってください。 |
+| `2` | 不正な入力 | ファイルがない・読めない、不明なオプション、不正なフィルター、読めない IFC ヘッダー | 呼び出しかファイルを修正してください。メッセージに何が問題かが書かれています。 |
+| `3` | 内部エラー | ifcnext のバグ | コマンドと、可能であればファイルを添えて報告してください。 |
+
+## CLI のエラーの形 {#cli-error-shape}
+
+`-f json`、`ndjson`、`csv` では、エラーは 1 行の JSON として **stderr** に出力されます。 stdout にはデータだけが含まれるか、何も含まれません。
+
+```sh verify
+$ ifcnext -f json info no/such/file.ifc
+{"error":{"code":"io","message":"no/such/file.ifc: …"}}
+```
+
+```sh verify
+$ ifcnext -f json info crates/ifcnext-core/tests/data/geometry.ifc/not-a-dir.ifc
+{"error":{"code":"io","message":"…"}}
+$ echo "hello" > notifc.ifc && ifcnext -f json info notifc.ifc
+{"error":{"code":"ifc","message":"not a STEP file: missing ISO-10303-21 signature"}}
+```
+
+`text` 形式では、同じメッセージが人向けに `error: …` として表示されます。
+
+<Callout type="warn">
+
+**例外が 1 つ：引数の構文** 不明なオプションや足りない引数は、ifcnext が動く前に引数パーサーによって拒否されます。これらは `-f json` を指定していても常にテキストで使い方のヘルプとともに表示され、終了コード 2 で終了します。エージェントは `ifcnext describe` から呼び出しを組み立てることでこれを避けられます。
+
+</Callout>
+
+| コード | 意味 |
+|---|---|
+| `bad_input` | 不正な引数またはフィルターの構文 |
+| `io` | ファイルを開けない、読めない、書けない |
+| `ifc` | ファイルが使用可能な IFC/STEP ファイルではない |
+| `internal` | 予期しない失敗（終了コード 3） |
+
+## C ABI のステータスとエラーコード {#c-abi-status-and-error-codes}
+
+| ステータス | 定数 | 意味 |
+|---|---|---|
+| `0` | `IFCNEXT_OK` | 成功。`out_json` に結果が入る |
+| `1` | `IFCNEXT_END` | `ifcnext_next` のみ：ストリームが終わった |
+| `-1` | `IFCNEXT_ERROR` | `out_json` に `{"error":{"code","message"}}` が入る |
+| `-2` | `IFCNEXT_PANIC` | 境界で捕捉された内部エラー。コードは `panic` |
+
+| ABI のエラーコード | 意味 |
+|---|---|
+| `bad_request` | 不正な JSON、`op` がない、引数の型が違う、不正なフィルター |
+| `unknown_op` | このオブジェクトにその操作は存在しない。`{"op":"version"}` で確認してください。 |
+| `not_implemented` | 予定されているが、このビルドでは使えない操作 |
+| `ifc` | IFC データの問題 |
+| `io` | ファイルシステムの問題 |
+| `too_large` | モデルがリクエストで指定した `max_bytes` より大きい（gzip の場合は展開後のサイズ） |
+| `panic` | 内部エラー。ステータスは `-2` |
+
+エラーに至った経緯を知るには、ログを有効にする（`-vv` または `IFCNEXT_LOG=debug`）か、 `ifcnext doctor` や `diagnostics` 操作で最近のレコードを読みます。 [ログとバグ報告](logging.html)を参照してください。
+
+## よくあるメッセージ {#common-messages}
+
+| メッセージ | 対処 |
+|---|---|
+| `filter "…": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?` | 演算子を追加し、シェルではフィルターを引用符で囲みます：`-w "storey=Level 1"` |
+| 出力が空で終了コードが 1 | 何も一致しませんでした。タイプ名は `ifcnext info FILE --top 0` で、プロパティ名は完全なレコード 1 件（`-l 1`）で確認してください。 |
+| 保存済みのインデックスが使われない | IFC ファイルが変わった（サイズ、日時、内容）、`--no-index` か `IFCNEXT_INDEX=off` が指定された、またはディスクがほぼ満杯です。その場合はファイルをスキャンし、結果は同じです。`ifcnext doctor --cache` で保存済みの内容を確認できます。 |
+| `convert` が `failed` \> 0 を報告する | 一部のプロダクトのジオメトリが使えませんでした。どれがなぜ失敗したかは `-vv` で、失敗の一覧は `ifcnext doctor --geometry FILE` で確認できます。モデルの残りは書き出されています。 |
+| `geometry exceeds the limit of 16777216 triangles` | プロダクト（またはそれが使うマップされた表現）が 2<sup>24</sup> 個を超える三角形を生成します。多くは入れ子のマップアイテムで数が掛け算になるためです。プロダクトはスキップされます。[制限](large-models.html#limits)を参照してください。 |

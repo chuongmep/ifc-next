@@ -1,0 +1,441 @@
+---
+title: "ifcnext — truy vấn, kiểm tra hợp lệ và chuyển đổi IFC ở mọi kích thước"
+description: "ifcnext là bộ công cụ Rust nhanh, ít phụ thuộc cho file IFC (BIM): mở mô hình 36 GB trong 0.07 s, truy vấn như một cơ sở dữ liệu, chuyển đổi hình học, và dùng từ bất kỳ ngôn ngữ hay AI agent nào."
+source: "83ef1721a7e0"
+---
+
+<section class="hero">
+
+<h1 class="rise">Hỏi mô hình BIM của bạn bất cứ điều gì. <span>Nhận câu trả lời trong vài mili giây.</span></h1>
+
+<p class="lede rise rise-3">ifcnext đọc, kiểm tra, truy vấn và chuyển đổi file IFC chỉ với một binary nhỏ gọn. Dùng nó từ dòng lệnh, từ code của bạn, hoặc để một AI agent điều khiển.</p>
+
+<div class="cta rise rise-3">
+
+<a class="btn primary" href="docs/start-here.html">
+
+Mới dùng ifcnext? Bắt đầu tại đây →
+
+</a>
+
+</div>
+
+<p class="links rise rise-3">Không phụ thuộc. Mọi kích thước file. · [Bắt đầu nhanh](docs/quickstart.html) · [Benchmark](docs/benchmarks.html)</p>
+
+<div class="choices rise rise-4">
+
+<a class="tile brand" href="docs/quickstart.html">
+
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6M12 19h8" /></svg>
+
+### Truy vấn một mô hình trong năm phút {#query-a-model-in-five-minutes}
+
+Cài binary, mở file mẫu rồi đếm, lọc và xuất các phần tử của nó.
+
+<span class="go">Bắt đầu nhanh</span>
+
+</a>
+
+<a class="tile" href="docs/bindings.html">
+
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m8 6-6 6 6 6M16 6l6 6-6 6" /></svg>
+
+### Dùng từ code của bạn {#use-it-from-your-code}
+
+Python, JavaScript, C#, C++, Rust và nhiều ngôn ngữ khác, trên cùng một thư viện native.
+
+<span class="go">Chọn ngôn ngữ của bạn</span>
+
+</a>
+
+</div>
+
+```sh title="Terminal"
+# ask a model anything, however large
+$ ifcnext -f json elements tower.ifc -t IfcDoor -g storey
+$ ifcnext -f csv elements tower.ifc -t "IfcWall*" -w Pset_WallCommon.IsExternal=true -s guid,name,storey
+$ ifcnext convert tower.ifc tower.glb
+```
+
+</section>
+
+<section class="section demo">
+
+## Mở một mô hình ngay tại đây {#open-a-model-right-here}
+
+<p class="sub">Đây chính là engine ifcnext, được biên dịch sang WebAssembly, đọc một file IFC ngay trong trình duyệt của bạn: không cần máy chủ, không chuyển đổi. Kéo để xoay, cuộn để thu phóng, bấm vào một cấu kiện.</p>
+
+<View3D src="/samples/apartment.ifc" height="480" caption="apartment.ifc, một căn hộ IFC4 nhỏ, mở bằng @chuongmep/ifcnext-web" />
+
+</section>
+
+
+<section class="section overview">
+
+## Một engine, mọi lối vào {#one-engine-every-way-in}
+
+<p class="sub">Mô hình IFC đi vào một engine Rust duy nhất để được phân tích, truy vấn, tạo lưới (mesh) và ghi ra. Bạn dùng nó từ AI agent (MCP), SDK cho 12 ngôn ngữ, HTTP API, dòng lệnh và trình duyệt.</p>
+
+<img src="../assets/overview.svg" width="1200" height="560" alt="ifcnext: mô hình IFC đi vào một engine Rust duy nhất (phân tích, truy vấn, hình học, ghi, một C ABI); bạn dùng nó từ AI agent (MCP), 12 SDK, HTTP API, dòng lệnh và trình duyệt (WASM)" />
+
+</section>
+
+<section class="section">
+
+## Đo trên một máy trạm {#measured-on-one-workstation}
+
+<p class="sub">Một file 35.8 GB với 550 triệu entity, chạy bằng `bench/scale.ps1`. Phương pháp và đầu ra thô có trên trang [benchmark](docs/benchmarks.html).</p>
+
+<div class="grid4">
+
+<div class="tile stat">
+
+**0.07 s**<span>để mở file với chỉ mục đã lưu</span>
+
+</div>
+
+<div class="tile stat">
+
+**0.09 s**<span>để đếm 12.5 triệu tường trong đó</span>
+
+</div>
+
+<div class="tile stat">
+
+<b>\~1.1 GB</b><span>bộ nhớ đỉnh khi quét file lần đầu</span>
+
+</div>
+
+<div class="tile stat">
+
+**5.7×**<span>ít bộ nhớ hơn engine in-RAM cũ của chúng tôi, cùng đầu ra</span>
+
+</div>
+
+</div>
+
+</section>
+
+<section class="section">
+
+## Cách hoạt động {#how-it-works}
+
+<p class="sub">Lập chỉ mục một lần, sau đó mọi câu hỏi chỉ là một lần tra cứu.</p>
+
+<div class="grid3">
+
+<a class="tile" href="docs/installation.html">
+
+<span class="num">1</span>
+
+### Cài một binary {#install-one-binary}
+
+Một lệnh, hoặc `pip` / `npm` / `dotnet` / `cargo` tùy ngôn ngữ của bạn. Không OpenCASCADE, không thư viện hệ thống.
+
+</a>
+
+<a class="tile" href="docs/large-models.html">
+
+<span class="num">2</span>
+
+### Lập chỉ mục mô hình {#index-the-model}
+
+Lệnh đầu tiên mở một file lớn sẽ memory-map file và lưu chỉ mục vào cache.
+
+</a>
+
+<a class="tile" href="docs/querying.html">
+
+<span class="num">3</span>
+
+### Đặt câu hỏi {#ask-questions}
+
+Lọc, nhóm, cộng tổng và đếm. Nhận về văn bản, JSON, NDJSON hoặc CSV.
+
+</a>
+
+</div>
+
+</section>
+
+<section class="section">
+
+## Nó làm được gì {#what-it-can-do}
+
+<p class="sub">Một engine đứng sau CLI, thư viện C và mọi binding.</p>
+
+<div class="grid2">
+
+<div class="tile">
+
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></svg>
+
+### File lớn hơn cả RAM của bạn {#files-bigger-than-your-ram}
+
+Memory-map, không bao giờ sao chép. Đã test tới 36 GB, thiết kế cho 1 TiB.
+
+</div>
+
+<div class="tile">
+
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M6 12h12M10 19h4" /></svg>
+
+### Ngôn ngữ truy vấn cho BIM {#a-query-language-for-bim}
+
+Kiểu, attribute, bộ thuộc tính, khối lượng, tầng hay vật liệu, trong cùng một bộ lọc.
+
+</div>
+
+<div class="tile">
+
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z" /><path d="m3 7 9 5 9-5M12 12v10" /></svg>
+
+### Hình học từ file export thực tế {#geometry-from-real-exports}
+
+Extrusion, sweep, brep và lỗ mở, kèm các bản sửa cho những lỗi mà file thực tế hay mắc.
+
+</div>
+
+<div class="tile">
+
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14" /></svg>
+
+### Ghi IFC từ ứng dụng của bạn <span class="tag">beta</span> {#write-ifc-from-your-app-beta}
+
+Writer của riêng chúng tôi, đứng sau các trình export cho Revit, ArchiCAD và các phần mềm khác.
+
+</div>
+
+</div>
+
+</section>
+
+<section class="section">
+
+<div class="split">
+
+<div>
+
+### Đặt câu hỏi cho mô hình, nhận về các hàng dữ liệu {#ask-the-model-a-question-get-rows-back}
+
+Mỗi đối tượng trở thành một bản ghi phẳng: attribute, tầng, kiểu, vật liệu và mọi `Pset.Property`. Chỉ những gì truy vấn chạm tới mới được tính.
+
+<div class="checks">
+
+- Cửa đi chưa có cấp chống cháy, theo từng tầng
+- Thể tích bê tông thực theo kiểu phần tử
+- Toàn bộ tường ngoài dưới dạng CSV cho bảng tính
+
+</div>
+
+[Hướng dẫn truy vấn →](docs/querying.html)
+
+</div>
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey,Pset_WallCommon.FireRating
+{"id":100,"name":"Wall 'A'","storey":"Level 1","Pset_WallCommon.FireRating":"REI60"}
+```
+
+</div>
+
+</section>
+
+<section class="section">
+
+<div class="split">
+
+```sh verify
+$ ifcnext -f json validate crates/ifcnext-core/tests/data/broken.ifc
+{
+  "entities": 3,
+  "problem_count": 3,
+  "problems": [
+    "duplicate id #1",
+    "#2: dangling reference #99",
+    "#3: syntax error at offset 8 in `((0.,0.)`"
+  ],
+  "valid": false
+}
+```
+
+<div>
+
+### Đầu ra mà script và agent có thể tin cậy {#output-that-scripts-and-agents-can-rely-on}
+
+Mọi lệnh đều có cấu trúc JSON ổn định. Lỗi được trả về dưới dạng JSON với các mã `bad_input`, `io`, `ifc` và `internal`, cùng mã thoát từ 0 đến 3. Một lần gọi `ifcnext describe` là đủ dạy agent toàn bộ công cụ.
+
+Claude và các MCP client khác kết nối bằng `ifcnext mcp`; cả nhóm chia sẻ mô hình qua `ifcnext serve`, một HTTP API do bạn tự host.
+
+[AI agent & tự động hóa →](docs/agents.html) · [MCP server →](docs/mcp.html) · [Tự triển khai →](docs/self-hosting.html)
+
+</div>
+
+</div>
+
+</section>
+
+<section class="section">
+
+## Cùng engine đó, trong ngôn ngữ của bạn {#the-same-engine-in-your-language}
+
+<p class="sub">Cài package (`pip install ifcnext`, `npm install @chuongmep/ifcnext`, `dotnet add package Ifcnext`, …). Thư viện native đã nằm sẵn bên trong; không cần build gì. [Trạng thái test theo từng ngôn ngữ →](docs/bindings.html)</p>
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import ifcnext                      # pip install ifcnext
+
+with ifcnext.open("model.ifc") as m:
+    print(m.count(types=["IfcWall"]))
+    for rec in m.elements(types=["IfcDoor"], select=["guid", "name", "storey"]):
+        print(rec)
+```
+
+</Tab>
+<Tab label="Node / TypeScript">
+
+```js
+const ifcnext = require("@chuongmep/ifcnext");     // npm install @chuongmep/ifcnext
+
+const m = ifcnext.open("model.ifc");
+console.log(m.count({ types: ["IfcWall"] }));
+for (const rec of m.elements({ types: ["IfcDoor"], select: ["guid", "name"] })) console.log(rec);
+m.close();
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+// dotnet add package Ifcnext
+using var m = Ifcnext.Model.Open("model.ifc");
+Console.WriteLine(m.Count(types: new[] { "IfcWall" }));
+foreach (var rec in m.Elements(types: new[] { "IfcDoor" })) Console.WriteLine(rec);
+```
+
+</Tab>
+<Tab label="C++">
+
+```cpp
+#include "ifcnext.hpp"                 // C/C++ archive, header-only
+
+ifcnext::Model m("model.ifc");
+std::cout << m.count(R"(["IfcWall"])") << "\n";
+for (const auto& rec : m.elements(R"(["IfcDoor"])")) std::cout << rec << "\n";
+```
+
+</Tab>
+<Tab label="Rust">
+
+```rust
+let m = ifcnext::Model::open("model.ifc")?;
+let q = ifcnext::query::Query { types: vec!["IfcWall".into()], ..Default::default() };
+println!("{}", q.count(&m)?);
+```
+
+</Tab>
+</Tabs>
+
+<div class="badges" aria-label="Hướng dẫn từng bước">
+
+<a class="pill" href="docs/sdk-python.html">
+
+Python
+
+</a>
+
+<a class="pill" href="docs/sdk-javascript.html">
+
+JavaScript
+
+</a>
+
+<a class="pill" href="docs/sdk-csharp.html">
+
+C#
+
+</a>
+
+<a class="pill" href="docs/sdk-cpp.html">
+
+C++
+
+</a>
+
+<a class="pill" href="docs/sdk-c.html">
+
+C
+
+</a>
+
+<a class="pill" href="docs/sdk-rust.html">
+
+Rust
+
+</a>
+
+<a class="pill draft" href="docs/sdk-java.html" title="Đã viết, đang chờ toolchain để test">
+
+Java
+
+</a>
+
+<a class="pill draft" href="docs/sdk-kotlin.html" title="Đã viết, đang chờ toolchain để test">
+
+Kotlin
+
+</a>
+
+<a class="pill draft" href="docs/sdk-go.html" title="Đã viết, đang chờ toolchain để test">
+
+Go
+
+</a>
+
+<a class="pill draft" href="docs/sdk-swift.html" title="Đã viết, đang chờ toolchain để test">
+
+Swift
+
+</a>
+
+<a class="pill draft" href="docs/sdk-ruby.html" title="Đã viết, đang chờ toolchain để test">
+
+Ruby
+
+</a>
+
+<a class="pill draft" href="docs/sdk-php.html" title="Đã viết, đang chờ toolchain để test">
+
+PHP
+
+</a>
+
+</div>
+
+</section>
+
+<section class="closing">
+
+## Sẵn sàng mở một mô hình? {#ready-to-open-a-model}
+
+Năm phút từ lúc clone tới truy vấn đầu tiên.
+
+<div class="cta">
+
+<a class="btn primary" href="docs/quickstart.html">
+
+Bắt đầu nhanh →
+
+</a>
+
+<a class="btn" href="docs/introduction.html">
+
+Đọc tài liệu
+
+</a>
+
+</div>
+
+</section>

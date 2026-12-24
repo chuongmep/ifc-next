@@ -1,0 +1,103 @@
+---
+title: "Binding cho các ngôn ngữ"
+badge: "beta"
+description: "Dùng ifcnext từ Rust, C, C++, Python, Node.js, Bun, TypeScript, WebAssembly, .NET, Java, Kotlin, Go, Swift, Ruby và PHP."
+updated: "2026-12-08"
+source: "54c91dc026dd"
+---
+
+<p class="lead">ifcnext dùng được từ 12 họ ngôn ngữ. Mọi binding đều bọc cùng một [C ABI gồm 8 hàm](c-abi.html). Mỗi binding chỉ vài trăm dòng, và không binding nào phải sửa khi có tính năng mới. Hãy chọn ngôn ngữ mà nhóm bạn đang dùng.</p>
+
+## Trạng thái {#status}
+
+Mỗi binding có một smoke test. `bindings/test_all.ps1` build thư viện và chạy mọi test có toolchain đã cài. Mỗi test kiểm tra phiên bản ABI, `version`, `info`, `count`, `get`, stream `elements` và hai trường hợp lỗi trên mô hình mẫu. CI chạy tất cả trên Linux, macOS và Windows (Swift: Linux và macOS):
+
+| Ngôn ngữ | Cài đặt | Cơ chế | Phụ thuộc | Trạng thái |
+|---|---|---|---|---|
+| [Rust](sdk-rust.html) | `cargo add ifcnext` | Chính crate `ifcnext` | — | <span class="badge ok">Đã test</span> |
+| [C](sdk-c.html) | Gói nén C | `ifcnext.h` | — | <span class="badge ok">Đã test</span> |
+| [C++](sdk-cpp.html) | Gói nén C | Wrapper RAII chỉ gồm header, C++17 | — | <span class="badge ok">Đã test</span> |
+| [Python](sdk-python.html) | `pip install ifcnext` | ctypes (thư viện chuẩn) | không có, không cần biên dịch | <span class="badge ok">Đã test</span> |
+| [Node.js / TypeScript](sdk-javascript.html) | `npm install @chuongmep/ifcnext` | [koffi](https://koffi.dev) FFI + `.d.ts` | koffi (build sẵn) | <span class="badge ok">Đã test</span> |
+| Bun | `bun add @chuongmep/ifcnext` | Cùng file với Node | koffi | <span class="badge ok">Đã test</span> |
+| [.NET (C#, F#, VB)](sdk-csharp.html) | `dotnet add package Ifcnext` | P/Invoke + System.Text.Json, net8.0+ | không có | <span class="badge ok">Đã test</span> |
+| [Java](sdk-java.html) | `io.github.chuongmep:ifcnext` | Foreign Function & Memory API (JDK 22+) | không có | <span class="badge ok">Đã test</span> |
+| [Kotlin](sdk-kotlin.html) | `io.github.chuongmep:ifcnext-kotlin` | Xây trên binding Java | JDK 22+ | <span class="badge ok">Đã test</span> |
+| [Go](sdk-go.html) | từ mã nguồn | cgo | Toolchain C | <span class="badge ok">Đã test</span> |
+| [Swift](sdk-swift.html) | từ mã nguồn | SwiftPM system library | — | <span class="badge ok">Đã test</span> |
+| [Ruby](sdk-ruby.html) | `gem install ifcnext` | Fiddle (thư viện chuẩn), Ruby 3.1+ | không có | <span class="badge ok">Đã test</span> |
+| [PHP](sdk-php.html) | Composer zip | Extension FFI, PHP 8.1+ | ffi.enable=1 | <span class="badge ok">Đã test</span> |
+| [WebAssembly (trình duyệt)](web-viewer.html) | `npm install @chuongmep/ifcnext-web` | Module riêng, mở file từ bytes | không có | <span class="badge ok">Đã test</span> |
+
+<Callout>
+
+**Bản nháp** Các hướng dẫn Java, Kotlin, Go, Swift, Ruby và PHP được đánh dấu bản nháp vì những binding đó mới hơn. Chúng vượt qua cùng các test như những binding khác nhưng được dùng ít hơn. Nếu có gì không chạy, hãy [mở một issue](https://github.com/chuongmep/ifc-next/issues/new/choose).
+
+</Callout>
+
+## Cách mọi binding hoạt động {#how-every-binding-works}
+
+<Steps>
+
+1. **Nạp** `ifcnext.dll` / `libifcnext.so` / `libifcnext.dylib`. Thư viện được tìm trước tiên ở biến môi trường `IFCNEXT_LIB`, rồi trong package (`native/<os>-<arch>/`), rồi cạnh binding, rồi trên đường dẫn của trình nạp hệ thống.
+2. **Kiểm tra** rằng `ifcnext_abi_version()` trả về 1.
+3. **Lõi chung**: `call(op, args)` và `stream(op, args)` trên mọi handle. Mỗi buffer trả về được sao chép rồi giải phóng, và `{"error":{…}}` trở thành exception hoặc giá trị lỗi native mang `code`.
+4. **Hàm hỗ trợ có kiểu** trên `Model`: `open`, `info`, `count`, `get`, `elements` (stream), `entities` (stream) và `close`, cùng `version` không cần trạng thái.
+
+</Steps>
+
+Nhờ lõi chung, operation thêm vào thư viện sau này dùng được ngay, ví dụ `m.call("group", by=["storey"])`, không cần cập nhật binding.
+
+## Hướng dẫn cho từng ngôn ngữ {#guides-per-language}
+
+Mỗi ngôn ngữ có hướng dẫn riêng: cài đặt, nạp thư viện, ví dụ đầy đủ kèm kết quả mong đợi, truy vấn, stream, lỗi và bảng API. Mọi ví dụ đều làm cùng một việc, nên bạn có thể so sánh các ngôn ngữ từng dòng. Các ví dụ được chạy bằng `bindings/test_all.ps1 -Examples`, và bước kiểm tra site sẽ báo lỗi nếu một trang và file ví dụ của nó khác nhau.
+
+<Cards>
+<Card href="sdk-python.html" title="Python">pip install ifcnext</Card>
+<Card href="sdk-javascript.html" title="JavaScript / TypeScript">npm install @chuongmep/ifcnext</Card>
+<Card href="sdk-csharp.html" title="C# / .NET">dotnet add package Ifcnext</Card>
+<Card href="sdk-cpp.html" title="C++">Chỉ gồm header, RAII, C++17</Card>
+<Card href="sdk-c.html" title="C">Chính ABI 8 hàm</Card>
+<Card href="sdk-rust.html" title="Rust">Crate engine, không qua FFI</Card>
+<Card href="sdk-java.html" title="Java">FFM API, JDK 22+ (bản nháp)</Card>
+<Card href="sdk-kotlin.html" title="Kotlin">Trên binding Java (bản nháp)</Card>
+<Card href="sdk-go.html" title="Go">cgo (bản nháp)</Card>
+<Card href="sdk-swift.html" title="Swift">SwiftPM (bản nháp)</Card>
+<Card href="sdk-ruby.html" title="Ruby">gem install ifcnext (bản nháp)</Card>
+<Card href="sdk-php.html" title="PHP">Extension FFI (bản nháp)</Card>
+</Cards>
+
+Mã nguồn của mọi binding, kèm lệnh build cho từng nền tảng, nằm trong `bindings/<language>/`. `bindings/README.md` có ghi chú cho từng ngôn ngữ.
+
+## Các vấn đề ABI đã biết {#known-abi-items}
+
+Việc viết 12 binding trên cùng một ABI đã phát hiện ba vấn đề. Chúng được theo dõi công khai:
+
+| Vấn đề | Ảnh hưởng | Trạng thái |
+|---|---|---|
+| Typedef `ifcnext_stream` trùng tên với hàm `ifcnext_stream()`, nên header không biên dịch được dưới dạng C hoặc C++ | C, C++, Swift, Go | <span class="badge ok">Đã sửa</span> chỉ trong header (`struct ifcnext_stream` / `ifcnext_stream_t`); ABI nhị phân không đổi |
+| `ifcnext_free` nhận một struct theo giá trị | Fiddle của Ruby không truyền được struct theo giá trị, nên phải dựa vào quy ước gọi hàm của nền tảng | <span class="badge wip">Đã lên kế hoạch</span>: thêm `ifcnext_free_ptr(ifcnext_bytes*)` |
+| WebAssembly cần một allocator được xuất ra và một operation "mở từ bytes" | WASM | <span class="badge ok">Đã sửa</span>: module trình duyệt có allocator riêng, và `open.stream` mở mô hình từ bytes |
+
+## Đóng gói {#packaging}
+
+Bạn cài package rồi dùng: thư viện native cho Windows x64/ARM64, Linux x64/ARM64 (glibc 2.17+) và macOS x64/ARM64 có sẵn bên trong, nên không phải build gì và không phải đặt `IFCNEXT_LIB`.
+
+| Ngôn ngữ | Package | Test cài đặt sạch |
+|---|---|---|
+| Python | mỗi nền tảng một wheel, `pip install ifcnext` | <span class="badge ok">PASS</span> Windows x64 |
+| Node.js / Bun | một package npm, `npm install @chuongmep/ifcnext` | <span class="badge ok">PASS</span> Windows x64 |
+| .NET | NuGet `Ifcnext` (`runtimes/<rid>/native`) | <span class="badge ok">PASS</span> Windows x64 |
+| C / C++ | `ifcnext-c-<version>-<platform>.zip`: header + thư viện | <span class="badge ok">PASS</span> Windows x64 (MSVC) |
+| Rust | crate `ifcnext` | <span class="badge ok">PASS</span> `cargo package` build thành công |
+| Java / Kotlin | các jar `io.github.chuongmep:ifcnext`, `ifcnext-kotlin` | <span class="badge wip">Chỉ trên CI</span> |
+| Ruby | gem `ifcnext` | <span class="badge wip">Chỉ trên CI</span> |
+| PHP | Package Composer dạng zip (artifact repository) | <span class="badge wip">Chỉ trên CI</span> |
+| Go | module `github.com/chuongmep/ifc-next/bindings/go`, gắn tag theo từng release; thư viện lấy từ gói nén C | — |
+| Swift | chưa có: dùng từ mã nguồn, thư viện lấy từ gói nén C | — |
+
+Mọi package đều chứa `COPYING`, `COPYING.LESSER` và `THIRD-PARTY-LICENSES.txt` (xem [Giấy phép](introduction.html#licence)).
+
+`packaging/build.py` build mọi package từ các thư viện do CI build, còn `packaging/test_packages.py` cài từng package vào một project trống, không có gì từ repository trên path, chạy ví dụ trong tài liệu và so sánh kết quả. CI (`.github/workflows/ci.yml`) làm việc này trên Windows, Linux và macOS cho mọi commit; một tag phiên bản sẽ đính kèm các package vào GitHub Release và phát hành chúng lên PyPI, npm, NuGet, Maven Central, RubyGems và crates.io (xem [CI/CD & release](releasing.html)).
+
+Lệnh cài đặt cho từng ngôn ngữ có tại [Cài đặt](installation.html#packages).

@@ -1,0 +1,22 @@
+---
+import { REPO, href } from "../lib/site";
+interface Props { lang: string }
+const { lang } = Astro.props;
+const col = (title: string, items: [string, string][]) => ({ title, items });
+const cols = [
+  col("Docs", [["quickstart", "Quickstart"], ["cli", "CLI reference"], ["c-abi", "C ABI"], ["recipes", "Recipes"]]),
+  col("Project", [["architecture", "Architecture"], ["benchmarks", "Benchmarks"], ["roadmap", "Roadmap"], ["contributing", "Contributing"]]),
+];
+---
+<footer class="footer">
+  <div class="footer-inner">
+    <div class="footer-about">
+      <a class="site-brand" href={href(lang, "index")}><img src="/assets/logo.svg" width="24" height="24" alt="" /><span>ifcnext</span></a>
+      <p>Open-source IFC toolkit · LGPL-3.0-or-later<br />An independent Rust implementation, not affiliated with IfcOpenShell.</p>
+    </div>
+    {cols.map((c) => (
+      <div class="footer-col"><h2>{c.title}</h2>{c.items.map(([s, label]) => <a href={href(lang, s)}>{label}</a>)}</div>
+    ))}
+    <div class="footer-col"><h2>Source</h2><a href={REPO}>GitHub</a><a href={`${REPO}/releases`}>Releases</a><a href={href(lang, "writing-docs")}>Writing docs</a></div>
+  </div>
+</footer>

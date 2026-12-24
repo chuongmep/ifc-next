@@ -430,7 +430,7 @@ impl Files {
             let _ = fs::remove_file(&tmp);
             return Err(e);
         }
-        self.trim_cache(st);
+        self.trim_cache(st, &path);
         Ok(path)
     }
 
@@ -495,34 +495,14 @@ impl Files {
         Ok(dir)
     }
 
-    /// Delete the least recently used cached files past `cache_max` bytes (a
-    /// file still open on Windows stays, and is tried again next time).
-    fn trim_cache(&self, st: Store) {
+    /// Delete what is over `cache_max` bytes, or what the disk needs back, the
+    /// least recently used first (a file still open on Windows stays, and is
+    /// tried again next time). `added`, the newest, always stays.
+    fn trim_cache(&self, st: Store, added: &Path) {
         let Ok(dir) = self.unpacked_dir(st) else { return };
-        if self.cache_max == 0 {
-            return;
-        }
-        let mut files: Vec<(SystemTime, u64, PathBuf)> = fs::read_dir(&dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|e| {
-                let m = e.metadata().ok().filter(|m| m.is_file())?;
-                Some((m.modified().unwrap_or(SystemTime::UNIX_EPOCH), m.len(), e.path()))
-            })
-            .collect();
-        let mut total: u64 = files.iter().map(|f| f.1).sum();
-        files.sort();
-        // the newest file (the one just added or fetched) always stays
-        files.pop();
-        for (_, len, path) in files {
-            if total <= self.cache_max {
-                break;
-            }
-            if fs::remove_file(&path).is_ok() {
-                total -= len;
-            }
-        }
+        let size = fs::metadata(added).map(|m| m.len()).unwrap_or(0);
+        let most = if self.cache_max == 0 { u64::MAX } else { self.cache_max };
+        ifcnext::cache::Cache::at(dir, Some(most)).make_room(size, added);
     }
 }
 
@@ -956,16 +936,16 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ifcnext_files_trim_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        for (i, name) in ["a.ifc", "b.ifc", "c.ifc"].iter().enumerate() {
+        let names = ["01a27012-4cc8-71c9-8924-00000000000a.ifc", "01a27012-4cc8-71c9-8924-00000000000b.ifc", "01a27012-4cc8-71c9-8924-00000000000c.ifc"];
+        for (i, name) in names.iter().enumerate() {
             let p = dir.join(name);
             fs::write(&p, [0u8; 100]).unwrap();
-            let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000 + i as u64);
+            let t = SystemTime::now() - Duration::from_secs(1000 - i as u64);
             fs::File::options().append(true).open(&p).unwrap().set_modified(t).unwrap();
         }
-        Files::new(Some(dir.clone()), 150).trim_cache(Store::Local(&dir));
-        let mut left: Vec<String> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-        left.sort();
-        assert_eq!(left, ["c.ifc"], "the least recently used go first");
+        Files::new(Some(dir.clone()), 150).trim_cache(Store::Local(&dir), &dir.join(names[2]));
+        let left: Vec<String> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(left, [names[2]], "the least recently used go first");
         let _ = fs::remove_dir_all(&dir);
     }
 }

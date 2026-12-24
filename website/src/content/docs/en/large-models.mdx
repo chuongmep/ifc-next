@@ -1,0 +1,138 @@
+---
+title: "Large models (100+ GB)"
+description: "How ifcnext handles IFC files of tens or hundreds of gigabytes: memory mapping, the saved index, memory sizing and limits."
+updated: "2026-12-11"
+---
+
+<p class="lead">ifcnext is built so that file size stops mattering. The file is never loaded into RAM. Indexing runs once and can be saved. Queries touch only the bytes they need. This page explains how that works, what it costs and where the limits are.</p>
+
+## The two-step workflow
+
+<Steps>
+
+1. **The first command indexes.** It scans the file in parallel and, from 8 MB on, saves the index in the [cache](#cache). `ifcnext index model.ifc` does only that. On a 35.8 GB file with 550 million entities, this takes 70 s with about 1.1 GB of private memory.
+2. **Query as often as you like.** Every command and every ABI `open` finds the saved index and memory-maps it. Opening the 35.8 GB file then takes **0.07 s**. Counting 12.5 million walls takes **0.09 s**.
+
+</Steps>
+
+```sh
+$ ifcnext info tower.ifc                      # "index  saved (...)"
+$ ifcnext -f json elements tower.ifc -t IfcWall --count
+$ ifcnext -f csv elements tower.ifc -t IfcDoor -s guid,name,storey > doors.csv
+```
+
+Without a saved index, every command scans the file first. Use `--no-index` to force a scan, for example to measure it or to bypass an index you do not trust.
+
+## Measured scaling
+
+Synthetic models of growing size, same machine, release build (details on [benchmarks](benchmarks.html)):
+
+| Step | 1.0 GB<br />16 M entities | 10.4 GB<br />163 M entities | 35.8 GB<br />550 M entities |
+|---|--:|--:|--:|
+| First scan (`info`, no saved index) | 0.52 s / 312 MB | 10.5 s / 1108 MB | 77.2 s / 1157 MB |
+| `index` (scan + save) | 0.70 s | 23.7 s | 69.7 s |
+| Open with saved index (`info`) | 0.07 s | 0.07 s | 0.07 s |
+| Count walls | — | 0.10 s | 0.09 s |
+| Group all objects by type | — | 0.07 s | 0.07 s |
+| `validate` (decode every entity) | 0.82 s / 6 MB | 10.9 s / 28 MB | 56.0 s / 88 MB |
+
+Times are wall clock. Memory figures are peak private memory: what the process itself owns, excluding the file pages that the OS caches and can reclaim. The 35.8 GB file did not fit in the page cache of the 64 GB test machine alongside everything else, so the scans on it read from the SSD.
+
+## Memory sizing
+
+| Situation | Private memory needed |
+|---|---|
+| Opening with a saved index | Almost none. The index is memory-mapped too and paged by the OS. |
+| Building the index (first scan) | About 7–12 bytes per entity. At roughly 60–70 bytes per entity in typical files, that is 10–20% of the file size. |
+| `validate` | Tens of MB, independent of size |
+| Element queries | Proportional to what the query needs. Property and relationship maps are built only for fields that are used. Results stream in batches of 65,536. |
+| `convert` | Batches of 4,096 products. Placements are resolved for the whole model first (see limits). |
+
+Rule of thumb: to *build* the index of a 500 GB file (about 8 billion entities) you need about 60–90 GB of RAM once. After that, opening it needs almost none. Build indexes on a large machine and ship the index with the model (`ifcnext index model.ifc -o model.ifc.ifcx`) if your users have smaller ones. The index stays valid as long as the IFC file keeps the same size and modification time.
+
+## The index file
+
+| Property | Value |
+|---|---|
+| Location | The [cache](#cache). One next to the file, `<file>.ifcx`, is used too; `ifcnext index FILE -o PATH` to choose |
+| Size | About 12 bytes per entity. 6.6 GB for 550 M entities (18% of the 35.8 GB file). |
+| Format | Magic `IFCNXIDX`, format version, the IFC file's length and modification time, 8-byte-aligned sections |
+| Validity | Ignored automatically when the IFC file's size or modification time changes |
+| Writing | Atomic: written to a temporary file and renamed, so a crash never leaves a half-written index |
+| Portability | Little-endian; valid on any little-endian 64-bit platform (x86-64, ARM64) |
+
+## The cache {#cache}
+
+Saved indexes, tables of the objects and their properties, and the models a server unpacks, are in one folder of your own: `%LOCALAPPDATA%\ifcnext\cache` on Windows, `~/.cache/ifcnext` elsewhere. All of it can be made again, so ifcnext cleans it by itself, when it adds something and at most once an hour when it uses something:
+
+- It holds at most 10 GB, a tenth of the free space, or `IFCNEXT_CACHE_MAX_MB`.
+- It always leaves 2% of the disk free (5 GB on a large one). As the disk fills up, the cache shrinks, down to nothing.
+- First goes what is out of date or unused for 90 days, then the longest unused.
+
+ifcnext cleans only while it runs. To see or free the space now:
+
+```sh
+$ ifcnext doctor --cache          # what it holds, and its limit
+$ ifcnext doctor --clean          # remove what is of no use, --dry-run to look first
+$ ifcnext doctor --clean-all      # empty it
+```
+
+| Variable | Meaning |
+|---|---|
+| `IFCNEXT_CACHE_DIR` | Another folder. Choose one that only people you trust can write to |
+| `IFCNEXT_CACHE_MAX_MB` | The most it may hold; `0`: what the disk allows |
+| `IFCNEXT_INDEX` | `off`: no index or table is saved in the cache or read from it |
+
+### Tables for queries {#tables}
+
+The first `elements`, `count` or `group` on a file of 8 MB or more also saves a table of its objects: one row each, with their properties, level, type and material. Later ones answer from that table and give the same results. The first one does not wait for it: the table is made after the answer, by a process of its own (in a server or your program, on a thread), and until it is there queries read the model. A program that ends right after one question leaves none; `ifcnext index` makes it ahead of time. It takes about twice the size of the file in memory, so files of more than 2 GB get none.
+
+### When the file changes {#changed}
+
+What is saved belongs to one version of one file. It is not used when the size, the modification time, the contents that are sampled, or what the disk itself records differ: when the file was last changed, and which file it is. So a new file saved under the same name in the same folder is read anew, also when its size and date are the same. A file that changes while it is read is not saved at all.
+
+Disks without such records (FAT, some network drives) leave size, time and samples. To be sure there, run `ifcnext doctor --clean-all`, or read without the cache: `ifcnext --no-index ...`.
+
+The web viewer does the same in the browser. A URL is asked for its version (ETag or date) at every open. A file from the disk is shown at once and then compared as a whole with what was saved; if it differs, it is converted again. **Settings › Models kept in this browser** shows the space used and frees it.
+
+## Limits
+
+| Limit | Value | Why |
+|---|---|---|
+| File size | 1 TiB | Offsets are stored in 40 bits |
+| Distinct entity type names | 16 million | Type ids are stored in 24 bits |
+| Entities | No practical limit | Per-type positions switch to 64-bit beyond 4 billion |
+| Triangles per product | 2<sup>24</sup> (about 16.8 million) | Also per mapped representation and per solid. Stops nested mapped items from multiplying a mesh without bound. Over it the product fails with an error, and later uses of the same mapped representation fail at once |
+| Curve and profile points per representation item | 2<sup>22</sup> (about 4.2 million) | Stops nested composite curves and profiles from growing without bound. Over it the item is dropped with a warning; the rest of the product is kept |
+| Warnings per product | 1,000 | Plus one line saying the rest were dropped |
+| Largest file measured | 35.8 GB | Disk space on the test machine. Larger sizes are projected from the linear scaling above. |
+
+<Callout type="warn">
+
+**Geometry is not fully out-of-core yet** `convert` streams products, but it first resolves every placement in the model. Its memory therefore grows with the number of placements. That is fine for the 1–10 GB models we measured. For bigger models, convert subsets with `--include` (for example, one discipline at a time). This is on the [roadmap](roadmap.html).
+
+</Callout>
+
+## In the browser
+
+The WebAssembly build opens large models in the browser too, within WebAssembly's 4 GB of memory (about 1.5 GB of IFC with geometry). The viewer in `examples/web-viewer` converts a model once, in a worker that uses every core when the page is cross-origin isolated, into tiles of about 300,000 triangles (structure first, then by position, each repeated `IfcMappedItem` representation sent once with a matrix per use). The tiles and a manifest go to the browser's private file system: opening the model again reads only the tiles in view, does not download the IFC (the cache key comes from a `HEAD` request), and a conversion cut off resumes where it stopped. A URL is converted while it downloads. The page draws the tiles nearest first within a GPU time budget per frame, stops drawing once the picture is complete, keeps no copy of the geometry in JavaScript, keeps GPU memory under a budget by dropping the tiles unused longest, and picks elements on the GPU. Properties are read in a worker that is stopped after 10 minutes unused, which gives its memory (about the size of the IFC) back.
+
+| 1.08 GB model, Chrome, 20 cores (CPU throttled by heat) | First tile on screen | Fully loaded |
+|---|---|---|
+| First open (downloads and converts 1 GB over local HTTP) | 13.6-14.1 s | 32-36 s |
+| Opened again, from the cache | 0.09-0.3 s | 1.4-2.7 s |
+
+On these runs the CPU was throttled: the same engine took three times as long as on a cool machine in Node, so the first open would be about a third of this. The main thread was never blocked for more than 48 ms.
+
+Picking an element takes 12-32 ms. Models over about 1.5 GB of IFC need their tiles made ahead of time, outside the browser; there are no simplified levels of detail yet.
+
+To bound the memory a dropped file or a URL can take, open it with `maxBytes` (for gzip, the unpacked size); a larger model fails with `too_large` (see [In the browser](cloud-storage.html#in-the-browser)). Setup and API: `bindings/web/README.md`. To see what the module did, or to attach a report to a bug, use `followLog()` and `diagnostics()` (see [Logging](logging.html#in-the-browser)).
+
+## Best practices
+
+- **Index on ingest.** In a pipeline, run `ifcnext index` as soon as a model arrives; with `IFCNEXT_CACHE_DIR` on a shared folder, everyone uses it.
+- **Prefer ndjson or csv for big results.** They stream. `json` must hold the whole array.
+- **Select fields.** `-s guid,name,storey` is much cheaper than full records with every property set.
+- **Use local SSDs.** A first scan reads the whole file sequentially. Network shares make it I/O-bound.
+- **Threads.** `-j N` limits worker threads, for example on shared build agents. The default uses all cores.
+- **Validate in CI.** `ifcnext validate` needs tens of MB of memory at any size and exits with code 1 on problems.

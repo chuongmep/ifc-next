@@ -1,0 +1,161 @@
+---
+title: "クイックスタート"
+description: "ifcnext を用意し、5 分で IFC モデルに最初のクエリを実行します。"
+updated: "2026-12-22"
+source: "471914e16ea6"
+---
+
+<p class="lead">コマンドラインをインストールし、モデルを開いて、実際の質問に答えるまで、すべて約 5 分です。このページのコマンドはすべてリポジトリの小さなサンプルファイルに対して実行されるため、ここに示す出力がそのまま得られます。</p>
+
+<Callout type="tip">
+
+**プログラマーではない方へ：** [ここから始める](start-here.html)のガイドが、各手順をより詳しく説明しています。
+
+</Callout>
+
+## 1. インストール {#1-install}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$ irm https://ifcnext.org/install.ps1 | iex
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+$ curl -fsSL https://ifcnext.org/install.sh | sh
+```
+
+</Tab>
+</Tabs>
+
+自己完結した 1 つの実行ファイルで、ランタイムは不要です。ほかの方法（ダウンロード、Docker、Cargo）は [インストール](installation.html)にあります。同じファイルで試すには、サンプルモデルをダウンロードします。
+
+```sh
+$ mkdir -p crates/ifcnext-core/tests/data
+$ curl -fsSL -o crates/ifcnext-core/tests/data/wall_opening.ifc \
+    https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc
+```
+
+## 2. モデルの中を見る {#2-look-inside-a-model}
+
+リポジトリには、壁、開口、スラブを含む小さな IFC4 モデルがあります。まずヘッダーと統計を表示します。
+
+```sh verify
+$ ifcnext info crates/ifcnext-core/tests/data/wall_opening.ifc
+file          …crates/ifcnext-core/tests/data/wall_opening.ifc
+size          0.00 MB
+schema        IFC4
+description   ViewDefinition [ReferenceView]
+name          wall_opening.ifc
+timestamp     2026-01-01T00:00:00
+author        Tester
+organization  ifcnext
+application   ifcnext tests / ifcnext
+length unit   0.001 m
+angle unit    1 rad
+entities      69
+index         …
+open time     …
+types         37
+…
+```
+
+次に、モデルの構成を確認します。
+
+```sh verify
+$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+  IFCSITE #30 "Site"
+    IFCBUILDING #40 "Building"
+      IFCBUILDINGSTOREY #50 "Level 1"
+        IFCWALL #100 "Wall 'A'"
+        IFCSLAB #300 "Slab"
+```
+
+
+### 3D で見る {#see-it-in-3d}
+
+同じファイルを、ブラウザー版のエンジンで開いています。壁やスラブをクリックすると、その型と名前が表示されます：
+
+<View3D src="/samples/wall_opening.ifc" height="360" caption="wall_opening.ifc：開口のある壁 1 枚とスラブ" />
+
+## 3. 要素をクエリする {#3-query-elements}
+
+`elements` はすべてのオブジェクトを、フィルター、射影、グループ化できるフラットなレコードに変換します。いくつかのフィールドを選んでオブジェクトを一覧します。
+
+```sh verify
+$ ifcnext -f csv elements crates/ifcnext-core/tests/data/wall_opening.ifc -s id,type,name,storey
+id,type,name,storey
+1,IFCPROJECT,Demo École,
+30,IFCSITE,Site,
+40,IFCBUILDING,Building,
+50,IFCBUILDINGSTOREY,Level 1,
+100,IFCWALL,Wall 'A',Level 1
+200,IFCOPENINGELEMENT,Opening,
+300,IFCSLAB,Slab,Level 1
+```
+
+プロパティでフィルターし、完全なレコードを JSON Lines で読みます。
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -w Pset_WallCommon.IsExternal=true
+{"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","storey":"Level 1","container":"Level 1","props":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}
+```
+
+数えてグループ化します。
+
+```sh verify
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall,IfcSlab --count
+{
+  "count": 2
+}
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall,IfcSlab -g storey
+[
+{"count":2,"storey":"Level 1"}
+]
+```
+
+## 4. 検証する {#4-validate}
+
+`validate` は構文エラー、重複した id、存在しないエンティティへの参照を報告します。問題が見つかると終了コード 1 で終了するため、そのまま CI で使えます。
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
+duplicate id #1
+#2: dangling reference #99
+#3: syntax error at offset 8 in `((0.,0.)`
+3 entities checked, 3 problem(s)
+```
+
+## 5. ジオメトリを変換する {#5-convert-geometry}
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
+2 products, 44 triangles, 0 failed, 0 warnings
+… bytes in wall.glb | parse …
+```
+
+`wall.glb` を Blender やウェブの glTF ビューアーなど、任意の glTF ビューアーで開きます。壁には開口が切り抜かれています。 各ノードには要素の GlobalId に基づく名前が付き、extras に `{id, type, name}` を持ちます。同じコマンドで `wall.xlsx`、`wall.sqlite`、`wall.parquet`、`plan.xer` のようなテーブルやスケジュールも 書き出せます：[変換](convert.html)を参照してください。
+
+## 6. 大きなファイルを瞬時に開けるようにする {#6-make-it-instant-for-big-files}
+
+大きなモデルでは、最初のコマンドがインデックスを自動で保存します。以降のコマンドはファイルを数ミリ秒で開きます。
+
+```sh
+$ ifcnext info big.ifc           # saves the index in the cache
+$ ifcnext info big.ifc           # "index  saved (...)" and open time ~0.07 s
+```
+
+インデックスはファイルのサイズと更新日時で照合されるため、ファイルが変わると自動的に再構築されます。詳細は[大規模モデル](large-models.html)を参照してください。
+
+## 次のステップ {#next-steps}
+
+<Cards>
+<Card href="concepts.html" title="基本概念">エンティティ、要素、レコード、インデックス。</Card>
+<Card href="querying.html" title="要素のクエリ">フィルター言語のすべてを例とともに。</Card>
+<Card href="recipes.html" title="レシピ">BIM のよくある質問にそのまま使える答え。</Card>
+</Cards>

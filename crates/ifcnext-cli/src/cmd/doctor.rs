@@ -27,6 +27,9 @@ pub fn run(cx: &Ctx, file: Option<&Path>, geometry: bool, as_json: bool) -> Comm
     if let Some(f) = checked {
         report["file"] = f;
     }
+    if let Some(cache) = super::doctor_cache::summary() {
+        report["cache"] = cache;
+    }
     if as_json || cx.fmt != Format::Text {
         println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
     } else {
@@ -123,6 +126,9 @@ fn text(d: &Json) -> String {
     let t = &d["target"];
     o += &format!("platform     {} {} ({}, {}-bit)\n", s(&t["os"]), s(&t["arch"]), s(&t["family"]), t["pointer_width"]);
     o += &format!("threads      {}\n", d["threads"]);
+    if let Some(c) = d.get("cache") {
+        o += &format!("cache        {}\n", super::doctor_cache::line(c));
+    }
     let l = &d["log"];
     o += &format!("log          level {}, stderr {}, file {}\n", s(&l["level"]), if l["stderr"] == true { "on" } else { "off" }, l["file"].as_str().unwrap_or("none"));
     let env: Vec<String> = d["env"].as_array().into_iter().flatten().map(s).collect();

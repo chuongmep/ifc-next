@@ -1,0 +1,85 @@
+---
+title: "核心概念"
+description: "ifcnext 中的实体、对象、构件记录、索引和输出格式。"
+updated: "2026-12-08"
+source: "ce4250899db2"
+---
+
+<p class="lead">五个概念解释了 ifcnext 的工作方式：实体、对象、构件记录、索引和机器输出。理解了它们，每个命令和 API 调用都遵循同样的逻辑。</p>
+
+## 实体：原始文件 {#entities-the-raw-file}
+
+STEP 格式的 IFC 文件（`.ifc`）是一串带编号的*实体实例*：
+
+```sh verify
+$ ifcnext query crates/ifcnext-core/tests/data/wall_opening.ifc '#100'
+#100=IFCWALL('0aS3BCk291UvhgP2a6eflL',$,'Wall ''A''',$,$,#101,#110,$,.STANDARD.);
+```
+
+每个实体都有一个 id（`#100`）、一个类型（`IFCWALL`）和按位置排列的参数。参数可以是字符串、数字、枚举（`.STANDARD.`）、对其他实体的引用（`#101`）、列表或“未设置”（`$`）。`ifcnext query` 按文件中的原样输出实体。可以按 id、按类型或按 `Ifc*Type` 这样的通配符来选择它们。
+
+ifcnext **与 schema 无关**。它不从 EXPRESS schema 生成类，而是依赖特性的位置，这些位置在 IFC2X3、IFC4 和 IFC4X3 中是相同的。这一系列中的任何文件都能使用，包括使用厂商自定义实体的文件。
+
+## 对象：建筑中的事物 {#objects-the-things-in-the-building}
+
+大多数实体只是“管道”：点、方向、定位、关系。**对象**是人们真正关心的实体：项目、场地、建筑、楼层、墙、门、空间，以及 `IfcWallType` 这样的类型对象。当一个实体是有根的（它的第一个特性是 22 个字符的 GlobalId），且不是关系（`IfcRel*`）或属性定义（`IfcPropertySet`、 `IfcElementQuantity`、模板）时，ifcnext 就把它视为对象。
+
+**产品**是带几何的对象。它有 GlobalId、`ObjectPlacement`，以及指向 `IfcProductDefinitionShape` 的 `Representation`。`convert` 转换成网格的就是产品。
+
+## 构件记录：把对象变成行 {#element-records-objects-as-rows}
+
+`ifcnext elements` 和 ABI 的 `elements` 操作把每个对象展平为一条记录。记录汇集了 IFC 分散在许多关系实体中的信息：
+
+| 字段 | 含义 | 来源 |
+|---|---|---|
+| `id` | STEP id（`#100` 对应 `100`） | 实体本身 |
+| `type` | 实体类型，大写（`IFCWALL`） | 实体本身 |
+| `guid` | GlobalId（22 个字符） | 特性 1 |
+| `name`, `description`, `object_type` | Name、Description、ObjectType | 特性 3、4、5 |
+| `tag` | Tag（通常是建模工具中的构件 id） | IfcElement 特性 8 |
+| `container` | 最近的空间容器的名称 | `IfcRelContainedInSpatialStructure` |
+| `storey` | 对象所在楼层的名称 | 包含关系，再向上经 `IfcRelAggregates` / `IfcRelNests` |
+| `type_name` | 类型对象的名称（例如 "Basic Wall: 200mm"） | `IfcRelDefinesByType` |
+| `material` | 材料名称，经由层集、截面集和组分集获取 | `IfcRelAssociatesMaterial` |
+| `props` | 所有属性集和工程量集，作为嵌套对象 | `IfcRelDefinesByProperties`、类型属性 |
+| `Pset.Prop` | 任意单个属性或工程量，例如 `Pset_WallCommon.FireRating` | 与 `props` 相同；名称匹配不到时会退而进行不区分大小写的匹配 |
+
+在完整的 JSON 记录中，没有值的字段会被省略。用 `-s` 显式选择字段时，缺失的值显示为 `null`，在 CSV 中则留空，因此每一行的结构都相同。记录是惰性计算的。如果只选择 `id,type`，不会解码任何特性。如果没有字段或筛选条件需要属性集，就永远不会构建属性索引。这就是在 36 GB 文件上 `--count` 只需 0.09 s 的原因。
+
+## 索引 {#the-index}
+
+ifcnext 从不把整个文件读入内存，而是对文件进行**内存映射**：操作系统按需加载页面，并可随时将其换出。为了快速找到实体，它会构建一个由三部分组成的索引：
+
+- 每个 id 对应实体的字节偏移量和类型，打包在一个 64 位字中。id 紧凑时使用稠密表，否则使用有序稀疏表。
+- 每种类型对应其实体列表（32 位位置；文件实体超过 40 亿时使用 64 位）。
+- 类型名称。
+
+每个实体大约占用 7–12 字节。构建过程是并行的，并分批流式扫描文件。 第一个打开 8 MB 及以上文件的命令会把索引保存到[缓存](large-models.html#cache)。之后的命令会内存映射该索引，而不再扫描。索引记录了 IFC 文件的大小和修改时间，二者变化时索引会被忽略并重建。参见[大型模型](large-models.html)。
+
+## 输出格式 {#output-formats}
+
+每个命令都可以输出给人看或给机器读。用全局选项 `-f` / `--format` 选择，放在命令之前：
+
+| 格式 | 形式 | 适用于 |
+|---|---|---|
+| `text`（默认） | 对齐、易读 | 终端 |
+| `json` | 一个 JSON 文档 | 小结果、API |
+| `ndjson` | 每行一个 JSON 对象，流式输出 | 大结果、管道、智能体、`\| head` |
+| `csv` | 表头加数据行，流式输出 | 电子表格、数据库、pandas |
+
+在机器格式下，错误同样是机器可读的。参见[错误与退出码](errors.html)。
+
+## 一个引擎，三个入口 {#one-engine-three-doors}
+
+所有使用 ifcnext 的方式背后都是同一个 Rust 库（`crates/ifcnext-core`）：
+
+```text
+                ┌──────────────────────────────┐
+ ifcnext CLI ──▶│                              │
+ C ABI ────────▶│  crates/ifcnext-core (Rust)  │──▶ memory-mapped .ifc + index
+ Rust crate ───▶│  parse · index · query · geom│
+                └──────────────────────────────┘
+ Python, C#, Java, Go, JS, ... ──▶ C ABI (JSON operations)
+```
+
+无论查询来自 `ifcnext elements`、ABI 的 `elements` 流，还是某个语言绑定，得到的记录都相同。

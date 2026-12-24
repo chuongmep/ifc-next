@@ -1,0 +1,89 @@
+---
+title: "故障排除"
+description: "刚开始使用 ifcnext 时最常见的问题，每个都附有解决方法。"
+updated: "2026-12-22"
+source: "0ff078446b02"
+---
+
+<p class="lead">在标题中找到你的问题，然后按照解决方法操作。更多答案见 [常见问题](faq.html) 和 [错误与退出码](errors.html)。</p>
+
+## “ifcnext is not recognized”或“command not found” {#not-found}
+
+- **Windows：** 关闭 PowerShell，打开一个新窗口。安装程序会把 ifcnext 加入你的 `PATH`，只有新窗口才能看到它。
+- **macOS、Linux：** 安装程序打印了 `Add … to your PATH` 和一行要运行的命令。运行那一行，例如：
+
+  ```sh
+  $ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.profile
+  ```
+
+  然后打开一个新的终端。
+
+## macOS 阻止了下载的程序 {#macos-blocked}
+
+你是用浏览器下载的 `ifcnext`。在文件所在的文件夹中运行一次：
+
+```sh
+$ xattr -d com.apple.quarantine ifcnext
+```
+
+用安装命令安装则不需要这一步。
+
+## 查询什么都没打印 {#nothing-found}
+
+没有匹配项。这不是错误：退出码为 1。
+
+1. 检查模型中的类名：`ifcnext info model.ifc --top 0`。
+2. IFC2X3 文件常用 `IfcWallStandardCase`。写 `-t "IfcWall*"`。
+3. 在一条完整记录中检查属性集名称：`ifcnext -f json elements model.ifc -t IfcDoor -l 1`。建模软件常用自己的名称，而不是 `Pset_…Common`。
+4. `=` 不区分大小写，但文字必须完全一致。用 `~` 表示“包含”。
+
+## “expected FIELD OP VALUE” {#filter-error}
+
+筛选条件缺少运算符，或者 shell 在空格处把它拆开了。把整个筛选条件放进引号：
+
+```sh
+$ ifcnext elements model.ifc -w "storey=Level 1"
+```
+
+## storey 列为空 {#no-storey}
+
+该构件不在任何楼层中，例如放在场地（site）或建筑（building）上的构件。`container` 列显示它所在的位置。
+
+## 大文件上的第一条命令很慢 {#slow}
+
+第一个打开大文件的命令会读取整个文件并保存索引。之后的命令打开它不到一毫秒。要提前完成第一步：
+
+```sh
+$ ifcnext index model.ifc
+```
+
+如果每个命令都很慢，请运行 `ifcnext doctor --cache`：它会显示索引是否已保存，以及磁盘是否太满。
+
+## 我的文件打不开 {#wont-open}
+
+- 可以打开 `.ifc` 和 `.ifc.gz`。`.ifczip` 文件请先解压。不支持读取 `.ifcxml`。
+- `not a STEP file: missing ISO-10303-21 signature`：该文件不是 STEP 格式的 IFC 文件。请从你的 BIM 软件重新导出为 `.ifc`。
+- 带空格的路径需要加引号：`"My model.ifc"`。
+
+## 3D 导出中缺少构件 {#missing-geometry}
+
+查看 `ifcnext convert` 的汇总行。`failed` 是无法生成几何的构件数。
+
+- 加上 `-vv` 重新运行命令，查看是哪些构件以及原因。
+- `IfcSpace` 和 `IfcOpeningElement` 是有意排除的。加上 `--exclude ""` 也可以导出它们。
+
+## 模型离原点很远，或在查看器中抖动 {#far-away}
+
+带地理参考的模型使用很大的坐标。导出时加上 `--center`：
+
+```sh
+$ ifcnext convert model.ifc model.glb --center
+```
+
+## AI 助手看不到 ifcnext {#ai-assistant}
+
+1. 完全退出 Claude Desktop，然后重新启动。
+2. 在 `claude_desktop_config.json` 中，`command` 必须是 ifcnext 的完整路径。在 Windows 上，每个 `\` 都要写成 `\\`。
+3. 检查 `--root` 是否就是存放你的 `.ifc` 文件的文件夹。
+
+步骤：[向 AI 助手提问](ask-ai.html)。
