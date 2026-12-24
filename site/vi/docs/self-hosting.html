@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="575b28a9417e">
+<meta name="ifcnext-source" content="ce35444f8270">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tự triển khai (self-hosting) · Tài liệu ifcnext</title>
 <meta name="description" content="Chạy server ifcnext của riêng bạn cho cả nhóm: một binary hoặc Docker, HTTP API và MCP trên cùng một cổng, xác thực bằng token, TLS qua reverse proxy.">
@@ -79,7 +79,7 @@ thông tin xác thực qua biến môi trường (xem <a href="cloud-storage.htm
 <tr><td><code>IFCNEXT_ADMIN_USER</code></td><td>không có</td><td>Tên đăng nhập của admin, dùng với <code>POST /api/v1/auth/login</code> (<a href="http-api.html#login">Đăng nhập admin</a>)</td></tr>
 <tr><td><code>IFCNEXT_ADMIN_PASSWORD</code></td><td>không có</td><td>Mật khẩu của admin, ít nhất 12 ký tự. Đăng nhập và link tải được ký bằng <code>.ifcnext/login/secret.json</code> trong kho. Nếu server báo file này bị hỏng, hãy xóa nó rồi khởi động lại: mọi người đăng nhập lại, và các link đã tạo hết hiệu lực.</td></tr>
 <tr><td><code>IFCNEXT_VERSION</code></td><td><code>latest</code></td><td>Tag image</td></tr>
-<tr><td><code>IFCNEXT_PORT</code></td><td><code>8080</code></td><td>Cổng trên host</td></tr>
+<tr><td><code>IFCNEXT_PORT</code></td><td><code>8080</code></td><td>Cổng trên host. Khi có <code>IFCNEXT_DOMAIN</code>, mặc định là <code>127.0.0.1:8080</code>: chỉ máy này truy cập được cổng đó mà không qua HTTPS. Giá trị bạn đặt được dùng nguyên như vậy</td></tr>
 <tr><td><code>IFCNEXT_MODELS</code></td><td><code>./models</code></td><td>Thư mục chứa các file <code>.ifc</code>, được phục vụ dưới dạng <code>/data</code></td></tr>
 <tr><td><code>IFCNEXT_STORE</code></td><td><code>/data</code></td><td>Dùng bucket thay thế: <code>s3://bucket/prefix</code>, <code>gs://…</code>, <code>az://account/container/…</code>, kèm thông tin xác thực trong <code>.env</code> (<code>AWS_*</code>, <code>GCS_HMAC_*</code>, <code>AZURE_STORAGE_*</code>; từng bước cho mỗi nhà cung cấp: <a href="#storage">Nhà cung cấp lưu trữ</a>)</td></tr>
 <tr><td><code>IFCNEXT_MEMORY_MB</code></td><td>40% bộ nhớ của container</td><td>Bộ nhớ mà các mô hình đang mở được dùng (<a href="#memory">Bộ nhớ</a>)</td></tr>

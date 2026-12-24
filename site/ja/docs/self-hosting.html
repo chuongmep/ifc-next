@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="575b28a9417e">
+<meta name="ifcnext-source" content="ce35444f8270">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>セルフホスティング · ifcnext ドキュメント</title>
 <meta name="description" content="チーム用に自前の ifcnext サーバーを動かす：バイナリ 1 つまたは Docker、HTTP API と MCP を 1 つのポートで、トークン認証、リバースプロキシ経由の TLS。">
@@ -79,7 +79,7 @@ docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
 <tr><td><code>IFCNEXT_ADMIN_USER</code></td><td>なし</td><td>管理者のユーザー名。<code>POST /api/v1/auth/login</code> でログインに使います（<a href="http-api.html#login">管理者ログイン</a>）</td></tr>
 <tr><td><code>IFCNEXT_ADMIN_PASSWORD</code></td><td>なし</td><td>管理者のパスワード。12 文字以上。 ログインとダウンロードリンクは、ストア内の <code>.ifcnext/login/secret.json</code> で署名されます。このファイルが壊れているとサーバーが報告したら、削除して起動し直してください。全員が再ログインし、以前のリンクは無効になります。</td></tr>
 <tr><td><code>IFCNEXT_VERSION</code></td><td><code>latest</code></td><td>イメージタグ</td></tr>
-<tr><td><code>IFCNEXT_PORT</code></td><td><code>8080</code></td><td>ホスト側のポート</td></tr>
+<tr><td><code>IFCNEXT_PORT</code></td><td><code>8080</code></td><td>ホスト側のポート。<code>IFCNEXT_DOMAIN</code> を設定したときの既定値は <code>127.0.0.1:8080</code> で、HTTPS なしで接続できるのはこのマシンだけです。指定した値はそのまま使われます</td></tr>
 <tr><td><code>IFCNEXT_MODELS</code></td><td><code>./models</code></td><td><code>.ifc</code> ファイルのフォルダー。<code>/data</code> として配信されます</td></tr>
 <tr><td><code>IFCNEXT_STORE</code></td><td><code>/data</code></td><td>代わりにバケットを使う場合：<code>s3://bucket/prefix</code>、<code>gs://…</code>、<code>az://account/container/…</code>。その認証情報は <code>.env</code> に書きます（<code>AWS_*</code>、<code>GCS_HMAC_*</code>、<code>AZURE_STORAGE_*</code>。プロバイダーごとの手順：<a href="#storage">ストレージプロバイダー</a>）</td></tr>
 <tr><td><code>IFCNEXT_MEMORY_MB</code></td><td>コンテナーのメモリの 40%</td><td>開いているモデルが使えるメモリ（<a href="#memory">メモリ</a>）</td></tr>
