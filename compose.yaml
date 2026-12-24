@@ -17,7 +17,8 @@ services:
   ifcnext:
     image: ghcr.io/chuongmep/ifc-next:${IFCNEXT_VERSION:-latest}
     ports:
-      - "${IFCNEXT_PORT:-8080}:8080"
+      # with a domain only this machine reaches the port, the rest goes through caddy (HTTPS)
+      - "${IFCNEXT_PORT:-${IFCNEXT_DOMAIN:+127.0.0.1:}8080}:8080"
     volumes:
       - ${IFCNEXT_MODELS:-./models}:/data
       - ifcnext-cache:/cache
