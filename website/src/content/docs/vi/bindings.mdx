@@ -3,7 +3,7 @@ title: "Binding cho các ngôn ngữ"
 badge: "beta"
 description: "Dùng ifcnext từ Rust, C, C++, Python, Node.js, Bun, TypeScript, WebAssembly, .NET, Java, Kotlin, Go, Swift, Ruby và PHP."
 updated: "2026-12-08"
-source: "54c91dc026dd"
+source: "07d16c160610"
 ---
 
 <p class="lead">ifcnext dùng được từ 12 họ ngôn ngữ. Mọi binding đều bọc cùng một [C ABI gồm 8 hàm](c-abi.html). Mỗi binding chỉ vài trăm dòng, và không binding nào phải sửa khi có tính năng mới. Hãy chọn ngôn ngữ mà nhóm bạn đang dùng.</p>
@@ -98,6 +98,6 @@ Bạn cài package rồi dùng: thư viện native cho Windows x64/ARM64, Linux 
 
 Mọi package đều chứa `COPYING`, `COPYING.LESSER` và `THIRD-PARTY-LICENSES.txt` (xem [Giấy phép](introduction.html#licence)).
 
-`packaging/build.py` build mọi package từ các thư viện do CI build, còn `packaging/test_packages.py` cài từng package vào một project trống, không có gì từ repository trên path, chạy ví dụ trong tài liệu và so sánh kết quả. CI (`.github/workflows/ci.yml`) làm việc này trên Windows, Linux và macOS cho mọi commit; một tag phiên bản sẽ đính kèm các package vào GitHub Release và phát hành chúng lên PyPI, npm, NuGet, Maven Central, RubyGems và crates.io (xem [CI/CD & release](releasing.html)).
+`packaging/build.py` build mọi package từ các thư viện do CI build, còn `packaging/test_packages.py` cài từng package vào một project trống, không có gì từ repository trên path, chạy ví dụ trong tài liệu và so sánh kết quả. CI (`.github/workflows/ci.yml`) làm việc này trên Windows, Linux và macOS cho mọi commit; một tag phiên bản sẽ đính kèm các package vào GitHub Release và phát hành chúng lên PyPI, npm, NuGet, RubyGems và crates.io; Maven Central chưa được thiết lập (xem [CI/CD & release](releasing.html)).
 
 Lệnh cài đặt cho từng ngôn ngữ có tại [Cài đặt](installation.html#packages).

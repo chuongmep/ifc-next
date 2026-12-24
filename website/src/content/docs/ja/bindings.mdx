@@ -3,7 +3,7 @@ title: "言語バインディング"
 badge: "ベータ"
 description: "Rust、C、C++、Python、Node.js、Bun、TypeScript、WebAssembly、.NET、Java、Kotlin、Go、Swift、Ruby、PHP から ifcnext を使う。"
 updated: "2026-12-08"
-source: "54c91dc026dd"
+source: "07d16c160610"
 ---
 
 <p class="lead">ifcnext は 12 の言語ファミリーから使えます。どのバインディングも同じ [8 関数の C ABI](c-abi.html) をラップしています。それぞれ数百行程度で、新機能が追加されても変更は不要です。チームですでに使っている 言語を選んでください。</p>
@@ -98,6 +98,6 @@ source: "54c91dc026dd"
 
 すべてのパッケージに `COPYING`、`COPYING.LESSER`、`THIRD-PARTY-LICENSES.txt` が含まれます （[ライセンス](introduction.html#licence)を参照）。
 
-`packaging/build.py` は CI でビルドされたライブラリからすべてのパッケージを作り、 `packaging/test_packages.py` はリポジトリのものを一切パスに含めない空のプロジェクトにそれぞれをインストールして、 ドキュメントの例を実行し、出力を比較します。CI（`.github/workflows/ci.yml`）はコミットごとに Windows、Linux、macOS でこれを行います。バージョンタグを付けると、パッケージが GitHub Release に添付され、 PyPI、npm、NuGet、Maven Central、RubyGems、crates.io に公開されます（[CI/CD とリリース](releasing.html)を参照）。
+`packaging/build.py` は CI でビルドされたライブラリからすべてのパッケージを作り、 `packaging/test_packages.py` はリポジトリのものを一切パスに含めない空のプロジェクトにそれぞれをインストールして、 ドキュメントの例を実行し、出力を比較します。CI（`.github/workflows/ci.yml`）はコミットごとに Windows、Linux、macOS でこれを行います。バージョンタグを付けると、パッケージが GitHub Release に添付され、 PyPI、npm、NuGet、RubyGems、crates.io に公開されます。Maven Central はまだ設定されていません（[CI/CD とリリース](releasing.html)を参照）。
 
 各言語のインストールコマンドは[インストール](installation.html#packages)にあります。

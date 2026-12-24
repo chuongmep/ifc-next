@@ -79,7 +79,7 @@ Every setting goes in `.env` (see [`.env.example`](https://github.com/chuongmep/
 | `IFCNEXT_ADMIN_USER` | none | The admin's username, to log in with `POST /api/v1/auth/login` ([Admin login](http-api.html#login)) |
 | `IFCNEXT_ADMIN_PASSWORD` | none | The admin's password, at least 12 characters. Logins and download links are signed with `.ifcnext/login/secret.json` in the store. If the server reports that file as damaged, delete it and start again: everyone logs in again, and the links made before end. |
 | `IFCNEXT_VERSION` | `latest` | Image tag |
-| `IFCNEXT_PORT` | `8080` | Port on the host |
+| `IFCNEXT_PORT` | `8080` | Port on the host. With `IFCNEXT_DOMAIN` the default is `127.0.0.1:8080`: only this machine reaches it without HTTPS. A value you set is used as it is |
 | `IFCNEXT_MODELS` | `./models` | Folder with the `.ifc` files, served as `/data` |
 | `IFCNEXT_STORE` | `/data` | A bucket instead: `s3://bucket/prefix`, `gs://…`, `az://account/container/…`, with its credentials in `.env` (`AWS_*`, `GCS_HMAC_*`, `AZURE_STORAGE_*`; step by step for each provider: [Storage providers](#storage)) |
 | `IFCNEXT_MEMORY_MB` | 40% of the container's memory | Memory the open models may take ([Memory](#memory)) |

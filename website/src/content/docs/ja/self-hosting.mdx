@@ -3,7 +3,7 @@ title: "セルフホスティング"
 badge: "new"
 description: "チーム用に自前の ifcnext サーバーを動かす：バイナリ 1 つまたは Docker、HTTP API と MCP を 1 つのポートで、トークン認証、リバースプロキシ経由の TLS。"
 updated: "2026-12-10"
-source: "1ca670751a87"
+source: "39c62936b821"
 ---
 
 <p class="lead">ifcnext は自分のマシンやサーバーで動かせます。モデルが自社のインフラの外に出ることはありません。 1 つのバイナリが [HTTP API](http-api.html) と [MCP サーバー](mcp.html)を 1 つのポートで提供します。 データベースもアカウントもテレメトリーもありません。</p>
@@ -80,7 +80,7 @@ docker run -d --name ifcnext -p 8080:8080 -e IFCNEXT_TOKEN="$TOKEN" \
 | `IFCNEXT_ADMIN_USER` | なし | 管理者のユーザー名。`POST /api/v1/auth/login` でログインに使います（[管理者ログイン](http-api.html#login)） |
 | `IFCNEXT_ADMIN_PASSWORD` | なし | 管理者のパスワード。12 文字以上。 ログインとダウンロードリンクは、ストア内の `.ifcnext/login/secret.json` で署名されます。このファイルが壊れているとサーバーが報告したら、削除して起動し直してください。全員が再ログインし、以前のリンクは無効になります。 |
 | `IFCNEXT_VERSION` | `latest` | イメージタグ |
-| `IFCNEXT_PORT` | `8080` | ホスト側のポート |
+| `IFCNEXT_PORT` | `8080` | ホスト側のポート。`IFCNEXT_DOMAIN` を設定したときの既定値は `127.0.0.1:8080` で、HTTPS なしで接続できるのはこのマシンだけです。指定した値はそのまま使われます |
 | `IFCNEXT_MODELS` | `./models` | `.ifc` ファイルのフォルダー。`/data` として配信されます |
 | `IFCNEXT_STORE` | `/data` | 代わりにバケットを使う場合：`s3://bucket/prefix`、`gs://…`、`az://account/container/…`。その認証情報は `.env` に書きます（`AWS_*`、`GCS_HMAC_*`、`AZURE_STORAGE_*`。プロバイダーごとの手順：[ストレージプロバイダー](#storage)） |
 | `IFCNEXT_MEMORY_MB` | コンテナーのメモリの 40% | 開いているモデルが使えるメモリ（[メモリ](#memory)） |
