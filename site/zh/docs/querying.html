@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="b5b46d2bf730">
+<meta name="ifcnext-source" content="11c0b3bf3efa">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>查询构件 · ifcnext 文档</title>
 <meta name="description" content="用 ifcnext elements 对 IFC 对象进行筛选、选择字段、分组、求和与计数。">
@@ -46,6 +46,17 @@
 <strong>提示：子类型需要显式指定</strong>
 IFC2X3 文件常用 <code>IfcWallStandardCase</code>，IFC4 文件则用 <code>IfcWall</code>。写成 <code>-t "IfcWall*"</code> 可同时匹配两者。
 </div>
+<h3 id="ifc2x3-classes">IFC2X3 文件中的 IFC4 类</h3>
+<p>IFC2X3 没有 <code>IfcDuctSegment</code>、<code>IfcPipeSegment</code>、<code>IfcAirTerminal</code> 以及许多其他建筑设备类。
+IFC2X3 文件改为写入通用的实例（<code>IfcFlowSegment</code>、<code>IfcFlowTerminal</code> 等），
+由其类型对象说明它是什么（<code>IfcDuctSegmentType</code>）。按 IFC4 类查询时，类型与之对应的实例也会被选中，
+因此一个查询适用于两种 schema。这遵循 buildingSMART IDS 的 IFC2X3 映射表，
+在 <code>elements</code>、<code>convert</code>、<code>clash</code> 和 <code>validate</code> 规则中的行为相同。
+记录在 <code>type</code> 中保留文件写入的类，<code>count</code> 和 <code>group</code> 的回复会附带一条说明此事的警告。</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/mep_ifc2x3.ifc -t IfcDuctSegment -s id,type,name,type_name
+{"id":100,"type":"IFCFLOWSEGMENT","name":"Supply duct 1","type_name":"Rectangular duct"}
+{"id":110,"type":"IFCFLOWSEGMENT","name":"Supply duct 2","type_name":"Rectangular duct"}</code></pre>
+<p>没有类型对象或类型不同的实例不会被选中：要获取所有流体管段，请查询 <code>IfcFlowSegment</code>。</p>
 
 <h2 id="filters">筛选</h2>
 <p>每个 <code>-w</code> 添加一个条件，记录必须满足全部条件（逻辑与）。在 shell 中请给筛选条件加引号，因为
