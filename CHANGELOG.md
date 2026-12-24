@@ -105,6 +105,8 @@ when the minor version goes up, and each one is listed here.
 - Host exporters (Blender, Rhino, ArchiCAD, SketchUp, Revit, Tekla): an export that failed half way
   replaced the file of the last good export with a partial one. The file now stays as it was. In C#,
   `IfcNextWriter.Dispose()` only releases the writer; `Call("finish", null)` completes the file.
+- Converting to a table of properties (CSV, JSON, XLSX, ...) could stop forever, now and then: a thread
+  that looked for the units of the properties could end up waiting for itself.
 - Elements added to an IFC4X3 file were laid out as in IFC4: `IfcCartesianPointList3D` lacked its
   `TagList`, and `IfcQuantityCount` had a real number where IFC4X3 wants a whole one.
 - Web viewer: a model removed from the browser's cache (**Settings**, Clear) while the page stayed open was
@@ -130,14 +132,24 @@ when the minor version goes up, and each one is listed here.
   (`IfcWall` does not select `IfcWallStandardCase`); the description says so now.
 - Profiles whose holes overlap, touch each other or cross the outline gave open solids with a wrong
   volume. They are now cut exactly.
+- Mirrored objects came out inside out in `ifcnext write` (glTF nodes with a negative scale) and in
+  the Blender, SketchUp and Revit exporters. Their faces now look outward.
 - A full circle or ellipse had a gap at its start when a surface was swept from it, in a centre line
   profile, and as a part of a composite or surface curve. A closed centre line profile missed the
   outer corner there.
+- SketchUp exporter: the IFC class a component was given in SketchUp was never found, so it became an
+  `IfcBuildingElementProxy`.
 - `compose.yaml` with `IFCNEXT_DOMAIN` (`--profile https`) also left port 8080 open to other machines,
   without HTTPS. Its default is now `127.0.0.1:8080` when a domain is set. `IFCNEXT_PORT=8080` opens
   it again.
 - An edge whose curve is longer than the edge follows only the part between its two vertices.
+- The set point of an `IfcPropertyBoundedValue` (`SetPointValue`) was left out of properties, queries,
+  exports, rules and the viewer. It is now `set_point` next to `upper` and `lower`; a property without
+  one reads as before.
 - A face set that lists a triangle twice is a closed solid again, so openings can cut it.
+- Thermal conductivity values (`IfcThermalConductivityMeasure`) had no unit in property lists, tables
+  and the viewer: the project unit has another name than the measure (`THERMALCONDUCTANCEUNIT`). The
+  same for `IfcSectionalAreaIntegralMeasure`.
 - The volume of a mesh far from the origin lost its digits: a 10 cm cube at map coordinates
   (500 km east, 5000 km north) measured 0.073 m³ instead of 0.001 m³. This also changed the
   volumes clash detection reports. The volume is now measured from a corner of the mesh.

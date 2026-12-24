@@ -2,10 +2,10 @@
 #
 # Every top-level group / component instance becomes one IFC element; loose
 # faces of the model become one proxy element. Mapping:
-#   - IFC class: the component definition's IFC classification
-#     (definition.get_classification_value(["IFC 2x3", "IfcWall"]) / "IFC 4"),
-#     else an attribute dictionary "ifc" key "class", else the tag (layer) name
-#     when it starts with "Ifc", else IfcBuildingElementProxy.
+#   - IFC class: the component definition's IFC classification, which SketchUp
+#     keeps in its attributes ("AppliedSchemaTypes", "IFC 4" / "IFC 2x3"), else
+#     an attribute dictionary "ifc" key "class", else the tag (layer) name when
+#     it starts with "Ifc", else IfcBuildingElementProxy.
 #   - storey: attribute "ifc"/"storey", else by height from the model's
 #     attribute "ifc"/"storeys" ("Ground=0;First=3000", mm), else "Level 0".
 #   - property sets: every other attribute dictionary of the instance and its
@@ -94,11 +94,13 @@ module IfcNext
 
   module Exporter
     INCH_TO_MM = 25.4
+    # the attribute dictionary of a definition with its class in each classification system
+    CLASSIFICATIONS = "AppliedSchemaTypes"
 
     def self.ifc_class(inst)
       d = inst.respond_to?(:definition) ? inst.definition : nil
-      [["IFC 4"], ["IFC 2x3"]].each do |schema|
-        v = d && d.get_classification_value(schema + ["IfcProduct"]) rescue nil
+      ["IFC 4", "IFC 2x3"].each do |schema|
+        v = d && d.get_attribute(CLASSIFICATIONS, schema)
         return v if v.is_a?(String) && v.start_with?("Ifc")
       end
       v = inst.get_attribute("ifc", "class")
@@ -108,8 +110,14 @@ module IfcNext
       "IfcBuildingElementProxy"
     end
 
+    # whether a transformation mirrors: faces put through it come out inside out
+    def self.mirrors?(tf)
+      (tf.xaxis * tf.yaxis) % tf.zaxis < 0
+    end
+
     # faces of an entity collection, world transform applied, in mm
     def self.collect(entities, tf, parts, mats, default_mat = nil)
+      mirrored = mirrors?(tf)
       entities.each do |e|
         case e
         when Sketchup::Face
@@ -124,6 +132,7 @@ module IfcNext
           end
           pm.polygons.each do |poly|
             ids = poly.map { |i| i.abs - 1 + base }
+            ids.reverse! if mirrored
             (2...ids.size).each { |k| part[:idx].push(ids[0], ids[k - 1], ids[k]) }
           end
         when Sketchup::Group, Sketchup::ComponentInstance
@@ -137,7 +146,7 @@ module IfcNext
       out = {}
       [inst, (inst.definition if inst.respond_to?(:definition))].compact.each do |obj|
         (obj.attribute_dictionaries || []).each do |dict|
-          next if dict.name == "ifc" || dict.name.start_with?("SU_") || dict.name == "dynamic_attributes"
+          next if ["ifc", CLASSIFICATIONS].include?(dict.name) || dict.name.start_with?("SU_") || dict.name == "dynamic_attributes"
           dict.each_pair do |k, v|
             next unless v.is_a?(String) || v.is_a?(Numeric) || v == true || v == false
             (out[dict.name] ||= {})[k] = v

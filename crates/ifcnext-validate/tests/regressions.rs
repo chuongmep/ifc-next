@@ -293,3 +293,15 @@ fn a_rule_of_a_table_is_reported_once_per_mistake() {
         rule C, row 7: the rule has no CHECK row: add one (CHECK, OverallWidth, at least, 813, mm)";
     assert_eq!(e, want);
 }
+
+#[test]
+fn the_set_point_of_a_bounded_value_is_read() {
+    let bounded = |values: &str| {
+        model(&format!("#1=IFCDOOR(@,$,'D1',$,$,$,$,'T1',2100.,900.,$,$,$);\n#2=IFCPROPERTYBOUNDEDVALUE('Range',$,{values});\n#3=IFCPROPERTYSET(@,$,'Set',$,(#2));\n#4=IFCRELDEFINESBYPROPERTIES(@,$,$,$,(#1),#3);\n"))
+    };
+    let list = |v: &[Option<f64>]| Ok(V::list(v.iter().map(|x| x.map_or(V::Null, V::Num)).collect()));
+    assert_eq!(value(&bounded("IFCREAL(3.),IFCREAL(1.),$,IFCREAL(2.)"), "[Set.Range]"), list(&[Some(1.0), Some(3.0), Some(2.0)]));
+    assert_eq!(value(&bounded("IFCREAL(3.),IFCREAL(1.),$,$"), "[Set.Range]"), list(&[Some(1.0), Some(3.0)]));
+    // IFC2X3: no such attribute
+    assert_eq!(value(&bounded("IFCREAL(3.),IFCREAL(1.),$"), "[Set.Range]"), list(&[Some(1.0), Some(3.0)]));
+}

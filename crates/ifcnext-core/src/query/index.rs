@@ -262,11 +262,7 @@ pub(super) fn is_non_product(upper: &str) -> bool {
 fn prop_val(v: PropValue<'_>) -> FieldValue {
     match v {
         PropValue::One(v) => FieldValue::from_value(&v),
-        PropValue::Bounded { upper, lower } => FieldValue::Json(format!(
-            r#"{{"upper":{},"lower":{}}}"#,
-            upper.map(|v| FieldValue::from_value(&v).to_json()).unwrap_or("null".into()),
-            lower.map(|v| FieldValue::from_value(&v).to_json()).unwrap_or("null".into())
-        )),
+        PropValue::Bounded { upper, lower, set_point } => FieldValue::Json(crate::pset::bounded_json(upper, lower, set_point, |v| FieldValue::from_value(v).to_json())),
     }
 }
 

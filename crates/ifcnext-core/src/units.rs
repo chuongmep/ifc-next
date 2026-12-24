@@ -79,6 +79,8 @@ pub(crate) fn measure_unit_type(measure: &str) -> Option<String> {
         // IFC names a few kinds differently in measures and unit types
         "MASSDENSITY" => Some("MASSDENSITYUNIT".into()),
         "THERMODYNAMICTEMPERATURE" => Some("THERMODYNAMICTEMPERATUREUNIT".into()),
+        "THERMALCONDUCTIVITY" => Some("THERMALCONDUCTANCEUNIT".into()),
+        "SECTIONALAREAINTEGRAL" => Some("SECTIONAREAINTEGRALUNIT".into()),
         c => Some(format!("{c}UNIT")),
     }
 }
@@ -365,6 +367,21 @@ mod tests {
         assert_eq!(measure_unit_type("IFCCOUNTMEASURE"), None);
         assert_eq!(measure_unit_type("IFCPOSITIVERATIOMEASURE"), None);
         assert_eq!(measure_unit_type("IFCLABEL"), None);
+    }
+
+    #[test]
+    fn every_measure_names_a_unit_type_of_the_schema() {
+        for schema in ifcnext_write::schema::tables::all() {
+            let unit_types: Vec<&str> = ["IFCUNITENUM", "IFCDERIVEDUNITENUM"].iter().flat_map(|e| schema.enumeration(e).unwrap()).copied().collect();
+            let measures: Vec<&str> = ["IFCMEASUREVALUE", "IFCDERIVEDMEASUREVALUE"].iter().flat_map(|s| &schema.type_def(s).unwrap().items).copied().collect();
+            assert!(measures.len() > 70, "{}", measures.len());
+            for m in measures {
+                if let Some(t) = measure_unit_type(m).filter(|t| t != "MONETARYUNIT") {
+                    assert!(unit_types.contains(&t.as_str()), "{m} -> {t}");
+                }
+            }
+        }
+        assert_eq!(measure_unit_type("IFCTHERMALCONDUCTIVITYMEASURE").as_deref(), Some("THERMALCONDUCTANCEUNIT"));
     }
 
     #[test]
