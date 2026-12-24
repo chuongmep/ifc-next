@@ -1,0 +1,132 @@
+---
+title: "CI/CD & releasing"
+badge: "new"
+description: "How ifcnext is tested on every commit, how packages for every language are built and published, and how the docs reach Cloudflare Pages."
+updated: "2026-12-08"
+---
+
+<p class="lead">Every commit is tested in Rust and in each language. Every package is built for six platforms and then installed in a clean project on Windows, Linux and macOS. A release is one tag: CI publishes to every registry. If one registry fails, the others are not blocked, and a re-run skips what is already published.</p>
+
+<Callout type="warn">
+
+**Status** Each release is published to GitHub Releases, PyPI, npm, NuGet, RubyGems, crates.io and the GitHub Container Registry. Maven Central is not set up yet: its job runs but uploads nothing until the secrets below are added.
+
+</Callout>
+
+## Workflows
+
+| File | Runs on | What it does |
+|---|---|---|
+| `.github/workflows/ci.yml` | every push to `main` or `dev`, every pull request | Version check, packaging unit tests, `THIRD-PARTY-LICENSES.txt` and generated docs up to date; Rust tests + clippy + `cargo publish --dry-run` on 3 OSes; each binding's unit tests, smoke tests and documented examples on 3 OSes; then `build.yml` |
+| `.github/workflows/build.yml` | called by ci and release | Native library for 6 platforms, every package, `twine check`, Maven bundle validation, clean-install test of every package on 3 OSes; the cross-compiled natives (linux-arm64, win-arm64, osx-x64) tested on runners of their own architecture |
+| `.github/workflows/release.yml` | tag `vX.Y.Z` (semver, e.g. `v0.2.0`, `v0.2.0-rc.1`), or by hand as a dry run | Tag must match the version; `build.yml`; GitHub Release with `SHA256SUMS.txt`; one job per registry |
+| `.github/workflows/docker.yml` | pushes to `main`, tags `vX.Y.Z`; pull requests build only | Server image for amd64 and arm64 on GitHub Container Registry: `edge` from `main`, `X.Y.Z`, `X.Y` and `latest` from a tag |
+| `.github/workflows/docs.yml` | changes to `site/`, `bindings/`, `crates/` on `main`, `dev` or a pull request | Builds the CLI, checks every link, anchor and example on the site (publishing is done by Cloudflare Pages, below) |
+| `.github/dependabot.yml` | weekly | Update pull requests for actions, Cargo, npm and NuGet. CI tests each one. |
+
+## Tests in CI
+
+| Layer | Command |
+|---|---|
+| Rust engine, CLI, server, writer | `cargo test --workspace`, `cargo clippy -- -D warnings` |
+| Python binding | `python -m unittest discover -s bindings/python -p "test_*.py"` |
+| Node.js / Bun binding | `npm test` (node:test), `bun test ./test` |
+| .NET binding | `dotnet test bindings/dotnet/Tests` (xUnit) |
+| Go binding | `go test ./...` |
+| All 12 bindings | `bindings/test_all.ps1` (smoke) and `-Examples` (output must match the docs). CI passes `-Require` with every language it installs, so a missing toolchain fails instead of being skipped (only wasm, and Swift on Windows, may be skipped) |
+| arm64 natives | On `ubuntu-24.04-arm` and `windows-11-arm` (macOS is tested on Apple silicon, `macos-15`; the Intel-mac native is built but not run): `cargo test --workspace`, the Python, Node.js and .NET smoke tests, and `test_packages.py --only python,node,nuget` |
+| Packaging tools | `python -m unittest discover -s packaging/tests`: wheel RECORD hashes, archive layouts, Maven bundle, version tool |
+| Packages | `packaging/test_packages.py`: install each package in an empty project, run the example, compare the output |
+| Docs | `node site/tools/check.mjs`: links, anchors, navigation, every example run |
+
+All of these run locally too, with the same commands.
+
+## Make a release
+
+<Steps>
+
+1. **Set the version** everywhere it is written:
+
+   ```sh
+   python packaging/version.py set 0.2.0
+   python packaging/version.py check
+   ```
+
+2. **Commit and merge** through a pull request, so CI runs on it.
+
+3. **Optional dry run**: Actions \> release \> Run workflow with "Dry run" ticked. It builds and tests everything and runs each registry's own dry run (`npm publish --dry-run`, `cargo publish --dry-run`, …). Nothing is uploaded.
+
+4. **Tag** the merged commit:
+
+   ```sh
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+5. **Approve** the `release` environment (see [Release approval](#release-approval-once)). Each registry job then runs on its own.
+
+</Steps>
+
+A tag that does not match the version in `Cargo.toml` and `package.json` stops the release before anything is built. If one registry fails (an expired token, an outage), fix the cause and re-run only that job. Versions that are already published are skipped, never pushed twice.
+
+## Release approval (once)
+
+Every publishing job in `release.yml` (the GitHub Release and each registry) runs in the `release` environment. GitHub creates that environment on first use **without** protection, so until it is configured any pushed `vX.Y.Z` tag publishes everywhere. In Settings \> Environments \> `release`:
+
+- **Required reviewers**: one or more maintainers. Each release (and each manual dry run) then waits for approval after `build.yml` has passed.
+- **Deployment branches and tags**: selected only, tag rule `v*.*.*` and branch `main` (for dry runs).
+- **Environment secrets**: move the registry secrets below from repository secrets into this environment, so only approved jobs can read them.
+
+Required reviewers on a private repository need a paid plan (Team or Enterprise). Optionally add a tag ruleset (Settings \> Rules) so only maintainers can push `v*` tags.
+
+## Registry setup (once)
+
+Add these in Settings \> Secrets and variables \> Actions. A registry without its secret is skipped with a notice, so you can enable them one at a time.
+
+| Registry | Package | Secret(s) | Notes |
+|---|---|---|---|
+| GitHub Releases | every file + `SHA256SUMS.txt` | none | Always on |
+| PyPI | `ifcnext` | `PYPI_API_TOKEN` | Or trusted publishing: add this workflow on pypi.org (workflow `release.yml`, environment `release`) and set the variable `PYPI_TRUSTED_PUBLISHING=true` |
+| npm (Node.js and Bun) | `@chuongmep/ifcnext` (npm refuses `ifcnext` as too close to `i18next`) | `NPM_TOKEN` | Published with `bun publish`: a granular access token on npmjs.com (Access Tokens \> Generate New Token \> Granular, read and write, packages: all for the first release, then only `@chuongmep/ifcnext`; the scope is the npm organization `chuongmep`; tick “bypass two-factor authentication”). Bun signs no provenance, so once the package exists switch to trusted publishing: on npmjs.com, `@chuongmep/ifcnext` \> Settings \> Trusted Publisher, GitHub Actions (user `chuongmep`, repository `ifc-next`, workflow `release.yml`, environment `release`); set the variable `NPM_TRUSTED_PUBLISHING=true` and delete the secret. The job then runs `npm publish` with provenance and no secret. |
+| npm (browser) | `@chuongmep/ifcnext-web`, the WebAssembly engine and web viewer | `NPM_TOKEN` | Same job and same two ways as `@chuongmep/ifcnext`. The token must be allowed to publish this package too (packages: all for its first release). Trusted publishing works only once the package exists: publish it once with the token, then add the same Trusted Publisher on `@chuongmep/ifcnext-web`. The examples load it from jsDelivr at the version that `version.py set` writes. |
+| NuGet | `Ifcnext` | `NUGET_USER` or `NUGET_API_KEY` | Trusted publishing, no key to keep: on nuget.org, your name \> Trusted Publishing \> Create (repository owner `chuongmep`, repository `ifc-next`, workflow file `release.yml`, environment `release`), then the variable (or secret) `NUGET_USER` = your nuget.org profile name (not the e-mail). It works for the first release too. Or an API key: `NUGET_API_KEY`, scope “Push new packages and package versions”, glob `Ifcnext`. When both are set, trusted publishing is used. |
+| RubyGems | `ifcnext` | `RUBYGEMS_API_KEY` | Push scope only |
+| crates.io | `ifcnext` (one crate for users) and its parts `ifcnext-core`, `ifcnext-write`, `ifcnext-edit`, `ifcnext-clash`, `ifcnext-ops`, `ifcnext-cli` | `CARGO_REGISTRY_TOKEN` | Every crate without `publish = false`, dependencies first; a version already there is skipped (`packaging/publish_crates.py`). A release that adds a crate needs a token with the `publish-new` and `publish-update` scopes and the crate pattern `ifcnext*`; crates.io limits how fast new crates are created, and the job waits when it says so. Once every crate exists, trusted publishing can replace the token: on crates.io, for each crate, Settings \> Trusted Publishing (repository `chuongmep/ifc-next`, workflow `release.yml`, environment `release`); set the variable `CRATES_TRUSTED_PUBLISHING=true` and delete the secret |
+| Maven Central | `io.github.chuongmep:ifcnext`, `ifcnext-kotlin` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` | A user token from central.sonatype.com. The `io.github.chuongmep` namespace is verified with the GitHub account. The GPG public key must be on a key server. |
+
+PHP (Composer zip), C/C++ archives and the command line archives (`ifcnext-cli-*`, used by `install.sh` / `install.ps1`) are attached to the GitHub Release. Packagist builds packages from a git repository, so it cannot carry the native libraries. The Go module lives in `bindings/go`, so each release also pushes the tag `bindings/go/vX.Y.Z` on the same commit, which `go get github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z` needs. Swift has no package yet (see the [roadmap](roadmap.html)).
+
+Every package carries `COPYING`, `COPYING.LESSER` and `THIRD-PARTY-LICENSES.txt`. The last one is generated by `python packaging/third_party.py` from `Cargo.lock`; CI fails when it is stale, so run it and commit after a dependency change.
+
+## Docker image (once)
+
+A new package on GitHub Container Registry starts private, whatever the repository's visibility. After the first image push, make it public once: the package's Package settings \> Change visibility \> Public. Until then `docker pull ghcr.io/chuongmep/ifc-next` needs a login. The image carries the licenses in `/usr/share/licenses/ifcnext/`.
+
+## Docs on Cloudflare Pages {#docs-site}
+
+The site in `site/` is static. Cloudflare Pages is connected to the GitHub repository: it fetches every push itself, so publishing needs no GitHub Actions minutes and works for a private repository.
+
+| Push to | Result |
+|---|---|
+| `main` (a merged pull request) | The live site is built and replaced within a minute or two |
+| any other branch | A preview at its own address (`<branch>.<project>.pages.dev`); the live site does not change |
+
+The build runs `node site/tools/check.mjs --no-run` first: a broken link, a missing anchor or a page left out of the sidebar fails the build, and the live site stays as it was. The examples are not run there (they need the `ifcnext` binary); run `node site/tools/check.mjs` locally, or let `docs.yml` run it, before merging.
+
+`site/tools/build-demo.sh` builds the browser engine (installing Rust when the machine has none) and puts the web viewer at `site/demo/`, which is in `.gitignore`. It is not part of the deploy yet. To publish the demo, add `sh site/tools/build-demo.sh &&` before `rm -rf site/tools` in the build command; it adds about a minute and a half, and the `/demo/*` rule in `site/_headers` already makes the page cross-origin isolated so the engine can use every core.
+
+Set up once, in the Cloudflare dashboard: Workers & Pages \> Create \> Pages \> **Import an existing Git repository**, pick the repository (Cloudflare's GitHub app needs access to it), then:
+
+| Setting | Value |
+|---|---|
+| Production branch | `main` |
+| Framework preset | None |
+| Build command | `node site/tools/check.mjs --no-run && rm -rf site/tools` |
+| Build output directory | `site` |
+| Environment variable | `NODE_VERSION` = `22` |
+
+`site/_headers` sets the security headers of every page and `site/404.html` is the page for a missing address. To roll back, open the project's Deployments in the dashboard and choose **Rollback** on an earlier one. A custom domain is added under the project's Custom domains. The project is `ifc-next`: the live site is [ifcnext.org](https://ifcnext.org), its custom domain (the Pages address `ifc-next.pages.dev` serves the same site).
+
+## Protect main (recommended)
+
+Settings \> Branches \> add a rule for `main`: require a pull request and require the `ci` and `docs` checks to pass. CI then gates every change, Dependabot updates included.

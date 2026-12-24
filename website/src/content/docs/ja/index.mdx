@@ -1,0 +1,441 @@
+---
+title: "ifcnext — どんなサイズの IFC もクエリ、検証、変換"
+description: "ifcnext は IFC（BIM）ファイル向けの高速で依存関係の少ない Rust ツールキットです。36 GB のモデルを 0.07 s で開き、データベースのようにクエリし、ジオメトリを変換し、どの言語や AI エージェントからでも使えます。"
+source: "83ef1721a7e0"
+---
+
+<section class="hero">
+
+<h1 class="rise">BIM モデルに何でも尋ねる。<span>答えはミリ秒で。</span></h1>
+
+<p class="lede rise rise-3">ifcnext は小さなバイナリ 1 つで IFC ファイルを読み込み、チェックし、クエリし、変換します。 コマンドラインからでも、自分のコードからでも、AI エージェントに操作させても使えます。</p>
+
+<div class="cta rise rise-3">
+
+<a class="btn primary" href="docs/start-here.html">
+
+ifcnext は初めてですか？ここから始めましょう →
+
+</a>
+
+</div>
+
+<p class="links rise rise-3">依存関係なし。ファイルサイズを問いません。 · [クイックスタート](docs/quickstart.html) · [ベンチマーク](docs/benchmarks.html)</p>
+
+<div class="choices rise rise-4">
+
+<a class="tile brand" href="docs/quickstart.html">
+
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6M12 19h8" /></svg>
+
+### 5 分でモデルをクエリ {#query-a-model-in-five-minutes}
+
+バイナリをインストールし、サンプルファイルを開いて、要素を数え、フィルターし、エクスポートします。
+
+<span class="go">クイックスタートを始める</span>
+
+</a>
+
+<a class="tile" href="docs/bindings.html">
+
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m8 6-6 6 6 6M16 6l6 6-6 6" /></svg>
+
+### コードから使う {#use-it-from-your-code}
+
+Python、JavaScript、C#、C++、Rust など。すべて 1 つのネイティブライブラリの上に構築されています。
+
+<span class="go">言語を選ぶ</span>
+
+</a>
+
+</div>
+
+```sh title="Terminal"
+# ask a model anything, however large
+$ ifcnext -f json elements tower.ifc -t IfcDoor -g storey
+$ ifcnext -f csv elements tower.ifc -t "IfcWall*" -w Pset_WallCommon.IsExternal=true -s guid,name,storey
+$ ifcnext convert tower.ifc tower.glb
+```
+
+</section>
+
+<section class="section demo">
+
+## ここでモデルを開く {#open-a-model-right-here}
+
+<p class="sub">ifcnext のエンジンそのものを WebAssembly にコンパイルし、ブラウザーの中で IFC ファイルを読み込んでいます。サーバーも変換も不要です。ドラッグで回転、スクロールでズーム、要素をクリックしてください。</p>
+
+<View3D src="/samples/apartment.ifc" height="480" caption="apartment.ifc（小さな IFC4 のアパート）を @chuongmep/ifcnext-web で表示" />
+
+</section>
+
+
+<section class="section overview">
+
+## 1 つのエンジン、あらゆる入口 {#one-engine-every-way-in}
+
+<p class="sub">IFC モデルは、解析、クエリ、メッシュ化、書き出しを行う 1 つの Rust エンジンに入ります。使い方は AI エージェント（MCP）、12 言語の SDK、HTTP API、コマンドライン、ブラウザーのどれでも構いません。</p>
+
+<img src="../assets/overview.svg" width="1200" height="560" alt="ifcnext：IFC モデルは 1 つの Rust エンジン（解析、クエリ、ジオメトリ、書き込み、1 つの C ABI）に入り、AI エージェント（MCP）、12 の SDK、HTTP API、コマンドライン、ブラウザー（WASM）から利用できます" />
+
+</section>
+
+<section class="section">
+
+## ワークステーション 1 台での計測 {#measured-on-one-workstation}
+
+<p class="sub">5 億 5,000 万エンティティを含む 35.8 GB のファイルを `bench/scale.ps1` で実行しました。 方法と生の出力は[ベンチマーク](docs/benchmarks.html)のページにあります。</p>
+
+<div class="grid4">
+
+<div class="tile stat">
+
+**0.07 s**<span>保存済みインデックスでファイルを開く時間</span>
+
+</div>
+
+<div class="tile stat">
+
+<b>0.09 s</b><span>1,250 万枚の壁を数える時間</span>
+
+</div>
+
+<div class="tile stat">
+
+**\~1.1 GB**<span>初回スキャン時のピークメモリ</span>
+
+</div>
+
+<div class="tile stat">
+
+**5.7×**<span>旧インメモリエンジンより少ないメモリ量（出力は同一）</span>
+
+</div>
+
+</div>
+
+</section>
+
+<section class="section">
+
+## 仕組み {#how-it-works}
+
+<p class="sub">インデックスを一度作れば、あとはどんな質問も検索 1 回です。</p>
+
+<div class="grid3">
+
+<a class="tile" href="docs/installation.html">
+
+<span class="num">1</span>
+
+### バイナリを 1 つインストール {#install-one-binary}
+
+コマンド 1 つで、または言語ごとに `pip` / `npm` / `dotnet` / `cargo` で。OpenCASCADE もシステムライブラリも不要です。
+
+</a>
+
+<a class="tile" href="docs/large-models.html">
+
+<span class="num">2</span>
+
+### モデルをインデックス化 {#index-the-model}
+
+大きなファイルを最初に開いたコマンドがファイルをメモリマップし、インデックスをキャッシュに保存します。
+
+</a>
+
+<a class="tile" href="docs/querying.html">
+
+<span class="num">3</span>
+
+### 質問する {#ask-questions}
+
+フィルター、グループ化、合計、カウント。結果はテキスト、JSON、NDJSON、CSV で返ります。
+
+</a>
+
+</div>
+
+</section>
+
+<section class="section">
+
+## できること {#what-it-can-do}
+
+<p class="sub">CLI、C ライブラリ、すべてのバインディングの背後にあるのは 1 つのエンジンです。</p>
+
+<div class="grid2">
+
+<div class="tile">
+
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></svg>
+
+### RAM より大きなファイル {#files-bigger-than-your-ram}
+
+メモリマップで扱い、コピーはしません。36 GB までテスト済みで、1 TiB を想定して設計しています。
+
+</div>
+
+<div class="tile">
+
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M6 12h12M10 19h4" /></svg>
+
+### BIM のためのクエリ言語 {#a-query-language-for-bim}
+
+型、属性、プロパティセット、数量、階、マテリアルを 1 つのフィルターで。
+
+</div>
+
+<div class="tile">
+
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7z" /><path d="m3 7 9 5 9-5M12 12v10" /></svg>
+
+### 実際のエクスポートからのジオメトリ {#geometry-from-real-exports}
+
+押し出し、スイープ、B-rep、開口に対応し、実ファイルにありがちな不備も補正します。
+
+</div>
+
+<div class="tile">
+
+<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14" /></svg>
+
+### アプリから IFC を書き出す <span class="tag">beta</span> {#write-ifc-from-your-app-beta}
+
+独自のライターで、Revit、ArchiCAD などのエクスポーターを支えています。
+
+</div>
+
+</div>
+
+</section>
+
+<section class="section">
+
+<div class="split">
+
+<div>
+
+### モデルに質問すると、行が返ってくる {#ask-the-model-a-question-get-rows-back}
+
+各オブジェクトはフラットなレコードになります：属性、階、型、マテリアル、そしてすべての `Pset.Property`。計算されるのはクエリが触れる部分だけです。
+
+<div class="checks">
+
+- 耐火等級のないドアを階ごとに
+- 要素タイプ別のコンクリート正味体積
+- すべての外壁を表計算用の CSV で
+
+</div>
+
+[クエリガイド →](docs/querying.html)
+
+</div>
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey,Pset_WallCommon.FireRating
+{"id":100,"name":"Wall 'A'","storey":"Level 1","Pset_WallCommon.FireRating":"REI60"}
+```
+
+</div>
+
+</section>
+
+<section class="section">
+
+<div class="split">
+
+```sh verify
+$ ifcnext -f json validate crates/ifcnext-core/tests/data/broken.ifc
+{
+  "entities": 3,
+  "problem_count": 3,
+  "problems": [
+    "duplicate id #1",
+    "#2: dangling reference #99",
+    "#3: syntax error at offset 8 in `((0.,0.)`"
+  ],
+  "valid": false
+}
+```
+
+<div>
+
+### スクリプトとエージェントが頼れる出力 {#output-that-scripts-and-agents-can-rely-on}
+
+どのコマンドも JSON の形が安定しています。エラーは `bad_input`、`io`、 `ifc`、`internal` のコード付きの JSON で返り、終了コードは 0〜3 です。`ifcnext describe` を 1 回呼ぶだけで、エージェントはツール全体を把握できます。
+
+Claude などの MCP クライアントは `ifcnext mcp` で接続します。チームでは、自分たちでホストする HTTP API の `ifcnext serve` でモデルを共有します。
+
+[AI エージェントと自動化 →](docs/agents.html) · [MCP サーバー →](docs/mcp.html) · [セルフホスティング →](docs/self-hosting.html)
+
+</div>
+
+</div>
+
+</section>
+
+<section class="section">
+
+## 同じエンジンをあなたの言語で {#the-same-engine-in-your-language}
+
+<p class="sub">パッケージをインストールするだけです（`pip install ifcnext`、`npm install @chuongmep/ifcnext`、`dotnet add package Ifcnext` など）。 ネイティブライブラリは同梱されているので、ビルドは不要です。[言語ごとのテスト状況 →](docs/bindings.html)</p>
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import ifcnext                      # pip install ifcnext
+
+with ifcnext.open("model.ifc") as m:
+    print(m.count(types=["IfcWall"]))
+    for rec in m.elements(types=["IfcDoor"], select=["guid", "name", "storey"]):
+        print(rec)
+```
+
+</Tab>
+<Tab label="Node / TypeScript">
+
+```js
+const ifcnext = require("@chuongmep/ifcnext");     // npm install @chuongmep/ifcnext
+
+const m = ifcnext.open("model.ifc");
+console.log(m.count({ types: ["IfcWall"] }));
+for (const rec of m.elements({ types: ["IfcDoor"], select: ["guid", "name"] })) console.log(rec);
+m.close();
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+// dotnet add package Ifcnext
+using var m = Ifcnext.Model.Open("model.ifc");
+Console.WriteLine(m.Count(types: new[] { "IfcWall" }));
+foreach (var rec in m.Elements(types: new[] { "IfcDoor" })) Console.WriteLine(rec);
+```
+
+</Tab>
+<Tab label="C++">
+
+```cpp
+#include "ifcnext.hpp"                 // C/C++ archive, header-only
+
+ifcnext::Model m("model.ifc");
+std::cout << m.count(R"(["IfcWall"])") << "\n";
+for (const auto& rec : m.elements(R"(["IfcDoor"])")) std::cout << rec << "\n";
+```
+
+</Tab>
+<Tab label="Rust">
+
+```rust
+let m = ifcnext::Model::open("model.ifc")?;
+let q = ifcnext::query::Query { types: vec!["IfcWall".into()], ..Default::default() };
+println!("{}", q.count(&m)?);
+```
+
+</Tab>
+</Tabs>
+
+<div class="badges" aria-label="ステップバイステップのガイド">
+
+<a class="pill" href="docs/sdk-python.html">
+
+Python
+
+</a>
+
+<a class="pill" href="docs/sdk-javascript.html">
+
+JavaScript
+
+</a>
+
+<a class="pill" href="docs/sdk-csharp.html">
+
+C#
+
+</a>
+
+<a class="pill" href="docs/sdk-cpp.html">
+
+C++
+
+</a>
+
+<a class="pill" href="docs/sdk-c.html">
+
+C
+
+</a>
+
+<a class="pill" href="docs/sdk-rust.html">
+
+Rust
+
+</a>
+
+<a class="pill draft" href="docs/sdk-java.html" title="作成済み。テスト用ツールチェーン待ち">
+
+Java
+
+</a>
+
+<a class="pill draft" href="docs/sdk-kotlin.html" title="作成済み。テスト用ツールチェーン待ち">
+
+Kotlin
+
+</a>
+
+<a class="pill draft" href="docs/sdk-go.html" title="作成済み。テスト用ツールチェーン待ち">
+
+Go
+
+</a>
+
+<a class="pill draft" href="docs/sdk-swift.html" title="作成済み。テスト用ツールチェーン待ち">
+
+Swift
+
+</a>
+
+<a class="pill draft" href="docs/sdk-ruby.html" title="作成済み。テスト用ツールチェーン待ち">
+
+Ruby
+
+</a>
+
+<a class="pill draft" href="docs/sdk-php.html" title="作成済み。テスト用ツールチェーン待ち">
+
+PHP
+
+</a>
+
+</div>
+
+</section>
+
+<section class="closing">
+
+## モデルを開く準備はできましたか？ {#ready-to-open-a-model}
+
+クローンから最初のクエリまで 5 分です。
+
+<div class="cta">
+
+<a class="btn primary" href="docs/quickstart.html">
+
+クイックスタートを始める →
+
+</a>
+
+<a class="btn" href="docs/introduction.html">
+
+ドキュメントを読む
+
+</a>
+
+</div>
+
+</section>

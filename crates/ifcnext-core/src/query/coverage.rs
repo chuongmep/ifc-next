@@ -1,6 +1,7 @@
 //! How complete the spatial data behind a storey or container filter is.
 
 use super::index::{is_non_product, is_type_object, RecordBuilder, NeededFields};
+use super::facts::Found;
 use super::record::FieldValue;
 use super::Query;
 use crate::types::{is_opening, is_spatial};
@@ -36,21 +37,25 @@ impl Query {
         let mut q = self.clone();
         q.select = Some(fields.clone());
         q.limit = None;
-        let (mut candidates, mut unassigned) = (0, 0);
-        let mut ids = Vec::new();
-        q.run(m, |r| {
-            if !r.get("type").is_some_and(|t| is_located(&t.to_text())) {
-                return true;
-            }
-            candidates += 1;
-            ids.push(r.id);
-            if fields.iter().any(|f| matches!(r.get(f), None | Some(FieldValue::Null))) {
-                unassigned += 1;
-            }
-            true
-        })?;
         let storey = fields.iter().any(|f| f == "storey");
         let duplicate_storeys = if storey { duplicate_storey_names(m) } else { Vec::new() };
+        if let Some(found) = Found::of(m, &q) {
+            let (ids, unassigned) = found.located(&fields, is_located);
+            let storey_mismatches = if storey { found.storey_mismatches(&ids) } else { Vec::new() };
+            return Ok(SpatialCoverage { fields, candidates: ids.len(), unassigned, duplicate_storeys, storey_mismatches });
+        }
+        let found = q.digest(m, |(ids, unassigned): &mut (Vec<u64>, usize), r| {
+            if !r.get("type").is_some_and(|t| is_located(&t.to_text())) {
+                return;
+            }
+            ids.push(r.id);
+            if fields.iter().any(|f| matches!(r.get(f), None | Some(FieldValue::Null))) {
+                *unassigned += 1;
+            }
+        });
+        let unassigned = found.iter().map(|(_, n)| n).sum();
+        let ids: Vec<u64> = found.into_iter().flat_map(|(ids, _)| ids).collect();
+        let candidates = ids.len();
         let storey_mismatches = if storey { storey_mismatches(m, &ids) } else { Vec::new() };
         Ok(SpatialCoverage { fields, candidates, unassigned, duplicate_storeys, storey_mismatches })
     }

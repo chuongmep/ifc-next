@@ -1,0 +1,159 @@
+---
+title: "AI agent & tự động hóa"
+description: "Dùng ifcnext như một công cụ đáng tin cậy cho AI agent, script và CI: tự mô tả, lỗi có kiểu, mã thoát ổn định và output dạng stream."
+updated: "2026-12-08"
+source: "15405255ca4a"
+---
+
+<p class="lead">ifcnext được thiết kế để các chương trình gọi tới, kể cả LLM agent. Nó tự mô tả được chính mình, không bao giờ trộn dữ liệu với thông báo thừa, báo lỗi theo một dạng cố định và dùng mã thoát ổn định. Agent có thể học cách dùng nó chỉ qua một lời gọi và dùng mà không phải đoán.</p>
+
+<Callout>
+
+**Bạn đang dùng một MCP client?** Claude Desktop, Claude Code, VS Code và các MCP client khác có thể kết nối trực tiếp tới `ifcnext mcp`. Các tool đã có sẵn, nên bạn không cần lớp bọc function calling ở dưới. Xem [MCP server](mcp.html).
+
+</Callout>
+
+## Cam kết {#the-contract}
+
+| Bảo đảm | Chi tiết |
+|---|---|
+| Tự mô tả | `ifcnext describe` in ra mọi lệnh, tham số, giá trị mặc định, trường bản ghi, toán tử lọc, định dạng và mã thoát dưới dạng JSON. Nội dung được sinh từ bộ phân tích tham số, nên không thể lệch khỏi binary. |
+| Dữ liệu chỉ ra stdout | Với `json`, `ndjson` và `csv`, stdout chỉ chứa kết quả. Tiến trình và tóm tắt ghi ra stderr. |
+| Lỗi có kiểu | Trên stderr: `{"error":{"code":"…","message":"…"}}` với các mã `bad_input`, `io`, `ifc`, `internal` |
+| Mã thoát | `0` thành công · `1` không tìm thấy gì / có vấn đề khi kiểm tra hợp lệ · `2` đầu vào sai · `3` lỗi nội bộ |
+| Output có giới hạn | ndjson và csv được stream theo từng lô. Dùng `-l N` hoặc `\| head` để giới hạn kích thước kết quả của tool. |
+| Chỉ đọc | Không lệnh nào sửa file IFC. Chỉ có chỉ mục của file lớn được lưu, trong cache riêng của ifcnext. |
+
+## Khám phá giao diện {#discover-the-interface}
+
+```sh verify
+$ ifcnext describe | head -n 5
+{
+  "commands": [
+    {
+      "about": "Show what is in a file: schema, units, elements",
+      "aliases": [],
+```
+
+Các khóa cấp cao nhất: `name`, `version`, `commands` (mỗi lệnh có `name`, `about`, `aliases` và `args`), `global_args`, `record_fields`, `property_fields`, `filter_syntax` (toán tử và ví dụ), `formats`, `errors`, `exit_codes` và `large_files`. Mỗi tham số liệt kê `long`, `short`, `help`, `default`, `values` (các lựa chọn hợp lệ), `required`, `repeatable` và `positional`.
+
+<Callout>
+
+**Mẹo cho người xây dựng agent** Đưa output của `ifcnext describe` vào system prompt hoặc mô tả tool. Nó chỉ khoảng 15 KB, nên agent biết mọi tùy chọn mà không phải thử và sai.
+
+</Callout>
+
+## Định nghĩa tool cho function calling {#a-tool-definition-for-function-calling}
+
+Hầu hết framework agent cần một JSON Schema cho mỗi tool. Một cách làm tốt là cung cấp một tool cho mỗi loại câu hỏi thay vì một shell thô. Đây là ví dụ cho `elements`:
+
+```text title="tool: ifc_elements"
+{
+  "name": "ifc_elements",
+  "description": "Query objects in an IFC (BIM) model. Returns NDJSON records. Fields: id, type, guid, name, description, object_type, tag, storey, container, type_name, material, and any property as Pset.Property. Filters: FIELD=VALUE (* wildcard), !=, ~ (contains), >, >=, <, <=, FIELD? (present), !FIELD? (missing).",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "file":     { "type": "string", "description": "Path to the .ifc file" },
+      "types":    { "type": "array", "items": { "type": "string" }, "description": "Entity types or globs, e.g. IfcDoor, IfcWall*" },
+      "where":    { "type": "array", "items": { "type": "string" }, "description": "Filters, all must match" },
+      "select":   { "type": "array", "items": { "type": "string" }, "description": "Fields to return" },
+      "group_by": { "type": "array", "items": { "type": "string" } },
+      "sum":      { "type": "array", "items": { "type": "string" } },
+      "count":    { "type": "boolean" },
+      "limit":    { "type": "integer", "default": 200 }
+    },
+    "required": ["file"]
+  }
+}
+```
+
+Handler của tool chuyển đầu vào thành danh sách tham số rồi chạy binary. Hãy truyền tham số dưới dạng danh sách, đừng bao giờ ghép thành một chuỗi shell, để các bộ lọc chứa `<`, `>` hay `!` không bị shell diễn giải:
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import json, subprocess
+
+def ifc_elements(file, types=(), where=(), select=(), group_by=(), sum=(), count=False, limit=200):
+    args = ["ifcnext", "-f", "ndjson", "elements", file]
+    for t in types:    args += ["-t", t]
+    for w in where:    args += ["-w", w]
+    if select:         args += ["-s", ",".join(select)]
+    if group_by:       args += ["-g", ",".join(group_by)]
+    if sum:            args += ["--sum", ",".join(sum)]
+    if count:          args += ["--count"]
+    elif limit:        args += ["-l", str(limit)]
+    p = subprocess.run(args, capture_output=True, text=True)
+    if p.returncode == 1:                       # nothing matched: not an error
+        return []
+    if p.returncode != 0:                       # typed error from stderr
+        raise RuntimeError(json.loads(p.stderr)["error"])
+    return [json.loads(line) for line in p.stdout.splitlines() if line]
+```
+
+</Tab>
+<Tab label="TypeScript">
+
+```typescript
+import { spawnSync } from "node:child_process";
+
+export function ifcElements(file: string, o: { types?: string[]; where?: string[]; select?: string[]; limit?: number } = {}) {
+  const args = ["-f", "ndjson", "elements", file];
+  for (const t of o.types ?? []) args.push("-t", t);
+  for (const w of o.where ?? []) args.push("-w", w);
+  if (o.select?.length) args.push("-s", o.select.join(","));
+  args.push("-l", String(o.limit ?? 200));
+  const p = spawnSync("ifcnext", args, { encoding: "utf8" });
+  if (p.status === 1) return [];
+  if (p.status !== 0) throw new Error(JSON.parse(p.stderr).error.message);
+  return p.stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+}
+```
+
+</Tab>
+</Tabs>
+
+Bên trong một ứng dụng, hãy gọi [C ABI](c-abi.html) hoặc một [binding ngôn ngữ](bindings.html) thay vào đó. Chúng nhận cùng các tham số dưới dạng JSON và không cần khởi động tiến trình.
+
+## Chiến lược khuyến nghị cho agent {#recommended-agent-strategy}
+
+<Steps>
+
+1. **Định hướng.** Chạy `ifcnext -f json info FILE --top 0`. Lệnh trả về schema, đơn vị và số lượng của mọi kiểu entity. Nhờ đó agent biết, chẳng hạn, tường là `IfcWall` hay `IfcWallStandardCase`.
+2. **Đếm trước khi liệt kê.** Dùng `--count` hoặc `-g type` trước. Cả hai lấy từ chỉ mục và trả về tức thì. Chỉ liệt kê bản ghi khi số lượng đủ nhỏ để vừa context window.
+3. **Chọn trường.** Yêu cầu `-s id,guid,name,storey,…` thay vì bản ghi đầy đủ, vốn chứa mọi bộ thuộc tính.
+4. **Tìm tên thuộc tính.** Lấy một bản ghi đầy đủ (`-t IfcDoor -l 1`) để xem mô hình này có những bộ thuộc tính nào. Sau đó lọc theo chúng.
+5. **Tổng hợp trong tool, không phải trong mô hình AI.** Dùng `-g` và `--sum` thay vì đọc hàng nghìn dòng vào context.
+6. **Coi mã thoát 1 là "không có kết quả".** Đó không phải là lỗi.
+
+</Steps>
+
+## Các lỗi agent nên lường trước {#errors-an-agent-should-expect}
+
+```sh verify
+$ ifcnext -f json elements missing.ifc
+{"error":{"code":"io","message":"missing.ifc: …"}}
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "storey Level 1"
+{"error":{"code":"bad_input","message":"filter \"storey Level 1\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}}
+```
+
+Nội dung thông báo được viết để agent có thể tự sửa lời gọi của mình, ví dụ bằng cách thêm toán tử còn thiếu. Danh sách đầy đủ có trong [Lỗi & mã thoát](errors.html).
+
+## CI và pipeline xử lý hàng loạt {#ci-and-batch-pipelines}
+
+```sh title="Validate every model in a folder (bash)"
+status=0
+for f in models/*.ifc; do
+  ifcnext -f json validate "$f" > "reports/$(basename "$f").json" || status=1
+done
+exit $status
+```
+
+```powershell title="Export door schedules (PowerShell)"
+Get-ChildItem models\*.ifc | ForEach-Object {
+  ifcnext -f csv elements $_.FullName -t IfcDoor -s guid,name,storey,type_name,Pset_DoorCommon.FireRating |
+    Set-Content "schedules\$($_.BaseName)-doors.csv" -Encoding utf8
+}
+```

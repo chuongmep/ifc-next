@@ -1,0 +1,470 @@
+---
+title: "セルフホスティング"
+badge: "new"
+description: "チーム用に自前の ifcnext サーバーを動かす：バイナリ 1 つまたは Docker、HTTP API と MCP を 1 つのポートで、トークン認証、リバースプロキシ経由の TLS。"
+updated: "2026-12-10"
+source: "1ca670751a87"
+---
+
+<p class="lead">ifcnext は自分のマシンやサーバーで動かせます。モデルが自社のインフラの外に出ることはありません。 1 つのバイナリが [HTTP API](http-api.html) と [MCP サーバー](mcp.html)を 1 つのポートで提供します。 データベースもアカウントもテレメトリーもありません。</p>
+
+## 構成を選ぶ {#choose-a-setup}
+
+<Cards>
+<Card href="#on-your-own-computer" title="自分のコンピューター">このマシン上のエージェントとスクリプト専用。トークン不要で、外部には何も公開しません。</Card>
+<Card href="#docker" title="Docker">チーム用のサーバー：コンテナー 1 つ、モデルのフォルダー 1 つ、トークン 1 つ。</Card>
+<Card href="#linux-service-systemd" title="Linux サービス">Docker を使わず、systemd でバイナリを動かします。</Card>
+<Card href="#environments" title="開発と本番">すべての環境を 1 つの `ifcnext.toml` に。1 台のマシンでも、環境ごとに 1 台ずつでも。</Card>
+<Card href="#your-domain" title="自分のドメイン">Caddy で `bim.example.com` を HTTPS に。証明書も自動です。</Card>
+<Card href="#storage" title="ストレージ">フォルダー、S3、R2、Google Cloud、Azure、自前サーバー上の MinIO：手順を順に説明します。</Card>
+</Cards>
+
+## 自分のコンピューターで {#on-your-own-computer}
+
+```sh
+# install the command line first: see installation.html
+ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine only
+```
+
+同じコンピューター上のエージェントにはサーバーは不要です。`ifcnext mcp --root DIR` が stdio で動作します （[MCP](mcp.html#connect-a-client) を参照）。
+
+## Docker
+
+各リリースでは `linux/amd64` と `linux/arm64` 向けのイメージを GitHub Container Registry に公開します。 タグはバージョン（`0.6.0` など）、そのマイナーバージョン、`latest` です。
+
+```sh
+docker pull ghcr.io/chuongmep/ifc-next:latest
+```
+
+代わりにクローンから自分でビルドする場合：`docker build -t ghcr.io/chuongmep/ifc-next:latest .`
+
+あとは [`compose.yaml`](https://github.com/chuongmep/ifc-next/blob/main/compose.yaml) ファイルとトークンがあれば十分です。
+
+```sh
+mkdir ifcnext && cd ifcnext
+curl -fsSLO https://raw.githubusercontent.com/chuongmep/ifc-next/main/compose.yaml
+mkdir models                                         # put your .ifc files here
+echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" > .env
+docker compose up -d                                 # starts the image (pulls it once it is published)
+
+curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/api/v1/models
+```
+
+Compose を使わない場合：
+
+```sh
+TOKEN=$(openssl rand -hex 32)                       # clients send: Authorization: Bearer $TOKEN
+docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
+  -e IFCNEXT_TOKEN="$TOKEN" --restart unless-stopped ghcr.io/chuongmep/ifc-next
+```
+
+フォルダーではなくバケットから直接モデルを配信するには、場所を `--root` に、認証情報を環境変数で渡します （[S3、Azure、HTTP から読む](cloud-storage.html#serve)を参照）。
+
+```sh
+docker run -d --name ifcnext -p 8080:8080 -e IFCNEXT_TOKEN="$TOKEN" \
+  -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_REGION \
+  ghcr.io/chuongmep/ifc-next serve --root s3://models/projects --bind 0.0.0.0:8080
+```
+
+| イメージタグ | 内容 |
+|---|---|
+| `latest` | 最新のリリース（`compose.yaml` の既定） |
+| `X.Y.Z`、`X.Y` | 特定のリリース、またはマイナーバージョンの最新パッチ。本番ではこのどちらかに固定してください。 |
+| `edge` | `main` ブランチ。コミットごとに再ビルドされます |
+
+設定はすべて `.env` に書きます（ [`.env.example`](https://github.com/chuongmep/ifc-next/blob/main/.env.example) を参照）。そのため `compose.yaml` を編集する必要はありません。変更後は再度 `docker compose up -d` を実行してください。
+
+| 変数 | 既定値 | 意味 |
+|---|---|---|
+| `IFCNEXT_TOKEN` | これ、または管理者ログイン | クライアントが送るベアラートークン（[認可](http-api.html#authorization)） |
+| `IFCNEXT_ADMIN_USER` | なし | 管理者のユーザー名。`POST /api/v1/auth/login` でログインに使います（[管理者ログイン](http-api.html#login)） |
+| `IFCNEXT_ADMIN_PASSWORD` | なし | 管理者のパスワード。12 文字以上。 ログインとダウンロードリンクは、ストア内の `.ifcnext/login/secret.json` で署名されます。このファイルが壊れているとサーバーが報告したら、削除して起動し直してください。全員が再ログインし、以前のリンクは無効になります。 |
+| `IFCNEXT_VERSION` | `latest` | イメージタグ |
+| `IFCNEXT_PORT` | `8080` | ホスト側のポート |
+| `IFCNEXT_MODELS` | `./models` | `.ifc` ファイルのフォルダー。`/data` として配信されます |
+| `IFCNEXT_STORE` | `/data` | 代わりにバケットを使う場合：`s3://bucket/prefix`、`gs://…`、`az://account/container/…`。その認証情報は `.env` に書きます（`AWS_*`、`GCS_HMAC_*`、`AZURE_STORAGE_*`。プロバイダーごとの手順：[ストレージプロバイダー](#storage)） |
+| `IFCNEXT_MEMORY_MB` | コンテナーのメモリの 40% | 開いているモデルが使えるメモリ（[メモリ](#memory)） |
+| `IFCNEXT_DOMAIN` | なし | 自分のドメイン。`docker compose --profile https up -d` 用（[後述](#your-domain)） |
+| `IFCNEXT_CACHE_MAX_MB` | `10240` | バケットから取得したモデル用に確保するディスク容量（`ifcnext-cache` ボリューム） |
+| `IFCNEXT_ALLOW_UPLOAD` | `false` | `true` で `PUT /api/v1/files/{path}` を有効化 |
+| `IFCNEXT_ALLOW_WRITE` | `false` | `true` で `create` と `edit` を有効化（HTTP と MCP） |
+| `IFCNEXT_MAX_UPLOAD_MB` | `1024` | アップロードの最大サイズ（MB）。`0`：無制限 |
+| `IFCNEXT_MAX_MODEL_MB` | `4096` | メモリに保持するモデルの最大サイズ（MB）（展開後の `.ifc.gz`、バケットからのモデル）。`0`：無制限 |
+| `IFCNEXT_LOG` | `info` | `docker logs` に出力するログレベル。`info` ではリクエストごとに 1 行。[ログとバグ報告](logging.html) |
+| `IFCNEXT_CORS` | なし | API の呼び出しを許可するブラウザーのオリジン（カンマ区切り） |
+| `IFCNEXT_USER` | `10001:10001` | サーバーを実行する `uid:gid`。書き込みを有効にする場合は、モデルフォルダーの所有者である必要があります（下記参照） |
+
+たとえば、アップロードと編集を受け付けるサーバーは次のようになります。
+
+```sh
+IFCNEXT_TOKEN=3f9c…
+IFCNEXT_ALLOW_UPLOAD=true
+IFCNEXT_ALLOW_WRITE=true
+IFCNEXT_USER=1000:1000          # Linux: the owner of ./models, from: echo $(id -u):$(id -g)
+```
+
+<Callout>
+
+**Linux と書き込み** コンテナーは `IFCNEXT_USER` としてモデルフォルダーに書き込みます。そのユーザーがフォルダーの所有者でない場合、 サーバーは起動時に警告を出し、書き込みを `403` で拒否して対処法を示します。 `IFCNEXT_USER=$(id -u):$(id -g)` を設定するか、フォルダーを uid 10001 の所有にしてください（`sudo chown -R 10001:10001 models`）。 Windows と macOS の Docker Desktop ではどちらも不要です。
+
+</Callout>
+
+- <b>既定では読み取り専用。</b>`IFCNEXT_ALLOW_UPLOAD` または `IFCNEXT_ALLOW_WRITE` を設定するまで、 トークンで許可されるのは読み取りだけです。
+- **堅牢化済み。**コンテナーは非 root ユーザーで、読み取り専用のルートファイルシステム、ケーパビリティなし、 `no-new-privileges` で動作します。書き込めるのはモデルフォルダーだけです。
+- **ヘルスチェック。**イメージには `/health` に対する `HEALTHCHECK` があるので、`docker ps` に `healthy` と表示され、オーケストレーターはその状態を待てます。
+- <b>更新：</b>`docker compose pull && docker compose up -d`。状態として残るのはファイルだけです。
+- **ライセンス。**イメージには `/usr/share/licenses/ifcnext/` に `COPYING`、`COPYING.LESSER`、 `THIRD-PARTY-LICENSES.txt` が含まれています。
+- **自分でビルドする：**リポジトリのクローンで `docker build -t ifcnext .` を実行し、上記のようにタグを付けるか、 `compose.yaml` で `image: ifcnext` を設定します。
+
+## Linux サービス（systemd） {#linux-service-systemd}
+
+```sh
+sudo cp target/release/ifcnext /usr/local/bin/
+sudo useradd --system --home-dir /srv/ifc ifcnext
+sudo install -d -m 700 /etc/ifcnext
+echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" | sudo tee /etc/ifcnext/env >/dev/null
+sudo chmod 600 /etc/ifcnext/env
+sudo cp deploy/ifcnext.service /etc/systemd/system/
+sudo systemctl enable --now ifcnext
+```
+
+`deploy/ifcnext.service` は、特権のないユーザーで、システムを読み取り専用にして （`ProtectSystem=strict`）サーバーを動かします。書き込めるのは、アップロードに必要なモデルフォルダーだけです。トークンは `/etc/ifcnext/env`（`EnvironmentFile=`、root だけが読める）から読み込まれます。このファイルがない場合や、トークンが 16 文字未満、 または `change-me` のようなプレースホルダーの場合、サービスは起動しません。ほかの設定（`IFCNEXT_ALLOW_UPLOAD`、 `IFCNEXT_ALLOW_WRITE` など）も同じファイルに書けます。
+
+## 開発と本番を 1 つのファイルで {#environments}
+
+`ifcnext.toml` にはサーバーの環境を列挙します。環境ごとにポート、ストア、トークンを持ち、API は同じです。 [`ifcnext.example.toml`](https://github.com/chuongmep/ifc-next/blob/main/ifcnext.example.toml) から始めてください：
+
+```toml
+[defaults]                       # every environment, unless it says otherwise
+uploads = true
+
+[env.dev]
+bind  = "127.0.0.1:8081"
+store = "./models-dev"           # a folder (relative to this file), s3://, gs://, az://
+token = { env = "IFCNEXT_DEV_TOKEN" }
+writes = true
+
+[env.prod]
+bind  = "127.0.0.1:8080"
+store = "s3://example-bim/ifc"
+token = { env = "IFCNEXT_PROD_TOKEN" }
+cors  = ["https://app.example.com"]
+[env.prod.credentials]           # this environment's storage account
+AWS_ACCESS_KEY_ID     = { env = "PROD_AWS_ACCESS_KEY_ID" }
+AWS_SECRET_ACCESS_KEY = { env = "PROD_AWS_SECRET_ACCESS_KEY" }
+AWS_REGION            = "eu-west-1"
+```
+
+```sh
+ifcnext serve --config ifcnext.toml --check      # open every store, check every token, then exit
+ifcnext serve --config ifcnext.toml              # one machine: every environment, one port each
+ifcnext serve --config ifcnext.toml --env prod   # a machine per environment: the same file
+```
+
+- **ファイルに秘密情報なし。**値には `{ env = "NAME" }` または `{ file = "path" }`（Docker や Kubernetes のシークレット）を使えるため、ファイルはコードと一緒にコミットできます。
+- **環境ごとにトークン。**どこで待ち受けていても（通常はプロキシ経由でインターネットに公開されます）、すべての環境にトークンが必要です。 自前の認証プロキシの背後では `no_auth = true` にします。短いトークンや `change-me` のようなプレースホルダーは拒否されます。
+- **問題はすべて起動時にエラー。**キーの綴り間違い、存在しない変数、一覧を取得できないバケット、誤った認証情報があると、 サーバーはポートを開く前に、環境名を示して停止します。
+- <b>変数でも指定可能。</b>`IFCNEXT_CONFIG` と `IFCNEXT_ENV` は `--config` と `--env` に相当します。ファイルがない場合は、`IFCNEXT_ROOT`、`IFCNEXT_BIND`、 `PORT`（Render、Railway、Cloud Run、Heroku が設定します。このときサーバーは `0.0.0.0:$PORT` で待ち受けます）でストアとアドレスを設定します。
+
+アップロード、作成、編集されたモデルは、各ストアの `.ifcnext/files` に id で保持され、同じパスに再び書き込むと 新しいバージョンになります（[ファイル](http-api.html#files)を参照）。モデルは圧縮（gzip）して保存され、 開く際にディスクキャッシュへ一度だけ展開されます（`cache_dir`。既定はユーザーのキャッシュフォルダーで、 `cache_max_mb`（既定 10 GiB）を超えると削減されます）。
+
+## ストレージプロバイダー {#storage}
+
+ストアは、アップロード、作成、編集されたモデルを保管する場所です。フォルダーか、以下のいずれかのプロバイダーのバケットを使えます。 プロバイダー間で変わるのは設定だけで、コードは変わりません。各セクションでは、プロバイダー側で作成するものと、 `.env`（Docker。[`.env.example`](https://github.com/chuongmep/ifc-next/blob/main/.env.example) を参照） または `ifcnext serve` の環境に設定する内容を説明します。[`ifcnext.toml`](#environments) では 同じ名前を `[env.NAME.credentials]` に書くので、開発と本番で別のプロバイダーを使えます。
+
+ポートを開く前に設定を確認してください。バケットが存在しない、キーが誤っている、リージョンが誤っているといった問題は ここで示されます：
+
+```sh
+docker compose run --rm ifcnext serve --check    # Docker
+ifcnext serve --check                            # the binary, with the same variables set
+```
+
+キーには、`IFCNEXT_STORE` のプレフィックス配下で、バケットの一覧取得とオブジェクトの読み取りの権限が必要です。 アップロードや書き込みを有効にする場合は、書き込みと削除の権限も必要です。ファイルは `<prefix>/.ifcnext/files` 配下に圧縮して保存されます。プレフィックス配下のその他のオブジェクトは、パスを指定して読み取り専用で配信されます。
+
+### フォルダー（自分のディスク） {#storage-folder}
+
+作成するものはありません。これが既定です。モデルはフォルダー内のファイルで、アップロードはその `.ifcnext/files` に入ります。 このフォルダーは他のフォルダーと同じようにバックアップしてください。
+
+```sh
+IFCNEXT_MODELS=./models        # the folder on the host (Docker mounts it as /data)
+IFCNEXT_ALLOW_UPLOAD=true
+IFCNEXT_USER=1000:1000          # Linux: the owner of the folder (id -u):(id -g)
+```
+
+### Amazon S3 {#storage-aws}
+
+<Steps>
+
+1. サーバーを動かすリージョンにバケットを作成します（S3 › Create bucket）。"Block all public access" はオンのままにします。
+
+2. ifcnext 用の IAM ユーザーを次のポリシーで作成し（`example-bim` とプレフィックス `ifc` は置き換えてください）、そのユーザーのアクセスキーを作成します（Security credentials › Create access key）：
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       { "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::example-bim",
+         "Condition": { "StringLike": { "s3:prefix": "ifc/*" } } },
+       { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+         "Resource": "arn:aws:s3:::example-bim/ifc/*" }
+     ]
+   }
+   ```
+
+3. `.env` に次を書きます：
+
+   ```sh
+   IFCNEXT_STORE=s3://example-bim/ifc
+   AWS_ACCESS_KEY_ID=AKIA...
+   AWS_SECRET_ACCESS_KEY=...
+   AWS_REGION=eu-west-1            # the bucket's region
+   ```
+
+</Steps>
+
+ロールを持つ EC2、ECS、EKS では、短期間有効なキーも使えます。その場合は `AWS_SESSION_TOKEN` も設定します。
+
+### Cloudflare R2 {#storage-r2}
+
+<Steps>
+
+1. R2 › Create bucket。R2 の概要ページに表示されるアカウント ID を控えておきます。
+
+2. R2 › Manage API tokens › Create API token：権限は "Object Read & Write" で、そのバケットだけに適用します。 Access Key ID と Secret Access Key をコピーします（表示されるのは一度だけです）。
+
+3. `.env` に次を書きます：
+
+   ```sh
+   IFCNEXT_STORE=s3://example-bim/ifc
+   AWS_ENDPOINT_URL=https://<account-id>.r2.cloudflarestorage.com
+   AWS_REGION=auto
+   AWS_ACCESS_KEY_ID=...
+   AWS_SECRET_ACCESS_KEY=...
+   ```
+
+</Steps>
+
+R2 はデータ転送（送信）に料金がかからないため、クライアントがモデルをダウンロードしても追加の費用は発生しません。
+
+### 自前のサーバー：MinIO、Garage、Ceph {#storage-own-server}
+
+データを自分のマシンに置いておくには、S3 互換サーバーを動かし、ifcnext からそこを指定します。MinIO の場合：
+
+```sh
+docker run -d --name minio -p 9000:9000 -p 9001:9001 -v /srv/minio:/data \
+  -e MINIO_ROOT_USER=admin -e MINIO_ROOT_PASSWORD="$(openssl rand -hex 16)" \
+  quay.io/minio/minio server /data --console-address :9001
+# in the console (http://host:9001): create the bucket "bim", then Access Keys › Create access key
+```
+
+```sh
+IFCNEXT_STORE=s3://bim/ifc
+AWS_ENDPOINT_URL=http://10.0.0.5:9000     # the MinIO address, as the ifcnext machine reaches it
+AWS_REGION=us-east-1                      # MinIO's default region
+AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=...
+```
+
+Garage：`AWS_ENDPOINT_URL=http://host:3900` と `AWS_REGION=garage`（その `s3_region`）。Ceph RGW：ゲートウェイのアドレスと、リージョンとしてそのゾーングループ（多くの場合 `default`）。`http://` はプライベートネットワーク内だけで使い、インターネット越しでは前段に HTTPS を置いてください。
+
+### その他の S3 互換プロバイダー {#storage-s3-compatible}
+
+バケットと、それに読み書きできるアクセスキーを作成し、次の表のエンドポイントとリージョンを設定します （`<region>` はプロバイダーの呼び方でのバケットのリージョンです）：
+
+| プロバイダー | `AWS_ENDPOINT_URL` | `AWS_REGION` | キー |
+|---|---|---|---|
+| Backblaze B2 | `https://s3.<region>.backblazeb2.com` | `us-west-004`、… | App Keys › Add a New Application Key：keyID と applicationKey |
+| Wasabi | `https://s3.<region>.wasabisys.com` | `eu-central-1`、… | Access Keys › Create new access key |
+| DigitalOcean Spaces | `https://<region>.digitaloceanspaces.com` | `nyc3`、… | API › Spaces Keys |
+| Hetzner Object Storage | `https://<location>.your-objectstorage.com` | `fsn1`、`nbg1`、`hel1` | Security › S3 credentials |
+| Scaleway | `https://s3.<region>.scw.cloud` | `fr-par`、… | IAM › API keys |
+| OVHcloud | `https://s3.<region>.io.cloud.ovh.net` | `gra`、… | Object Storage › S3 users |
+| Tencent COS | `https://cos.<region>.myqcloud.com` | `ap-guangzhou`、… | API キー（SecretId、SecretKey）。`AWS_S3_ADDRESSING_STYLE=virtual` も設定 |
+| Alibaba Cloud OSS | `https://oss-<region>.aliyuncs.com` | OSS の S3 ガイドの記載どおり | AccessKey ID とシークレット。`AWS_S3_ADDRESSING_STYLE=virtual` も設定 |
+
+```sh
+IFCNEXT_STORE=s3://example-bim/ifc
+AWS_ENDPOINT_URL=https://s3.eu-central-1.wasabisys.com
+AWS_REGION=eu-central-1
+AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=...
+```
+
+バケットは `endpoint/bucket` の形式で指定され、上記のプロバイダーはすべてこれに対応しています。例外は `virtual` と記した 2 つ（`bucket.endpoint`）です。リージョンが一致しないと、 `--check` で署名エラーになります。
+
+### Google Cloud Storage {#storage-gcs}
+
+<Steps>
+
+1. Cloud Storage › Buckets › Create。
+
+2. サービスアカウントを作成し、バケットに対するロール "Storage Object Admin" を付与します（Bucket › Permissions › Grant access）。
+
+3. Cloud Storage › Settings › Interoperability › Create a key for a service account：そのサービスアカウントを選び、アクセスキーと シークレットをコピーします。
+
+4. `.env` に次を書きます：
+
+   ```sh
+   IFCNEXT_STORE=gs://example-bim/ifc
+   GCS_HMAC_ACCESS_ID=GOOG1E...
+   GCS_HMAC_SECRET=...
+   ```
+
+</Steps>
+
+### Azure Blob Storage {#storage-azure}
+
+<Steps>
+
+1. ストレージアカウントを作成し、その中に非公開のコンテナーを作成します（Data storage › Containers › + Container）。
+
+2. Container › Shared access tokens：権限 Read、Add、Create、Write、Delete、List と有効期限を指定し、 Generate SAS token and URL を押して "Blob SAS token" をコピーします。（またはアカウントのキーを使います：Security + networking › Access keys › key1。こちらはアカウント全体へのアクセス権を与えます。）
+
+3. `.env` に次を書きます：
+
+   ```sh
+   IFCNEXT_STORE=az://exampleaccount/bim/ifc     # account / container / prefix
+   AZURE_STORAGE_SAS_TOKEN=sv=2024-11-04&ss=...  # or AZURE_STORAGE_KEY=<key1>
+   ```
+
+</Steps>
+
+SAS トークンは有効期限が来ると使えなくなります。カレンダーにリマインダーを入れておくか、キーを使ってください。Azurite やソブリンクラウドでは `AZURE_STORAGE_BLOB_ENDPOINT` を設定します（Azurite： `http://127.0.0.1:10000/devstoreaccount1`）。
+
+## メモリ {#memory}
+
+モデルはディスク上のファイルからメモリマップされます。通常の `.ifc` はその場所から、`.ifc.gz`、 保存されたファイル、バケット内のモデルはキャッシュフォルダーに展開したコピーからです。その後に使うメモリはエンティティあたり約 16 バイトです （340 万エンティティの 150 MB のモデルで約 50 MB）。そのページを解放するかどうかはシステムに任されます。サーバー全体で開いているモデルは `memory_mb`（`--memory-mb`、 `IFCNEXT_MEMORY_MB`）以下に保たれ、最も長く使われていないものから閉じて空きを作ります。既定ではマシンのメモリ、 またはコンテナーの上限の 40% なので、2 GB のマシンなら何も設定せずに動きます。`GET /health` にはモデルが使っている量 （`memory_mb.models`）と上限が表示されます。常に上限に達しているなら、サーバーにもっとメモリを割り当ててください。
+
+| マシン | 設定 |
+|---|---|
+| 2 GB | 不要（`memory_mb` 800。実測：150 MB のモデル 10 個を同時に開いたときのピークは 840 MB） |
+| 8 GB | 不要（3200）。ほかに何も動かさないマシンなら `memory_mb = 6000` |
+| 複数の環境 | `[defaults] memory_mb` はサーバー全体の値です。 `[env.prod] memory_mb` はその環境専用の値で、ほかの環境は残りを共有します |
+
+ディスクにはストアの圧縮ファイルと、キャッシュ内の展開済みコピーが置かれます。キャッシュフォルダーには、同時に開くモデルの分に加えて `cache_max_mb` の容量を確保してください。
+
+## 自分のドメインで HTTPS {#your-domain}
+
+<Steps>
+
+1. ドメイン（`bim.example.com`）の DNS レコードをマシンに向け、ポート 80 と 443 を開きます。
+
+2. Docker の場合：`echo "IFCNEXT_DOMAIN=bim.example.com" >> .env` を実行してから `docker compose --profile https up -d` を実行します。Compose が [`deploy/Caddyfile`](https://github.com/chuongmep/ifc-next/blob/main/deploy/Caddyfile) で Caddy を起動し、 証明書の取得と更新を行います。
+
+3. Docker を使わない場合：[Caddy をインストール](https://caddyserver.com/docs/install)し、 `/etc/caddy/Caddyfile` で環境ごとにサイトを設定します：
+
+   ```sh
+   bim.example.com      { reverse_proxy 127.0.0.1:8080 }
+   dev.bim.example.com  { reverse_proxy 127.0.0.1:8081 }
+   ```
+
+4. 確認：`curl -H "Authorization: Bearer $TOKEN" https://bim.example.com/api/v1/models`
+
+</Steps>
+
+## リバースプロキシで HTTPS {#https-with-a-reverse-proxy}
+
+ifcnext が話すのは平文の HTTP です。トークンが平文のままネットワークを通らないよう、TLS を終端するプロキシの背後に置いてください。 ifcnext は `127.0.0.1` にバインドし、インターネットにはプロキシを向けます。ifcnext のポートに到達できるのはプロキシだけにすべきです。 `--bind` がループバックアドレスでない場合、`ifcnext serve` は警告を出します。組み込みの HTTP サーバーには固定の制限 （リクエスト行と各ヘッダーは 8 KiB、ヘッダーは 100 個まで、ヘッダー部分の送信は 30 s 以内、開いている接続は `--max-connections` 個まで）と、API キーごと・アドレスごとの[レート制限](http-api.html#rate-limits)があり、 ボディを 30 s 送らないクライアントや、応答を 60 s 受け取らないクライアントは切断します。ただし TLS はなく、リクエスト全体の時間の制限もありません。それらはプロキシが加えます。
+
+<Callout type="warn">
+
+**serve を localhost 以外に公開する場合** `ifcnext serve` を直接パブリックネットワークに置かないでください。TLS を終端し、クライアントごとにリクエストレートとボディサイズを制限する nginx や Caddy などのリバースプロキシの背後で動かし、プロキシの背後であっても必ずトークン （`IFCNEXT_TOKEN`）を設定してください。トークンの代わりになるのは、すべてのリクエストを自ら認証する ID 認識型プロキシだけです （`--no-auth`。下記のセキュリティモデルを参照）。
+
+</Callout>
+
+<Tabs>
+<Tab label="Caddy">
+
+```sh
+# Caddyfile: automatic HTTPS certificates
+{
+    servers {
+        max_header_size 16KB
+        timeouts {
+            read_header 10s
+            read_body 60s
+        }
+    }
+}
+ifc.example.com {
+    request_body {
+        max_size 1GiB                # largest upload (ifcnext's default: 1024 MB)
+    }
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+</Tab>
+<Tab label="nginx">
+
+```sh
+server {
+    listen 443 ssl;
+    server_name ifc.example.com;
+    # ssl_certificate ... ; ssl_certificate_key ... ;
+    client_max_body_size 1024m;      # largest upload (ifcnext's default: 1024 MB)
+    large_client_header_buffers 4 16k;
+    client_header_timeout 10s;
+    client_body_timeout 60s;         # between two reads, not the whole upload
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_buffering off;         # stream NDJSON as it is produced
+        proxy_read_timeout 1h;       # long exports of huge models
+    }
+}
+```
+
+</Tab>
+</Tabs>
+
+### Web サイトとドメインを共有する {#api-path}
+
+API は `/api/v1` の下にあり、`/api/health` と `/api/mcp` は `/health` と `/mcp` と同じく応答します。そのため、ドメインのプロキシは `/api/*` を ifcnext に、それ以外を Web サイトに送れます。クライアントは `https://example.com/api/v1`、MCP クライアントは `https://example.com/api/mcp` を使います。0.4 のパス（`/v1/...`）も引き続き使えます。
+
+```sh
+# Caddyfile: the site at /, ifcnext at /api/*
+example.com {
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8080
+    }
+    handle {
+        root * /srv/www
+        file_server
+    }
+}
+
+# nginx: inside the server { } above
+location /api/ {
+    proxy_pass http://127.0.0.1:8080;   # no path: /api/... reaches ifcnext as it is
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+}
+```
+
+## セキュリティモデル {#security-model}
+
+- **既定ではローカルのみ。**`--bind` を指定しなければ、サーバーは `127.0.0.1` でのみ待ち受けます。それ以外のアドレスに バインドするにはトークン（`IFCNEXT_TOKEN`）が必要で、プロキシがすでに認証している場合は明示的に `--no-auth` を指定します。 [認可](http-api.html#authorization)を参照してください。
+- **指定しない限り読み取り専用。**アップロードには `--allow-upload`、`create` / `edit` には `--allow-write` が必要です。これらがなければ、トークンの所持者は読み取りしかできません。上書きは一切ありません。 アップロード、作成、編集のたびにバージョンが追加され、ファイルが完成して初めて記録されます。
+- **1 つのフォルダーに限定。**モデルパスは `--root` からの相対パスで、`/` で区切ります （`\` は `/` として扱います）。空、`.`、`..` の要素、絶対パス、ドライブ レター、フォルダー外を指すシンボリックリンクは `403 forbidden` で拒否されます。バケットや Web のルートでは、 これによりクライアントがホスト上の別のパスや別のバケット、別のコンテナーに近づくことも防ぎます。
+- **メモリに上限あり。**モデルはメモリマップされます。`.ifc.gz` や `s3://`、 `az://`、`https://` からのモデルは、まずキャッシュフォルダーに展開され、上限は `--max-model-mb` （`IFCNEXT_MAX_MODEL_MB`、既定 4096。超えると `413 too_large`）です。開いているモデルは `--memory-mb` 以下に保たれます（[メモリ](#memory)を参照）。アップロードは `--max-upload-mb` （既定 1024）で止まり、同時に保持するリクエスト本文は 64 MB まで（超えると `503`）、変換は一度に 1 つずつ実行されます。 ストリームは上限のあるバッチで生成され、開いたままにするモデルは最大 `--max-models` 個です。
+- **1 人に 1 つのキー。**サーバーのトークンを持つ人は管理者です。利用者やプログラムには代わりに [API キー](http-api.html#api-keys)を渡してください。キーごとに、指定したプロジェクトとフォルダーだけを読み取り、書き込み、管理でき、有効期限を付けられ、再起動なしで取り消せます。 または、ID 認識型プロキシ（OAuth2 Proxy、Cloudflare Access、Tailscale）に誰を通すかを任せ、`--no-auth` を使います。その場合、通された人は全員同じ権限を持ちます。
+
+## サーバーでの大規模モデル {#large-models-on-a-server}
+
+<Steps>
+
+1. ファイルをサーバーにコピーするか、`PUT /api/v1/files/…` でアップロードします。
+2. インデックスを一度作ります：`ifcnext index /srv/ifc/big.ifc`。[ベンチマーク](benchmarks.html)では 38 GB のファイルで 70 s かかり、以降のオープンは数ミリ秒です。
+3. クエリが触れるファイル部分に見合う RAM をマシンに用意します。OS が必要に応じてファイルをページイン・アウトするので、 RAM より大きいモデルでも動作します。ただし遅くなります。
+
+</Steps>
+
+## 運用 {#operating-it}
+
+| 目的 | 方法 |
+|---|---|
+| ヘルスチェック | `GET /health`：バージョン付きで 200 を返し、トークンは一切不要です |
+| ログ | 起動時に stderr へ 1 行。`-v`（または `IFCNEXT_LOG=info`）ではリクエストごとに 1 行を、クエリ、ヘッダー、トークンを含めずに出力します。プロキシのアクセスログを使っても構いません。[ログ](logging.html#server-request-logs)を参照してください。 |
+| アップグレード | バイナリを置き換えるかイメージを再ビルドしてから再起動します。ファイル以外に状態はありません。 |
+| 並行処理 | `-j N` 件のリクエストが同時にモデルを処理します（既定：全コア）。遅いクライアントがほかをブロックすることはありません。処理中のリクエストが 512 を超えると `503 busy` を返します。 |
+| 複数のフォルダーやバケット | それぞれに環境を 1 つずつ設けた 1 つの [`ifcnext.toml`](#environments)、または共通の親フォルダーを配信します。 |

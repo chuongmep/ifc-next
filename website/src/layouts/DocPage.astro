@@ -1,0 +1,54 @@
+---
+// A docs page or a home page from src/content/docs/<lang>/<slug>.mdx.
+import { getEntry, render } from "astro:content";
+import Base from "./Base.astro";
+import Sidebar from "../components/Sidebar.astro";
+import Toc from "../components/Toc.astro";
+import Pager from "../components/Pager.astro";
+import Icon from "../components/Icon.astro";
+import { components } from "../components/mdx";
+import { REPO, href, nav, t } from "../lib/site";
+import { mdxHash } from "../../tools/lib.mjs";
+interface Props { lang: string; slug: string }
+const { lang, slug } = Astro.props;
+// the glob loader gives src/content/docs/en/index.mdx the id "en"
+const id = (l: string) => (slug === "index" ? l : `${l}/${slug}`);
+const own = await getEntry("docs", id(lang));
+const entry = own ?? (await getEntry("docs", id("en")));
+if (!entry) throw new Error(`no page ${lang}/${slug}`);
+const untranslated = !own;
+const { Content, headings } = await render(entry);
+const { title, badge, description, updated, source } = entry.data;
+const isHome = slug === "index";
+const section = nav(lang).find((s) => s.pages.some((p) => p.slug === slug));
+const editUrl = `${REPO}/edit/main/website/src/content/docs/${lang}/${slug}.mdx`;
+// a translation records the hash of the English page it follows (tools/lib.mjs mdxHash)
+const english = lang === "en" ? null : await getEntry("docs", id("en"));
+const stale = !untranslated && !!english && source !== mdxHash(english.body ?? "");
+---
+<Base title={title} description={description} lang={lang} slug={slug} kind={isHome ? "home" : "doc"}>
+  {isHome ? (
+    <main id="content" class="home"><Content components={components} /></main>
+  ) : (
+    <div class="layout">
+      <Sidebar lang={lang} slug={slug} />
+      <main id="content" class="doc">
+        <article>
+          {section && <p class="crumb"><a href={href(lang, section.pages[0].slug)}>{section.title}</a></p>}
+          <h1>{title}{badge && <span class={`tag ${badge}`}>{badge}</span>}</h1>
+          {(stale || (untranslated && lang !== "en")) && (
+            <p class="stale"><Icon name="info" size={15} /> {t(lang, untranslated ? "untranslated" : "stale")} <a href={href("en", slug)}>{t(lang, "english")}</a></p>
+          )}
+          <Toc lang={lang} headings={headings} mode="inline" />
+          <div class="prose"><Content components={components} /></div>
+          <footer class="doc-foot">
+            <a href={editUrl}><Icon name="pencil" size={14} />{t(lang, "edit")}</a>
+            {updated && <span>{t(lang, "updated")} <time datetime={updated}>{updated}</time></span>}
+          </footer>
+          <Pager lang={lang} slug={slug} />
+        </article>
+      </main>
+      <Toc lang={lang} headings={headings} mode="side" />
+    </div>
+  )}
+</Base>

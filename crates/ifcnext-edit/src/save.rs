@@ -25,6 +25,17 @@ pub struct Saved {
     pub deleted: u64,
 }
 
+/// A statement the edits add, change or delete (see [`Editor::preview`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    /// `#id` of the entity.
+    pub id: u64,
+    /// The statement in the file; `None` for a new entity.
+    pub before: Option<String>,
+    /// The statement after the edits; `None` for a deleted entity.
+    pub after: Option<String>,
+}
+
 pub(crate) fn file_stamp(p: &Path) -> Option<(SystemTime, u64)> {
     let md = std::fs::metadata(p).ok()?;
     Some((md.modified().ok()?, md.len()))
@@ -99,12 +110,34 @@ impl Editor {
                 self.members = None;
                 self.set_users = None;
                 self.guids = None;
+                self.referrers = None;
+                self.known = None;
                 self.broken = Some(format!("{} was saved but could not be opened again: {}", target.display(), e.message));
             }
         }
         self.warnings = warnings;
         self.locks = locks;
         Ok(saved)
+    }
+
+    /// What [`Editor::save`] would report and the first `limit` statements it
+    /// would change, in id order. The whole file is put together to find out
+    /// whether it can be; nothing is written.
+    pub fn preview(&mut self, limit: usize) -> Result<(Saved, Vec<Change>)> {
+        self.usable()?;
+        self.flush()?;
+        let bytes = self.write(&mut std::io::sink())?;
+        let (changed, added, deleted) = self.counts();
+        let mut ids: Vec<u64> = self.overlay.keys().chain(&self.deleted).copied().collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let change = |id: u64| Change {
+            id,
+            before: self.model.get(id).filter(|_| id < self.first_new).map(|e| e.to_step()),
+            after: self.overlay.get(&id).map(|s| format!("#{id}={}{};", s.ty, String::from_utf8_lossy(&s.args))),
+        };
+        let changes = ids.into_iter().take(limit).map(change).collect();
+        Ok((Saved { path: self.path.clone(), bytes, entities: self.len(), changed, added, deleted }, changes))
     }
 
     /// The edited file as bytes (small files, tests).

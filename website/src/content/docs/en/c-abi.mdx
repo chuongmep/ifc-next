@@ -1,0 +1,219 @@
+---
+title: "C ABI & operations"
+description: "The frozen 8-function C ABI of ifcnext and the JSON operation protocol used by every language binding."
+updated: "2026-12-13"
+---
+
+<p class="lead">One native library exposes **8 frozen C functions**. Every feature is a JSON *operation* sent through those functions. A language binding only marshals strings and buffers, so it is written once and gains each new feature automatically.</p>
+
+```text
+ your code (Python, C#, Java, Go, JS, …)
+        │  {"op":"elements","types":["IfcDoor"],"select":["guid","name"]}
+        ▼
+ ifcnext_call / ifcnext_stream / ifcnext_next        ← 8 C functions, stable for ABI v1
+        │
+        ▼
+ operation registry (Rust)  →  model · query · geometry · writer
+        │
+        ▼  JSON result  (+ binary side buffer for meshes, GLB, arrays)
+```
+
+## The library
+
+<table>
+<tr><th>Platform</th><th>Dynamic</th><th>Static</th><th>Header</th></tr>
+<tr><td>Windows</td><td>`ifcnext.dll` + import library `ifcnext.dll.lib`</td><td>`ifcnext.lib`</td><td rowspan="3">`crates/ifcnext-ffi/include/ifcnext.h`</td></tr>
+<tr><td>Linux</td><td>`libifcnext.so`</td><td>`libifcnext.a`</td></tr>
+<tr><td>macOS</td><td>`libifcnext.dylib`</td><td>`libifcnext.a`</td></tr>
+</table>
+
+Every release attaches `ifcnext-c-<version>-<platform>.zip` with the header and these libraries ([GitHub Releases](https://github.com/chuongmep/ifc-next/releases)). To build them yourself, see [Build from source](build-from-source.html#native-library).
+
+## Functions
+
+```c title="ifcnext.h (declarations)"
+#define IFCNEXT_ABI_VERSION 1
+#define IFCNEXT_OK     0   /* success                              */
+#define IFCNEXT_END    1   /* ifcnext_next: no more records        */
+#define IFCNEXT_ERROR (-1) /* details in the JSON output           */
+#define IFCNEXT_PANIC (-2) /* internal error caught at the boundary */
+
+typedef struct ifcnext_handle ifcnext_handle;          /* a model, a writer, ... */
+struct ifcnext_stream;                                  /* a lazy record sequence */
+typedef struct ifcnext_stream ifcnext_stream_t;
+typedef struct ifcnext_bytes { uint8_t *ptr; size_t len; } ifcnext_bytes;
+
+uint32_t ifcnext_abi_version(void);
+int32_t  ifcnext_new(const char *request, ifcnext_handle **out, ifcnext_bytes *out_json);
+int32_t  ifcnext_call(ifcnext_handle *h, const char *request, const uint8_t *in, size_t in_len,
+                      ifcnext_bytes *out_json, ifcnext_bytes *out_bin);
+int32_t  ifcnext_stream(ifcnext_handle *h, const char *request, const uint8_t *in, size_t in_len,
+                        struct ifcnext_stream **out, ifcnext_bytes *out_json);
+int32_t  ifcnext_next(struct ifcnext_stream *s, ifcnext_bytes *out_json, ifcnext_bytes *out_bin);
+void     ifcnext_stream_close(struct ifcnext_stream *s);
+void     ifcnext_close(ifcnext_handle *h);
+void     ifcnext_free(ifcnext_bytes bytes);
+```
+
+| Function | Purpose |
+|---|---|
+| `ifcnext_abi_version` | Returns the ABI version. Must equal `IFCNEXT_ABI_VERSION`; bindings check it when they load the library. |
+| `ifcnext_new` | Creates an object: `{"op":"open","path":…}` opens a model, `{"op":"writer.new",…}` creates an IFC writer, `{"op":"editor.open","path":…}` opens a file for editing. `out_json` describes the new object. |
+| `ifcnext_call` | Runs one operation. `h` may be `NULL` for stateless operations such as `version`. `in` is optional binary input. |
+| `ifcnext_stream` | Starts a lazy stream of records. Nothing is computed until `ifcnext_next` is called. |
+| `ifcnext_next` | Next record: `IFCNEXT_OK` with data, `IFCNEXT_END` when exhausted, or a negative error. A stream that fails part-way ends with an error, never with `IFCNEXT_END`, so `IFCNEXT_END` always means the result is complete. |
+| `ifcnext_stream_close`, `ifcnext_close` | Release a stream or an object. A stream keeps its object alive, so closing the model first is safe. |
+| `ifcnext_free` | Release every `ifcnext_bytes` returned to you. Passing an empty one is allowed. |
+
+<Callout>
+
+**Why `struct ifcnext_stream`?** In C, typedef names and function names share one namespace, so a typedef called `ifcnext_stream` would clash with the function `ifcnext_stream()`. Write `struct ifcnext_stream *` or use the alias `ifcnext_stream_t`. The header compiles cleanly both as C and as C++.
+
+</Callout>
+
+## Protocol
+
+- **Requests** are UTF-8 JSON objects with an `"op"` field. Unknown fields are ignored, so new optional arguments never break old callers.
+- **Responses** are UTF-8 JSON. Bulk data (vertices, indices, GLB bytes) travels in the binary side buffer, which the JSON describes, for example `{"bin":{"layout":…,"offsets":…}}`.
+- **Errors** return status `-1` with `{"error":{"code":"…","message":"…"}}` in the JSON output. The codes are `bad_request`, `unknown_op`, `not_implemented`, `ifc`, `io` and `too_large`. Status `-2` with code `panic` means an internal error was caught at the boundary. Panics never cross into your process.
+- **Memory**: every buffer you receive is yours, and you release it with `ifcnext_free`. Strings you pass in are copied; you keep ownership of them.
+- **Threads**: read operations on one handle may run concurrently from several threads. Use each stream from one thread at a time.
+- **Feature detection**: `{"op":"version"}` (with a `NULL` handle) returns the ABI version, the crate version and the list of operations.
+- **Logging**: nothing is printed by default. `IFCNEXT_LOG` and `IFCNEXT_LOG_FILE`, or the static `log` operation (`IFCNEXT_OP_LOG`), turn it on; `diagnostics` (`IFCNEXT_OP_DIAGNOSTICS`) returns a report for bug reports. Both were added within ABI version 1. See [Logging & bug reports](logging.html).
+
+## Operations (ABI v1)
+
+| Object | Operation | Kind | Request → result |
+|---|---|---|---|
+| — | `version` | call | ABI version, crate version, operation lists (`static_ops`: those called with a `NULL` handle) |
+| — | `log` | call | `{"level"?,"file"?,"stderr"?,"since"?}` → `{"level","file","stderr","capacity","seq","records"?}`: change the log, read the in-memory log. See [Logging & bug reports](logging.html) |
+| — | `diagnostics` | call | `{"recent"?}` → version, platform, threads, log settings, names of set variables, recent records, last error. For bug reports; see [Reporting a bug](logging.html#reporting-a-bug) |
+| — | `clash` | call | `{"models":[path \| {"path","name"?}],"tests":[…]}` → the same report, the models checked together; each test's `a` / `b` choose models by name |
+| — | `convert` | call | `{"path",…}` as the model's `convert`, opening the file for the call; `{"formats":true}` → `{"formats":[{"name","extensions","kind","multi_table","bytes","description"}]}` |
+| model | `open` | new | `{"path","max_bytes"?}` → `{"kind":"model","path","schema","entities"}` |
+| model | `open.stream` | new | `{"size"?,"name"?,"max_bytes"?}`: a model fed piece by piece with `append`, then `finish`. See [Read from S3, Azure, HTTP](cloud-storage.html#c-abi) |
+| model | `info` | call | Schema, entity count, bytes, per-type counts |
+| model | `get` | call | `{"ids":[1,2]}` → array of `{"id","type","args"}` |
+| model | `entities` | stream | `{"type"?}` → one raw entity per record |
+| model | `count` | call | `{"types"?,"where"?}` → `{"count":n}`. Index only when there are no filters. |
+| model | `group` | call | `{"types"?,"where"?,"by":[…],"sum"?:[…]}` → `{"by","sum","rows":[{"keys","count","sums"}]}` |
+| model | `clash` | call | `{"tests":[…],"name"?}` → a clash report: `{"units","models","elements","triangles","mesh_ms","errors","tests":[{"test","count","listed","candidates","checked","ms","clashes":[{"key","a","b","distance","point","box"}]}]}`. Tests as in [ifcnext clash](cli.html#clash) |
+| model | `convert` | call | `{"output"?,"format"?,"types"?,"where"?,"tables"?,"wide"?,"select"?,"overwrite"?,…}` → the report `{"format","files","bytes","tables":[{"name","rows","columns"}],"geometry"?,"warnings","seconds"}`. With `output` the file is written there; without, `format` is required and the file is the binary reply. Options as in [Convert](convert.html#options) |
+| model | `tree` | call | `{}` → the spatial structure, one root per `IfcProject`: `[{"id","type","name","guid","children":[…]}]` (as [ifcnext tree](cli.html)) |
+| model | `units` | call | `{"fields"?:["Pset.Prop",…]}` → `{"project":{"LENGTHUNIT":"mm",…},"fields":{"Pset.Prop":"mm",…}}`: the project's units, and the unit of each property field that has one |
+| model | `elements` | stream | `{"types"?,"where"?,"select"?,"limit"?}` → element records (see [fields](concepts.html#element-records-objects-as-rows)) |
+| writer | `writer.new`, `writer.*` | new / call | IFC writing. See [Export IFC](ifc-export.html) <span class="tag">beta</span> |
+| editor | `editor.open`, `set_attribute`, `set_property`, `set_quantity`, `delete_element`, the writer operations, `save`; static `edit` | new / call | Editing existing files. See [Edit IFC files](edit-ifc.html) <span class="tag">new</span> |
+
+`max_bytes` is the largest model to accept, in bytes: for a `.ifc.gz` the unpacked data, so a small file that unpacks to gigabytes is refused once that many bytes are in; for a plain file its size. A larger model fails with `too_large`. Absent, `null` or `0` means no limit. Set it for models from untrusted sources.
+
+Raw entity records look like `{"id":12,"type":"IFCWALL","args":[…]}`. In `args`, references are strings like `"#12"`, unset values are `null`, and enums are bare strings. These are the same shapes as `ifcnext -f json query`.
+
+## Example in C
+
+This program was compiled with MSVC, both as C and as C++ (`/W4`, no warnings from the header), and run against `ifcnext.dll`. Its output is shown below.
+
+```c title="example.c"
+#include <stdio.h>
+#include "ifcnext.h"
+
+/* print a returned buffer as text and release it */
+static void show(const char *label, ifcnext_bytes b) {
+    printf("%s%.*s\n", label, (int)b.len, (const char *)b.ptr);
+    ifcnext_free(b);
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2 || ifcnext_abi_version() != IFCNEXT_ABI_VERSION) return 3;
+    ifcnext_bytes json = {0}, bin = {0};
+    char req[1024];
+    snprintf(req, sizeof req, "{\"op\":\"open\",\"path\":\"%s\"}", argv[1]);
+
+    ifcnext_handle *model = NULL;
+    if (ifcnext_new(req, &model, &json) != IFCNEXT_OK) { show("error: ", json); return 2; }
+    show("opened: ", json);
+
+    if (ifcnext_call(model, "{\"op\":\"count\",\"types\":[\"IfcWall*\"]}", NULL, 0, &json, &bin) == IFCNEXT_OK)
+        show("walls: ", json);
+    ifcnext_free(bin);
+
+    ifcnext_stream_t *s = NULL;
+    const char *q = "{\"op\":\"elements\",\"select\":[\"id\",\"type\",\"name\"],\"limit\":3}";
+    if (ifcnext_stream(model, q, NULL, 0, &s, &json) != IFCNEXT_OK) { show("error: ", json); return 2; }
+    ifcnext_free(json);
+    int rc;
+    while ((rc = ifcnext_next(s, &json, &bin)) == IFCNEXT_OK) { show("  ", json); ifcnext_free(bin); }
+    if (rc < 0) show("error: ", json);
+    ifcnext_stream_close(s);
+    ifcnext_close(model);
+    return 0;
+}
+```
+
+```sh title="Build and run"
+# Windows (Developer PowerShell)
+$ cl /W4 /I crates\ifcnext-ffi\include example.c /link target\release\ifcnext.dll.lib
+# Linux / macOS
+$ cc -Wall -I crates/ifcnext-ffi/include example.c -L target/release -lifcnext -o example
+
+$ example crates/ifcnext-core/tests/data/wall_opening.ifc
+opened: {"entities":69,"kind":"model","path":"…/wall_opening.ifc","schema":"IFC4"}
+walls: {"count":1}
+  {"id":1,"type":"IFCPROJECT","name":"Demo École"}
+  {"id":30,"type":"IFCSITE","name":"Site"}
+  {"id":40,"type":"IFCBUILDING","name":"Building"}
+```
+
+## Using the Rust crate directly
+
+In Rust you do not need the ABI. Depend on the `ifcnext` crate. This program was compiled and run against the sample file:
+
+```rust title="main.rs"
+use ifcnext::query::{Filter, Query};
+use ifcnext::Model;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let path = std::env::args().nth(1).expect("usage: example FILE");
+    let m = Model::open(&path)?; // uses FILE.ifcx when present
+    println!("{} entities, schema {}", m.len(), m.schema());
+
+    // raw entities by type
+    for wall in m.by_type("IFCWALL") {
+        let args = wall.args()?;
+        println!("#{} name={:?}", wall.id(), args.get(2).and_then(|v| v.as_str()));
+    }
+
+    // element records: the same engine as `ifcnext elements`
+    let q = Query {
+        types: vec!["IfcWall*".into(), "IfcSlab".into()],
+        filters: vec![Filter::parse("!Pset_WallCommon.FireRating?")?],
+        select: Some(vec!["id".into(), "name".into(), "storey".into()]),
+        limit: None,
+    };
+    println!("{} match", q.count(&m)?);
+    q.run(&m, |r| {
+        println!("{}", r.to_json(q.select.as_deref()));
+        true // return false to stop early
+    })?;
+    Ok(())
+}
+```
+
+```text title="Output"
+69 entities, schema IFC4
+#100 name=Some("Wall 'A'")
+1 match
+{"id":300,"name":"Slab","storey":"Level 1"}
+```
+
+```text title="Cargo.toml"
+[dependencies]
+ifcnext = { path = "path/to/ifc-next/crates/ifcnext" }
+```
+
+## Compatibility
+
+- **0.x releases.** Breaking changes happen only when the minor version goes up (0.1 to 0.2), and each one is listed in the [changelog](https://github.com/chuongmep/ifc-next/blob/main/CHANGELOG.md). Patch releases never break anything.
+- **The C functions are stable.** The 8 functions, their signatures and ABI version 1 do not change. A breaking change to them would ship as ABI version 2, and `ifcnext_abi_version()` lets bindings refuse a library they do not understand.
+- **JSON operations only grow within a minor version.** New features are new operations, new optional request fields or new result fields. Old bindings keep working and can discover new operations through `version`. Removing or renaming an operation or a field counts as a breaking change.
+- **Ignore what you do not know.** Clients must ignore result fields they do not recognise, and the library ignores unknown request fields.

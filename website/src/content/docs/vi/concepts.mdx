@@ -1,0 +1,85 @@
+---
+title: "Khái niệm cốt lõi"
+description: "Entity, đối tượng, bản ghi phần tử, chỉ mục và các định dạng output trong ifcnext."
+updated: "2026-12-08"
+source: "ce4250899db2"
+---
+
+<p class="lead">Năm ý tưởng giải thích cách ifcnext hoạt động: entity, đối tượng, bản ghi phần tử, chỉ mục và output cho máy. Khi đã nắm được chúng, mọi lệnh và lời gọi API đều theo cùng một logic.</p>
+
+## Entity: file thô {#entities-the-raw-file}
+
+Một file IFC ở định dạng STEP (`.ifc`) là một danh sách các *entity instance* được đánh số:
+
+```sh verify
+$ ifcnext query crates/ifcnext-core/tests/data/wall_opening.ifc '#100'
+#100=IFCWALL('0aS3BCk291UvhgP2a6eflL',$,'Wall ''A''',$,$,#101,#110,$,.STANDARD.);
+```
+
+Mỗi entity có một id (`#100`), một kiểu (`IFCWALL`) và các tham số theo vị trí. Tham số có thể là chuỗi, số, enum (`.STANDARD.`), tham chiếu tới entity khác (`#101`), danh sách hoặc "chưa đặt" (`$`). `ifcnext query` in entity đúng như chúng xuất hiện trong file. Chọn chúng theo id, theo kiểu, hoặc theo một glob như `Ifc*Type`.
+
+ifcnext **không phụ thuộc schema**. Nó không sinh class từ các schema EXPRESS. Nó dựa vào vị trí của thuộc tính, vốn giống nhau giữa IFC2X3, IFC4 và IFC4X3. Mọi file thuộc họ này đều chạy được, kể cả file dùng entity riêng của từng hãng.
+
+## Đối tượng: những thứ trong công trình {#objects-the-things-in-the-building}
+
+Phần lớn entity chỉ là phần "ống nước": điểm, hướng, placement, quan hệ. **Đối tượng** là những entity con người quan tâm: project, site, building, tầng, tường, cửa đi, không gian, và các đối tượng type như `IfcWallType`. ifcnext coi một entity là đối tượng khi nó là rooted (thuộc tính đầu tiên là một GlobalId 22 ký tự) và không phải là quan hệ (`IfcRel*`) hay định nghĩa thuộc tính (`IfcPropertySet`, `IfcElementQuantity`, template).
+
+Một **product** là đối tượng có hình học. Nó có GlobalId, một `ObjectPlacement` và một `Representation` trỏ tới một `IfcProductDefinitionShape`. Product là thứ `convert` chuyển thành lưới.
+
+## Bản ghi phần tử: đối tượng thành các dòng {#element-records-objects-as-rows}
+
+`ifcnext elements` và thao tác ABI `elements` làm phẳng mỗi đối tượng thành một bản ghi. Một bản ghi gom các thông tin mà IFC trải ra trên nhiều entity quan hệ:
+
+| Trường | Ý nghĩa | Lấy từ |
+|---|---|---|
+| `id` | STEP id (`100` cho `#100`) | chính entity |
+| `type` | Kiểu entity, viết hoa (`IFCWALL`) | chính entity |
+| `guid` | GlobalId (22 ký tự) | thuộc tính 1 |
+| `name`, `description`, `object_type` | Name, Description, ObjectType | thuộc tính 3, 4, 5 |
+| `tag` | Tag (thường là id phần tử của phần mềm thiết kế) | thuộc tính 8 của IfcElement |
+| `container` | Tên của container không gian gần nhất | `IfcRelContainedInSpatialStructure` |
+| `storey` | Tên của tầng chứa đối tượng | quan hệ chứa, rồi đi ngược lên qua `IfcRelAggregates` / `IfcRelNests` |
+| `type_name` | Tên của đối tượng type (ví dụ "Basic Wall: 200mm") | `IfcRelDefinesByType` |
+| `material` | Tên vật liệu, qua các layer set, profile set và constituent set | `IfcRelAssociatesMaterial` |
+| `props` | Mọi bộ thuộc tính và bộ khối lượng dưới dạng một đối tượng lồng nhau | `IfcRelDefinesByProperties`, thuộc tính của type |
+| `Pset.Prop` | Một thuộc tính hoặc khối lượng bất kỳ, ví dụ `Pset_WallCommon.FireRating` | giống `props`; nếu không khớp chính xác thì tên được so khớp không phân biệt hoa thường |
+
+Trong một bản ghi JSON đầy đủ, các trường không có giá trị bị bỏ qua. Khi bạn chọn trường tường minh bằng `-s`, giá trị thiếu xuất hiện dưới dạng `null`, và trong CSV thì để trống, nên mọi dòng có cùng cấu trúc. Bản ghi được tính lười. Nếu bạn chỉ chọn `id,type`, không thuộc tính nào được giải mã. Nếu không trường hay bộ lọc nào cần bộ thuộc tính, chỉ mục thuộc tính không bao giờ được xây. Đó là lý do `--count` trên một file 36 GB chỉ mất 0.09 s.
+
+## Chỉ mục {#the-index}
+
+ifcnext không bao giờ đọc toàn bộ file vào bộ nhớ. Nó **memory-map** file: hệ điều hành nạp các trang khi cần và có thể loại bỏ chúng bất cứ lúc nào. Để tìm entity nhanh, nó xây một chỉ mục gồm ba phần:
+
+- Với mỗi id, offset byte của entity và kiểu của nó, gói trong một word 64 bit. Dùng bảng dense khi các id liên tục, và bảng sparse đã sắp xếp khi không liên tục.
+- Với mỗi kiểu, danh sách các entity của nó (vị trí 32 bit, hoặc 64 bit khi file có hơn 4 tỷ entity).
+- Tên các kiểu.
+
+Chi phí khoảng 7–12 byte mỗi entity. Việc xây chỉ mục chạy song song và stream qua file theo từng lô. Lệnh đầu tiên mở một file từ 8 MB trở lên sẽ lưu chỉ mục vào [cache](large-models.html#cache). Các lệnh sau đó memory-map chỉ mục này thay vì quét lại. Chỉ mục lưu kích thước và thời điểm sửa đổi của file IFC, và bị bỏ qua rồi xây lại khi chúng thay đổi. Xem [Mô hình lớn](large-models.html).
+
+## Định dạng output {#output-formats}
+
+Mọi lệnh đều có thể in cho người đọc hoặc cho máy. Chọn bằng tùy chọn toàn cục `-f` / `--format`, đặt trước lệnh:
+
+| Định dạng | Dạng | Dùng cho |
+|---|---|---|
+| `text` (mặc định) | Căn lề, dễ đọc | Terminal |
+| `json` | Một tài liệu JSON | Kết quả nhỏ, API |
+| `ndjson` | Mỗi dòng một đối tượng JSON, dạng stream | Kết quả lớn, pipe, agent, `\| head` |
+| `csv` | Header cộng các dòng, dạng stream | Bảng tính, cơ sở dữ liệu, pandas |
+
+Ở các định dạng cho máy, lỗi cũng đọc được bằng máy. Xem [Lỗi & mã thoát](errors.html).
+
+## Một engine, ba cửa vào {#one-engine-three-doors}
+
+Cùng một thư viện Rust (`crates/ifcnext-core`) đứng sau mọi cách dùng ifcnext:
+
+```text
+                ┌──────────────────────────────┐
+ ifcnext CLI ──▶│                              │
+ C ABI ────────▶│  crates/ifcnext-core (Rust)  │──▶ memory-mapped .ifc + index
+ Rust crate ───▶│  parse · index · query · geom│
+                └──────────────────────────────┘
+ Python, C#, Java, Go, JS, ... ──▶ C ABI (JSON operations)
+```
+
+Một truy vấn cho ra cùng các bản ghi dù nó đến từ `ifcnext elements`, từ stream `elements` của ABI, hay từ một binding ngôn ngữ.

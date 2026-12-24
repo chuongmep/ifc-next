@@ -75,6 +75,11 @@ pub fn edit_at(input: &Path, output: Option<&Path>, spec: &Json, overwrite: bool
     ifcnext_edit::json::edit_with(input, output, spec, overwrite).map_err(op_err)
 }
 
+/// What [`edit_at`] would do to `input`; nothing is written. See [`ifcnext_edit::json::preview`].
+pub fn preview_at(input: &Path, spec: &Json, limit: usize) -> OpResult<Json> {
+    ifcnext_edit::json::preview(input, spec, limit).map_err(op_err)
+}
+
 fn same(a: &Path, b: &Path) -> bool {
     matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
 }

@@ -1,0 +1,106 @@
+---
+title: "架构"
+description: "ifcnext 的构建方式：crate、解析、索引、查询、几何内核、导出器和 C ABI，以及关键设计决策。"
+updated: "2026-12-08"
+source: "5df99634d59c"
+---
+
+<p class="lead">ifcnext 核心小、外层薄。一个 Rust 库完成全部工作，CLI、C ABI 和各语言绑定都是其上的薄层。本页面向贡献者，以及想知道它为什么快的人。</p>
+
+## 仓库结构 {#repository-layout}
+
+| 路径 | 内容 |
+|---|---|
+| `crates/ifcnext-core` | 核心库：STEP 解析器、索引、模型、查询、元数据、单位、几何内核、导出器 |
+| `crates/ifcnext` | Rust 用户添加的 crate：重新导出 `ifcnext-core`，并将 `ifcnext-write`、`-edit`、`-clash`、`-convert`、`-validate` 作为模块提供 |
+| `crates/ifcnext-write` | 流式 IFC 写入器 <span class="tag">beta</span> |
+| `crates/ifcnext-edit` | 编辑已有文件：改动是覆盖在内存映射原文件之上的一层 |
+| `crates/ifcnext-clash` | 碰撞检测 |
+| `crates/ifcnext-convert` | 将模型转换为表格、进度计划和 3D 文件 |
+| `crates/ifcnext-validate` | 基于规则的数据检查和 IDS |
+| `crates/ifcnext-ops` | 操作集：每个功能都是一个具名的 JSON 操作，集中在一张表中，由 C ABI、浏览器模块、HTTP API 和 MCP 服务器共用 |
+| `crates/ifcnext-ffi` | C ABI：基于 `ifcnext-ops` 的 8 个函数、头文件 `include/ifcnext.h` |
+| `crates/ifcnext-wasm` | Web 包的 WebAssembly 模块 |
+| `crates/ifcnext-cli` | `ifcnext` 可执行程序：命令（`cmd/`）、输出格式、错误约定、HTTP API（`http/`）和 MCP 服务器（`mcp.rs`） |
+| `bindings/` | 每种语言一个文件夹，外加 `test_all.ps1` |
+| `bench/` | 扩展性基准测试及结果 |
+| `docs/`, `site/` | Markdown 参考文档和本网站 |
+
+## 库模块 {#library-modules}
+
+| 模块 | 职责 |
+|---|---|
+| `step.rs` | 零拷贝 STEP 分词器：语句扫描（`memchr`）、将参数解码为借用文件缓冲区的值、字符串解码（`\X2\`、`\X\`、`\S\`） |
+| `model/` | 内存映射文件、并行索引构建器、稠密/稀疏 id 表、按类型的位置表、保存的索引 |
+| `query/` | 构件记录、筛选语言、select/group/sum、基于索引的快速路径 |
+| `meta.rs` | 文件头、单位、空间树、属性集 |
+| `geom/` | 几何内核：定位（`placement.rs`）、轮廓（`profile.rs`）、曲线（`curve.rs`）、实体和 B-rep（`solid.rs`）、布尔运算（`csg.rs`）、洞口（`opening.rs`）、颜色（`style.rs`） |
+| `tess.rs`, `mesh.rs` | 多边形三角化（支持孔洞的耳切法）、网格焊接、定向、T 型接缝修复 |
+| `export.rs` | 流式 OBJ、STL 和 GLB 写入器 |
+| `math.rs` | 向量、变换，以及内核所需的少量线性代数 |
+
+## 读取文件 {#reading-a-file}
+
+<Steps>
+
+1. **映射。**文件通过 `memmap2` 进行内存映射，不做任何复制。操作系统在页面被访问时加载它们，内存紧张时可以将其换出。
+2. **文件头。**解析文件头部分，获取 schema、描述和应用程序信息。
+3. <b>切分。</b>DATA 部分按语句边界（`;` 后跟新的 `#`）切成多个块。
+4. **并行扫描。**每个块由一个 rayon worker 用 `memchr` 扫描 `#id=TYPE(`。回调函数将每个实体的偏移量和类型记录到紧凑的批次中。没有逐实体的向量，也不解析参数。
+5. **合并。**按顺序合并各批次。如果某个 id 出现两次，以第一次为准，并统计重复项。在极少数情况下块边界落在多行字符串内部，此时改用顺序扫描，因此正确性从不依赖运气。
+6. <b>布局。</b>id 紧凑时组成稠密表（`slot = id − base`），否则组成有序稀疏表。每个槽是一个 `u64`：`(offset << 24) | type_id`。按类型的位置列表（CSR）使 `by_type` 的复杂度为 O(count)。
+7. **惰性解码。**读取实体时（`args_at`）才根据其偏移量重新定位参数范围，并在此时才解码。
+
+</Steps>
+
+### 保存的索引 {#the-saved-index}
+
+首次打开大文件时，会把同样的表写入[缓存](large-models.html#cache)：一个魔数、格式版本、IFC 文件的长度和修改时间，以及按 8 字节对齐的各个段。打开时，索引被内存映射，并通过 `Store<T>` 抽象直接使用，它要么是自有的 `Vec`，要么是映射的切片。这就是打开 36 GB 模型只需 0.07 s 且几乎不占内存的原因。索引先写入临时文件再重命名，因此写入是原子的。
+
+## 查询 {#queries}
+
+查询根据所选字段和筛选条件计算出一个 `NeededFields` 集合：特性、属性、空间、类型、材料。然后只构建所需的关系映射（例如为 `storey` 构建 `IfcRelContainedInSpatialStructure`），并以每批 65,536 条的方式将记录流式发送到一个可以提前停止的接收端。没有筛选条件的 `count` 和 `group by type` 直接由按类型索引回答，无需读取任何实体。
+
+## 几何流水线 {#geometry-pipeline}
+
+```text
+ products ──▶ placements (resolved once, cached)
+          ──▶ representation items ──▶ profiles / curves / solids / breps
+          ──▶ mapped items: meshed once, instanced with a transform
+          ──▶ openings: BSP booleans in object space
+          ──▶ repair: weld, orient by signed volume, fix T-junctions
+          ──▶ batch of 4,096 shapes ──▶ writer thread (GLB / OBJ / STL)
+```
+
+产品通过 rayon 并行生成网格。每个产品相互隔离：单个产品中的错误或 panic 会被捕获并计数，转换继续进行。布尔运算在构件的局部坐标系中进行，因此数百万米量级的地理参考坐标不会破坏浮点精度。
+
+## ABI 层 {#the-abi-layer}
+
+`ifcnext-ops` 在 `Object` trait 之后实现各种对象（模型、写入器、编辑器），该 trait 提供 `describe`、`call` 和 `stream`；`ifcnext-ffi` 通过 8 个 C 函数对外提供它们。每个导出函数都包裹在一个守卫中，它捕获 panic 并转换为状态 `-2`。流持有其对象的 `Arc`，因此在流仍被读取时也可以关闭模型。流式操作运行在通过有界通道连接的 worker 线程上，因此调用方迭代时内存始终有界。
+
+## 服务器 {#the-server}
+
+`ifcnext serve` 使用基于 hyper 和 tokio 的 [axum](https://github.com/tokio-rs/axum)，代码在 `crates/ifcnext-cli/src/http/`。一个请求依次经过以下部分：
+
+<Steps>
+
+1. **连接**（`conn.rs`）。同时最多 `--max-connections` 个连接，并限制请求头部的大小和空闲的客户端。这些都在检查令牌之前运行。
+2. **检查**（`checks.rs`、`limits.rs`）。先是 `Host`、`Origin` 和 CORS，然后是调用者身份，最后是速率限制。
+3. **路由**（`routes/`）。每组端点一个模块。处理函数是异步的，只负责等待；读取存储或处理模型的工作在阻塞线程上运行，同时处理模型的请求最多 `-j` 个。
+4. **会话**（`workspace/`）。所提供的文件夹或存储桶，加上调用者。每个模型都通过它访问，因此 API 密钥的范围只在一处检查，HTTP 和 MCP 相同。
+5. **操作**（`ifcnext-ops`）。与 C ABI 调用的是同一个函数。
+
+</Steps>
+
+[OpenAPI 文档](http-api.html#endpoints)由服务器自己的表生成，并有测试向路由器查询其中的每个方法和路径。
+
+## 关键决策 {#key-decisions}
+
+| 决策 | 原因 | 代价 |
+|---|---|---|
+| 与 schema 无关、基于位置的访问 | 无需代码生成；任何 IFC2X3/IFC4/IFC4X3 文件都能用；可执行文件小 | 没有逐实体的编译期类型，也不做 EXPRESS 规则校验 |
+| 内存映射而非读取 | 文件大小受磁盘限制，而不是内存 | 首次扫描的性能取决于操作系统页缓存和磁盘速度 |
+| 偏移量 + 类型打包在一个 `u64` 中 | 每个实体约 12 字节索引 | 文件大小上限 1 TiB，类型名上限 16 M |
+| 在冻结的 ABI 上使用 JSON 操作 | 绑定只需写一次；新增功能永远不会破坏它们 | 每次调用有 JSON 编码开销；批量数据使用二进制旁路缓冲区 |
+| 自研 BSP 布尔运算和三角化 | 不依赖 OpenCASCADE；对墙和洞口而言确定且快速 | 在非常复杂的操作对象上可能比 OpenCASCADE 生成更多三角形；曲面以 1 mm 以内的误差近似 |
+| 惰性记录字段 | 在超大文件上，计数和窄字段选择依然很快 | 第一个需要属性的查询要承担构建属性索引的开销 |

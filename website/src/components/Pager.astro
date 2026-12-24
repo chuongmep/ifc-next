@@ -1,0 +1,13 @@
+---
+import Icon from "./Icon.astro";
+import { href, pagesInOrder, t } from "../lib/site";
+interface Props { lang: string; slug: string }
+const { lang, slug } = Astro.props;
+const pages = pagesInOrder(lang);
+const i = pages.findIndex((p) => p.slug === slug);
+const prev = i > 0 ? pages[i - 1] : null, next = i >= 0 ? pages[i + 1] : null;
+---
+<nav class="pager" aria-label="Pages">
+  {prev ? <a class="prev" href={href(lang, prev.slug)}><small><Icon name="chevron-left" size={14} />{t(lang, "prev")}</small><span>{prev.title}</span></a> : <span></span>}
+  {next && <a class="next" href={href(lang, next.slug)}><small>{t(lang, "next")}<Icon name="chevron-right" size={14} /></small><span>{next.title}</span></a>}
+</nav>

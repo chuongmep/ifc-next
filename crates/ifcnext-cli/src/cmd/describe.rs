@@ -22,10 +22,14 @@ pub fn run() -> CommandResult {
             "default": a.get_default_values().iter().map(|v| v.to_string_lossy().to_string()).collect::<Vec<_>>(),
             "values": a.get_possible_values().iter().map(|v| v.get_name().to_string()).collect::<Vec<_>>(),
             "help": a.get_help().map(|h| h.to_string()),
+            "details": a.get_long_help().map(|h| h.to_string()),
+            "env": a.get_env().map(|e| e.to_string_lossy().to_string()),
         })
     };
     let commands: Vec<Json> = cmd
         .get_subcommands()
+        // (`index` is hidden from people only: programs may use it)
+        .filter(|s| s.get_name() != "make-table")
         .map(|s| {
             json!({
                 "name": s.get_name(),
@@ -51,7 +55,7 @@ pub fn run() -> CommandResult {
         "formats": {"text": "human readable", "json": "one JSON document", "ndjson": "one JSON record per line (streaming)", "csv": "header + rows (records and groups)"},
         "exit_codes": {"0": "success", "1": "nothing found / validation problems", "2": "bad input (file, arguments, IFC syntax)", "3": "internal error"},
         "errors": "in json/ndjson/csv formats errors are printed to stderr as {\"error\":{\"code\":...,\"message\":...}}; codes: bad_input, io, ifc, internal",
-        "large_files": "files are memory-mapped; run `ifcnext index FILE` once to save an index (<file>.ifcx) that makes later commands open instantly",
+        "large_files": "files are memory-mapped; the first command that opens a large one saves its index in the cache, and later commands open it instantly (`ifcnext doctor --cache` shows the cache)",
     });
     println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
     Ok(ExitCode::SUCCESS)
