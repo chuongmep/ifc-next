@@ -3,7 +3,7 @@ title: "AI エージェント向け MCP サーバー"
 badge: "新機能"
 description: "ifcnext の Model Context Protocol サーバーを使い、stdio または HTTP 経由で Claude などの AI エージェントに IFC モデルの読み取りアクセスを提供します。"
 updated: "2026-12-13"
-source: "c6691ffbc2b9"
+source: "9dc8289177f4"
 ---
 
 <p class="lead">ifcnext には [Model Context Protocol](https://modelcontextprotocol.io) サーバーが含まれています。Claude などの MCP クライアントは、IFC モデルの要素を直接一覧・集計・グループ化・読み取りできます。回答はインデックスから得られるため、エージェントはサンプルから推測するのではなく、1 GB のモデルでも数ミリ秒で正確な合計を得られます。</p>
@@ -130,7 +130,7 @@ $ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"js
 
 ## プロトコルの詳細 {#protocol-details}
 
-- プロトコルバージョンは 2025-06-18、2025-03-26、2024-11-05 です。サーバーは、クライアントが要求したバージョンをサポートしていればそのバージョンで、そうでなければ最新のバージョンで応答します。
+- プロトコルバージョンは 2025-11-25、2025-06-18、2025-03-26、2024-11-05 です。サーバーは、クライアントが要求したバージョンをサポートしていればそのバージョンで、そうでなければ最新のバージョンで応答します。
 - メソッド：`initialize`、`ping`、`tools/list`、`tools/call`、および空の `resources/list` と `prompts/list`。JSON-RPC のバッチも受け付けます。
 - JSON-RPC のリクエストオブジェクトではないメッセージ（数値、文字列、空のバッチ `[]`、文字列でない `method`、オブジェクトや配列の `id`）には、エラー `-32600` Invalid Request が返ります。そのようなメッセージのバッチにはエラーの配列が返ります。クライアントから送られたレスポンスは無視されます。
 - HTTP：サーバーはプッシュしないため、`GET /mcp` は 405 を返し、すべての応答は単一の JSON レスポンスです。トークンが設定されている場合、`/mcp` は `/api/v1` と同様にそれを要求します。

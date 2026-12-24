@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="9ff98ca9e1e5">
+<meta name="ifcnext-source" content="7dc93993130e">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MCP server cho AI agent · Tài liệu ifcnext</title>
 <meta name="description" content="Cho Claude và các AI agent khác quyền đọc mô hình IFC qua MCP server (Model Context Protocol) của ifcnext, bằng stdio hoặc HTTP.">
@@ -127,7 +127,7 @@ ifcnext 0.6.0 MCP server on stdio, serving …
 
 <h2 id="protocol-details">Chi tiết giao thức</h2>
 <ul>
-<li>Các phiên bản giao thức 2025-06-18, 2025-03-26 và 2024-11-05. Server trả lời bằng phiên bản client yêu cầu
+<li>Các phiên bản giao thức 2025-11-25, 2025-06-18, 2025-03-26 và 2024-11-05. Server trả lời bằng phiên bản client yêu cầu
 nếu hỗ trợ, nếu không thì dùng phiên bản mới nhất.</li>
 <li>Các method: <code>initialize</code>, <code>ping</code>, <code>tools/list</code>, <code>tools/call</code>, cùng với
 <code>resources/list</code> và <code>prompts/list</code> rỗng. Chấp nhận JSON-RPC batch.</li>
