@@ -134,6 +134,8 @@ when the minor version goes up, and each one is listed here.
 - A full circle or ellipse had a gap at its start when a surface was swept from it, in a centre line
   profile, and as a part of a composite or surface curve. A closed centre line profile missed the
   outer corner there.
+- SketchUp exporter: the IFC class a component was given in SketchUp was never found, so it became an
+  `IfcBuildingElementProxy`.
 - `compose.yaml` with `IFCNEXT_DOMAIN` (`--profile https`) also left port 8080 open to other machines,
   without HTTPS. Its default is now `127.0.0.1:8080` when a domain is set. `IFCNEXT_PORT=8080` opens
   it again.
