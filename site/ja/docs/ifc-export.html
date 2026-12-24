@@ -47,7 +47,7 @@
 
 <h2 id="what-the-writer-produces">ライターが出力するもの</h2>
 <div class="table-wrap"><table>
-<tr><th>部分</th><th>IFC4</th><th>IFC2X3</th></tr>
+<tr><th>部分</th><th>IFC4, IFC4X3</th><th>IFC2X3</th></tr>
 <tr><td>ヘッダーと単位</td><td colspan="2">FILE_DESCRIPTION / FILE_NAME / FILE_SCHEMA。SI 単位：設定可能な長さの単位（たとえばメートルやミリメートル）、平方メートルと立方メートル、ラジアン、キログラム</td></tr>
 <tr><td>空間構造</td><td colspan="2">IfcProject → IfcSite → IfcBuilding → IfcBuildingStorey と、包含のリレーション</td></tr>
 <tr><td>要素</td><td colspan="2">任意の IfcProduct クラス（IfcWall、IfcDoor、IfcBuildingElementProxy、…）。IFC の圧縮 base64 形式の GlobalId、ローカル配置、名前、タグ付き</td></tr>
@@ -76,7 +76,7 @@ w.finish()?;   // writes the relationships and closes the file</code></pre>
 <p>ほかの言語からは、ライターは <code>ifcnext_new</code> で作るオブジェクトです。メッシュはバイナリ入力として渡されるため、大きなジオメトリが JSON を通ることはありません。</p>
 <div class="table-wrap"><table>
 <tr><th>操作</th><th>リクエスト</th><th>目的</th></tr>
-<tr><td><code>writer.new</code></td><td><code>{"op":"writer.new","path","schema":"IFC4"|"IFC2X3","project"?,"site"?,"building"?}</code></td><td>ファイルとその空間ルートを作成</td></tr>
+<tr><td><code>writer.new</code></td><td><code>{"op":"writer.new","path","schema":"IFC4"|"IFC2X3"|"IFC4X3","project"?,"site"?,"building"?}</code></td><td>ファイルとその空間ルートを作成</td></tr>
 <tr><td><code>storey</code></td><td><code>{"op":"storey","name","elevation"}</code></td><td>階を追加し、その id を返す</td></tr>
 <tr><td><code>mesh</code></td><td><code>{"op":"mesh","vertices":n,"triangles":m}</code> + バイナリ <code>f64 xyz…, u32 ijk…</code></td><td>三角形メッシュを追加し、ジオメトリ id を返す</td></tr>
 <tr><td><code>element</code></td><td><code>{"op":"element","class","name","storey","items":[…],"placement"?,"type"?,"material"?}</code></td><td>プロダクトを追加</td></tr>

@@ -1743,7 +1743,7 @@ public final class Ifcnext {
          * Creates the file.
          *
          * @param path    output path
-         * @param schema  "IFC4" (default) or "IFC2X3"
+         * @param schema  "IFC4" (default), "IFC2X3" or "IFC4X3"
          * @param units   "m", "cm", "mm", "ft" or "in"
          * @param options {@link WriterOptions} or a map (project, site, author, ...), or null
          */
@@ -1812,7 +1812,7 @@ public final class Ifcnext {
      * Creates an IFC file; see {@link Writer#Writer(String, String, String, Map)}.
      *
      * @param path    output path
-     * @param schema  "IFC4" or "IFC2X3"
+     * @param schema  "IFC4", "IFC2X3" or "IFC4X3"
      * @param units   "m", "cm", "mm", "ft" or "in"
      * @param options {@link WriterOptions} or a map, or null
      * @return the writer
@@ -3954,6 +3954,11 @@ public final class Ifcnext {
         /** OverallWidth (doors, windows). */
         public T overallWidth(double v) {
             return set("overall_width", v);
+        }
+
+        /** Attributes only this class has, by name (NominalDiameter, SteelGrade). */
+        public T attributes(Map<String, ?> v) {
+            return set("attributes", v);
         }
 
         /** Property sets: set name to property name to value. */

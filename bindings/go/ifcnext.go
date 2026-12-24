@@ -1187,6 +1187,8 @@ type ElementFields struct {
 	OverallHeight float64 `json:"overall_height,omitempty"`
 	// OverallWidth is the OverallWidth (doors, windows).
 	OverallWidth float64 `json:"overall_width,omitempty"`
+	// Attributes are the attributes only this class has, by name, e.g. {"NominalDiameter": 0.016}.
+	Attributes map[string]any `json:"attributes,omitempty"`
 	// Psets are property sets: set name -> property name -> value,
 	// e.g. {"Pset_WallCommon": {"FireRating": "REI60"}}.
 	Psets map[string]map[string]any `json:"psets,omitempty"`

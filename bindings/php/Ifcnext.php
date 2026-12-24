@@ -125,7 +125,8 @@ final class IfcException extends \RuntimeException
  *   type()); color ("#RRGGBB", "#RRGGBBAA" or [r, g, b]); placement (['origin' => [x, y, z],
  *   'x_axis' => .., 'z_axis' => ..] or a 16-number matrix); items (geometry items from mesh() /
  *   extrusion()); extrusions (inline: ['profile', 'depth', 'position'?, 'direction'?,
- *   'color'?]); overall_height / overall_width (doors, windows); psets (set name => property
+ *   'color'?]); overall_height / overall_width (doors, windows); attributes
+ *   (those only this class has, by name: ['NominalDiameter' => 0.016]); psets (set name => property
  *   name => value); quantities (set name => quantity name => value or ['type' => 'volume',
  *   'value' => 2.4]); ifc_class (IFC class, sent as "class").
  * - WallOpening: offset (distance along the wall from its start to the near edge); width;
@@ -153,7 +154,7 @@ final class IfcException extends \RuntimeException
  *   header and owner history); application; application_version; timestamp (Unix seconds,
  *   now when absent); seed (for reproducible GlobalIds); project_key (stable key that gives
  *   the project the same GlobalId on every export).
- * - CreateOptions (+ WriterOptions): schema ("IFC4" or "IFC2X3"); units (m, cm, mm, ft, in);
+ * - CreateOptions (+ WriterOptions): schema ("IFC4", "IFC2X3" or "IFC4X3"); units (m, cm, mm, ft, in);
  *   overwrite (replace an existing file).
  *
  * @psalm-type ModelInfo = array{schema: string, entities: int, bytes: int, duplicates: int, types: array<string, int>}
@@ -343,6 +344,7 @@ final class IfcException extends \RuntimeException
  *     extrusions?: list<array<string, mixed>>,
  *     overall_height?: float,
  *     overall_width?: float,
+ *     attributes?: array<string, mixed>,
  *     psets?: array<string, array<string, mixed>>,
  *     quantities?: array<string, array<string, mixed>>,
  *     ifc_class?: string,
@@ -382,6 +384,7 @@ final class IfcException extends \RuntimeException
  *     extrusions?: list<array<string, mixed>>,
  *     overall_height?: float,
  *     overall_width?: float,
+ *     attributes?: array<string, mixed>,
  *     psets?: array<string, array<string, mixed>>,
  *     quantities?: array<string, array<string, mixed>>,
  *     ifc_class?: string,
@@ -408,6 +411,7 @@ final class IfcException extends \RuntimeException
  *     extrusions?: list<array<string, mixed>>,
  *     overall_height?: float,
  *     overall_width?: float,
+ *     attributes?: array<string, mixed>,
  *     psets?: array<string, array<string, mixed>>,
  *     quantities?: array<string, array<string, mixed>>,
  *     ifc_class?: string,
@@ -432,6 +436,7 @@ final class IfcException extends \RuntimeException
  *     extrusions?: list<array<string, mixed>>,
  *     overall_height?: float,
  *     overall_width?: float,
+ *     attributes?: array<string, mixed>,
  *     psets?: array<string, array<string, mixed>>,
  *     quantities?: array<string, array<string, mixed>>,
  *     ifc_class?: string,
@@ -460,6 +465,7 @@ final class IfcException extends \RuntimeException
  *     extrusions?: list<array<string, mixed>>,
  *     overall_height?: float,
  *     overall_width?: float,
+ *     attributes?: array<string, mixed>,
  *     psets?: array<string, array<string, mixed>>,
  *     quantities?: array<string, array<string, mixed>>,
  *     ifc_class?: string,
@@ -484,6 +490,7 @@ final class IfcException extends \RuntimeException
  *     extrusions?: list<array<string, mixed>>,
  *     overall_height?: float,
  *     overall_width?: float,
+ *     attributes?: array<string, mixed>,
  *     psets?: array<string, array<string, mixed>>,
  *     quantities?: array<string, array<string, mixed>>,
  *     ifc_class?: string,
@@ -525,7 +532,7 @@ final class IfcException extends \RuntimeException
  *     ...
  * }
  * @psalm-type CreateOptions = array{
- *     schema?: 'IFC4'|'IFC2X3',
+ *     schema?: 'IFC4'|'IFC2X3'|'IFC4X3',
  *     units?: 'm'|'cm'|'mm'|'ft'|'in',
  *     overwrite?: bool,
  *     project?: string,
@@ -1514,7 +1521,7 @@ final class Writer extends Building
      * Starts a new IFC file.
      *
      * @param string $path Output .ifc path.
-     * @param string $schema 'IFC4' (default) or 'IFC2X3'.
+     * @param string $schema 'IFC4' (default), 'IFC2X3' or 'IFC4X3'.
      * @param string $units Length unit of every coordinate: m, cm, mm, ft, in.
      * @param WriterOptions $options project, site, building, author, organization, application,
      *     application_version, timestamp, seed, project_key.
@@ -1764,7 +1771,7 @@ final class Editor extends Building
  * @param string $path Output .ifc path.
  * @param list<array<string, mixed>> $ops The operations, in order, each ['op' => name, ...fields] (see docs/ABI.md, Writer).
  * @param array{
- *     schema?: 'IFC4'|'IFC2X3',
+ *     schema?: 'IFC4'|'IFC2X3'|'IFC4X3',
  *     units?: 'm'|'cm'|'mm'|'ft'|'in',
  *     overwrite?: bool,
  *     project?: string,

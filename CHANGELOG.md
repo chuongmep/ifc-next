@@ -10,6 +10,20 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- The complete schemas of IFC2X3 TC1, IFC4 ADD2 TC1 and IFC4X3 ADD2 (every entity, attribute,
+  enumeration value and select), generated from the EXPRESS files of buildingSMART
+  (`crates/ifcnext-write/tools/gen_schema.py`) and public in Rust as `write::schema::tables`. The
+  writer, the editor, `validate` and IDS checks read them instead of lists kept by hand.
+- Writing IFC4X3 files (`"schema": "IFC4X3"`), with its infrastructure elements (`IfcPavement`,
+  `IfcRail`, `IfcKerb`, `IfcSignal`, ...).
+- The writer knows every element class: 125 in IFC4 and 44 in IFC2X3, where it knew 30 names. Ducts,
+  pipes, valves, pumps, reinforcement, assemblies, ... were written as `IfcBuildingElementProxy`.
+- `attributes` on elements and types (writer, `create`, every binding): the attributes only one class
+  has, by name, such as `NominalDiameter`, `SteelGrade` or `OperationType`, checked against the schema.
+  With them IFC2X3 `IfcReinforcingBar`, `IfcReinforcingMesh` and `IfcTendon`, whose diameters and
+  areas are mandatory, are written as themselves instead of as proxies.
+- `set_attribute` takes every attribute of every entity by name (`NumberOfRisers`, `IsMilestone`,
+  `LayerThickness`, ...), not only about 30 common ones.
 - `ifcnext elements` shows a table in a terminal: aligned columns that fit its width, the first 20 rows (`-l`
   for more) and how many there are; groups with `-g` too. `-f table` asks for it anywhere, also for `query`.
   Read by another program, or with `-f text`, the output is what it was.
@@ -32,6 +46,15 @@ when the minor version goes up, and each one is listed here.
 
 ### Changed
 
+- Predefined types are checked. The writer writes a value the schema does not have as `USERDEFINED`
+  with the value in `ObjectType` (`ElementType` of a type) and a warning; `set_attribute` refuses it
+  and lists the values. Both wrote it as given, which made the file invalid.
+- A class IFC2X3 or IFC4 does not have (`IfcChimney`, `IfcShadingDevice` in IFC2X3) keeps its name
+  in `ObjectType`, with a warning. It was lost when the class became a proxy.
+- Rust, breaking: `write::Schema` has a third value `Ifc4x3`; in `write::schema`, `resolve` returns
+  a reference, `Def` holds `Vec`s, `Slot::Pt` and `AttrKind::Enum` name their enumeration,
+  `AttrKind` has more kinds, `classes` takes the schema, and `SPATIAL` is gone (use `family`);
+  `write::layout::quantity` takes the value as text from the new `quantity_value`.
 - **Exports use all cores.** Excel sheets are rendered and compressed in parallel, CSV, TSV, JSON and NDJSON
   rendered in parallel, by `convert` and by `ifcnext elements`. On 20 threads: a 35 MB model with 281,000
   property values to Excel 3.3 → 0.6 s, a 582 MB one (1.2 million rows) 7.0 → 1.6 s; all its objects as
@@ -79,6 +102,8 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
+- Elements added to an IFC4X3 file were laid out as in IFC4: `IfcCartesianPointList3D` lacked its
+  `TagList`, and `IfcQuantityCount` had a real number where IFC4X3 wants a whole one.
 - Web viewer: a model removed from the browser's cache (**Settings**, Clear) while the page stayed open was
   never saved again until the page was reloaded, so each time it was opened it was converted anew.
 - Web viewer: on a phone a panel left hardly anything of the model to see; it now takes at most 38% of the height.
