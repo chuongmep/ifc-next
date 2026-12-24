@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="895e323222ae">
+<meta name="ifcnext-source" content="9f402388d135">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CI/CD 与发布 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 如何在每次提交时测试，如何构建并发布各语言的包，以及文档如何部署到 Cloudflare Pages。">
@@ -31,7 +31,7 @@ Registry。Maven Central 尚未配置：其任务会运行，但在添加下文�
 <h2 id="workflows">工作流</h2>
 <div class="table-wrap"><table>
 <tr><th>文件</th><th>触发时机</th><th>作用</th></tr>
-<tr><td><code>.github/workflows/ci.yml</code></td><td>每次推送到 <code>main</code> 或 <code>dev</code>，每个 pull request</td><td>版本检查、打包单元测试，检查 <code>THIRD-PARTY-LICENSES.txt</code> 和生成的文档是否最新；在 3 个操作系统上运行 Rust 测试 + clippy + <code>cargo publish --dry-run</code>；在 3 个操作系统上运行每个绑定的单元测试、冒烟测试和文档示例；然后调用 <code>build.yml</code></td></tr>
+<tr><td><code>.github/workflows/ci.yml</code></td><td>每次推送到 <code>main</code> 或 <code>dev</code>，每个 pull request</td><td>版本检查、打包单元测试，检查 <code>THIRD-PARTY-LICENSES.txt</code> 和生成的文档是否最新；在 3 个操作系统上运行 Rust 测试 + clippy + <code>cargo publish --dry-run</code>；在 3 个操作系统上运行每个绑定的单元测试、冒烟测试和文档示例（这两项仅在推送后才在 macOS 上运行，pull request 不运行）；然后调用 <code>build.yml</code></td></tr>
 <tr><td><code>.github/workflows/build.yml</code></td><td>由 ci 和 release 调用</td><td>为 6 个平台构建原生库和每个包，<code>twine check</code>，Maven bundle 校验，在 3 个操作系统上对每个包做干净安装测试；交叉编译的原生库（linux-arm64、win-arm64、osx-x64）在对应架构的 runner 上测试</td></tr>
 <tr><td><code>.github/workflows/release.yml</code></td><td>tag <code>vX.Y.Z</code>（semver，如 <code>v0.2.0</code>、<code>v0.2.0-rc.1</code>），或手动触发作为试运行</td><td>tag 必须与版本一致；<code>build.yml</code>；附带 <code>SHA256SUMS.txt</code> 的 GitHub Release；每个包仓库一个任务</td></tr>
 <tr><td><code>.github/workflows/docker.yml</code></td><td>推送到 <code>main</code>、tag <code>vX.Y.Z</code>；pull request 只构建</td><td>在 GitHub Container Registry 上发布 amd64 和 arm64 的服务器镜像：<code>main</code> 生成 <code>edge</code>，tag 生成 <code>X.Y.Z</code>、<code>X.Y</code> 和 <code>latest</code></td></tr>
