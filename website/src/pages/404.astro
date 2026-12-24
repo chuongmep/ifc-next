@@ -1,0 +1,17 @@
+---
+import Base from "../layouts/Base.astro";
+import Icon from "../components/Icon.astro";
+---
+<Base title="Page not found" lang="en" slug="404" kind="404">
+  <main id="content" class="home">
+    <section class="hero hero-small">
+      <h1>Page not found</h1>
+      <p class="lede">This page does not exist, or it has moved. Search the docs at the top, or start from one of these:</p>
+      <div class="cta">
+        <a class="btn primary" href="/docs/introduction.html"><Icon name="book" size={16} />Read the docs</a>
+        <a class="btn" href="/docs/quickstart.html">Quickstart</a>
+        <a class="btn" href="/">Home</a>
+      </div>
+    </section>
+  </main>
+</Base>

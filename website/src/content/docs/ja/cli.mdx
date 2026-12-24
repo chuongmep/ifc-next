@@ -1,0 +1,401 @@
+---
+title: "CLI リファレンス"
+description: "ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。"
+updated: "2026-12-13"
+source: "644c2da04018"
+---
+
+<p class="lead">`ifcnext` コマンドの完全なリファレンスです。同じ情報はバイナリからも得られます。 `ifcnext --help`、`ifcnext <command> --help`、JSON なら `ifcnext describe` を実行してください。</p>
+
+```sh
+ifcnext [-j THREADS] [-f table|text|json|ndjson|csv] [--no-index] [-v…] [--log-level LEVEL] [--log-file PATH] <COMMAND> [ARGS]
+```
+
+## インストール {#install}
+
+Windows、Linux、macOS（x64 と ARM64）用の、単体で動く実行ファイル 1 つです。ランタイムもコンパイラーも不要です。スクリプトは 最新のリリースをダウンロードし、リリースの `SHA256SUMS.txt` で検証して、管理者権限なしで `PATH` に配置します。
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$ irm https://ifcnext.org/install.ps1 | iex
+# %LOCALAPPDATA%\Programs\ifcnext\ifcnext.exe, added to your user PATH (open a new terminal)
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+$ curl -fsSL https://ifcnext.org/install.sh | sh
+# ~/.local/bin/ifcnext
+```
+
+</Tab>
+</Tabs>
+
+インストール後は `ifcnext --version` で確認します。更新するには同じコマンドをもう一度実行します。バージョンを指定するには `IFCNEXT_VERSION=X.Y.Z`、別のフォルダーにするには `IFCNEXT_INSTALL=<folder>` を使います。スクリプトを使わない場合は、[GitHub Releases](https://github.com/chuongmep/ifc-next/releases) から `ifcnext-cli-<version>-<platform>` をダウンロードするか、 Docker（`ghcr.io/chuongmep/ifc-next`）または `cargo install ifcnext-cli` を使います。 [インストール](installation.html#cli)を参照してください。アンインストールは実行ファイルを削除するだけです。
+
+## グローバルオプション {#global-options}
+
+グローバルオプションはコマンド名の前にも後にも書けます。
+
+| オプション | 既定値 | 説明 |
+|---|---|---|
+| `-f, --format <FORMAT>` | 右を参照 | `table`、`text`、`json`、`ndjson`、`csv`。指定しない場合、`elements` はターミナルでは表を表示します：幅に収まる整列した列、最初の 20 行（`-l` で増やせます）、全体の行数。それ以外のコマンドと、ほかのプログラムが読む `elements` は `text` を出力します。`query` も指定すれば表になります。機械向けの形式では、エラーも stderr に JSON で出力されます。 |
+| `-j, --threads <N>` | 全コア | ワーカースレッドの数 |
+| `--no-index` | オフ | 保存済みのインデックスを無視してファイルをスキャンし、新しく保存もしない |
+| `-v`, `-vv`, `-vvv` | ログなし | info、debug、trace レベルのログを stderr に出力します。[ログ](#logging)を参照 |
+| `--log-level <LEVEL>` | `IFCNEXT_LOG` | `off`、`error`、`warn`、`info`、`debug`、`trace` |
+| `--log-file <PATH>` | `IFCNEXT_LOG_FILE` | stderr ではなくこのファイルにログを追記します（レベルを指定しなければ `info`） |
+| `-h, --help` |   | ツールまたはコマンドのヘルプ |
+| `-V, --version` |   | バージョンを表示する |
+
+## コマンド {#commands}
+
+読み取りを行うすべてのコマンドで、`FILE` には標準入力からモデルを読む `-`、gzip ファイル（`.ifc.gz`）、 オブジェクトストレージや Web サーバー上の場所を指定できます: `ifcnext info s3://models/tower.ifc.gz`、 `az://account/container/tower.ifc`、`https://…/tower.ifc`。これらはメモリマップされず、メモリに読み込まれます。 [S3、Azure、HTTP からの読み込み](cloud-storage.html)を参照してください。
+
+| コマンド | 用途 |
+|---|---|
+| [`info`](#info) | ヘッダー、スキーマ、単位、エンティティの統計 |
+| [`validate`](#validate) | 構文、重複 id、存在しない参照のチェック |
+| [`query`](#query) | `#id`、タイプ名、glob による生のエンティティ |
+| [`elements`](#elements) (`select`) | オブジェクトをフラットなレコードとして扱う: フィルター、選択、グループ化、合計、カウント |
+| [`tree`](#tree) | 空間構造のツリー |
+| [`props`](#props) | オブジェクトのプロパティセットを JSON で出力 |
+| [`convert`](#convert) | テーブル（CSV、Excel、SQLite、Parquet、DuckDB、JSON）、P6 スケジュール（XER）、または 3D（GLB、glTF、OBJ、STL、USD）に変換 |
+| [`write`](ifc-export.html) | glTF、GLB、OBJ（＋メタデータのサイドカー）を IFC に変換 |
+| [`clash`](#clash) | 1 つのモデル内、または複数モデル間の干渉チェック: ハード、クリアランス、重複、ルール付き |
+| [`create`](#create) | JSON の操作から新しい IFC ファイルを作成（壁、ドア、窓、スラブ、スペース） |
+| [`edit`](#edit) | 既存の IFC ファイルを編集: 属性、プロパティ、数量、削除、新しい要素 |
+| [`serve`](#serve) | モデルのフォルダーに対する HTTP API と MCP |
+| [`mcp`](#mcp) | AI エージェント向けの stdin/stdout 上の MCP サーバー |
+| [`keys`](#keys), [`projects`](#keys) | `serve` で使う、ストアの API キーとプロジェクト |
+| [`doctor`](#doctor) | バグ報告に添付するレポート: バージョン、プラットフォーム、設定、最近のエラー、必要ならモデル |
+| [`upgrade`](#upgrade) | プログラムを最新リリースに置き換える |
+| [`describe`](#describe) | インターフェース全体を JSON で出力 |
+
+## info
+
+```sh
+ifcnext info FILE [--top N]
+```
+
+ヘッダー（説明、名前、タイムスタンプ、作成者、組織、アプリケーション）、スキーマ、長さと角度の単位、 エンティティ数、インデックスの状態、開くのにかかった時間、最も多いエンティティタイプを表示します。`--top N` で表示する タイプの数を指定します（既定 20、`0` = すべて）。
+
+```sh verify
+$ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
+{
+  "bytes": 4028,
+  "duplicates": 0,
+  "entities": 69,
+  "file": "…wall_opening.ifc",
+  "header": {
+    "application": "ifcnext tests",
+    "author": [
+      "Tester"
+    ],
+    "authorization": "",
+    "description": [
+      "ViewDefinition [ReferenceView]"
+    ],
+    "name": "wall_opening.ifc",
+    "organization": [
+      "ifcnext"
+    ],
+    "preprocessor": "ifcnext",
+    "time_stamp": "2026-01-01T00:00:00"
+  },
+  "index": {
+    "bytes": 3884,
+    "saved": false
+  },
+  "open_seconds": …,
+  "schema": "IFC4",
+  "schemas": [
+    "IFC4"
+  ],
+  "type_count": 37,
+  "types": {
+    "IFCAXIS2PLACEMENT3D": 4,
+    "IFCCARTESIANPOINT": 5,
+    "IFCLOCALPLACEMENT": 6
+  },
+  "units": {
+    "angle_rad": 1.0,
+    "length_m": 0.001
+  }
+}
+```
+
+`units.length_m` はモデルの長さの単位 1 つをメートルで表した大きさです（0.001 = ミリメートル）。`units.angle_rad` は角度の単位 1 つをラジアンで表した大きさです（0.01745… = 度）。`index.saved` は保存済みのインデックスがあるかどうかを示します。
+
+## validate
+
+```sh
+ifcnext validate FILE [--max N]
+```
+
+すべてのエンティティをデコードし、構文エラー、重複 id、存在しない id への参照を報告します。問題は最大 `--max` 件（既定 1000）まで一覧表示します。問題が 1 つでもあれば終了コード **1** で終了します。メモリ使用量はファイルサイズに かかわらず小さく抑えられます（35.8 GB で 88 MB）。
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
+duplicate id #1
+#2: dangling reference #99
+#3: syntax error at offset 8 in `((0.,0.)`
+3 entities checked, 3 problem(s)
+```
+
+JSON の形: `{"entities", "problem_count", "problems": [..], "valid"}`。これはファイルの構造を検証するもので、 EXPRESS の where ルールは検証しません（[ロードマップ](roadmap.html)を参照）。
+
+## index
+
+```sh
+ifcnext index FILE [-o, --output PATH]
+```
+
+ほとんどの場合、このコマンドは不要です。8 MB 以上のファイルでは最初のコマンドが自動で同じことを行うため、`ifcnext --help` の一覧には表示されません。ファイルを前もって準備するスクリプトや、インデックスの保存先を選ぶときに使います。
+
+ファイルをスキャンし、インデックスと[クエリ用の表](large-models.html#tables)を[キャッシュ](large-models.html#cache)に保存します（`PATH` を指定するとインデックスだけをそこに保存）。以降、`FILE` を開くコマンドはそれをメモリマップします。ファイルが変わると、古いインデックスは無視されます。[大規模モデル](large-models.html)を参照してください。
+
+## query
+
+```sh
+ifcnext query FILE SELECTOR...
+```
+
+生のエンティティを表示します。セレクターは `#id`、エンティティタイプ（`IfcWall`）、または glob （`Ifc*Type`）です。テキスト出力はファイルにあるとおりの STEP の行です。JSON 出力では引数をデコードします: 文字列、数値、`$` は `null`、列挙値はドットなし、参照は `"#id"` 形式の文字列です。 引数をデコードできないエンティティは、その `#id` を示す `ifc` エラー（終了コード 2）になります。
+
+```sh verify
+$ ifcnext -f ndjson query crates/ifcnext-core/tests/data/wall_opening.ifc '#100' IfcSlab
+{"id":100,"type":"IFCWALL","args":["0aS3BCk291UvhgP2a6eflL",null,"Wall 'A'",null,null,"#101","#110",null,"STANDARD"]}
+{"id":300,"type":"IFCSLAB","args":["0dS3BCk291UvhgP2a6eflL",null,"Slab",null,null,"#301","#310",null,"FLOOR"]}
+```
+
+## elements
+
+```sh
+ifcnext elements FILE [-t TYPES] [-w FILTER]... [-s FIELDS] [-g FIELDS [--sum FIELDS]] [-l N] [--count]
+```
+
+| オプション | 説明 |
+|---|---|
+| `-t, --type <TYPES>` | エンティティタイプまたは glob。大文字・小文字を区別しません（繰り返し指定 / カンマ区切り） |
+| `-w, --where <FILTER>` | フィルター式（繰り返し指定可。すべてに一致する必要があります） |
+| `-s, --select <FIELDS>` | 出力するフィールド、カンマ区切り（既定: 値のあるすべてのフィールド） |
+| `-g, --group-by <FIELDS>` | これらのフィールドでグループ化して数える |
+| `--sum <FIELDS>` | `-g` と併用: これらの数値フィールドも合計する |
+| `-l, --limit <N>` | N 件のレコードで停止する |
+| `--count` | 一致した数だけを表示する |
+
+何も一致しない場合は終了コード 1 で終了します。すべての演算子を含む完全なガイドは[要素のクエリ](querying.html)にあります。
+
+```sh verify
+$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey
+100	Wall 'A'	Level 1
+```
+
+## tree
+
+```sh
+ifcnext tree FILE
+```
+
+`IfcRelAggregates`、`IfcRelNests`、 `IfcRelContainedInSpatialStructure` をたどって空間構造を表示します。JSON では、各ノードは `{"id", "type", "guid", "name", "children": [..]}` です。
+
+```sh verify
+$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+  IFCSITE #30 "Site"
+    IFCBUILDING #40 "Building"
+      IFCBUILDINGSTOREY #50 "Level 1"
+        IFCWALL #100 "Wall 'A'"
+        IFCSLAB #300 "Slab"
+```
+
+## props
+
+```sh
+ifcnext props FILE [--id N]... [-o, --output PATH]
+```
+
+すべてのオブジェクト、または指定した id のオブジェクトだけのプロパティセットと数量セットをエクスポートします。形式は JSON 配列（`-f text` と `-f json`）、1 行に 1 オブジェクト（`-f ndjson`）、またはプロパティを JSON のセルにした CSV の行 `id,type,guid,name,properties`（`-f csv`）です。存在しない id は stderr に報告されて スキップされます。何も見つからない場合の終了コードは 1 です。`-o` を指定すると、結果は ファイルに書き出されます。
+
+```sh verify
+$ ifcnext props crates/ifcnext-core/tests/data/wall_opening.ifc --id 100
+[
+{"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","properties":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}
+]
+```
+
+## convert
+
+```sh
+ifcnext convert INPUT OUTPUT [--to FORMAT] [-n] [-t TYPES] [-w FILTER]
+                [--tables T,..] [--wide | --narrow] [-s COLUMNS] [--no-properties]
+                [--activities tasks|elements] [--duckdb PROGRAM]
+                [--exclude T,..] [--no-openings] [--segments N] [--y-up | --z-up] [--center]
+                [--glb-split-mb N] [--embed]
+ifcnext convert --formats
+```
+
+出力の拡張子（または `--to`）の形式でモデルを書き出します：テーブル、Primavera P6 スケジュール、または 3D。 既存の出力は `-n` を指定しない限り置き換えられ、ファイルは完成した時点で初めて現れます。概要は stderr に出力され、 `-f json` を付けるとレポートが stdout に出力されます。テーブル、すべてのオプション、形式は [変換](convert.html)に、3D のオプションは[ジオメトリ](geometry.html)にあります。
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
+2 products, 44 triangles, 0 failed, 0 warnings
+… bytes in wall.glb | parse …
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc walls.parquet -t IfcWall
+elements: 1 rows, 14 columns
+… bytes in walls.parquet | parse …
+```
+
+## clash
+
+```sh
+ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicate] [-t METRES]
+              [-a TYPES] [-b TYPES] [--a-where F] [--b-where F] [--ignore-same FIELD] [--cross] [-l N]
+```
+
+互いにぶつかっている要素を見つけます。**hard** テストは許容値より深い重なりを報告します （深さは、一方の要素がもう一方から離れるために動く必要のある距離です。壁を貫通する配管なら壁の厚さになります）。**clearance** テストは許容値より近い要素を、**duplicate** テストは ボックスと体積が同じ要素を報告します。距離はメートル単位で、負の値は重なり、正の値は残っている隙間です。
+
+テストの各側は、タイプ（glob: `IfcDuct*`）、[フィルター](#elements) （`--a-where 'storey=Level 1'`）、複数ファイルの場合はモデルで要素を選びます。B 側の既定値は A 側と同じです。ペアは、 一体のもの（壁の中のドア、アセンブリの部品）、`--ignore-same` のフィールドが共通のもの、 `--cross` 指定時は同じモデルのものであればスキップされます。 同じ階の部屋はアセンブリの部品ではないため、重なる部屋は報告されます。近接する要素のペアが 2000 万を超えるテストは実行されず、エラー（終了コード 2）になります。選ぶ要素を減らしてください。
+
+```sh verify
+$ ifcnext clash crates/ifcnext-core/tests/data/geometry.ifc -k duplicate -l 2
+19 elements, 7060 triangles, meshed in … ms
+
+duplicate (duplicate, tolerance 0.001 m): 4 clashes (136 pairs checked, … ms)
+     0.000 m  #200 IFCFURNISHINGELEMENT "Mapped2x"  x  #400 IFCBUILDINGELEMENTPROXY "TFS"  at (1.00, 1.00, 1.00)
+…
+```
+
+複数のテストを一度に行うには、`--rules` で JSON（リスト、または `{"tests": [...]}`）から読み込みます:
+
+```json
+[{"name": "Structure x MEP", "kind": "hard", "tolerance": 0.01,
+  "a": {"models": ["arch"], "types": ["IfcWall*", "IfcSlab*", "IfcBeam*", "IfcColumn*"]},
+  "b": {"models": ["mep"], "types": ["IfcPipe*", "IfcDuct*"], "where": ["Pset_X.System=HVAC"]},
+  "ignore": {"same": ["storey"], "related": true, "same_model": false}, "limit": 500},
+ {"name": "Duct clearance", "kind": "clearance", "tolerance": 0.05, "a": {"types": ["IfcDuct*"]}, "b": {"types": ["IfcBeam*"]}}]
+```
+
+```sh
+ifcnext -f csv clash arch=arch.ifc mep=mep.ifc --rules tests.json > clashes.csv
+```
+
+`-f json` では、各干渉について両方の要素（モデル、id、GlobalId、タイプ、名前、階）、距離、 点、領域のボックス、そして実行をまたいで干渉を追跡するための安定した `key` を出力します。干渉が見つからない場合の終了コードは 1 です。同じテストはブラウザーでも実行できます: [Web ビューアー](web-viewer.html#built-in)の 干渉チェックツール（<kbd>C</kbd>）です。どの SDK にもあります: `m.clash(tests)` は開いているモデルをチェックし、 `clash(models, tests)`（静的。例: `ifcnext.clash`、`Ifcnext.Clash`）は複数のファイルを開いて まとめてチェックします。どちらもこの JSON レポートを型付きのオブジェクトとして返します。 [操作リファレンス](c-abi.html#operations-abi-v1)の `clash` 操作を参照してください。
+
+## create
+
+```sh
+ifcnext create spec.json -o flat.ifc        # or: ... | ifcnext create - -o flat.ifc
+```
+
+JSON の仕様から新しい IFC ファイルを書き出します。仕様は、ライターのオプション（`schema`、`units`、`project`、...） と、作成操作の `ops` リストです。ファイルはすべての操作が成功した場合にだけ作られます。 操作の書き方は[IFC ファイルの作成](create-ifc.html)にあります。
+
+```json
+{"units": "mm", "ops": [
+  {"op": "storey", "name": "Level 1"},
+  {"op": "wall", "start": [0, 0], "end": [6000, 0], "thickness": 200, "height": 3000,
+   "openings": [{"offset": 1000, "width": 900, "height": 2100}]},
+  {"op": "slab", "rect": [0, 0, 6000, 4000], "thickness": 200}
+]}
+```
+
+## edit
+
+```sh
+ifcnext edit FILE SPEC [-o OUT.ifc] [--overwrite]     # SPEC - reads stdin
+```
+
+JSON の操作リスト（または `{"ops": [...]}`）を既存のファイルに対して実行し、その場でアトミックに保存するか、 `-o` に保存します（既存の出力先には `--overwrite` が必要です）。変更しないエンティティはバイト単位でそのままコピーされ、 ファイルがメモリに読み込まれることはありません。操作が 1 つでも失敗すると何も書き込まれません。操作については [IFC ファイルの編集](edit-ifc.html)を参照してください。
+
+```json
+[{"op": "set_property", "element": 51, "pset": "Pset_WallCommon", "name": "FireRating", "value": "REI60"},
+ {"op": "delete_element", "ids": [245]},
+ {"op": "wall", "storey": "Level 1", "start": [0, 4000], "end": [6000, 4000], "thickness": 200, "height": 3000}]
+```
+
+## serve
+
+```sh
+ifcnext serve [--root DIR] [--bind 127.0.0.1:8080] [--token T] [--allow-upload] [--allow-write] [--cors ORIGINS] [--no-mcp]
+              [--max-upload-mb 1024] [--max-model-mb 4096] [--max-models 16] [--rate-limit 1000] [--rate-limit-anonymous 100] [--config ifcnext.toml]
+```
+
+`--root` 以下の IFC ファイルを、JSON API（`GET|POST /api/v1/{op}`、NDJSON ストリーム、プロジェクトと API キー）と MCP エンドポイント（`POST /mcp`）として配信します。`--root` にはバケット （`s3://bucket/prefix`、`gs://bucket/prefix`、`az://account/container/prefix`）も指定でき、フォルダーと同じようにアップロードを受け付けます。 Web 上のフォルダーも指定でき、こちらは読み取り専用で配信されます。 ローカル以外の `--bind` にはトークンが必要で、前段にリバースプロキシを置くよう警告が表示されます。 `-v` を付けるとリクエストごとに 1 行のログを出力します（[リクエストログ](logging.html#server-request-logs)）。すべてのオプションは [HTTP API](http-api.html) のページに、デプロイについては[セルフホスト](self-hosting.html)にあります。
+
+## mcp
+
+```sh
+ifcnext mcp [--root DIR] [--max-models N] [--max-model-mb 4096] [--allow-write]
+```
+
+Claude Desktop、Claude Code、VS Code などの MCP クライアント向けの、stdio 上の Model Context Protocol サーバーです。 [MCP サーバー](mcp.html)を参照してください。`--allow-write`（`IFCNEXT_ALLOW_WRITE`）を渡さない限り何も書き込みません。それまで `ifc_create`、`ifc_edit`、`ifc_convert` は[ドライラン](mcp.html#dry-run)です。`--max-model-mb`（`IFCNEXT_MAX_MODEL_MB`）は [serve](http-api.html#server-options) と同じように働きます。
+
+## keys, projects {#keys}
+
+```sh
+ifcnext projects create --root STORE ID [--name NAME] [--description TEXT]
+ifcnext projects list --root STORE
+ifcnext projects delete --root STORE ID [--cascade]
+ifcnext keys create --root STORE --name NAME [--permissions read,write,admin] [--scope full_access|project:ID[/FOLDER]]... [--expires-in-days N] [--rate-limit N]
+ifcnext keys list --root STORE
+ifcnext keys revoke --root STORE ID
+```
+
+ストア（フォルダー、または認証情報を環境変数に置いたバケット）の[プロジェクトと API キー](http-api.html#projects)を、 サーバーを動かさずに管理します。そのストアで動いているサーバーは、変更を数秒以内に反映します。`keys create` は キー（`ifk_...`）を一度だけ表示し、ストアにはそのハッシュだけが保存されます。`--root` の既定値は `IFCNEXT_ROOT` なので、Docker では次のようにします: `docker compose run --rm ifcnext keys create --name ci --permissions read,write --scope project:hospital`。 `projects delete --cascade` は、先にプロジェクトのモデルの全バージョンを削除します。
+
+## doctor
+
+```sh
+ifcnext doctor [FILE] [--geometry] [--json]
+```
+
+バグ報告用のレポートです: バージョン、プラットフォーム、スレッド、ログ設定、設定されている `IFCNEXT_*`、 `AWS_*`、`AZURE_*` 変数の名前（値は決して含みません）、最近の警告とエラー、 最後のエラー。`FILE` を指定するとモデルを開いて記録された内容を表示し、`--geometry` を付けると すべてのプロダクトのメッシュも作成して、失敗を最大 20 件一覧表示します。ファイルまたはいずれかのプロダクトが失敗した場合の終了コードは 1 です。Issue には `ifcnext doctor --json model.ifc` の出力を添付してください。モデルの内容や秘密情報は含まれません。 [バグの報告](logging.html#reporting-a-bug)を参照してください。
+
+```sh
+ifcnext doctor --cache [--json]
+ifcnext doctor --clean | --clean-all [--dry-run]
+```
+
+`--cache` は[キャッシュ](large-models.html#cache)の内容を一覧表示します：使用量、上限、各ファイル。`--clean` は古くなったもの、壊れたもの、90 日間使われていないものを削除し、その後、上限に収まるまで最も長く使われていないものから削除します。`--clean-all` は空にします。`--dry-run` を付けると何も削除しません。
+
+## upgrade
+
+```sh
+ifcnext upgrade [VERSION] [--check] [--force]
+```
+
+GitHub から最新リリースをダウンロードし、そのリリースの `SHA256SUMS.txt` と照合し、新しいプログラムを一度実行してから、古いものと置き換えます。途中で失敗した場合は何も変わりません。`--check` は新しいバージョンがあるかどうかだけを表示します。`VERSION` を指定するとそのバージョンをインストールします（古いものも可）。`update` も同じコマンドです。
+
+実行中のプログラム（`serve`、`mcp`）は、再起動すると新しいバージョンを使います。Cargo やパッケージマネージャーがインストールしたプログラムは、`--force` を付けない限り置き換えません。ifcnext が自分から新しいバージョンを探すことはありません。`IFCNEXT_DOWNLOAD` には、インストールスクリプトと同じくリリースファイルのミラーを指定します。
+
+## ログ {#logging}
+
+既定では何もログに記録されず、標準出力が変わることもありません。`-v`、`-vv`、`-vvv` で info、debug、trace レベルのログを stderr に出力します。`--log-file PATH` を指定すると代わりにファイルに追記します（開けない ファイルの場合は 2 で終了します）。これらはグローバルオプションです。`convert -v` も同じ `-v` で、 `serve -v` はリクエストごとに 1 行を記録します。記録される内容: [ログとバグ報告](logging.html)。
+
+```sh
+ifcnext -vv info model.ifc                       # how the model was opened: saved index or scan, and why
+ifcnext --log-file convert.log convert model.ifc model.glb
+```
+
+## describe
+
+```sh
+ifcnext describe
+```
+
+インターフェース全体を JSON で表示します: コマンドとその引数、グローバルオプション、レコードのフィールド、フィルター構文、 形式、エラーコード、終了コード。[AI エージェント](agents.html#discover-the-interface)を参照してください。
+
+## 終了コード {#exit-codes}
+
+| コード | 意味 |
+|---|---|
+| `0` | 成功 |
+| `1` | 何も見つからない、または検証で問題あり |
+| `2` | 不正な入力: ファイル、引数、IFC の構文 |
+| `3` | 内部エラー。報告をお願いします。 |
+
+詳細とエラーコード: [エラーと終了コード](errors.html)。

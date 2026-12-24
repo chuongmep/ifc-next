@@ -880,11 +880,12 @@ export class IfcTileScene {
   }
 
   _request(t) {
-    if (!this.onNeed || t.state === "loading" || t.state === "ready" || t.state === "waiting") return;
+    if (this.disposed || !this.onNeed || t.state === "loading" || t.state === "ready" || t.state === "waiting") return;
     t.state = "loading";
     this.loading++;
     Promise.resolve(this.onNeed(t.i))
       .catch((e) => {
+        if (this.disposed) return; // the model was closed meanwhile
         console.warn(`tile ${t.i}:`, e);
         t.state = "failed";
         t.retry = performance.now() + 2000;
@@ -903,7 +904,7 @@ export class IfcTileScene {
    * distance, so turning around later finds them already here.
    */
   _pump() {
-    if (!this.onNeed) return;
+    if (this.disposed || !this.onNeed) return;
     const now = performance.now();
     const want = (t) => t && (t.state === "none" || t.state === "evicted" || (t.state === "failed" && now > t.retry));
     for (const t of this._seen ?? []) {
@@ -1600,7 +1601,7 @@ export class IfcTileScene {
           }
           this.dirty = true;
         })
-        .catch((e) => console.warn(`tile ${t.i}:`, e))
+        .catch((e) => this.disposed || console.warn(`tile ${t.i}:`, e))
         .finally(() => {
           this._rebuilding--;
           this._rebuildSome();

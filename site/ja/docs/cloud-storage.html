@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="9f4748004173">
+<meta name="ifcnext-source" content="65d18d8f8259">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>S3、Azure Blob、HTTP から IFC を読む · ifcnext ドキュメント</title>
 <meta name="description" content="メモリや任意のストリーム（Amazon S3、Azure Blob Storage、Google Cloud Storage、HTTP、自前のサーバー）から、非圧縮でも gzip でも、ディスクに書き出さずに IFC ファイルを開けます。すべての SDK と CLI に対応しています。">
@@ -179,7 +179,7 @@ ifcnext::Model m = loader.finish();</code></pre>
 受け取る前に展開します。<code>.ifc.gz</code> ファイルがそのまま配信された場合は、エンジンが展開します。</p>
 
 <h2 id="in-the-browser">ブラウザーで</h2>
-<p><a href="../../../examples/web-viewer/">Web ビューアー</a>と <code>bindings/web</code> は、URL やドロップされたファイルから、
+<p><a href="https://github.com/chuongmep/ifc-next/tree/main/examples/web-viewer">Web ビューアー</a>と <code>bindings/web</code> は、URL やドロップされたファイルから、
 非圧縮でも gzip でもモデルを読み込みます。gzip は先頭のバイトで判別するので、末尾に <code>.gz</code> のない署名付き S3 や
 Azure Blob の URL でも動作します。ブラウザーの <code>DecompressionStream</code> がダウンロード中に展開して WebAssembly
 メモリへ直接流し込み、ブラウザー内のキャッシュには圧縮したまま保存されます。モデルのインデックス作成も到着と同時に進むため、

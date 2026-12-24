@@ -1,0 +1,110 @@
+---
+title: "Edit IFC files"
+badge: "new"
+description: "Change attributes, properties and quantities, delete elements and add new ones to an existing IFC file, without loading it into memory, from any language, the CLI or an AI agent (MCP)."
+updated: "2026-12-08"
+---
+
+<p class="lead">Open an existing IFC2X3 or IFC4 file, change attribute values, properties and quantities, delete elements, add new walls, slabs or columns to its storeys, and save it, in place or to a new file. The file is never loaded into memory: every entity you did not touch is copied byte for byte from the original.</p>
+
+The same operations work everywhere:
+
+- **SDKs**: an `Editor` object in every language, and a one-call `edit(input, output, ops)`.
+- **CLI**: `ifcnext edit model.ifc ops.json [-o out.ifc]`.
+- **AI agents**: the MCP tool `ifc_edit` (see [MCP server](mcp.html)).
+- **HTTP**: `POST /api/v1/edit` on `ifcnext serve --allow-write`.
+- **C ABI**: `ifcnext_new(r, "{\"op\":\"editor.open\",\"path\":…}")`, then `ifcnext_call` (see [C ABI](c-abi.html)).
+
+## Operations
+
+Elements are named by their `#id` (a number or `"#51"`) or by their GlobalId.
+
+| Operation | Fields | What it does |
+|---|---|---|
+| `set_attribute` | `id`, `attribute` (name or index) and `value`, or `attributes` \{name: value\} | Sets direct attributes (`Name`, `Description`, `Tag`, `PredefinedType`, …). Strings, numbers, enums (`".SOLID."`), references (`"#12"`) and `null` (`$`) are accepted. |
+| `set_property` | `element`, `pset`, `name` and `value`, or `properties` \{name: value\} | Updates a single value, adds it to the element's set, or creates the set. A set shared with other elements is copied first, so they keep their values. `null` removes a property, and an empty set is removed. |
+| `set_quantity` | `element`, `qto`, `name` and `value` (`kind`: length, area, volume, count, weight, time), or `quantities` | The same for quantity sets (`IfcElementQuantity`). Without a kind, the existing quantity's kind is kept, or it is guessed from the name (`…Area` → area). |
+| `delete_element` (`delete`) | `id` or `ids` | Deletes elements and what belongs only to them: their openings and the doors and windows filling them, parts they aggregate, their placement and shape, and property sets no one else uses. Every relationship that named them is updated, and removed when it becomes empty. |
+| `wall`, `slab`, `space`, `column`, `beam`, `box`, `element`, `pset`, … | As in [Create IFC files](create-ifc.html), with `storey` naming an existing storey | Adds new elements. Coordinates are relative to the storey's placement, so they line up with the existing model whatever its site coordinates are. The existing owner history, geometry context, storeys, materials and types are reused. |
+| `get`, `status` | `ids` | Reads entities as they are now (with your changes), and counts what has changed. |
+| `save` | `path`? | Writes the file. Without a path it replaces the original atomically (a temporary file is written, synced and renamed) and you can keep editing. |
+
+New entities are numbered after the highest id in the file. A failed operation returns an error and leaves the edit as it was before, and nothing is written to disk until you save.
+
+## Renovating the small flat
+
+Starting from the flat in [Create IFC files](create-ifc.html), this spec removes the partition (its bedroom door goes with it), renames the floor slab, gives the south wall a fire rating, changes a quantity and adds a column:
+
+```json source="crates/ifcnext-edit/examples/renovate.json"
+{
+  "ops": [
+    {"op": "delete_element", "id": 245},
+    {"op": "set_attribute", "id": 294, "attributes": {"Name": "Ground floor", "Tag": "SL-01"}},
+    {"op": "set_property", "element": 51, "pset": "Pset_WallCommon", "properties": {"FireRating": "REI60", "AcousticRating": "45 dB"}},
+    {"op": "set_quantity", "element": 294, "qto": "Qto_SlabBaseQuantities", "name": "Width", "value": 250},
+    {"op": "column", "storey": "Level 1", "name": "New column", "at": [3000, 2000], "width": 300, "height": 3000, "material": "Concrete"}
+  ]
+}
+```
+
+```sh verify
+$ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc --overwrite
+wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 401 entities
+$ ifcnext edit flat.ifc crates/ifcnext-edit/examples/renovate.json -o flat2.ifc
+wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 26 deleted; 397 entities, 21183 bytes
+$ ifcnext validate flat2.ifc
+397 entities checked, 0 problem(s)
+$ ifcnext elements flat2.ifc -t IfcWall,IfcSlab,IfcColumn,IfcDoor -s type,name,Pset_WallCommon.FireRating
+IFCWALL	South	REI60
+IFCDOOR	Entrance
+IFCWALL	East
+IFCWALL	North
+IFCWALL	West
+IFCSLAB	Ground floor
+IFCCOLUMN	Corner post
+IFCCOLUMN	New column
+```
+
+Leave out `-o` to change the file in place. An existing output file is replaced only with `--overwrite`, and `-` reads the operations from stdin.
+
+## From code
+
+The `Editor` keeps the original file mapped and your changes in memory until you save. Each operation is a method that takes the same fields as the JSON above (`set_properties` and `set_quantities` take a map):
+
+```python
+import ifcnext
+
+with ifcnext.Editor("flat.ifc") as ed:
+    ed.set_property(51, "Pset_WallCommon", "FireRating", "REI60")   # id or GlobalId
+    ed.set_attribute(294, "Name", "Ground floor")
+    ed.delete(245)
+    ed.column(at=[3000, 2000], width=300, height=3000, storey="Level 1")
+    ed.save()                      # atomically, in place; or ed.save("flat2.ifc")
+
+ifcnext.edit("flat.ifc", ops, output="flat2.ifc")   # the whole list in one call
+```
+
+See the SDK pages for the same in the other languages. From C, open an editor with `{"op":"editor.open","path":"flat.ifc"}` and send each operation as JSON to `ifcnext_call`.
+
+## Units
+
+An edited file keeps its units. Numbers you set (quantities, numeric properties, the coordinates of new elements) are written exactly as you give them, in the file's unit, so read the unit first and convert your value to it:
+
+```python
+with ifcnext.open("flat.ifc") as m:
+    length_unit = m.units()["project"]["LENGTHUNIT"]      # e.g. "mm"
+
+TO_M = {"mm": 0.001, "cm": 0.01, "m": 1, "ft": 0.3048, "in": 0.0254}
+new_length_m = 4.2
+with ifcnext.Editor("flat.ifc") as ed:
+    ed.set_quantity(100, "Qto_WallBaseQuantities", "Length", new_length_m / TO_M[length_unit])   # 4200 in a mm file
+    ed.save()
+```
+
+## For AI agents
+
+`ifcnext mcp --root DIR --allow-write` offers `ifc_edit` (without `--allow-write` as a [dry run](mcp.html#dry-run)); `ifcnext serve` offers it, and `POST /api/v1/edit`, only with `--allow-write`. It takes `model`, `ops`, and optionally `output` and `overwrite`, and returns the result of every operation. A prompt such as *"Set the fire rating of every external wall in tower.ifc to REI90"* lets the agent find the walls with `ifc_elements` and change them with one `ifc_edit` call. Paths stay inside `--root`.
+
+## Big files
+
+Editing costs the size of your changes, not the size of the file: opening maps the file, the indexes needed (which property sets belong to which element, GlobalIds) are built on first use with a parallel scan, and saving streams the unchanged byte ranges to the new file.

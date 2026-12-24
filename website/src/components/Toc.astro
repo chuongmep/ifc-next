@@ -1,0 +1,19 @@
+---
+// "On this page": h2 and h3. A sticky column on wide screens, a fold at the top on narrow ones.
+import Icon from "./Icon.astro";
+import { t } from "../lib/site";
+interface Props { lang: string; headings: { depth: number; slug: string; text: string }[]; mode: "side" | "inline" }
+const { lang, headings, mode } = Astro.props;
+const list = headings.filter((h) => h.depth === 2 || h.depth === 3);
+---
+{list.length > 1 && (mode === "side" ? (
+  <nav class="toc" aria-label={t(lang, "toc")}>
+    <h2>{t(lang, "toc")}</h2>
+    <ul>{list.map((h) => <li class={`d${h.depth}`}><a href={`#${h.slug}`}>{h.text}</a></li>)}</ul>
+  </nav>
+) : (
+  <details class="toc-inline">
+    <summary><Icon name="list" size={16} />{t(lang, "toc")}<Icon name="chevron-down" size={16} class="chev" /></summary>
+    <ul>{list.map((h) => <li class={`d${h.depth}`}><a href={`#${h.slug}`}>{h.text}</a></li>)}</ul>
+  </details>
+))}

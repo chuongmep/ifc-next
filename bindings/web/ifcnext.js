@@ -106,15 +106,17 @@ export function logToConsole(r) {
  * the plain one); ignored where shared memory is unavailable. `log`: a level
  * ("error", "warn", "info", "debug" or "trace") to follow the module's log
  * from: after each call its new records go to `onLog` (default: the console;
- * see `followLog`).
+ * see `followLog`). `failures`: the name of a BroadcastChannel that gets the
+ * error of a thread that dies (a trap): the call it worked for then never
+ * returns, so another worker has to stop this one, as `IfcEngine` does.
  */
-export async function load(source, { threads = 1, log, onLog } = {}) {
-  const lib = await instantiate(source, threads);
+export async function load(source, { threads = 1, log, onLog, failures } = {}) {
+  const lib = await instantiate(source, threads, failures);
   if (log) lib.followLog(log, onLog);
   return lib;
 }
 
-async function instantiate(source, threads) {
+async function instantiate(source, threads, failures) {
   const mt = threads > 1 && canUseThreads();
   source ??= new URL(mt ? "./ifcnext-mt.wasm" : "./ifcnext.wasm", import.meta.url);
   const module = await compile(source);
@@ -137,7 +139,7 @@ async function instantiate(source, threads) {
     }
     // sets up the main thread; thread workers start through wasi_thread_start
     instance.exports.ifc_init();
-    spawn = await startThreads(module, memory, n);
+    spawn = await startThreads(module, memory, n, failures);
     const lib = new Ifcnext({ ...instance.exports, memory });
     lib.threads = lib.x.ifc_threads(n);
     return lib;
@@ -551,6 +553,18 @@ export class IfcModel {
   streamNext(maxTriangles = 1_000_000) {
     const buf = this.lib._check(this.lib.x.ifc_stream_next(this.h, maxTriangles));
     return buf.length ? buf : null;
+  }
+  /**
+   * The model without its geometry, about a tenth of the size: `{ifc, info,
+   * leftOut}`. `ifc` (an IFC file, a `Uint8Array`) answers `properties`,
+   * `tree`, `elements`, `group`, `count` and `units` as this model does;
+   * `info` is that of the whole model, `leftOut` the types that are missing.
+   */
+  light() {
+    const buf = this.lib._check(this.lib.x.ifc_light(this.h));
+    const n = new DataView(buf.buffer, buf.byteOffset, 4).getUint32(0, true);
+    const { info, left_out: leftOut } = JSON.parse(utf8.decode(buf.subarray(4, 4 + n)));
+    return { ifc: buf.slice(4 + n), info, leftOut };
   }
   /** Free the model (its file bytes and caches). */
   close() {

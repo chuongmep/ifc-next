@@ -1,0 +1,89 @@
+---
+title: "トラブルシューティング"
+description: "ifcnext を使い始めたときによくある問題と、それぞれの解決方法。"
+updated: "2026-12-22"
+source: "0ff078446b02"
+---
+
+<p class="lead">見出しから自分の問題を探し、その解決方法に従ってください。他の答えは [FAQ](faq.html) と [エラーと終了コード](errors.html) にあります。</p>
+
+## 「ifcnext is not recognized」または「command not found」 {#not-found}
+
+- **Windows：** PowerShell を閉じて、新しいウィンドウを開きます。インストーラーは ifcnext を `PATH` に追加しますが、それが見えるのは新しいウィンドウだけです。
+- **macOS、Linux：** インストーラーが `Add … to your PATH` と、実行する 1 行を表示しています。その行を実行します。例：
+
+  ```sh
+  $ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.profile
+  ```
+
+  それから新しいターミナルを開きます。
+
+## ダウンロードしたプログラムを macOS がブロックする {#macos-blocked}
+
+`ifcnext` をブラウザでダウンロードした場合です。ファイルのあるフォルダーで、これを 1 回実行します：
+
+```sh
+$ xattr -d com.apple.quarantine ifcnext
+```
+
+インストールコマンドを使った場合は不要です。
+
+## クエリが何も表示しない {#nothing-found}
+
+一致するものがありませんでした。エラーではありません。終了コードは 1 です。
+
+1. モデルのクラス名を確かめます：`ifcnext info model.ifc --top 0`。
+2. IFC2X3 のファイルではよく `IfcWallStandardCase` が使われます。`-t "IfcWall*"` と書きます。
+3. 完全なレコード 1 件でプロパティセット名を確かめます：`ifcnext -f json elements model.ifc -t IfcDoor -l 1`。作成ソフトは `Pset_…Common` の代わりに独自の名前を使うことがよくあります。
+4. `=` は大文字と小文字を区別しませんが、文字列は完全に一致する必要があります。「含む」には `~` を使います。
+
+## 「expected FIELD OP VALUE」 {#filter-error}
+
+フィルターに演算子がないか、シェルがスペースで分割しています。フィルター全体を引用符で囲みます：
+
+```sh
+$ ifcnext elements model.ifc -w "storey=Level 1"
+```
+
+## storey 列が空 {#no-storey}
+
+その要素はどの階にも属していません。たとえば敷地（site）や建物（building）に置かれた要素です。`container` 列に、要素がどこにあるかが表示されます。
+
+## 大きなファイルで最初のコマンドが遅い {#slow}
+
+大きなファイルを最初に開いたコマンドが全体を読み取り、インデックスを保存します。以降は 1 ミリ秒未満で開きます。先に済ませておくには：
+
+```sh
+$ ifcnext index model.ifc
+```
+
+毎回遅い場合は `ifcnext doctor --cache` を実行してください。インデックスが保存されているか、ディスクに空きがあるかがわかります。
+
+## ファイルが開かない {#wont-open}
+
+- `.ifc` と `.ifc.gz` は開けます。`.ifczip` は先に解凍してください。`.ifcxml` は読み込めません。
+- `not a STEP file: missing ISO-10303-21 signature`：このファイルは STEP 形式の IFC ファイルではありません。BIM アプリから `.ifc` としてもう一度書き出してください。
+- スペースを含むパスは引用符で囲みます：`"My model.ifc"`。
+
+## 3D 書き出しで要素が欠けている {#missing-geometry}
+
+`ifcnext convert` の集計行を読みます。`failed` は、形状を作れなかった要素の数です。
+
+- `-vv` を付けてもう一度実行すると、どの要素がなぜ失敗したかがわかります。
+- `IfcSpace` と `IfcOpeningElement` は意図的に除外されています。これらも書き出すには `--exclude ""` を加えます。
+
+## モデルが原点から遠い、またはビューアで揺れる {#far-away}
+
+地理参照されたモデルは大きな座標を使います。`--center` を付けて書き出します：
+
+```sh
+$ ifcnext convert model.ifc model.glb --center
+```
+
+## AI アシスタントに ifcnext が見えない {#ai-assistant}
+
+1. Claude Desktop を完全に終了し、もう一度起動します。
+2. `claude_desktop_config.json` の `command` は ifcnext のフルパスでなければなりません。Windows では `\` をそれぞれ `\\` と書きます。
+3. `--root` が `.ifc` ファイルのあるフォルダーになっているか確かめます。
+
+手順：[AI アシスタントに聞く](ask-ai.html)。

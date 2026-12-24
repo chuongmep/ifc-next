@@ -1,0 +1,45 @@
+---
+title: "ifcnext 是什么"
+description: "用五句话介绍 ifcnext、它由哪些部分组成，以及按你的目标该用哪一部分。"
+updated: "2026-12-22"
+source: "c740ac538df4"
+---
+
+<p class="lead">写给不写代码的 BIM 用户的简短导览。两分钟读完，然后选一篇指南。</p>
+
+- ifcnext 读取 IFC 文件，也就是 BIM 模型的开放文件格式。
+- 它回答关于模型的问题：有多少个、是哪些、在哪个楼层。
+- 它在网页浏览器中以 3D 显示模型。
+- 它把模型导出为 Excel、CSV、3D 格式等。
+- 它在你自己的电脑上运行。你的文件不会被上传。
+
+## 组成部分 {#the-pieces}
+
+<div class="pieces" role="img" aria-label="你的 IFC 文件进入 ifcnext 引擎。你通过四个部分使用这个引擎：命令行、网页查看器、SDK，以及供 AI 助手使用的 MCP。">
+<div class="pieces-in"><span>你的 .ifc 文件</span><i>↓</i><span class="engine">ifcnext 引擎</span></div>
+<div class="pieces-down">↓</div>
+<div class="pieces-out">
+<div><b>命令行</b>统计、列出、检查、导出</div>
+<div><b>网页查看器</b>在浏览器中看 3D</div>
+<div><b>SDK</b>你自己的代码，12 种语言</div>
+<div><b>MCP</b>向 AI 助手提问</div>
+</div>
+</div>
+
+四个部分使用同一个引擎，所以给出的答案相同。
+
+## 该用哪一个 {#which-one-to-use}
+
+| 我想要… | 使用 | 指南 |
+|---|---|---|
+| 以 3D 查看模型，什么都不用安装 | 网页查看器 | [在浏览器中打开模型](open-in-browser.html) |
+| 统计、列出和导出构件 | 命令行 | [安装命令行工具](install-cli.html)，然后看 [你的第一批问题](first-questions.html) |
+| 用日常语言提问 | MCP | [向 AI 助手提问](ask-ai.html) |
+| 开发我自己的应用或脚本 | SDK | [安装](installation.html#packages) |
+
+<p class="done"><b>完成：</b>你已经了解 ifcnext 的组成部分，也知道接下来该打开哪篇指南。</p>
+
+<Cards>
+<Card href="open-in-browser.html" title="下一步：在浏览器中打开模型">无需安装。两分钟。</Card>
+<Card href="troubleshooting.html" title="遇到问题？">常见问题及其解决方法。</Card>
+</Cards>

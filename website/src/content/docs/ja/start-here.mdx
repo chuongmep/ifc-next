@@ -1,0 +1,45 @@
+---
+title: "ifcnext とは"
+description: "ifcnext を 5 行で紹介し、どんな部品でできているか、目的ごとにどれを使えばよいかを説明します。"
+updated: "2026-12-22"
+source: "c740ac538df4"
+---
+
+<p class="lead">コードを書かない BIM ユーザー向けの短い案内です。2 分で読んだら、ガイドを 1 つ選んでください。</p>
+
+- ifcnext は IFC ファイルを読み込みます。IFC は BIM モデルのオープンなファイル形式です。
+- モデルについての質問に答えます。いくつあるか、どれか、どの階にあるか。
+- モデルを Web ブラウザで 3D 表示します。
+- モデルを Excel、CSV、3D 形式などに書き出します。
+- あなたのパソコンで動きます。ファイルはアップロードされません。
+
+## 構成 {#the-pieces}
+
+<div class="pieces" role="img" aria-label="あなたの IFC ファイルは ifcnext エンジンに入ります。エンジンは 4 つの部品から使います。コマンドライン、Web ビューア、SDK、そして AI アシスタント向けの MCP です。">
+<div class="pieces-in"><span>あなたの .ifc ファイル</span><i>↓</i><span class="engine">ifcnext エンジン</span></div>
+<div class="pieces-down">↓</div>
+<div class="pieces-out">
+<div><b>コマンドライン</b>数える、一覧、チェック、書き出し</div>
+<div><b>Web ビューア</b>ブラウザで 3D</div>
+<div><b>SDK</b>自分のコード、12 言語</div>
+<div><b>MCP</b>AI アシスタントに聞く</div>
+</div>
+</div>
+
+4 つとも同じエンジンを使うので、同じ答えが返ります。
+
+## どれを使うか {#which-one-to-use}
+
+| やりたいこと | 使うもの | ガイド |
+|---|---|---|
+| 何もインストールせずにモデルを 3D で見る | Web ビューア | [ブラウザでモデルを開く](open-in-browser.html) |
+| 要素を数える、一覧にする、書き出す | コマンドライン | [コマンドラインをインストール](install-cli.html)、次に [最初の質問](first-questions.html) |
+| ふだんの言葉で質問する | MCP | [AI アシスタントに聞く](ask-ai.html) |
+| 自分のアプリやスクリプトを作る | SDK | [インストール](installation.html#packages) |
+
+<p class="done"><b>完了：</b>ifcnext の構成と、次に開くガイドがわかりました。</p>
+
+<Cards>
+<Card href="open-in-browser.html" title="次へ：ブラウザでモデルを開く">インストール不要。2 分です。</Card>
+<Card href="troubleshooting.html" title="うまく動かない？">よくある問題とその解決方法。</Card>
+</Cards>

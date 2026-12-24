@@ -1,0 +1,220 @@
+---
+title: "C ABI & các thao tác"
+description: "C ABI cố định gồm 8 hàm của ifcnext và giao thức thao tác JSON mà mọi binding ngôn ngữ đều dùng."
+updated: "2026-12-13"
+source: "4d0325e3bc7a"
+---
+
+<p class="lead">Một thư viện native cung cấp **8 hàm C cố định**. Mọi tính năng là một *thao tác* JSON gửi qua các hàm đó. Binding của một ngôn ngữ chỉ cần marshal chuỗi và buffer, nên chỉ viết một lần và tự động có mọi tính năng mới.</p>
+
+```text
+ your code (Python, C#, Java, Go, JS, …)
+        │  {"op":"elements","types":["IfcDoor"],"select":["guid","name"]}
+        ▼
+ ifcnext_call / ifcnext_stream / ifcnext_next        ← 8 C functions, stable for ABI v1
+        │
+        ▼
+ operation registry (Rust)  →  model · query · geometry · writer
+        │
+        ▼  JSON result  (+ binary side buffer for meshes, GLB, arrays)
+```
+
+## Thư viện {#the-library}
+
+<table>
+<tr><th>Nền tảng</th><th>Động</th><th>Tĩnh</th><th>Header</th></tr>
+<tr><td>Windows</td><td>`ifcnext.dll` + import library `ifcnext.dll.lib`</td><td>`ifcnext.lib`</td><td rowspan="3">`crates/ifcnext-ffi/include/ifcnext.h`</td></tr>
+<tr><td>Linux</td><td>`libifcnext.so`</td><td>`libifcnext.a`</td></tr>
+<tr><td>macOS</td><td>`libifcnext.dylib`</td><td>`libifcnext.a`</td></tr>
+</table>
+
+Mỗi release đính kèm `ifcnext-c-<version>-<platform>.zip` chứa header và các thư viện này ([GitHub Releases](https://github.com/chuongmep/ifc-next/releases)). Để tự build, xem [Build từ mã nguồn](build-from-source.html#native-library).
+
+## Các hàm {#functions}
+
+```c title="ifcnext.h (declarations)"
+#define IFCNEXT_ABI_VERSION 1
+#define IFCNEXT_OK     0   /* success                              */
+#define IFCNEXT_END    1   /* ifcnext_next: no more records        */
+#define IFCNEXT_ERROR (-1) /* details in the JSON output           */
+#define IFCNEXT_PANIC (-2) /* internal error caught at the boundary */
+
+typedef struct ifcnext_handle ifcnext_handle;          /* a model, a writer, ... */
+struct ifcnext_stream;                                  /* a lazy record sequence */
+typedef struct ifcnext_stream ifcnext_stream_t;
+typedef struct ifcnext_bytes { uint8_t *ptr; size_t len; } ifcnext_bytes;
+
+uint32_t ifcnext_abi_version(void);
+int32_t  ifcnext_new(const char *request, ifcnext_handle **out, ifcnext_bytes *out_json);
+int32_t  ifcnext_call(ifcnext_handle *h, const char *request, const uint8_t *in, size_t in_len,
+                      ifcnext_bytes *out_json, ifcnext_bytes *out_bin);
+int32_t  ifcnext_stream(ifcnext_handle *h, const char *request, const uint8_t *in, size_t in_len,
+                        struct ifcnext_stream **out, ifcnext_bytes *out_json);
+int32_t  ifcnext_next(struct ifcnext_stream *s, ifcnext_bytes *out_json, ifcnext_bytes *out_bin);
+void     ifcnext_stream_close(struct ifcnext_stream *s);
+void     ifcnext_close(ifcnext_handle *h);
+void     ifcnext_free(ifcnext_bytes bytes);
+```
+
+| Hàm | Mục đích |
+|---|---|
+| `ifcnext_abi_version` | Trả về phiên bản ABI. Phải bằng `IFCNEXT_ABI_VERSION`; binding kiểm tra giá trị này khi nạp thư viện. |
+| `ifcnext_new` | Tạo một đối tượng: `{"op":"open","path":…}` mở một mô hình, `{"op":"writer.new",…}` tạo một IFC writer, `{"op":"editor.open","path":…}` mở một file để chỉnh sửa. `out_json` mô tả đối tượng mới. |
+| `ifcnext_call` | Chạy một thao tác. `h` có thể là `NULL` với các thao tác không trạng thái như `version`. `in` là đầu vào nhị phân tùy chọn. |
+| `ifcnext_stream` | Bắt đầu một stream bản ghi kiểu lazy. Không có gì được tính cho tới khi gọi `ifcnext_next`. |
+| `ifcnext_next` | Bản ghi tiếp theo: `IFCNEXT_OK` kèm dữ liệu, `IFCNEXT_END` khi đã hết, hoặc một lỗi âm. Stream thất bại giữa chừng sẽ kết thúc bằng lỗi, không bao giờ bằng `IFCNEXT_END`, nên `IFCNEXT_END` luôn có nghĩa là kết quả đầy đủ. |
+| `ifcnext_stream_close`, `ifcnext_close` | Giải phóng một stream hoặc một đối tượng. Stream giữ đối tượng của nó còn sống, nên đóng mô hình trước cũng an toàn. |
+| `ifcnext_free` | Giải phóng mọi `ifcnext_bytes` được trả về cho bạn. Được phép truyền vào một giá trị rỗng. |
+
+<Callout>
+
+**Vì sao lại là `struct ifcnext_stream`?** Trong C, tên typedef và tên hàm dùng chung một namespace, nên một typedef tên `ifcnext_stream` sẽ xung đột với hàm `ifcnext_stream()`. Hãy viết `struct ifcnext_stream *` hoặc dùng alias `ifcnext_stream_t`. Header biên dịch sạch cả khi dùng như C lẫn C++.
+
+</Callout>
+
+## Giao thức {#protocol}
+
+- **Request** là các đối tượng JSON UTF-8 có trường `"op"`. Trường không xác định bị bỏ qua, nên tham số tùy chọn mới không bao giờ làm hỏng code gọi cũ.
+- **Response** là JSON UTF-8. Dữ liệu khối lớn (đỉnh, chỉ số, byte GLB) đi trong buffer nhị phân đi kèm, được JSON mô tả, ví dụ `{"bin":{"layout":…,"offsets":…}}`.
+- **Lỗi** trả về trạng thái `-1` kèm `{"error":{"code":"…","message":"…"}}` trong đầu ra JSON. Các mã lỗi là `bad_request`, `unknown_op`, `not_implemented`, `ifc`, `io` và `too_large`. Trạng thái `-2` với mã `panic` nghĩa là một lỗi nội bộ đã bị chặn tại ranh giới. Panic không bao giờ lan sang process của bạn.
+- **Bộ nhớ**: mọi buffer bạn nhận được thuộc về bạn, và bạn giải phóng nó bằng `ifcnext_free`. Chuỗi bạn truyền vào được sao chép; bạn vẫn giữ quyền sở hữu chúng.
+- **Thread**: các thao tác đọc trên một handle có thể chạy đồng thời từ nhiều thread. Mỗi stream chỉ dùng từ một thread tại một thời điểm.
+- **Phát hiện tính năng**: `{"op":"version"}` (với handle `NULL`) trả về phiên bản ABI, phiên bản crate và danh sách các thao tác.
+- **Logging**: mặc định không in gì. `IFCNEXT_LOG` và `IFCNEXT_LOG_FILE`, hoặc thao tác tĩnh `log` (`IFCNEXT_OP_LOG`), sẽ bật nó; `diagnostics` (`IFCNEXT_OP_DIAGNOSTICS`) trả về một báo cáo để gửi kèm báo lỗi. Cả hai đều được thêm trong ABI phiên bản 1. Xem [Logging & báo lỗi](logging.html).
+
+## Các thao tác (ABI v1) {#operations-abi-v1}
+
+| Đối tượng | Thao tác | Loại | Request → kết quả |
+|---|---|---|---|
+| — | `version` | call | Phiên bản ABI, phiên bản crate, danh sách thao tác (`static_ops`: những thao tác gọi với handle `NULL`) |
+| — | `log` | call | `{"level"?,"file"?,"stderr"?,"since"?}` → `{"level","file","stderr","capacity","seq","records"?}`: thay đổi log, đọc log trong bộ nhớ. Xem [Logging & báo lỗi](logging.html) |
+| — | `diagnostics` | call | `{"recent"?}` → phiên bản, nền tảng, thread, cấu hình log, tên các biến đã đặt, bản ghi gần đây, lỗi cuối cùng. Dùng cho báo lỗi; xem [Báo lỗi](logging.html#reporting-a-bug) |
+| — | `clash` | call | `{"models":[path \| {"path","name"?}],"tests":[…]}` → cùng dạng báo cáo, các mô hình được kiểm tra cùng nhau; `a` / `b` của mỗi test chọn mô hình theo tên |
+| — | `convert` | call | `{"path",…}` giống `convert` của model, mở file cho lần gọi đó; `{"formats":true}` → `{"formats":[{"name","extensions","kind","multi_table","bytes","description"}]}` |
+| model | `open` | new | `{"path","max_bytes"?}` → `{"kind":"model","path","schema","entities"}` |
+| model | `open.stream` | new | `{"size"?,"name"?,"max_bytes"?}`: một mô hình được nạp từng phần bằng `append`, rồi `finish`. Xem [Đọc từ S3, Azure, HTTP](cloud-storage.html#c-abi) |
+| model | `info` | call | Schema, số entity, số byte, số lượng theo từng kiểu |
+| model | `get` | call | `{"ids":[1,2]}` → mảng các `{"id","type","args"}` |
+| model | `entities` | stream | `{"type"?}` → mỗi bản ghi một entity thô |
+| model | `count` | call | `{"types"?,"where"?}` → `{"count":n}`. Chỉ dùng chỉ mục khi không có bộ lọc. |
+| model | `group` | call | `{"types"?,"where"?,"by":[…],"sum"?:[…]}` → `{"by","sum","rows":[{"keys","count","sums"}]}` |
+| model | `clash` | call | `{"tests":[…],"name"?}` → một báo cáo va chạm (clash): `{"units","models","elements","triangles","mesh_ms","errors","tests":[{"test","count","listed","candidates","checked","ms","clashes":[{"key","a","b","distance","point","box"}]}]}`. Test giống như trong [ifcnext clash](cli.html#clash) |
+| model | `convert` | call | `{"output"?,"format"?,"types"?,"where"?,"tables"?,"wide"?,"select"?,"overwrite"?,…}` → báo cáo `{"format","files","bytes","tables":[{"name","rows","columns"}],"geometry"?,"warnings","seconds"}`. Có `output` thì file được ghi vào đó; không có thì bắt buộc phải có `format` và file là phản hồi nhị phân. Tùy chọn giống như trong [Chuyển đổi](convert.html#options) |
+| model | `tree` | call | `{}` → cấu trúc không gian, mỗi `IfcProject` một gốc: `[{"id","type","name","guid","children":[…]}]` (như [ifcnext tree](cli.html)) |
+| model | `units` | call | `{"fields"?:["Pset.Prop",…]}` → `{"project":{"LENGTHUNIT":"mm",…},"fields":{"Pset.Prop":"mm",…}}`: các đơn vị của project, và đơn vị của từng trường thuộc tính có đơn vị |
+| model | `elements` | stream | `{"types"?,"where"?,"select"?,"limit"?}` → các bản ghi phần tử (xem [các trường](concepts.html#element-records-objects-as-rows)) |
+| writer | `writer.new`, `writer.*` | new / call | Ghi IFC. Xem [Export IFC](ifc-export.html) <span class="tag">beta</span> |
+| editor | `editor.open`, `set_attribute`, `set_property`, `set_quantity`, `delete_element`, các thao tác của writer, `save`; thao tác tĩnh `edit` | new / call | Chỉnh sửa file có sẵn. Xem [Chỉnh sửa file IFC](edit-ifc.html) <span class="tag">mới</span> |
+
+`max_bytes` là kích thước mô hình lớn nhất được chấp nhận, tính bằng byte: với `.ifc.gz` là dữ liệu sau giải nén, nên một file nhỏ giải nén ra hàng gigabyte sẽ bị từ chối ngay khi nhận đủ số byte đó; với file thường là kích thước file. Mô hình lớn hơn thất bại với `too_large`. Không có, `null` hoặc `0` nghĩa là không giới hạn. Hãy đặt nó cho mô hình từ nguồn không tin cậy.
+
+Bản ghi entity thô có dạng `{"id":12,"type":"IFCWALL","args":[…]}`. Trong `args`, tham chiếu là chuỗi như `"#12"`, giá trị chưa đặt là `null`, và enum là chuỗi trần. Đây cũng là dạng dữ liệu của `ifcnext -f json query`.
+
+## Ví dụ bằng C {#example-in-c}
+
+Chương trình này đã được biên dịch bằng MSVC, cả dưới dạng C và C++ (`/W4`, header không sinh cảnh báo nào), và chạy với `ifcnext.dll`. Đầu ra của nó ở bên dưới.
+
+```c title="example.c"
+#include <stdio.h>
+#include "ifcnext.h"
+
+/* print a returned buffer as text and release it */
+static void show(const char *label, ifcnext_bytes b) {
+    printf("%s%.*s\n", label, (int)b.len, (const char *)b.ptr);
+    ifcnext_free(b);
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2 || ifcnext_abi_version() != IFCNEXT_ABI_VERSION) return 3;
+    ifcnext_bytes json = {0}, bin = {0};
+    char req[1024];
+    snprintf(req, sizeof req, "{\"op\":\"open\",\"path\":\"%s\"}", argv[1]);
+
+    ifcnext_handle *model = NULL;
+    if (ifcnext_new(req, &model, &json) != IFCNEXT_OK) { show("error: ", json); return 2; }
+    show("opened: ", json);
+
+    if (ifcnext_call(model, "{\"op\":\"count\",\"types\":[\"IfcWall*\"]}", NULL, 0, &json, &bin) == IFCNEXT_OK)
+        show("walls: ", json);
+    ifcnext_free(bin);
+
+    ifcnext_stream_t *s = NULL;
+    const char *q = "{\"op\":\"elements\",\"select\":[\"id\",\"type\",\"name\"],\"limit\":3}";
+    if (ifcnext_stream(model, q, NULL, 0, &s, &json) != IFCNEXT_OK) { show("error: ", json); return 2; }
+    ifcnext_free(json);
+    int rc;
+    while ((rc = ifcnext_next(s, &json, &bin)) == IFCNEXT_OK) { show("  ", json); ifcnext_free(bin); }
+    if (rc < 0) show("error: ", json);
+    ifcnext_stream_close(s);
+    ifcnext_close(model);
+    return 0;
+}
+```
+
+```sh title="Build and run"
+# Windows (Developer PowerShell)
+$ cl /W4 /I crates\ifcnext-ffi\include example.c /link target\release\ifcnext.dll.lib
+# Linux / macOS
+$ cc -Wall -I crates/ifcnext-ffi/include example.c -L target/release -lifcnext -o example
+
+$ example crates/ifcnext-core/tests/data/wall_opening.ifc
+opened: {"entities":69,"kind":"model","path":"…/wall_opening.ifc","schema":"IFC4"}
+walls: {"count":1}
+  {"id":1,"type":"IFCPROJECT","name":"Demo École"}
+  {"id":30,"type":"IFCSITE","name":"Site"}
+  {"id":40,"type":"IFCBUILDING","name":"Building"}
+```
+
+## Dùng trực tiếp Rust crate {#using-the-rust-crate-directly}
+
+Trong Rust bạn không cần ABI. Chỉ cần phụ thuộc vào crate `ifcnext`. Chương trình này đã được biên dịch và chạy với file mẫu:
+
+```rust title="main.rs"
+use ifcnext::query::{Filter, Query};
+use ifcnext::Model;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let path = std::env::args().nth(1).expect("usage: example FILE");
+    let m = Model::open(&path)?; // uses FILE.ifcx when present
+    println!("{} entities, schema {}", m.len(), m.schema());
+
+    // raw entities by type
+    for wall in m.by_type("IFCWALL") {
+        let args = wall.args()?;
+        println!("#{} name={:?}", wall.id(), args.get(2).and_then(|v| v.as_str()));
+    }
+
+    // element records: the same engine as `ifcnext elements`
+    let q = Query {
+        types: vec!["IfcWall*".into(), "IfcSlab".into()],
+        filters: vec![Filter::parse("!Pset_WallCommon.FireRating?")?],
+        select: Some(vec!["id".into(), "name".into(), "storey".into()]),
+        limit: None,
+    };
+    println!("{} match", q.count(&m)?);
+    q.run(&m, |r| {
+        println!("{}", r.to_json(q.select.as_deref()));
+        true // return false to stop early
+    })?;
+    Ok(())
+}
+```
+
+```text title="Output"
+69 entities, schema IFC4
+#100 name=Some("Wall 'A'")
+1 match
+{"id":300,"name":"Slab","storey":"Level 1"}
+```
+
+```text title="Cargo.toml"
+[dependencies]
+ifcnext = { path = "path/to/ifc-next/crates/ifcnext" }
+```
+
+## Tương thích {#compatibility}
+
+- **Các release 0.x.** Thay đổi phá vỡ tương thích chỉ xảy ra khi minor version tăng (0.1 lên 0.2), và mỗi thay đổi đều được ghi trong [changelog](https://github.com/chuongmep/ifc-next/blob/main/CHANGELOG.md). Bản patch không bao giờ làm hỏng gì.
+- **Các hàm C ổn định.** 8 hàm, chữ ký của chúng và ABI phiên bản 1 không thay đổi. Một thay đổi phá vỡ tương thích với chúng sẽ được phát hành thành ABI phiên bản 2, và `ifcnext_abi_version()` cho phép binding từ chối thư viện mà chúng không hiểu.
+- **Các thao tác JSON chỉ được bổ sung trong cùng một minor version.** Tính năng mới là thao tác mới, trường request tùy chọn mới hoặc trường kết quả mới. Binding cũ vẫn hoạt động và có thể khám phá thao tác mới qua `version`. Xóa hoặc đổi tên một thao tác hay một trường được tính là thay đổi phá vỡ tương thích.
+- **Bỏ qua những gì không biết.** Client phải bỏ qua các trường kết quả mà chúng không nhận ra, và thư viện bỏ qua các trường request không xác định.

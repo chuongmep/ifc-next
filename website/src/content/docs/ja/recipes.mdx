@@ -1,0 +1,162 @@
+---
+title: "レシピ"
+description: "BIM でよくある質問にそのまま使える ifcnext のコマンド集：集計表、数量、データ品質、調整、パイプライン。"
+updated: "2026-12-08"
+source: "4c754af0aea8"
+---
+
+<p class="lead">BIM チームが毎日のように尋ねる質問への、すぐに使える答えです。`model.ifc` を自分のファイルに置き換えてください。 プロパティセットの名前は buildingSMART の標準（`Pset_…Common`、`Qto_…BaseQuantities`）に従っています。オーサリングツールによっては別の名前を使うことがあるため、まず `-l 1` で完全なレコードを 1 件確認してください。</p>
+
+<Callout>
+
+**引用符** `!` や `$` を含むフィルターはシングルクォートで書きます（`'!Pset_X.Y?'`）。bash や zsh では、ダブルクォート内の `!` が履歴展開を引き起こし、`$`（GlobalId によく含まれる）は変数として扱われます。シングルクォートは bash、zsh、PowerShell で使えます。Windows の cmd ではダブルクォートを使ってください。
+
+</Callout>
+
+## 未知のモデルを調べる {#explore-an-unknown-model}
+
+```sh
+# schema, units, authoring tool and every entity type with its count
+$ ifcnext info model.ifc --top 0
+# building structure
+$ ifcnext tree model.ifc
+# how many objects of each type (instant, from the index)
+$ ifcnext elements model.ifc -g type
+# what properties do doors carry in this model?
+$ ifcnext -f json elements model.ifc -t IfcDoor -l 1
+```
+
+## 集計表 {#schedules}
+
+### ドア表を CSV に {#door-schedule-to-csv}
+
+```sh
+$ ifcnext -f csv elements model.ifc -t IfcDoor -s guid,tag,name,type_name,storey,Pset_DoorCommon.FireRating,Pset_DoorCommon.IsExternal > doors.csv
+```
+
+### 部屋（スペース）と面積 {#rooms-spaces-with-areas}
+
+```sh
+$ ifcnext -f csv elements model.ifc -t IfcSpace -s name,description,storey,Qto_SpaceBaseQuantities.NetFloorArea > rooms.csv
+```
+
+### 階とタイプごとの要素数 {#count-elements-per-storey-and-type}
+
+```sh
+$ ifcnext -f csv elements model.ifc -t "IfcWall*,IfcDoor,IfcWindow,IfcSlab,IfcColumn,IfcBeam" -g storey,type > counts.csv
+```
+
+## 数量 {#quantities}
+
+### タイプごとの壁の体積 {#wall-volume-by-type}
+
+```sh
+$ ifcnext -f json elements model.ifc -t "IfcWall*" -g type_name --sum Qto_WallBaseQuantities.NetVolume,Qto_WallBaseQuantities.NetSideArea
+```
+
+### 階ごとのコンクリート体積 {#concrete-volume-by-storey}
+
+```sh
+$ ifcnext -f json elements model.ifc -w "material~concrete" -g storey --sum Qto_WallBaseQuantities.NetVolume,Qto_SlabBaseQuantities.NetVolume,Qto_ColumnBaseQuantities.NetVolume
+```
+
+グループは、列挙した数量のうち各要素が持っているものを合計します。値のない要素はその列に何も加えません。
+
+## データ品質のチェック {#data-quality-checks}
+
+### 耐火等級のないドア {#doors-without-a-fire-rating}
+
+```sh
+$ ifcnext -f csv elements model.ifc -t IfcDoor -w '!Pset_DoorCommon.FireRating?' -s guid,name,storey
+```
+
+### 階に配置されていない要素 {#elements-not-placed-on-a-storey}
+
+```sh
+$ ifcnext -f csv elements model.ifc -t "IfcWall*,IfcDoor,IfcWindow,IfcSlab,IfcColumn,IfcBeam" -w '!storey?' -s guid,type,name
+```
+
+### タイプや材料のない要素 {#elements-without-a-type-or-material}
+
+```sh
+$ ifcnext elements model.ifc -t "IfcWall*" -w '!type_name?' --count
+$ ifcnext elements model.ifc -t "IfcWall*" -w '!material?' --count
+```
+
+### ファイルの構造的な整合性 {#structural-integrity-of-the-file}
+
+```sh
+$ ifcnext -f json validate model.ifc > validation.json || echo "model has problems"
+```
+
+## 調整 {#coordination}
+
+### 1 つのレベルの外壁 {#external-walls-on-one-level}
+
+```sh
+$ ifcnext -f ndjson elements model.ifc -t "IfcWall*" -w Pset_WallCommon.IsExternal=true -w "storey=Level 2" -s guid,name,type_name
+```
+
+### GlobalId で要素を探す（たとえば BCF の課題から） {#find-an-element-by-globalid-for-example-from-a-bcf-issue}
+
+```sh
+$ ifcnext -f json elements model.ifc -w 'guid=2O2Fr$t4X7Zf8NOew3FLOH'
+# the raw STEP line, using the returned id
+$ ifcnext query model.ifc "#1234"
+```
+
+### 名前にキーワードを含むものすべて {#everything-whose-name-contains-a-keyword}
+
+```sh
+$ ifcnext -f csv elements model.ifc -w "name~fire" -s guid,type,name,storey
+```
+
+## ジオメトリ {#geometry}
+
+### 分野ごとに 1 ファイル {#one-discipline-per-file}
+
+```sh
+$ ifcnext convert model.ifc structure.glb --include IfcColumn,IfcBeam,IfcSlab,IfcFooting,IfcWall,IfcWallStandardCase
+$ ifcnext convert model.ifc mep.glb --include IfcFlowSegment,IfcFlowFitting,IfcFlowTerminal,IfcPipeSegment,IfcDuctSegment
+```
+
+### ウェブビューアー向けのジオリファレンスされたモデル {#georeferenced-model-for-a-web-viewer}
+
+```sh
+$ ifcnext convert site.ifc site.glb --center
+```
+
+### 3D プリント用のメッシュ {#mesh-for-3d-printing}
+
+```sh
+$ ifcnext convert model.ifc print.stl --exclude IfcSpace,IfcOpeningElement,IfcFurnishingElement
+```
+
+## パイプライン {#pipelines}
+
+### レコードを Python / pandas に読み込む {#load-records-into-python-pandas}
+
+```python
+import io, subprocess
+import pandas as pd
+
+csv = subprocess.run(
+    ["ifcnext", "-f", "csv", "elements", "model.ifc", "-t", "IfcWall*",
+     "-s", "guid,name,storey,type_name,Qto_WallBaseQuantities.NetVolume"],
+    capture_output=True, text=True, check=False).stdout
+df = pd.read_csv(io.StringIO(csv))
+print(df.groupby("storey")["Qto_WallBaseQuantities.NetVolume"].sum())
+```
+
+### DuckDB に読み込む {#load-into-duckdb}
+
+```sh
+$ ifcnext -f ndjson elements model.ifc -s guid,type,name,storey,type_name,material > elements.ndjson
+$ duckdb -c "SELECT storey, type, count(*) FROM read_json_auto('elements.ndjson') GROUP BY ALL ORDER BY 3 DESC"
+```
+
+### フォルダーの夜間検証 {#nightly-validation-of-a-folder}
+
+```sh
+$ for f in models/*.ifc; do ifcnext -f json validate "$f" > "reports/${f##*/}.json"; done
+```
