@@ -3,7 +3,7 @@ title: "CI/CD & phát hành"
 badge: "mới"
 description: "Cách ifcnext được kiểm thử ở mỗi commit, cách package cho mọi ngôn ngữ được build và phát hành, và cách tài liệu được đưa lên Cloudflare Pages."
 updated: "2026-12-08"
-source: "b0696519ad91"
+source: "fe0ab5cd638f"
 ---
 
 <p class="lead">Mỗi commit đều được kiểm thử bằng Rust và bằng từng ngôn ngữ. Mỗi package được build cho sáu nền tảng rồi cài vào một project sạch trên Windows, Linux và macOS. Một release là một tag: CI phát hành lên mọi registry. Nếu một registry lỗi, các registry khác không bị chặn, và lần chạy lại sẽ bỏ qua những gì đã phát hành.</p>
@@ -18,7 +18,7 @@ source: "b0696519ad91"
 
 | File | Chạy khi | Làm gì |
 |---|---|---|
-| `.github/workflows/ci.yml` | mỗi lần push lên `main` hoặc `dev`, mỗi pull request | Kiểm tra phiên bản, unit test của phần đóng gói, `THIRD-PARTY-LICENSES.txt` và tài liệu sinh tự động phải cập nhật; test Rust + clippy + `cargo publish --dry-run` trên 3 hệ điều hành; unit test, smoke test và ví dụ trong tài liệu của từng binding trên 3 hệ điều hành; sau đó là `build.yml` |
+| `.github/workflows/ci.yml` | mỗi lần push lên `main` hoặc `dev`, mỗi pull request | Kiểm tra phiên bản, unit test của phần đóng gói, `THIRD-PARTY-LICENSES.txt` và tài liệu sinh tự động phải cập nhật; test Rust + clippy + `cargo publish --dry-run` trên 3 hệ điều hành; unit test, smoke test và ví dụ trong tài liệu của từng binding trên 3 hệ điều hành (hai phần này chỉ chạy trên macOS sau khi push, không chạy trên pull request); sau đó là `build.yml` |
 | `.github/workflows/build.yml` | được ci và release gọi | Thư viện native cho 6 nền tảng, mọi package, `twine check`, kiểm tra Maven bundle, test cài đặt sạch của mọi package trên 3 hệ điều hành; các bản native cross-compile (linux-arm64, win-arm64, osx-x64) được test trên runner đúng kiến trúc của chúng |
 | `.github/workflows/release.yml` | tag `vX.Y.Z` (semver, ví dụ `v0.2.0`, `v0.2.0-rc.1`), hoặc chạy tay dưới dạng dry run | Tag phải khớp phiên bản; `build.yml`; GitHub Release kèm `SHA256SUMS.txt`; mỗi registry một job |
 | `.github/workflows/docker.yml` | push lên `main`, tag `vX.Y.Z`; pull request chỉ build | Image server cho amd64 và arm64 trên GitHub Container Registry: `edge` từ `main`, `X.Y.Z`, `X.Y` và `latest` từ một tag |
