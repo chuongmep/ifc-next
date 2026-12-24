@@ -2,7 +2,7 @@
 title: "HTTP API"
 description: "REST API của ifcnext: một mẫu URL cho mọi thao tác, xác thực bằng bearer token, stream NDJSON, tải file lên, tạo và chỉnh sửa, cùng mã lỗi ổn định."
 updated: "2026-12-13"
-source: "4b6eb06ab893"
+source: "967cf07cfe67"
 ---
 
 <p class="lead">`ifcnext serve` biến một thư mục file IFC thành một JSON API nhỏ gọn. Nó có một mẫu URL cho mọi thao tác, một cách xác thực và một định dạng lỗi. Các thao tác này giống hệt những gì CLI, [SDK](bindings.html) và [MCP server](mcp.html) chạy, nên chúng trả về cùng kết quả.</p>
@@ -308,7 +308,7 @@ Các ví dụ này được chạy với một server thật mỗi lần kiểm 
 
 ```sh verify
 $ curl -s http://localhost:8080/api/v1/models
-{"filters_applied":{"order":"asc","sort_by":"path"},"models":[{"bytes":…,"indexed":false,"name":"broken.ifc","path":"broken.ifc"},…,{"bytes":…,"indexed":false,"name":"wall_opening.ifc","path":"wall_opening.ifc"}],"pagination":{"has_more":false,"limit":1000,"next_offset":null,"offset":0,"returned":5,"total":5}}
+{"filters_applied":{"order":"asc","sort_by":"path"},"models":[{"bytes":…,"indexed":false,"name":"broken.ifc","path":"broken.ifc"},…,{"bytes":…,"indexed":false,"name":"wall_opening.ifc","path":"wall_opening.ifc"}],"pagination":{"has_more":false,"limit":1000,"next_offset":null,"offset":0,"returned":7,"total":7}}
 ```
 
 ### Đếm {#count}

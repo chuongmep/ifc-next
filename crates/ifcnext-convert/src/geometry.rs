@@ -265,9 +265,12 @@ impl Stats {
 }
 
 /// The products to convert, in id order.
-fn selected_products(m: &Model, k: &Kernel, o: &Options) -> Result<Vec<u64>> {
+/// `stand_ins`: the include list has the IFC2X3 occurrence classes of
+/// stand-ins (`IfcFlowSegment` for `IfcDuctSegment`), so only the query's
+/// own elements of those classes are kept.
+fn selected_products(m: &Model, k: &Kernel, o: &Options, stand_ins: bool) -> Result<Vec<u64>> {
     let mut ids = k.products();
-    if !o.filters.is_empty() {
+    if !o.filters.is_empty() || stand_ins {
         let q = Query { types: o.types.clone(), filters: o.parsed_filters()?, select: Some(vec!["id".into()]), limit: None };
         let mut keep: FxSet<u64> = FxSet::default();
         q.run(m, |r| {
@@ -288,16 +291,24 @@ pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, re
     if share {
         settings.min_uses_to_share = o.instances;
     }
+    let mut stand_ins = false;
     if !o.types.is_empty() {
         let q = Query { types: o.types.clone(), ..Query::default() };
         settings.include = q.resolve_types(m);
+        // IFC2X3: an IFC4 class (IfcDuctSegment) is occurrences of a generic one (IfcFlowSegment)
+        for (_, occ, _, _) in q.stand_ins(m).summary() {
+            if !settings.include.iter().any(|t| t == occ) {
+                settings.include.push(occ.to_string());
+                stand_ins = true;
+            }
+        }
         if settings.include.is_empty() {
             // no class matches: nothing to convert (an empty include would mean everything)
             settings.include = vec!["-".into()];
         }
     }
     let k = Kernel::new(m, settings);
-    let ids = selected_products(m, &k, o)?;
+    let ids = selected_products(m, &k, o, stand_ins)?;
     let y_up = o.y_up.unwrap_or(matches!(format, Format::Glb | Format::Gltf));
     let mut opts = ExportOptions { scale: k.length_unit, y_up, ..Default::default() };
     if o.center {

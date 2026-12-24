@@ -77,7 +77,7 @@ impl Writes {
 #[expect(clippy::too_many_lines, reason = "a list of tools, no logic")]
 pub fn tools(writes: Writes) -> Json {
     let model = json!({"type": "string", "description": "Model path (its latest version) or id (one version), as listed by ifc_list_models"});
-    let types = json!({"type": "array", "items": {"type": "string"}, "description": "IFC classes, subtypes included, globs allowed (e.g. [\"IfcWall\", \"IfcDoor*\"]). Omit for all elements."});
+    let types = json!({"type": "array", "items": {"type": "string"}, "description": "IFC classes or globs, case-insensitive (e.g. [\"IfcWall*\", \"IfcDoor\"]); a class does not select its subtypes (IfcWall* also matches IfcWallStandardCase). In IFC2X3 models an IFC4 class such as IfcDuctSegment also selects the IfcFlowSegment elements typed IfcDuctSegmentType. Omit for all elements."});
     let filters = json!({"type": "array", "items": {"type": "string"}, "description": "Filters, all must match: FIELD OP VALUE with = != ~ (contains) > >= < <=, or FIELD? / !FIELD? for presence. FIELD is a record field or Pset.Property."});
     let fields = ifcnext::query::FIELDS.join(", ");
     let mut list = json!([

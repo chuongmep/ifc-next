@@ -226,3 +226,26 @@ fn broken_workbooks_are_errors_never_panics() {
     let e = RuleSet::parse_bytes(&good[..good.len() / 2]).unwrap_err().to_string();
     assert!(e.contains("workbook"), "{e}");
 }
+
+/// The same MEP model in IFC2X3 and IFC4: rules naming IFC4 classes
+/// (`IfcDuctSegment`) reach the IFC2X3 occurrences typed for them
+/// (`IfcFlowSegment` with `IfcDuctSegmentType`), so both give the same answers.
+#[test]
+fn mep_systems_agree_on_ifc2x3_and_ifc4() {
+    let open = |f: &str| Model::open(format!("{}/../ifcnext-core/tests/data/{f}.ifc", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let (old, new) = (open("mep_ifc2x3"), open("mep_ifc4"));
+    let answers = |r: &Report| r.rules.iter().map(|x| (x.id.clone(), x.status, x.scope, x.applicable, x.passed, x.failed, x.failures.iter().map(|f| f.id).collect::<Vec<_>>())).collect::<Vec<_>>();
+    let s = set("mep-systems");
+    let (a, b) = (validate(&old, &s, &Options::default()), validate(&new, &s, &Options::default()));
+    assert_eq!(answers(&a), answers(&b));
+    assert_eq!(a.elements, b.elements);
+    // the cable tray is in no system
+    assert_eq!(rule(&a, "MEP-01").failures.iter().map(|f| (f.id, f.class.as_str())).collect::<Vec<_>>(), [(140, "IFCFLOWSEGMENT")]);
+    assert_eq!((rule(&a, "MEP-02").scope, rule(&a, "MEP-02").applicable), (4, 3));
+    // in formulas too: is_a and elements()
+    let f = RuleSet::parse("IfcDuctSegment: is_a('IfcDuctSegment') and not(is_a('IfcPipeSegment')) and count(elements('IfcDuctSegment, IfcDuctFitting')) == 3").unwrap();
+    for m in [&old, &new] {
+        let r = validate(m, &f, &Options::default());
+        assert_eq!((r.rules[0].scope, r.rules[0].passed), (2, 2), "{}: {:?}", m.schema(), r.rules[0].failures.first().map(|x| &x.message));
+    }
+}

@@ -2,7 +2,7 @@
 title: "Truy vấn phần tử"
 description: "Lọc, chọn trường, nhóm, cộng tổng và đếm đối tượng IFC bằng ifcnext elements."
 updated: "2026-12-08"
-source: "89a10cba2860"
+source: "71669787ab51"
 ---
 
 <p class="lead">`ifcnext elements` (alias `select`) là một engine truy vấn nhỏ cho các đối tượng trong một mô hình IFC. Bạn chọn kiểu, lọc theo bất kỳ trường hay thuộc tính nào, chọn các trường đầu ra, rồi nhóm, cộng tổng hoặc đếm. Mỗi truy vấn là một dòng lệnh, và đầu ra có thể đưa vào bảng tính, cơ sở dữ liệu hoặc một AI agent.</p>
@@ -33,6 +33,18 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t 
 **Mẹo: kiểu con phải ghi rõ** File IFC2X3 thường dùng `IfcWallStandardCase` còn file IFC4 dùng `IfcWall`. Viết `-t "IfcWall*"` để khớp cả hai.
 
 </Callout>
+
+### Lớp IFC4 trong file IFC2X3 {#ifc2x3-classes}
+
+IFC2X3 không có `IfcDuctSegment`, `IfcPipeSegment`, `IfcAirTerminal` và nhiều lớp cơ điện khác. File IFC2X3 ghi một đối tượng chung (`IfcFlowSegment`, `IfcFlowTerminal`, ...), còn đối tượng kiểu của nó cho biết đó là gì (`IfcDuctSegmentType`). Cứ hỏi lớp IFC4: các đối tượng có kiểu tương ứng cũng được chọn, nên một câu hỏi dùng được cho cả hai schema. Cách này theo bảng ánh xạ IFC2X3 trong IDS của buildingSMART, và giống nhau trong `elements`, `convert`, `clash` và quy tắc `validate`. Bản ghi vẫn giữ lớp mà file đã ghi trong `type`, và kết quả `count`, `group` có cảnh báo nói rõ điều đó.
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/mep_ifc2x3.ifc -t IfcDuctSegment -s id,type,name,type_name
+{"id":100,"type":"IFCFLOWSEGMENT","name":"Supply duct 1","type_name":"Rectangular duct"}
+{"id":110,"type":"IFCFLOWSEGMENT","name":"Supply duct 2","type_name":"Rectangular duct"}
+```
+
+Đối tượng không có kiểu, hoặc có kiểu khác, thì không được chọn: hỏi `IfcFlowSegment` để lấy mọi đoạn ống.
 
 ## Bộ lọc {#filters}
 

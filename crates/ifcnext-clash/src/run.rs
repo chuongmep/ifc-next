@@ -6,7 +6,7 @@ use crate::relations::{ordered_pair, read_relations, Related};
 use crate::report::{Clash, Item, Report, TestResult};
 use crate::rules::{Kind, Test};
 use ifcnext::geom::Kernel;
-use ifcnext::query::{RecordBuilder, NeededFields, Record, FieldValue};
+use ifcnext::query::{RecordBuilder, NeededFields, Record, FieldValue, StandIns};
 use ifcnext::Model;
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
@@ -144,16 +144,20 @@ impl ChosenElement {
 fn choose_elements(model_name: &str, model: &Model, kernel: &Kernel, tests: &[Test], same_fields: &[String]) -> Vec<ChosenElement> {
     let fields: Vec<&str> = BASE_FIELDS.iter().copied().chain(tests.iter().flat_map(Test::fields)).chain(same_fields.iter().map(String::as_str)).collect();
     let index = RecordBuilder::new(model, NeededFields::for_fields(Some(fields.iter().copied())));
+    // IFC2X3: the IFC4 classes occurrences stand for (IfcDuctSegment for an IfcFlowSegment typed so)
+    let patterns: Vec<String> = tests.iter().flat_map(|t| t.a.types.iter().chain(t.b.iter().flat_map(|b| b.types.iter()))).cloned().collect();
+    let stand_ins = StandIns::find(model, &patterns);
     let choose = |id: u64| {
         let entity = model.get(id)?;
         let record = index.record(&entity);
         let ty = entity.type_name();
+        let class = stand_ins.class_of(id);
         let mut sides = vec![];
         for (i, test) in tests.iter().enumerate() {
-            if test.a.matches(model_name, ty, &record) {
+            if test.a.matches(model_name, ty, class, &record) {
                 sides.push(TestSide::A(i));
             }
-            if test.b.as_ref().is_some_and(|b| b.matches(model_name, ty, &record)) {
+            if test.b.as_ref().is_some_and(|b| b.matches(model_name, ty, class, &record)) {
                 sides.push(TestSide::B(i));
             }
         }

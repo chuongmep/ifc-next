@@ -277,7 +277,10 @@ impl Facts {
         let code_of = |t: &String| self.types.iter().find(|(name, _)| name == t).map(|x| x.1);
         let wanted: Option<Vec<Code>> = if q.types.is_empty() { None } else { Some(q.resolve_types(m).iter().map(code_of).collect::<Option<_>>()?) };
         let columns: Vec<(&Filter, Column)> = q.filters.iter().map(|f| (f, self.column(&f.field))).collect();
-        let of_type = |row: u32| wanted.as_ref().is_none_or(|codes| codes.contains(&self.cell(1, row as usize)));
+        // IFC2X3 occurrences that stand for an IFC4 class asked for
+        let mut beside: Vec<u32> = q.stand_ins(m).ids().map(|id| self.ids.binary_search(&id).ok().map(|r| r as u32)).collect::<Option<_>>()?;
+        beside.sort_unstable();
+        let of_type = |row: u32| wanted.as_ref().is_none_or(|codes| codes.contains(&self.cell(1, row as usize)) || beside.binary_search(&row).is_ok());
         let passes = |row: u32, known: &mut [FxMap<Code, bool>]| {
             columns.iter().zip(known).all(|((f, column), known)| match column {
                 Column::Ids(ids) => f.matches_value(Some(&FieldValue::Num(ids[row as usize] as f64))),
@@ -354,7 +357,7 @@ impl<'m> Found<'m> {
     pub(super) fn of(m: &'m Model, q: &Query) -> Option<Found<'m>> {
         let need = q.need();
         let reads_much = need.props || need.spatial || need.types || need.material || !q.filters.is_empty();
-        let many = || is_many(m, &q.resolve_types(m));
+        let many = || is_many(m, &q.resolve_types(m)) || q.stand_ins(m).len() >= WORTH;
         let cell = m.facts_cell();
         let Some(facts) = cell.get(m) else {
             if let Some(origin) = m.origin().filter(|_| reads_much && many()) {

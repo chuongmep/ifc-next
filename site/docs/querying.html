@@ -45,6 +45,19 @@ commas or given with repeated <code>-t</code> options. Without <code>-t</code>, 
 <strong>Tip: subtypes are explicit</strong>
 IFC2X3 files often use <code>IfcWallStandardCase</code> and IFC4 files use <code>IfcWall</code>. Write <code>-t "IfcWall*"</code> to match both.
 </div>
+<h3 id="ifc2x3-classes">IFC4 classes in IFC2X3 files</h3>
+<p>IFC2X3 has no <code>IfcDuctSegment</code>, <code>IfcPipeSegment</code>, <code>IfcAirTerminal</code> and many other
+building service classes. An IFC2X3 file writes a generic occurrence instead (<code>IfcFlowSegment</code>,
+<code>IfcFlowTerminal</code>, ...), and its type object says what it is (<code>IfcDuctSegmentType</code>). Ask for the
+IFC4 class, and the occurrences typed for it are selected too, so one query answers for both schemas. This follows
+the IFC2X3 mapping table of buildingSMART's IDS, and works the same in <code>elements</code>, <code>convert</code>,
+<code>clash</code> and <code>validate</code> rules. The records keep the class the file wrote in <code>type</code>, and
+<code>count</code> and <code>group</code> replies carry a warning that says so.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/mep_ifc2x3.ifc -t IfcDuctSegment -s id,type,name,type_name
+{"id":100,"type":"IFCFLOWSEGMENT","name":"Supply duct 1","type_name":"Rectangular duct"}
+{"id":110,"type":"IFCFLOWSEGMENT","name":"Supply duct 2","type_name":"Rectangular duct"}</code></pre>
+<p>An occurrence without a type object, or with another one, is not selected: ask for <code>IfcFlowSegment</code>
+for every flow segment.</p>
 
 <h2>Filters</h2>
 <p>Each <code>-w</code> adds one condition. A record must satisfy all of them (logical AND). Quote filters in your

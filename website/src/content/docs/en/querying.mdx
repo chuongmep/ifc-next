@@ -33,6 +33,18 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t 
 
 </Callout>
 
+### IFC4 classes in IFC2X3 files {#ifc2x3-classes}
+
+IFC2X3 has no `IfcDuctSegment`, `IfcPipeSegment`, `IfcAirTerminal` and many other building service classes. An IFC2X3 file writes a generic occurrence instead (`IfcFlowSegment`, `IfcFlowTerminal`, ...), and its type object says what it is (`IfcDuctSegmentType`). Ask for the IFC4 class, and the occurrences typed for it are selected too, so one query answers for both schemas. This follows the IFC2X3 mapping table of buildingSMART's IDS, and works the same in `elements`, `convert`, `clash` and `validate` rules. The records keep the class the file wrote in `type`, and `count` and `group` replies carry a warning that says so.
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/mep_ifc2x3.ifc -t IfcDuctSegment -s id,type,name,type_name
+{"id":100,"type":"IFCFLOWSEGMENT","name":"Supply duct 1","type_name":"Rectangular duct"}
+{"id":110,"type":"IFCFLOWSEGMENT","name":"Supply duct 2","type_name":"Rectangular duct"}
+```
+
+An occurrence without a type object, or with another one, is not selected: ask for `IfcFlowSegment` for every flow segment.
+
 ## Filters
 
 Each `-w` adds one condition. A record must satisfy all of them (logical AND). Quote filters in your shell, because `<`, `>` and `!` have special meanings there.

@@ -7,6 +7,10 @@
 //! quantity as `Pset.Property`. Records can be filtered (`--where`),
 //! projected (`--select`) and grouped, and are produced in parallel
 //! batches so memory stays bounded on huge files.
+//!
+//! In an IFC2X3 model, a type glob that names an IFC4 class IFC2X3 lacks
+//! (`IfcDuctSegment`) also selects the generic occurrences typed for it
+//! (`IfcFlowSegment` with `IfcDuctSegmentType`): see [`StandIns`].
 
 mod coverage;
 pub(crate) mod facts;
@@ -16,6 +20,7 @@ mod filter;
 mod group;
 mod index;
 mod record;
+mod stand_in;
 
 pub use coverage::{duplicate_storey_names, storey_mismatches, StoreyMismatch, SpatialCoverage};
 pub use filter::{wildcard, Filter, FilterOp};
@@ -23,6 +28,7 @@ pub use group::{group, GroupRow};
 pub use index::{RecordBuilder, NeededFields};
 pub(crate) use index::is_type_object;
 pub use record::{Record, FieldValue, FIELDS};
+pub use stand_in::StandIns;
 
 use crate::{attr, Model, Result};
 use rayon::prelude::*;
@@ -47,6 +53,8 @@ pub fn object_types(m: &Model) -> Vec<String> {
 #[derive(Clone, Debug, Default)]
 pub struct Query {
     /// Type globs, case-insensitive (`IfcWall*`); empty = all object types.
+    /// In an IFC2X3 model they also select the stand-ins of the IFC4 classes
+    /// they match ([`Query::stand_ins`]).
     pub types: Vec<String>,
     /// Filters that every record must pass.
     pub filters: Vec<Filter>,
@@ -77,11 +85,28 @@ impl Query {
         out
     }
 
+    /// The occurrences of an IFC2X3 model that the type globs select for an
+    /// IFC4 class, besides the entity types of [`Query::resolve_types`] (an
+    /// occurrence whose own class is selected is not one of them). Empty for
+    /// other schemas and when `types` is empty.
+    pub fn stand_ins(&self, m: &Model) -> StandIns {
+        self.stand_ins_beside(m, &self.resolve_types(m))
+    }
+
+    fn stand_ins_beside(&self, m: &Model, types: &[String]) -> StandIns {
+        let mut s = StandIns::find(m, &self.types);
+        if !s.is_empty() {
+            s.retain(|id| m.type_of(id).is_some_and(|t| !types.iter().any(|x| x == t)));
+        }
+        s
+    }
+
     /// Number of matches; answered from the index alone when there are no
     /// filters.
     pub fn count(&self, m: &Model) -> Result<usize> {
         if self.filters.is_empty() {
-            let n: usize = self.resolve_types(m).iter().map(|t| m.count_of(t)).sum();
+            let types = self.resolve_types(m);
+            let n: usize = types.iter().map(|t| m.count_of(t)).sum::<usize>() + self.stand_ins_beside(m, &types).len();
             return Ok(self.limit.map_or(n, |l| n.min(l)));
         }
         let mut q = self.clone();
@@ -94,7 +119,9 @@ impl Query {
 
     /// The ids of the types asked for, in order (the filters not applied yet).
     fn candidates(&self, m: &Model) -> Vec<u64> {
-        let mut ids: Vec<u64> = self.resolve_types(m).iter().flat_map(|t| m.by_type(t).map(|e| e.id())).collect();
+        let types = self.resolve_types(m);
+        let mut ids: Vec<u64> = types.iter().flat_map(|t| m.by_type(t).map(|e| e.id())).collect();
+        ids.extend(self.stand_ins_beside(m, &types).ids());
         ids.par_sort_unstable();
         ids
     }

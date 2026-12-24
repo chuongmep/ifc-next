@@ -2,7 +2,7 @@
 title: "查询构件"
 description: "用 ifcnext elements 对 IFC 对象进行筛选、选择字段、分组、求和与计数。"
 updated: "2026-12-08"
-source: "89a10cba2860"
+source: "71669787ab51"
 ---
 
 <p class="lead">`ifcnext elements`（别名 `select`）是一个针对 IFC 模型中对象的小型查询引擎。 你可以选择类型、按任意字段或属性筛选、挑选输出字段，再进行分组、求和或计数。每个查询就是一条命令， 输出可以直接送入电子表格、数据库或 AI 智能体。</p>
@@ -33,6 +33,18 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t 
 **提示：子类型需要显式指定** IFC2X3 文件常用 `IfcWallStandardCase`，IFC4 文件则用 `IfcWall`。写成 `-t "IfcWall*"` 可同时匹配两者。
 
 </Callout>
+
+### IFC2X3 文件中的 IFC4 类 {#ifc2x3-classes}
+
+IFC2X3 没有 `IfcDuctSegment`、`IfcPipeSegment`、`IfcAirTerminal` 以及许多其他机电类。IFC2X3 文件写入的是通用实例（`IfcFlowSegment`、`IfcFlowTerminal`、...），由其类型对象说明它是什么（`IfcDuctSegmentType`）。直接查询 IFC4 类即可：类型对应的实例也会被选中，因此同一个查询适用于两种 schema。这遵循 buildingSMART IDS 的 IFC2X3 映射表，在 `elements`、`convert`、`clash` 和 `validate` 规则中行为一致。记录的 `type` 仍是文件中写入的类，`count` 和 `group` 的回复会附带说明这一点的警告。
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/mep_ifc2x3.ifc -t IfcDuctSegment -s id,type,name,type_name
+{"id":100,"type":"IFCFLOWSEGMENT","name":"Supply duct 1","type_name":"Rectangular duct"}
+{"id":110,"type":"IFCFLOWSEGMENT","name":"Supply duct 2","type_name":"Rectangular duct"}
+```
+
+没有类型对象或类型不同的实例不会被选中：要获取所有管段，请查询 `IfcFlowSegment`。
 
 ## 筛选 {#filters}
 

@@ -2,7 +2,7 @@
 title: "要素のクエリ"
 description: "ifcnext elements で IFC オブジェクトをフィルター、選択、グループ化、合計、カウントします。"
 updated: "2026-12-08"
-source: "89a10cba2860"
+source: "71669787ab51"
 ---
 
 <p class="lead">`ifcnext elements`（別名 `select`）は、IFC モデル内のオブジェクトを対象とした小さなクエリエンジンです。 型を選び、任意のフィールドやプロパティでフィルターし、出力するフィールドを選んでから、グループ化、合計、カウントを行います。 どのクエリもコマンドライン 1 行で、出力はスプレッドシート、データベース、AI エージェントにそのまま渡せます。</p>
@@ -33,6 +33,18 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t 
 **ヒント：サブタイプは明示的に指定します** IFC2X3 ファイルでは `IfcWallStandardCase`、IFC4 ファイルでは `IfcWall` がよく使われます。両方に一致させるには `-t "IfcWall*"` と書きます。
 
 </Callout>
+
+### IFC2X3 ファイルでの IFC4 クラス {#ifc2x3-classes}
+
+IFC2X3 には `IfcDuctSegment`、`IfcPipeSegment`、`IfcAirTerminal` など多くの設備クラスがありません。IFC2X3 のファイルは代わりに汎用のオカレンス（`IfcFlowSegment`、`IfcFlowTerminal`、...）を書き、それが何であるかはタイプオブジェクト（`IfcDuctSegmentType`）が示します。IFC4 のクラスを指定すれば、対応するタイプのオカレンスも選択されるので、1 つのクエリが両方のスキーマに使えます。これは buildingSMART の IDS にある IFC2X3 の対応表に従うもので、`elements`、`convert`、`clash`、`validate` のルールで同じように働きます。レコードの `type` はファイルに書かれたクラスのままで、`count` と `group` の応答にはそのことを知らせる警告が付きます。
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/mep_ifc2x3.ifc -t IfcDuctSegment -s id,type,name,type_name
+{"id":100,"type":"IFCFLOWSEGMENT","name":"Supply duct 1","type_name":"Rectangular duct"}
+{"id":110,"type":"IFCFLOWSEGMENT","name":"Supply duct 2","type_name":"Rectangular duct"}
+```
+
+タイプオブジェクトがない、または別のタイプのオカレンスは選択されません。すべての流路セグメントが必要なら `IfcFlowSegment` を指定してください。
 
 ## フィルター {#filters}
 

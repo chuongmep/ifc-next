@@ -2,7 +2,7 @@
 title: "HTTP API"
 description: "ifcnext REST API：所有操作共用一种 URL 模式，bearer token 授权，NDJSON 流式传输，上传、创建与编辑，以及稳定的错误码。"
 updated: "2026-12-13"
-source: "4b6eb06ab893"
+source: "967cf07cfe67"
 ---
 
 <p class="lead">`ifcnext serve` 把一个装有 IFC 文件的文件夹变成一个小型 JSON API。所有操作共用一种 URL 模式、一种授权方式和一种错误格式。这些操作与 CLI、[SDK](bindings.html) 和 [MCP 服务器](mcp.html) 运行的完全相同，因此返回相同的结果。</p>
@@ -308,7 +308,7 @@ Retry-After: 1
 
 ```sh verify
 $ curl -s http://localhost:8080/api/v1/models
-{"filters_applied":{"order":"asc","sort_by":"path"},"models":[{"bytes":…,"indexed":false,"name":"broken.ifc","path":"broken.ifc"},…,{"bytes":…,"indexed":false,"name":"wall_opening.ifc","path":"wall_opening.ifc"}],"pagination":{"has_more":false,"limit":1000,"next_offset":null,"offset":0,"returned":5,"total":5}}
+{"filters_applied":{"order":"asc","sort_by":"path"},"models":[{"bytes":…,"indexed":false,"name":"broken.ifc","path":"broken.ifc"},…,{"bytes":…,"indexed":false,"name":"wall_opening.ifc","path":"wall_opening.ifc"}],"pagination":{"has_more":false,"limit":1000,"next_offset":null,"offset":0,"returned":7,"total":7}}
 ```
 
 ### 计数 {#count}

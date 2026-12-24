@@ -383,6 +383,41 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// IFC2X3 ducts and pipes are flow segments typed as such: a query for the
+    /// IFC4 class finds them in the table as well.
+    #[test]
+    fn a_table_knows_the_stand_ins_of_ifc2x3() {
+        let mut d = String::from("#1=IFCPROJECT('0aS3BCk291UvhgP2a6eflL',$,'P',$,$,$,$,$,$);\n#2=IFCBUILDINGSTOREY('1aS3BCk291UvhgP2a6eflL',$,'Level 1',$,$,$,$,$,.ELEMENT.,0.);\n");
+        d += "#3=IFCDUCTSEGMENTTYPE('2aS3BCk291UvhgP2a6eflL',$,'Duct',$,$,$,$,$,$,.RIGIDSEGMENT.);\n#4=IFCPIPESEGMENTTYPE('3aS3BCk291UvhgP2a6eflL',$,'Pipe',$,$,$,$,$,$,.RIGIDSEGMENT.);\n";
+        for i in (100..100 + 4 * 600).step_by(4) {
+            d += &format!("#{i}=IFCFLOWSEGMENT('{i:022}',$,'S {}',$,$,$,$,$);\n", i % 7);
+            d += &format!("#{}=IFCRELCONTAINEDINSPATIALSTRUCTURE('{:022}',$,$,$,(#{i}),#2);\n", i + 1, i + 1);
+            if i % 12 != 0 {
+                d += &format!("#{}=IFCRELDEFINESBYTYPE('{:022}',$,$,$,(#{i}),#{});\n", i + 2, i + 2, 2 + i % 12 / 4);
+            }
+        }
+        let text = format!("ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC2X3'));ENDSEC;\nDATA;\n{d}ENDSEC;\nEND-ISO-10303-21;\n");
+        let (kept, plain, dir) = both("stand_ins", &text);
+        // (made for such a query too)
+        let ducts = Query { types: vec!["IfcDuctSegment".into()], filters: vec![Filter::parse("storey=Level 1").unwrap()], ..Query::default() };
+        assert_eq!(ducts.count(&kept).unwrap(), 200);
+        assert!(kept.facts_cell().wait(&kept));
+        assert_eq!(ducts.count(&kept).unwrap(), 200);
+        for types in [&["IfcDuctSegment"][..], &["IfcPipeSegment", "IfcDuct*"], &["IfcFlowSegment", "IfcDuctSegment"], &["IfcAirTerminal"], &[]] {
+            for filters in [&[][..], &["storey=Level 1"], &["name=S 3", "type_name=duct"]] {
+                let q = Query { types: types.iter().map(|t| t.to_string()).collect(), filters: filters.iter().map(|f| Filter::parse(f).unwrap()).collect(), ..Query::default() };
+                assert_eq!(records(&kept, &q), records(&plain, &q), "{types:?} {filters:?}");
+                assert_eq!(q.count(&kept).unwrap(), q.count(&plain).unwrap());
+                assert_eq!(q.spatial_coverage(&kept).unwrap(), q.spatial_coverage(&plain).unwrap());
+                for keys in [["type".to_string()], ["type_name".to_string()]] {
+                    assert_eq!(group(&kept, &q, &keys, &[]).unwrap(), group(&plain, &q, &keys, &[]).unwrap());
+                }
+            }
+        }
+        drop((kept, plain));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_table_is_for_its_version_of_the_file_only() {
         let (kept, _plain, dir) = both("version", &source(1200));
