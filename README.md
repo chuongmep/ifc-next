@@ -191,8 +191,8 @@ cargo test --workspace
 ```
 
 To cut a release, run `python packaging/version.py set X.Y.Z` and push the tag `vX.Y.Z`. CI
-publishes to PyPI, npm, NuGet, Maven Central, RubyGems and crates.io. The steps are in the
-[releasing guide](https://ifcnext.org/docs/releasing).
+publishes to PyPI, npm, NuGet, RubyGems and crates.io, and to Maven Central once its secrets are
+set (it is not there yet). The steps are in the [releasing guide](https://ifcnext.org/docs/releasing).
 
 ## Compatibility
 
