@@ -12,6 +12,8 @@ permissions:
 
 jobs:
   description:
+    # Dependabot writes its own description and cannot follow the template
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
