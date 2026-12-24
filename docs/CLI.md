@@ -295,7 +295,10 @@ a minute per key (or its own `rate_limit`). `--rate-limit-anonymous N` (100;
 wrong credentials (not for clients on the machine itself of a server without a token). The
 server's token is not counted. Replies carry `RateLimit-Limit`,
 `RateLimit-Remaining` and `RateLimit-Reset`; over it, `429 rate_limited` with `Retry-After`.
-Behind a proxy on the same machine the address is the last one in `X-Forwarded-For`.
+Behind a proxy on the same machine the address is the last one in `X-Forwarded-For`. A proxy on another
+machine or in another container is believed when `--trusted-proxies` (`IFCNEXT_TRUSTED_PROXIES`,
+`trusted_proxies`) names its address or network, e.g. `10.0.0.5,172.30.80.0/24`; otherwise all its
+clients share one limit, login attempts included.
 
 ### Files
 

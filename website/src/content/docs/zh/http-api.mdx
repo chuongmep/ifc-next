@@ -2,7 +2,7 @@
 title: "HTTP API"
 description: "ifcnext REST API：所有操作共用一种 URL 模式，bearer token 授权，NDJSON 流式传输，上传、创建与编辑，以及稳定的错误码。"
 updated: "2026-12-13"
-source: "967cf07cfe67"
+source: "769f3d3c4138"
 ---
 
 <p class="lead">`ifcnext serve` 把一个装有 IFC 文件的文件夹变成一个小型 JSON API。所有操作共用一种 URL 模式、一种授权方式和一种错误格式。这些操作与 CLI、[SDK](bindings.html) 和 [MCP 服务器](mcp.html) 运行的完全相同，因此返回相同的结果。</p>
@@ -276,7 +276,7 @@ $ curl -s -H "$AUTH" "https://ifc.example.com/api/v1/projects/hospital/models?un
 
 ### 速率限制 {#rate-limits}
 
-每个 API 密钥每分钟可发送 `--rate-limit` 个请求（`IFCNEXT_RATE_LIMIT`， `ifcnext.toml` 中的 `rate_limit`；默认 1000），或该密钥自己的 `rate_limit`。 在没有 token 的服务器上不带密钥的请求，以及错误的 token 或密钥，都按客户端地址计数，上限为 `--rate-limit-anonymous`（`IFCNEXT_RATE_LIMIT_ANONYMOUS`、`rate_limit_anonymous`；默认 100），这使得猜测密钥变得很慢；在没有 token 的服务器上，来自本机的客户端（`localhost` 上的查看器或脚本）不计数。`0` 表示关闭限制。服务器自身的 token 不计数。位于同一台机器上的反向代理之后时，地址取代理最后添加到 `X-Forwarded-For` 中的那个。
+每个 API 密钥每分钟可发送 `--rate-limit` 个请求（`IFCNEXT_RATE_LIMIT`， `ifcnext.toml` 中的 `rate_limit`；默认 1000），或该密钥自己的 `rate_limit`。 在没有 token 的服务器上不带密钥的请求，以及错误的 token 或密钥，都按客户端地址计数，上限为 `--rate-limit-anonymous`（`IFCNEXT_RATE_LIMIT_ANONYMOUS`、`rate_limit_anonymous`；默认 100），这使得猜测密钥变得很慢；在没有 token 的服务器上，来自本机的客户端（`localhost` 上的查看器或脚本）不计数。`0` 表示关闭限制。服务器自身的 token 不计数。位于同一台机器上的反向代理之后时，地址取代理最后添加到 `X-Forwarded-For` 中的那个。如果代理位于另一台机器或另一个容器中，请用 `--trusted-proxies`（`IFCNEXT_TRUSTED_PROXIES`、`trusted_proxies`）指明它；否则它后面的所有客户端共用一个限制，包括登录尝试次数。`compose.yaml` 中的 Caddy 已经指明。
 
 每个计数的响应都会告知调用者当前的状态（[RateLimit 响应头](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/)），超出限制后服务器返回 `429`：
 
@@ -563,6 +563,7 @@ Console.WriteLine(await res.Content.ReadFromJsonAsync<JsonElement>());
 | `--max-connections N` / `IFCNEXT_MAX_CONNECTIONS` | `512` | 同时服务的连接数；超出后，新连接会收到 `503` 并被关闭 |
 | `--rate-limit N` / `IFCNEXT_RATE_LIMIT` | `1000` | 每个 API 密钥每分钟的请求数（[速率限制](#rate-limits)）；`0`：不限制。服务器的 token 不受限制 |
 | `--rate-limit-anonymous N` / `IFCNEXT_RATE_LIMIT_ANONYMOUS` | `100` | 没有密钥时每个地址每分钟的请求数，也用于错误的凭据；`0`：不限制 |
+| `--trusted-proxies LIST` / `IFCNEXT_TRUSTED_PROXIES` | 无 | 反向代理的地址或网络，以逗号分隔（`10.0.0.5,172.30.80.0/24`），由其 `X-Forwarded-For` 指明客户端。本机上的代理始终受信任 |
 | `--max-models N` / `IFCNEXT_MAX_MODELS` | `16` | 保持打开的模型数；最久未使用的最先关闭 |
 | `--no-mcp` | 关闭 | 不提供 `/mcp` |
 | `-j N` | 全部核心 | 同时处理模型的请求数。慢速客户端不会阻塞其他客户端 |

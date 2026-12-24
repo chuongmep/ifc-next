@@ -2,7 +2,7 @@
 title: "HTTP API"
 description: "ifcnext の REST API。すべての操作に共通の URL パターン、Bearer トークンによる認可、NDJSON ストリーミング、アップロード、作成と編集、安定したエラーコード。"
 updated: "2026-12-13"
-source: "967cf07cfe67"
+source: "769f3d3c4138"
 ---
 
 <p class="lead">`ifcnext serve` は、IFC ファイルのフォルダーを小さな JSON API にします。URL パターンはすべての操作で共通、 認可の方法も 1 つ、エラー形式も 1 つです。操作は CLI、[SDK](bindings.html)、[MCP サーバー](mcp.html)が 実行するものと同じなので、同じ答えを返します。</p>
@@ -276,7 +276,7 @@ $ curl -s -H "$AUTH" "https://ifc.example.com/api/v1/projects/hospital/models?un
 
 ### レート制限 {#rate-limits}
 
-各 API キーは 1 分あたり `--rate-limit` 件（`IFCNEXT_RATE_LIMIT`、`ifcnext.toml` の `rate_limit`。既定は 1000）、またはキーの `rate_limit` 件までリクエストを送れます。 トークンのないサーバーへのキーなしのリクエストと、誤ったトークンやキーは、クライアントのアドレスごとに `--rate-limit-anonymous`（`IFCNEXT_RATE_LIMIT_ANONYMOUS`、`rate_limit_anonymous`。既定は 100）に対して数えられるため、 キーの推測には時間がかかります。トークンのないサーバーでは、同じマシン上のクライアント（`localhost` 上のビューアーやスクリプト）は数えられません。 `0` で制限を無効にします。サーバー自身のトークンは数えられません。同じマシン上のリバースプロキシの背後では、 アドレスはプロキシが `X-Forwarded-For` の最後に追加したものになります。
+各 API キーは 1 分あたり `--rate-limit` 件（`IFCNEXT_RATE_LIMIT`、`ifcnext.toml` の `rate_limit`。既定は 1000）、またはキーの `rate_limit` 件までリクエストを送れます。 トークンのないサーバーへのキーなしのリクエストと、誤ったトークンやキーは、クライアントのアドレスごとに `--rate-limit-anonymous`（`IFCNEXT_RATE_LIMIT_ANONYMOUS`、`rate_limit_anonymous`。既定は 100）に対して数えられるため、 キーの推測には時間がかかります。トークンのないサーバーでは、同じマシン上のクライアント（`localhost` 上のビューアーやスクリプト）は数えられません。 `0` で制限を無効にします。サーバー自身のトークンは数えられません。同じマシン上のリバースプロキシの背後では、 アドレスはプロキシが `X-Forwarded-For` の最後に追加したものになります。別のマシンや別のコンテナにあるプロキシは `--trusted-proxies`（`IFCNEXT_TRUSTED_PROXIES`、`trusted_proxies`）で指定してください。指定しないと、その背後のクライアントはログインの試行も含めて 1 つの制限を共有します。`compose.yaml` の Caddy は指定済みです。
 
 数えられた応答にはすべて、呼び出し元の残り状況が付きます（[RateLimit ヘッダー](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/)）。上限を超えると、サーバーは `429` を返します:
 
@@ -563,6 +563,7 @@ Console.WriteLine(await res.Content.ReadFromJsonAsync<JsonElement>());
 | `--max-connections N` / `IFCNEXT_MAX_CONNECTIONS` | `512` | 同時に処理する接続の数。超えると、新しい接続には `503` を返して閉じます |
 | `--rate-limit N` / `IFCNEXT_RATE_LIMIT` | `1000` | API キーごとの 1 分あたりのリクエスト数（[レート制限](#rate-limits)）。`0`: 制限なし。サーバーのトークンは制限されません |
 | `--rate-limit-anonymous N` / `IFCNEXT_RATE_LIMIT_ANONYMOUS` | `100` | キーなしのアドレスごと、および誤った認証情報に対する 1 分あたりのリクエスト数。`0`: 制限なし |
+| `--trusted-proxies LIST` / `IFCNEXT_TRUSTED_PROXIES` | なし | `X-Forwarded-For` でクライアントを示すリバースプロキシのアドレスまたはネットワーク（カンマ区切り、`10.0.0.5,172.30.80.0/24`）。同じマシン上のプロキシは常に信頼されます |
 | `--max-models N` / `IFCNEXT_MAX_MODELS` | `16` | 開いたままにするモデルの数。最も長く使われていないものから閉じます |
 | `--no-mcp` | オフ | `/mcp` を配信しない |
 | `-j N` | 全コア | モデルを同時に処理するリクエストの数。遅いクライアントがほかをブロックすることはありません |

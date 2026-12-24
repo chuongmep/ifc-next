@@ -8,7 +8,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::{FromRequest, FromRequestParts, Request};
 use axum::http::request::Parts;
 use axum::http::uri::PathAndQuery;
-use axum::http::{HeaderMap, Uri};
+use axum::http::{HeaderMap, HeaderValue, Uri};
 use http_body_util::BodyExt;
 use ifcnext_ops::{args, ErrorCode, OpError};
 use serde_json::{Map, Value as Json};
@@ -20,7 +20,12 @@ const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The value of the first header `name`, if any (text).
 pub(super) fn header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
-    headers.get(name).and_then(|v| std::str::from_utf8(v.as_bytes()).ok())
+    headers.get(name).and_then(text)
+}
+
+/// The value of a header, when it is text.
+pub(super) fn text(value: &HeaderValue) -> Option<&str> {
+    std::str::from_utf8(value.as_bytes()).ok()
 }
 
 /// The decoded path of a request, as download links sign it: `/v1/...`.

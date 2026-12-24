@@ -38,6 +38,8 @@ services:
       # requests a minute per API key, and per address without one; 0: no limit
       IFCNEXT_RATE_LIMIT: ${IFCNEXT_RATE_LIMIT:-1000}
       IFCNEXT_RATE_LIMIT_ANONYMOUS: ${IFCNEXT_RATE_LIMIT_ANONYMOUS:-100}
+      # caddy below has this address: it says who the client is, so that each has a limit of its own
+      IFCNEXT_TRUSTED_PROXIES: ${IFCNEXT_TRUSTED_PROXIES:-${IFCNEXT_CADDY_IP:-172.30.80.80}}
       # a bucket instead of the models folder: s3://bucket/prefix, gs://..., az://...
       # (with its AWS_*, GCS_HMAC_* or AZURE_STORAGE_* variables in .env: one block per provider there)
       IFCNEXT_ROOT: ${IFCNEXT_STORE:-/data}
@@ -79,6 +81,15 @@ services:
       IFCNEXT_DOMAIN: ${IFCNEXT_DOMAIN:-localhost}
     depends_on: [ifcnext]
     restart: unless-stopped
+    networks:
+      default:
+        ipv4_address: ${IFCNEXT_CADDY_IP:-172.30.80.80}
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${IFCNEXT_SUBNET:-172.30.80.0/24}
 
 volumes:
   ifcnext-cache:
