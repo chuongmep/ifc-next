@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="f567d34c2ba2">
+<meta name="ifcnext-source" content="7dc93993130e">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>面向 AI 智能体的 MCP 服务器 · ifcnext 文档</title>
 <meta name="description" content="通过 ifcnext 的 Model Context Protocol 服务器（stdio 或 HTTP），让 Claude 和其他 AI 智能体读取 IFC 模型。">
@@ -123,7 +123,7 @@ ifcnext 0.6.0 MCP server on stdio, serving …
 
 <h2 id="protocol-details">协议细节</h2>
 <ul>
-<li>支持协议版本 2025-06-18、2025-03-26 和 2024-11-05。如果支持客户端请求的版本，服务器就用该版本应答，否则使用最新版本。</li>
+<li>支持协议版本 2025-11-25、2025-06-18、2025-03-26 和 2024-11-05。如果支持客户端请求的版本，服务器就用该版本应答，否则使用最新版本。</li>
 <li>方法：<code>initialize</code>、<code>ping</code>、<code>tools/list</code>、<code>tools/call</code>，以及返回空列表的
 <code>resources/list</code> 和 <code>prompts/list</code>。支持 JSON-RPC 批处理。</li>
 <li>不是 JSON-RPC 请求对象的消息（数字、字符串、空批处理 <code>[]</code>、非字符串的
