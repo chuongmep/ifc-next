@@ -31,7 +31,7 @@
 //!   groups, containment, voids and fills), or all of them when none is
 //!   given; nested parts are part of their host, not the other way round.
 
-use super::schema::{self, Found, Kind, Schema};
+use ifcnext_write::schema::tables::{self as schema, Found, Kind, Tables};
 use super::value::{ModelValue, Val};
 use crate::eval::Ctx;
 use crate::graph::{each_once, push, refs, Graph, GraphNeed, Multi, Relationship};
@@ -410,7 +410,7 @@ pub fn evaluate(cx: &Ctx, id: u64, c: &Check) -> Result<bool, String> {
 struct Eval<'a, 'm> {
     cx: &'a Ctx<'m>,
     model: &'m Model,
-    schema: &'static Schema,
+    schema: &'static Tables,
     index: &'a Index,
     /// Why a value could not be compared.
     unknown_unit: RefCell<Option<String>>,
@@ -513,7 +513,7 @@ impl Eval<'_, '_> {
         let mut ok = false;
         for (i, a) in attrs {
             let Some(v) = args.get(i) else { continue };
-            let state = value_state(self.cx, v, Some(a.kind), a.ty);
+            let state = value_state(self.cx, v, Some(a.kind), a.value_type());
             if state == ValueState::Absent {
                 continue;
             }
@@ -600,7 +600,7 @@ impl Eval<'_, '_> {
                         continue;
                     }
                     let Some(v) = a.get(i) else { continue };
-                    out.push((at.name.to_string(), PropertyValue::List(vec![TypedValue { ty: at.ty.map(str::to_string), state: value_state(self.cx, v, Some(at.kind), at.ty) }])));
+                    out.push((at.name.to_string(), PropertyValue::List(vec![TypedValue { ty: at.value_type().map(str::to_string), state: value_state(self.cx, v, Some(at.kind), at.value_type()) }])));
                 }
                 Some((name, out))
             }

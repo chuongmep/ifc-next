@@ -23,5 +23,9 @@ log = "0.4"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[dev-dependencies]
+# the complete schema tables, to check the entity lists of this crate against
+ifcnext-write = { path = "../ifcnext-write" }
+
 [lints]
 workspace = true
