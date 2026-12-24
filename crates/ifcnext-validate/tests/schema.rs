@@ -129,6 +129,19 @@ fn messages() {
 }
 
 #[test]
+fn some_rules_or_instances() {
+    let m = model("IFC4", "#1=IFCWALL('0aS3BCk291UvhgP2a6eflL',$,$,$,$,$,$,$,.USERDEFINED.);#2=IFCWALL('x',$,$,$,$,$,$,$,.USERDEFINED.);");
+    let run = |only: Option<&[&str]>, ids: Option<Vec<u64>>| {
+        let only = only.map(|o| o.iter().map(|s| s.to_string()).collect());
+        let r = check_schema(&m, &Options { only, ids, ..Options::default() }).unwrap();
+        r.rules.iter().map(|r| format!("{} {}", r.id, r.failed)).collect::<Vec<_>>()
+    };
+    assert_eq!(run(Some(&["ifcwall.correctpredefinedtype"]), None), ["IFCWALL.CorrectPredefinedType 2"]);
+    assert_eq!(run(Some(&["schema.attributes", "IFCWALL.CorrectTypeAssigned"]), None), ["IFCROOT.GlobalId 1", "IFCWALL.CorrectTypeAssigned 0"]);
+    assert_eq!(run(Some(&["schema.where", "schema.unique"]), Some(vec![2])), ["schema.unique 0", "IFCWALL.CorrectPredefinedType 1"]);
+}
+
+#[test]
 fn other_schemas_are_refused() {
     let e = check_schema(&model("IFC4X1", "#1=IFCWALL();"), &Options::default()).unwrap_err();
     assert!(e.contains("IFC4X1"), "{e}");

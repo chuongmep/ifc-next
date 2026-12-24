@@ -77,8 +77,10 @@ fn schema_of(m: &Model) -> Result<Schema, String> {
     }
 }
 
-/// Check `m` against its schema. Of `o`, `max_failures` (instances listed
-/// per rule) is used. An error when the file is of another schema.
+/// Check `m` against its schema. `o` chooses the instances (`ids`) and the
+/// rules or groups (`only`) to report and how many failures to list; all are
+/// errors, so `min_severity` changes nothing. An error when the file is of a
+/// schema whose rules are not known.
 pub fn check_schema(m: &Model, o: &Options) -> Result<Report, String> {
     #[cfg(not(target_arch = "wasm32"))]
     let start = std::time::Instant::now();
@@ -112,11 +114,22 @@ pub fn check_schema(m: &Model, o: &Options) -> Result<Report, String> {
     check_unique(m, rules, &mut hits);
     check_globals(m, rules, &referrers, &mut hits);
 
+    if let Some(ids) = &o.ids {
+        let ids: HashSet<u64> = ids.iter().copied().collect();
+        hits.values_mut().for_each(|found| found.retain(|h| ids.contains(&h.id)));
+    }
+    hits.retain(|rule, found| !found.is_empty() && (wanted(o, &rule.id) || wanted(o, GROUPS[rule.group].0)));
+
     #[cfg(not(target_arch = "wasm32"))]
     let ms = start.elapsed().as_secs_f64() * 1000.0;
     #[cfg(target_arch = "wasm32")]
     let ms = 0.0;
-    Ok(Report { name: "IFC schema".into(), schema: m.schema(), elements: m.len(), rules: reports(m, rules, hits, o.max_failures.unwrap_or(usize::MAX)), ms })
+    Ok(Report { name: "IFC schema".into(), schema: m.schema(), elements: m.len(), rules: reports(m, rules, &hits, o), ms })
+}
+
+/// Whether `o` asks for the rule or group `id`.
+fn wanted(o: &Options, id: &str) -> bool {
+    o.only.as_ref().is_none_or(|only| only.iter().any(|x| x.eq_ignore_ascii_case(id)))
 }
 
 fn check_instance<'m>(e: &Entity<'m>, plan: Option<&Plan>, evaluator: &Evaluator<'m>, hits: &mut Hits) {
@@ -227,7 +240,8 @@ fn check_globals(m: &Model, rules: &'static Rules, referrers: &Referrers, hits: 
 }
 
 /// The report entries: the rules that do not hold, and the groups that do.
-fn reports(m: &Model, rules: &Rules, hits: Hits, max: usize) -> Vec<RuleReport> {
+fn reports(m: &Model, rules: &Rules, hits: &Hits, o: &Options) -> Vec<RuleReport> {
+    let max = o.max_failures.unwrap_or(usize::MAX);
     let mut counts: HashMap<&str, usize> = HashMap::new();
     for (ty, n) in m.type_counts() {
         for t in rules.tables.chain(ty) {
@@ -237,7 +251,7 @@ fn reports(m: &Model, rules: &Rules, hits: Hits, max: usize) -> Vec<RuleReport> 
     }
     let mut out = vec![];
     for (group, (id, name)) in GROUPS.iter().enumerate() {
-        if !hits.keys().any(|b| b.group == group) {
+        if wanted(o, id) && !hits.keys().any(|b| b.group == group) {
             out.push(entry(id, name, m.len(), vec![], max));
         }
         for (broken, found) in hits.iter().filter(|(b, _)| b.group == group) {
@@ -255,6 +269,12 @@ fn reports(m: &Model, rules: &Rules, hits: Hits, max: usize) -> Vec<RuleReport> 
             }
             out.push(r);
         }
+    }
+    // WHERE rules asked for by name, that hold
+    if o.only.is_some() {
+        let mut hold: Vec<&Where> = rules.wheres.values().flatten().filter(|w| wanted(o, &w.id) && !hits.keys().any(|b| b.id == w.id)).collect();
+        hold.sort_by(|a, b| a.id.cmp(&b.id));
+        out.extend(hold.iter().map(|w| entry(&w.id, GROUPS[WHERE].1, counts.get(w.owner).copied().unwrap_or(0), vec![], max)));
     }
     out
 }
