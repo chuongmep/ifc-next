@@ -294,7 +294,7 @@ Retry-After: 1
 
 <h3 id="list-models">列出模型</h3>
 <pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/api/v1/models
-{"filters_applied":{"order":"asc","sort_by":"path"},"models":[{"bytes":…,"indexed":false,"name":"broken.ifc","path":"broken.ifc"},…,{"bytes":…,"indexed":false,"name":"wall_opening.ifc","path":"wall_opening.ifc"}],"pagination":{"has_more":false,"limit":1000,"next_offset":null,"offset":0,"returned":5,"total":5}}</code></pre>
+{"filters_applied":{"order":"asc","sort_by":"path"},"models":[{"bytes":…,"indexed":false,"name":"broken.ifc","path":"broken.ifc"},…,{"bytes":…,"indexed":false,"name":"wall_opening.ifc","path":"wall_opening.ifc"}],"pagination":{"has_more":false,"limit":1000,"next_offset":null,"offset":0,"returned":7,"total":7}}</code></pre>
 
 <h3 id="count">计数</h3>
 <pre data-lang="sh" data-verify><code>$ curl -s 'http://localhost:8080/api/v1/count?model=wall_opening.ifc&amp;types=IfcWall'

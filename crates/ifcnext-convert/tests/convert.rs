@@ -1020,3 +1020,23 @@ fn instances_keep_the_world_geometry() {
         assert!(p.values().all(|e| e.triangles > 0));
     }
 }
+
+/// IFC2X3 has no IfcDuctSegment: an IfcFlowSegment typed by IfcDuctSegmentType
+/// stands for it, in tables and in 3D, and the other flow segments stay out.
+#[test]
+fn ifc4_classes_select_ifc2x3_stand_ins() {
+    let d = scratch("stand-ins");
+    for f in ["mep_ifc2x3", "mep_ifc4"] {
+        let m = Model::open(data(&format!("{f}.ifc"))).unwrap();
+        let ducts = |types: &[&str]| Options { types: types.iter().map(|t| t.to_string()).collect(), ..opts() };
+        let g = convert_file(&m, &d.join(format!("{f}.stl")), &ducts(&["IfcDuctSegment"])).unwrap();
+        assert_eq!(g.geometry.as_ref().unwrap().products, 2, "{f}");
+        // the generic class with it: every flow segment with a shape (the untyped one has none)
+        let all = convert_file(&m, &d.join(format!("{f}-all.stl")), &ducts(&["IfcDuctSegment", "IfcFlowSegment"])).unwrap();
+        assert_eq!(all.geometry.as_ref().unwrap().products, if f == "mep_ifc2x3" { 4 } else { 2 }, "{f}");
+        convert_file(&m, &d.join(format!("{f}.csv")), &Options { activities: Activities::Elements, ..ducts(&["IfcDuctSegment"]) }).unwrap();
+        let rows = csv_rows(&std::fs::read_to_string(d.join(format!("{f}.csv"))).unwrap());
+        let tags: Vec<&str> = rows[1..].iter().map(|r| r[rows[0].iter().position(|c| c == "tag").unwrap()].as_str()).collect();
+        assert_eq!(tags, ["SA-01", "SA-02"], "{f}");
+    }
+}

@@ -48,7 +48,12 @@ pub(crate) fn is_a(env: &Env, args: &[Expr]) -> EvalResult {
     let (id, pat) = if args.len() == 2 { (env.arg_elem(args, 0)?, env.arg_text(args, 1)?) } else { (Some(env.required_element()?), env.arg_text(args, 0)?) };
     let (Some(id), Some(pat)) = (id, pat) else { return Ok(Value::Null) };
     let ty = env.cx.model.type_of(id).unwrap_or("");
-    Ok(Value::Bool(pat.split(',').any(|p| wildcard(ty, &p.trim().to_ascii_uppercase()))))
+    // in IFC2X3 also the IFC4 class an occurrence stands for (IfcDuctSegment for an IfcFlowSegment typed so)
+    let class = env.cx.stand_ins().class_of(id);
+    Ok(Value::Bool(pat.split(',').any(|p| {
+        let p = p.trim().to_ascii_uppercase();
+        wildcard(ty, &p) || class.is_some_and(|c| wildcard(c, &p))
+    })))
 }
 
 pub(crate) fn has_pset(env: &Env, args: &[Expr]) -> EvalResult {

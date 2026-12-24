@@ -36,18 +36,22 @@ pub struct Selection {
     /// Model names; empty = every model.
     pub models: Vec<String>,
     /// Entity types, case-insensitive, `*` and `?` wildcards; empty = every
-    /// physical element ([`is_physical`]).
+    /// physical element ([`is_physical`]). In an IFC2X3 model an IFC4 class
+    /// also selects the occurrences that stand for it (`IfcDuctSegment`: an
+    /// `IfcFlowSegment` typed by `IfcDuctSegmentType`).
     pub types: Vec<String>,
     /// Filters every element must pass (`field OP value`, see [`Filter`]).
     pub filters: Vec<Filter>,
 }
 
 impl Selection {
-    pub(crate) fn matches(&self, model: &str, ty: &str, rec: &Record) -> bool {
+    /// `class`: the IFC4 class an IFC2X3 occurrence stands for, if any.
+    pub(crate) fn matches(&self, model: &str, ty: &str, class: Option<&str>, rec: &Record) -> bool {
         if !self.models.is_empty() && !self.models.iter().any(|m| m.eq_ignore_ascii_case(model)) {
             return false;
         }
-        let ty_ok = if self.types.is_empty() { is_physical(ty) } else { self.types.iter().any(|t| wildcard(&ty.to_lowercase(), &t.to_lowercase())) };
+        let is = |ty: &str| self.types.iter().any(|t| wildcard(&ty.to_lowercase(), &t.to_lowercase()));
+        let ty_ok = if self.types.is_empty() { is_physical(ty) } else { is(ty) || class.is_some_and(is) };
         ty_ok && self.filters.iter().all(|f| f.matches(rec))
     }
 }

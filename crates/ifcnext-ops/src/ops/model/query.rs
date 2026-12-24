@@ -191,7 +191,8 @@ pub fn get(m: &Model, req: &Json) -> OpResult<String> {
 
 /// `count`: `{"types"?,"where"?,"limit"?}` → `{"count": n}`. When a filter reads
 /// `storey` or `container`, also `"spatial"` and `"warnings"` (see `spatial_report`);
-/// `"warnings"` also when the file is incomplete (see `incomplete_warning`).
+/// `"warnings"` also when the file is incomplete (see `incomplete_warning`), and
+/// when IFC2X3 occurrences stand for an IFC4 class of `types` (see `stand_in_notes`).
 pub fn count(m: &Model, req: &Json) -> OpResult<Json> {
     let q = element_query(req)?;
     let mut out = json!({"count": q.count(m)?});
@@ -200,6 +201,7 @@ pub fn count(m: &Model, req: &Json) -> OpResult<Json> {
         out["spatial"] = spatial;
         warnings = Some(w);
     }
+    stand_in_notes(m, &q, &mut warnings);
     if let Some(w) = incomplete_warning(m) {
         warnings.get_or_insert_with(Vec::new).insert(0, w);
     }
@@ -207,6 +209,16 @@ pub fn count(m: &Model, req: &Json) -> OpResult<Json> {
         out["warnings"] = json!(w);
     }
     Ok(out)
+}
+
+/// IFC2X3 occurrences selected for an IFC4 class (`IfcFlowSegment` typed by
+/// `IfcDuctSegmentType` for `IfcDuctSegment`): one warning per class, since
+/// their records say `IFCFLOWSEGMENT` in `type`.
+fn stand_in_notes(m: &Model, q: &Query, warnings: &mut Option<Vec<String>>) {
+    let notes = q.stand_ins(m).notes();
+    if !notes.is_empty() {
+        warnings.get_or_insert_with(Vec::new).extend(notes);
+    }
 }
 
 /// `group`: `{"types"?,"where"?,"by":[..],"sum"?:[..]}` →
@@ -225,6 +237,7 @@ pub fn group(m: &Model, req: &Json) -> OpResult<Json> {
         out["spatial"] = spatial;
         warnings = Some(w);
     }
+    stand_in_notes(m, &q, &mut warnings);
     // grouping by a spatial field: the "" group holds the objects without one
     let mut fields: Vec<String> = Vec::new();
     for k in &keys {
@@ -362,5 +375,24 @@ mod tests {
             assert!(info(&m, &json!({})).get("warnings").is_none());
         }
         assert_eq!(count(&doors(), &json!({"types": ["IfcDoor"]})).unwrap(), json!({"count": 4}));
+    }
+
+    #[test]
+    fn ifc2x3_stand_ins_are_counted_and_reported() {
+        let open = |f: &str| Model::open(format!("{}/../ifcnext-core/tests/data/{f}.ifc", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let (old, new) = (open("mep_ifc2x3"), open("mep_ifc4"));
+        let req = json!({"types": ["IfcDuctSegment", "IfcAirTerminal"]});
+        assert_eq!(count(&new, &req).unwrap(), json!({"count": 3}), "IFC4 needs no note");
+        let r = count(&old, &req).unwrap();
+        assert_eq!(r["count"], 3, "{r}");
+        let w: Vec<&str> = r["warnings"].as_array().unwrap().iter().map(|w| w.as_str().unwrap()).collect();
+        assert_eq!(w.len(), 2, "{r}");
+        assert!(w[0].contains("IFCDUCTSEGMENT") && w[0].contains("2 elements of class IFCFLOWSEGMENT typed by IFCDUCTSEGMENTTYPE"), "{r}");
+        assert!(w[1].contains("1 element of class IFCFLOWTERMINAL"), "{r}");
+        let g = group(&old, &json!({"types": ["IfcDuctSegment"], "by": ["storey"]})).unwrap();
+        assert_eq!(g["rows"], json!([{"keys": ["Level 1"], "count": 2, "sums": []}]), "{g}");
+        assert!(g["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("IFC2X3 has no IFCDUCTSEGMENT")), "{g}");
+        // the generic class itself needs no note
+        assert!(count(&old, &json!({"types": ["IfcFlowSegment"]})).unwrap().get("warnings").is_none());
     }
 }
