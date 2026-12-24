@@ -36,7 +36,7 @@ updated: "2026-12-08"
 ## What the writer produces
 
 <table>
-<tr><th>Part</th><th>IFC4</th><th>IFC2X3</th></tr>
+<tr><th>Part</th><th>IFC4, IFC4X3</th><th>IFC2X3</th></tr>
 <tr><td>Header and units</td><td colspan="2">FILE_DESCRIPTION / FILE_NAME / FILE_SCHEMA; SI units: a configurable length unit (for example metre or millimetre), square and cubic metre, radian, kilogram</td></tr>
 <tr><td>Spatial structure</td><td colspan="2">IfcProject → IfcSite → IfcBuilding → IfcBuildingStorey, with containment relationships</td></tr>
 <tr><td>Elements</td><td colspan="2">Any IfcProduct class (IfcWall, IfcDoor, IfcBuildingElementProxy, …), with GlobalIds in IFC's compressed base64 form, local placements, names and tags</td></tr>
@@ -70,7 +70,7 @@ From other languages, the writer is an object created with `ifcnext_new`. Meshes
 
 | Operation | Request | Purpose |
 |---|---|---|
-| `writer.new` | `{"op":"writer.new","path","schema":"IFC4"\|"IFC2X3","project"?,"site"?,"building"?}` | Create the file and its spatial root |
+| `writer.new` | `{"op":"writer.new","path","schema":"IFC4"\|"IFC2X3"\|"IFC4X3","project"?,"site"?,"building"?}` | Create the file and its spatial root |
 | `storey` | `{"op":"storey","name","elevation"}` | Add a storey; returns its id |
 | `mesh` | `{"op":"mesh","vertices":n,"triangles":m}` + binary `f64 xyz…, u32 ijk…` | Add a triangle mesh; returns a geometry id |
 | `element` | `{"op":"element","class","name","storey","items":[…],"placement"?,"type"?,"material"?}` | Add a product |

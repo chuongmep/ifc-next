@@ -5,7 +5,7 @@ description: "Write new IFC models with walls, doors, windows, slabs, spaces, co
 updated: "2026-12-08"
 ---
 
-<p class="lead">Describe a building the way an architect would (walls with doors and windows, floor slabs, rooms, columns, beams, furniture) and ifcnext writes a valid IFC4 or IFC2X3 file. Openings are real `IfcOpeningElement`s that cut the wall, doors and windows fill them, and base quantities (`Qto_*`, net of openings) and `Pset_WallCommon` are filled in for you.</p>
+<p class="lead">Describe a building the way an architect would (walls with doors and windows, floor slabs, rooms, columns, beams, furniture) and ifcnext writes a valid IFC4, IFC4X3 or IFC2X3 file. Openings are real `IfcOpeningElement`s that cut the wall, doors and windows fill them, and base quantities (`Qto_*`, net of openings) and `Pset_WallCommon` are filled in for you.</p>
 
 The same small operation language works everywhere:
 
@@ -334,7 +334,7 @@ Lengths are in the writer's `units` (`m` by default, or `mm`, `cm`, `ft`, `in`).
 | `opening` | `host` (element id), geometry | `fill`: an element id or an element request |
 | `pset` | `element`, `name`, `properties` or `quantities` |   |
 
-Every element operation also takes `name`, `description`, `tag`, `material` and `type` (by name or id), `color`, `psets` (`{"Pset_WallCommon": {"FireRating": "REI60"}}`), `quantities`, and `key`, a stable id of yours (a Revit UniqueId, a database key) that gives the same GlobalId on every export. Your values win over the computed ones. The full request and reply of each operation are in `docs/ABI.md` (Writer).
+Every element operation also takes `name`, `description`, `tag`, `material` and `type` (by name or id), `color`, `psets` (`{"Pset_WallCommon": {"FireRating": "REI60"}}`), `quantities`, `attributes` (those only its class has: `{"NominalDiameter": 0.016}` for an `IfcReinforcingBar`), and `key`, a stable id of yours (a Revit UniqueId, a database key) that gives the same GlobalId on every export. Your values win over the computed ones. The full request and reply of each operation are in `docs/ABI.md` (Writer).
 
 ### Doors, windows and openings {#openings}
 

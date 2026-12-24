@@ -3,10 +3,10 @@ title: "创建 IFC 文件"
 badge: "新"
 description: "用任意语言、CLI 或 AI 智能体（MCP）编写包含墙、门、窗、楼板、空间、柱、梁和家具的全新 IFC 模型。"
 updated: "2026-12-08"
-source: "5fde6c1ec0f8"
+source: "9a8c836312a0"
 ---
 
-<p class="lead">像建筑师那样描述一栋建筑（带门窗的墙、楼板、房间、柱、梁、家具），ifcnext 就会写出一个合法的 IFC4 或 IFC2X3 文件。洞口是真正切割墙体的 `IfcOpeningElement`，门和窗填充其中，基本工程量 （`Qto_*`，已扣除洞口）和 `Pset_WallCommon` 也会自动填好。</p>
+<p class="lead">像建筑师那样描述一栋建筑（带门窗的墙、楼板、房间、柱、梁、家具），ifcnext 就会写出一个合法的 IFC4、IFC4X3 或 IFC2X3 文件。洞口是真正切割墙体的 `IfcOpeningElement`，门和窗填充其中，基本工程量 （`Qto_*`，已扣除洞口）和 `Pset_WallCommon` 也会自动填好。</p>
 
 同一套小巧的操作语言处处通用：
 
@@ -335,7 +335,7 @@ ifcnext 填写的基本工程量（`Qto_WallBaseQuantities.Length`、面积、�
 | `opening` | `host`（构件 id）、几何 | `fill`：构件 id 或构件请求 |
 | `pset` | `element`、`name`、`properties` 或 `quantities` |   |
 
-每个构件操作还接受 `name`、`description`、`tag`、 `material` 和 `type`（按名称或 id）、`color`、`psets` （`{"Pset_WallCommon": {"FireRating": "REI60"}}`）、`quantities`，以及 `key`——你自己的稳定 id（如 Revit UniqueId 或数据库键），每次导出都会得到相同的 GlobalId。你给出的值优先于计算值。 每个操作的完整请求和响应见 `docs/ABI.md`（Writer 部分）。
+每个构件操作还接受 `name`、`description`、`tag`、 `material` 和 `type`（按名称或 id）、`color`、`psets` （`{"Pset_WallCommon": {"FireRating": "REI60"}}`）、`quantities`、`attributes`（该类独有的属性，例如 `IfcReinforcingBar` 的 `{"NominalDiameter": 0.016}`），以及 `key`——你自己的稳定 id（如 Revit UniqueId 或数据库键），每次导出都会得到相同的 GlobalId。你给出的值优先于计算值。 每个操作的完整请求和响应见 `docs/ABI.md`（Writer 部分）。
 
 ### 门、窗与洞口 {#openings}
 
