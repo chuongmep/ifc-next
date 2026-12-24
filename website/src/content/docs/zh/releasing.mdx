@@ -3,7 +3,7 @@ title: "CI/CD 与发布"
 badge: "新"
 description: "ifcnext 如何在每次提交时测试，如何构建并发布各语言的包，以及文档如何部署到 Cloudflare Pages。"
 updated: "2026-12-08"
-source: "b0696519ad91"
+source: "fe0ab5cd638f"
 ---
 
 <p class="lead">每次提交都会在 Rust 和每种语言中测试。每个包都为六个平台构建，然后在 Windows、Linux 和 macOS 的干净项目中安装验证。 发布只需一个 tag：CI 会发布到所有包仓库。某个仓库失败不会阻塞其他仓库，重新运行时会跳过已发布的内容。</p>
@@ -18,7 +18,7 @@ source: "b0696519ad91"
 
 | 文件 | 触发时机 | 作用 |
 |---|---|---|
-| `.github/workflows/ci.yml` | 每次推送到 `main` 或 `dev`，每个 pull request | 版本检查、打包单元测试，检查 `THIRD-PARTY-LICENSES.txt` 和生成的文档是否最新；在 3 个操作系统上运行 Rust 测试 + clippy + `cargo publish --dry-run`；在 3 个操作系统上运行每个绑定的单元测试、冒烟测试和文档示例；然后调用 `build.yml` |
+| `.github/workflows/ci.yml` | 每次推送到 `main` 或 `dev`，每个 pull request | 版本检查、打包单元测试，检查 `THIRD-PARTY-LICENSES.txt` 和生成的文档是否最新；在 3 个操作系统上运行 Rust 测试 + clippy + `cargo publish --dry-run`；在 3 个操作系统上运行每个绑定的单元测试、冒烟测试和文档示例（这两项仅在推送后才在 macOS 上运行，pull request 不运行）；然后调用 `build.yml` |
 | `.github/workflows/build.yml` | 由 ci 和 release 调用 | 为 6 个平台构建原生库和每个包，`twine check`，Maven bundle 校验，在 3 个操作系统上对每个包做干净安装测试；交叉编译的原生库（linux-arm64、win-arm64、osx-x64）在对应架构的 runner 上测试 |
 | `.github/workflows/release.yml` | tag `vX.Y.Z`（semver，如 `v0.2.0`、`v0.2.0-rc.1`），或手动触发作为试运行 | tag 必须与版本一致；`build.yml`；附带 `SHA256SUMS.txt` 的 GitHub Release；每个包仓库一个任务 |
 | `.github/workflows/docker.yml` | 推送到 `main`、tag `vX.Y.Z`；pull request 只构建 | 在 GitHub Container Registry 上发布 amd64 和 arm64 的服务器镜像：`main` 生成 `edge`，tag 生成 `X.Y.Z`、`X.Y` 和 `latest` |
