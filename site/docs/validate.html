@@ -207,7 +207,7 @@ checked: <code>all([Materials], [Name] != outer.[Name])</code>. Function names i
 where) have the same value of <code>x</code>; <code>is_unique(x)</code> is <code>count_of(x) &lt;= 1</code>. Text is
 compared without regard to case and outer spaces, <code>is_unique</code> of a missing value is missing (never a pass or a fail), and <code>is_unique(x, true)</code>
 compares exactly. GlobalIds are always compared exactly, as IFC defines them.</p>
-<p><b>Units.</b> Values are in the model's units. <code>convert([OverallWidth], 'm')</code> converts from the project's
+<p><b>Units.</b> Values are in the model's units; a property with a unit of its own is converted to the model's unit first. <code>convert([OverallWidth], 'm')</code> converts from the project's
 length unit, <code>convert(x, 'ft', 'mm')</code> between two units.</p>
 
 <h2 id="examples">Real-world rules</h2>

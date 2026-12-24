@@ -556,6 +556,15 @@ test("console commands: find, count, group, select, props on a model", async () 
   m.close();
 });
 
+test("formatValue: a bounded value shows its range and its set point", async () => {
+  const { formatValue } = await import("./viewer/core/dom.js");
+  const show = (v, unit) => formatValue(v, { unit, plain: true });
+  assert.equal(show({ upper: 3, lower: 1 }, "m"), "1 – 3 m");
+  assert.equal(show({ upper: 3, lower: 1, set_point: 2 }, "m"), "1 – 3 (2) m");
+  assert.equal(show({ upper: null, lower: null, set_point: 2 }, "m"), "2 m");
+  assert.equal(show({ upper: null, lower: null }, "m"), "");
+});
+
 test("several models: a model's tiles moved to the first one's origin, renamed, ids offset", async () => {
   const { federateChunk, federateMeta, ID_SPACE, localId, modelIndex, globalId } = await import("./viewer/core/models.js");
   const { chunkMeta } = await import("./ifcnext-worker.js");
