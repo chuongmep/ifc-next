@@ -346,8 +346,18 @@ impl<'m> Dataset<'m> {
         self.units().get(&c.field()).map(String::as_str)
     }
 
-    fn units(&self) -> &FxMap<String, String> {
-        self.units.get_or_init(|| if self.unit_fields.is_empty() { FxMap::default() } else { meta::field_units(self.m, &Units::of(self.m), &self.unit_fields).into_iter().collect() })
+    /// The unit of each field that has one, found the first time.
+    ///
+    /// Found before it is set, not in `get_or_init`: `field_units` reads the sets in
+    /// parallel, and a thread that waits for them may meanwhile take up other rows,
+    /// which need the units too: it would wait for itself forever (two threads may
+    /// then both find them; they get the same units).
+    pub fn units(&self) -> &FxMap<String, String> {
+        if let Some(units) = self.units.get() {
+            return units;
+        }
+        let units = if self.unit_fields.is_empty() { FxMap::default() } else { meta::field_units(self.m, &Units::of(self.m), &self.unit_fields).into_iter().collect() };
+        self.units.get_or_init(|| units)
     }
 
     /// Each row of `table`, in order; `f` returns an error to stop.

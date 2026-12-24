@@ -14,6 +14,7 @@ use crate::graph::Graph;
 use crate::report::{Failure, Outcome, Report, RuleReport, Status};
 use crate::rule::{Part, Rule, RuleSet, Scope, Severity};
 use crate::value::{Key, Value};
+use ifcnext::units::Units;
 use ifcnext::query::{Filter, RecordBuilder, NeededFields};
 use ifcnext::{FxMap, FxSet, Model};
 use rayon::prelude::*;
@@ -348,7 +349,7 @@ fn add_filter_reads(reads: &mut Reads, filters: &[Filter]) {
 /// The model with the indices for what is read.
 fn context(m: &Model, reads: Reads) -> Ctx<'_> {
     let need = NeededFields { attrs: true, props: reads.props, spatial: reads.spatial, types: reads.types, material: reads.material };
-    let cx = Ctx::new(m, RecordBuilder::new(m, need), Graph::build(m, reads.graph));
+    let cx = Ctx::new(m, RecordBuilder::new(m, need).in_project_units(Units::of(m)), Graph::build(m, reads.graph));
     cx.warm(reads);
     cx
 }
