@@ -752,7 +752,7 @@ public final class Writer: Building {
     /// Starts a new IFC file.
     /// - Parameters:
     ///   - path: Output `.ifc` path.
-    ///   - schema: "IFC4" (default) or "IFC2X3".
+    ///   - schema: "IFC4" (default), "IFC2X3" or "IFC4X3".
     ///   - units: Length unit of every coordinate: m, cm, mm, ft, in.
     ///   - options: Writer request fields (project, author, seed, ...; see `WriterOptions`).
     public init(path: String, schema: String = "IFC4", units: String = "m", options: [String: Any] = [:]) throws {
@@ -765,7 +765,7 @@ public final class Writer: Building {
     /// Starts a new IFC file with typed options.
     /// - Parameters:
     ///   - path: Output `.ifc` path.
-    ///   - schema: "IFC4" (default) or "IFC2X3".
+    ///   - schema: "IFC4" (default), "IFC2X3" or "IFC4X3".
     ///   - units: Length unit of every coordinate: m, cm, mm, ft, in.
     ///   - options: Project, site, building, author, seed, ...
     public convenience init(path: String, schema: String = "IFC4", units: String = "m", options: WriterOptions) throws {

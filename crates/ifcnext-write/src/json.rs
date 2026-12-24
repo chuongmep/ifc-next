@@ -39,7 +39,7 @@ fn vec3(v: &Json, what: &str) -> Result<[f64; 3]> {
 pub fn options(v: &Json) -> Result<Options> {
     let mut o = Options::default();
     if let Some(x) = args::optional_str(v, "schema") {
-        o.schema = Schema::parse(x).ok_or_else(|| Error::refused(format!("unsupported schema {x:?} (IFC4 or IFC2X3)")))?;
+        o.schema = Schema::parse(x).ok_or_else(|| Error::refused(format!("unsupported schema {x:?} (IFC4, IFC2X3 or IFC4X3)")))?;
     }
     if let Some(x) = args::optional_str(v, "units").or_else(|| args::optional_str(v, "length_unit")) {
         o.length_unit = LengthUnit::parse(x).ok_or_else(|| Error::refused(format!("unsupported length unit {x:?} (m, cm, mm, ft, in)")))?;

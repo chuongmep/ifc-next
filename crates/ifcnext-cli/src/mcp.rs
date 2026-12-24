@@ -194,7 +194,7 @@ pub fn tools(writes: Writes) -> Json {
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "New file, relative to the served folder, ending in .ifc (e.g. \"designs/house.ifc\")"},
                 "ops": {"type": "array", "items": op, "description": "Operations, in order"},
-                "schema": {"type": "string", "enum": ["IFC4", "IFC2X3"], "description": "Default IFC4"},
+                "schema": {"type": "string", "enum": ["IFC4", "IFC2X3", "IFC4X3"], "description": "Default IFC4"},
                 "units": {"type": "string", "enum": ["m", "cm", "mm", "ft", "in"], "description": "Length unit of the numbers in ops (default m)"},
                 "project": {"type": "string"}, "site": {"type": "string"}, "building": {"type": "string"},
                 "author": {"type": "string"}, "organization": {"type": "string"},
