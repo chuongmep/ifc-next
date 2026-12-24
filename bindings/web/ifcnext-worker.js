@@ -157,7 +157,7 @@ export class IfcEngine {
     });
     if (stale()) throw cancelled();
     // properties are read from what the conversion leaves: once it is on disk
-    this._written = this.io.call("written", { name: "light.json" }).catch(() => {});
+    this._written = call.then(() => this.io.call("written", { name: "light.json" })).catch(() => {});
     this._written.then(() => !stale() && this.trimCache()).catch(() => {}); // the version before goes now
     return { cached: false, resumed: !!m, tiles: r.tiles, products: r.products, ms: performance.now() - t0 };
   }
@@ -493,7 +493,8 @@ if (inWorker) {
       release?.();
       release = key ? await hold(key) : null;
       const manifest = key ? await readManifest(key) : null;
-      if (manifest) await note(key, "used.json", { ...found.of, at: Date.now() });
+      // later: writing now would keep the first tiles waiting
+      if (manifest) setTimeout((k) => note(k, "used.json", { ...found.of, at: Date.now() }), 1000, key);
       // a URL whose validators are unknown had to be downloaded: the bytes go back
       return { key, manifest, blob: found.blob, tag, of: found.of };
     },
@@ -622,6 +623,8 @@ if (inWorker) {
         }
         emit("progress", { phase: "tiles", done: meta.progress[0], total: meta.progress[1] });
       }
+      // everything is shown: what follows is for later, and nobody waits for it
+      emit("done", { tiles: manifest.tiles.length, products: info.products, blob: src instanceof File || !blob ? undefined : blob });
       // for properties later, without reading the whole file again; its note last: it is whole then
       if (sink) {
         const light = m.light();
@@ -631,7 +634,6 @@ if (inWorker) {
       manifest.complete = true;
       put("manifest.json", JSON.stringify(manifest));
       m.close();
-      emit("done", { tiles: manifest.tiles.length, products: info.products, blob: src instanceof File || !blob ? undefined : blob });
       // a copy of a downloaded IFC, for properties in later sessions without downloading it again
       if (blob && !(src instanceof File)) put("source", blob);
       sink?.close();
@@ -646,8 +648,7 @@ if (inWorker) {
           const before = stores[k];
           store = stores[k] = queue.then(async () => {
             (await before)?.close();
-            await trim().catch(() => {});
-            return tileStore(k);
+            return (await tileStore(k)) ?? (await trim().catch(() => {}), tileStore(k));
           });
         }
         const file = `${k}/${name}`, to = store;

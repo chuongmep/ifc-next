@@ -16,8 +16,9 @@ use std::process::{Command, ExitCode};
 
 const RELEASES: &str = "https://github.com/chuongmep/ifc-next/releases";
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
-/// An archive is about 6 MB, the program in it about 15 MB.
-const MOST: u64 = 200 << 20;
+/// An archive is about 6 MB, the program in it about 15 MB. A debug build, which the
+/// tests install, is over 200 MB on Linux.
+const MOST: u64 = if cfg!(debug_assertions) { 2 << 30 } else { 200 << 20 };
 const PROGRAM: &str = if cfg!(windows) { "ifcnext.exe" } else { "ifcnext" };
 
 pub fn run(cx: &Ctx, version: Option<&str>, check: bool, force: bool) -> CommandResult {

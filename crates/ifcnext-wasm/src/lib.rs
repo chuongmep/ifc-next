@@ -265,6 +265,7 @@ impl Doc {
     /// Start streaming geometry chunks (see [`MeshStream::begin`]); replaces a running stream.
     pub fn stream_begin(&mut self, opts: &Json) -> Result<Json, OpError> {
         self.stream = None;
+        alloc::reserve_ahead();
         // SAFETY: the model is boxed, never replaced or mutated while the Doc
         // lives, and `stream` is dropped before `obj` (field order) and here
         // before any new stream: the reference never outlives the model

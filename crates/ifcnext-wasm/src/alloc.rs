@@ -1,4 +1,4 @@
-﻿//! The module's allocator: the system one (dlmalloc) with two fixes for big
+//! The module's allocator: the system one (dlmalloc) with two fixes for big
 //! models.
 //!
 //! * **Growth.** dlmalloc asks the host for memory a few pages at a time and
@@ -33,8 +33,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::*};
-use std::sync::{Condvar, Mutex};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// Size classes (bytes), each a multiple of 16 so every block is 16-aligned.
 const CLASSES: [usize; 14] = [16, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048];
@@ -129,13 +129,11 @@ struct SystemLock {
     turn: Mutex<()>,
     /// Pages the memory had when the last turn ended.
     pages: AtomicUsize,
-    /// What a thread that grew the memory sleeps on (nobody wakes it).
-    rest: (Mutex<()>, Condvar),
 }
 
 impl SystemLock {
     const fn new() -> SystemLock {
-        SystemLock { turn: Mutex::new(()), pages: AtomicUsize::new(0), rest: (Mutex::new(()), Condvar::new()) }
+        SystemLock { turn: Mutex::new(()), pages: AtomicUsize::new(0) }
     }
 
     fn with<R>(&self, f: impl FnOnce() -> R) -> R {
@@ -151,9 +149,12 @@ impl SystemLock {
             self.pages.store(before + grown, Relaxed);
             if cfg!(all(target_arch = "wasm32", target_feature = "atomics")) {
                 // (page by page only where nothing could be reserved, near 4 GB: a shorter rest)
-                let rest = if grown >= 16 { 1000 } else { 100 };
-                let guard = self.rest.0.lock().unwrap_or_else(|e| e.into_inner());
-                drop(self.rest.1.wait_timeout(guard, Duration::from_micros(rest)));
+                let rest = Duration::from_micros(if grown >= 16 { 1000 } else { 100 });
+                // not a sleep: on Windows the shortest one takes ten times as long
+                let from = Instant::now();
+                while from.elapsed() < rest {
+                    std::hint::spin_loop();
+                }
             }
         }
         r
@@ -180,6 +181,12 @@ pub struct Alloc {
 impl Alloc {
     pub const fn new() -> Alloc {
         Alloc { system: SystemLock::new(), pools: [const { Pool::new() }; N], live: AtomicUsize::new(0), reserve: AtomicUsize::new(0) }
+    }
+
+    /// Reserve for half as much again as is held now. Before work on every thread: memory
+    /// that grows during it makes all of them wait.
+    fn reserve_ahead(&self) {
+        self.about_to_hold(self.live.load(Relaxed) / 5 * 6);
     }
 
     /// Before the system holds `live` bytes: reserve ahead geometrically.
@@ -347,6 +354,12 @@ unsafe impl GlobalAlloc for Alloc {
 #[cfg(target_arch = "wasm32")]
 #[global_allocator]
 static GLOBAL: Alloc = Alloc::new();
+
+/// See [`Alloc::reserve_ahead`]; nothing where another allocator is used.
+pub fn reserve_ahead() {
+    #[cfg(target_arch = "wasm32")]
+    GLOBAL.reserve_ahead();
+}
 
 #[cfg(test)]
 mod tests {
