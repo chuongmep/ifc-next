@@ -125,6 +125,8 @@ when the minor version goes up, and each one is listed here.
   `clash` and `validate` rules, `is_a` and `elements()`. The shipped `mep-systems` rules skipped
   three of their four rules on IFC2X3 models; they give the same answers as on IFC4 now. Count and
   group replies warn that these records say `IFCFLOWSEGMENT` in `type`.
+- Deleting an element left its `IfcShapeRepresentation` in the file, which IFC does not allow outside
+  a shape. It now goes with the element when nothing else uses it, and leaves its presentation layer.
 - The `types` argument of the MCP tools and the HTTP API said subtypes are included. They are not
   (`IfcWall` does not select `IfcWallStandardCase`); the description says so now.
 - Profiles whose holes overlap, touch each other or cross the outline gave open solids with a wrong
