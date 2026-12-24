@@ -770,6 +770,8 @@ export interface ElementFields {
   overall_width?: number;
   /** OverallHeight (doors, windows). */
   overall_height?: number;
+  /** Attributes only this class has, by name, e.g. `{ NominalDiameter: 0.016, SteelGrade: "B500B" }`. */
+  attributes?: { [name: string]: unknown };
   /** Openings to cut (for {@link Building.element}; walls take {@link WallOpening}). */
   openings?: OpeningSpec[] | WallOpening[];
   /** Any other request field. */
@@ -877,7 +879,7 @@ export interface BeamOptions extends ElementFields {
 /** Options of {@link Writer} and {@link create}. */
 export interface WriterOptions {
   /** IFC schema. Default IFC4. */
-  schema?: "IFC4" | "IFC2X3";
+  schema?: "IFC4" | "IFC2X3" | "IFC4X3";
   /** Length unit of every coordinate and size. Default m. */
   units?: "m" | "cm" | "mm" | "ft" | "in";
   /** Project name. */

@@ -122,8 +122,8 @@ fn check(schema: Schema, unit: LengthUnit) {
     assert_eq!(m.count_of("IFCBUILDINGELEMENTPROXY"), 1);
     assert_eq!(m.count_of("IFCSPACE"), 1);
     assert_eq!(m.count_of("IFCBUILDINGSTOREY"), 2);
-    assert_eq!(m.count_of(if schema == Schema::Ifc4 { "IFCFURNITURE" } else { "IFCFURNISHINGELEMENT" }), 1);
-    assert_eq!(m.count_of(if schema == Schema::Ifc4 { "IFCTRIANGULATEDFACESET" } else { "IFCFACETEDBREP" }), 2);
+    assert_eq!(m.count_of(if schema != Schema::Ifc2x3 { "IFCFURNITURE" } else { "IFCFURNISHINGELEMENT" }), 1);
+    assert_eq!(m.count_of(if schema != Schema::Ifc2x3 { "IFCTRIANGULATEDFACESET" } else { "IFCFACETEDBREP" }), 2);
 
     // GlobalIds: valid and unique
     let mut guids = std::collections::HashSet::new();
@@ -199,6 +199,11 @@ fn ifc4_millimetres() {
 #[test]
 fn ifc4_feet() {
     check(Schema::Ifc4, LengthUnit::Foot);
+}
+
+#[test]
+fn ifc4x3_metres() {
+    check(Schema::Ifc4x3, LengthUnit::Metre);
 }
 
 #[test]
@@ -283,7 +288,7 @@ fn check_apartment(schema: &str, units: &str) {
     assert_eq!(m.count_of("IFCWINDOW"), 1);
     assert_eq!(m.count_of("IFCCOLUMN"), 1);
     assert_eq!(m.count_of("IFCBEAM"), 1);
-    assert_eq!(m.count_of(if schema == "IFC4" { "IFCFURNITURE" } else { "IFCFURNISHINGELEMENT" }), 1);
+    assert_eq!(m.count_of(if schema != "IFC2X3" { "IFCFURNITURE" } else { "IFCFURNISHINGELEMENT" }), 1);
 
     // quantities (areas in m², whatever the length unit)
     let idx = meta::pset_index(&m);

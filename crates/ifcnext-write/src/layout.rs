@@ -6,7 +6,8 @@
 //! `owner_history` arguments are STEP references as text: `#5`, or `$` for
 //! none (IFC4 files may have no owner history).
 
-use crate::{step, Id, Schema};
+use crate::schema::is_integer_in;
+use crate::{step, Id, Result, Schema};
 
 /// `IfcPropertySingleValue`: Name, Description (`$`), NominalValue (STEP
 /// text such as `IFCLABEL('x')`), Unit (`$`).
@@ -15,10 +16,22 @@ pub fn property_single_value(name: &str, value: &str) -> String {
 }
 
 /// `IfcQuantityLength` / `Area` / ...: Name, Description, Unit (`$`), the
-/// value, and in IFC4 Formula (`$`).
-pub fn quantity(name: &str, value: f64, schema: Schema) -> String {
-    let formula = if schema == Schema::Ifc4 { ",$" } else { "" };
-    format!("({},$,$,{}{formula})", step::string(name), step::real(value))
+/// value (from [`quantity_value`]), and since IFC4 Formula (`$`).
+pub fn quantity(name: &str, value: &str, schema: Schema) -> String {
+    let formula = if schema == Schema::Ifc2x3 { "" } else { ",$" };
+    format!("({},$,$,{value}{formula})", step::string(name))
+}
+
+/// The value of a quantity `entity` (`IFCQUANTITYCOUNT`) as STEP text. IFC4X3
+/// counts in whole numbers: a count with a fraction is refused there.
+pub fn quantity_value(entity: &str, value: f64, schema: Schema) -> Result<String> {
+    if entity != "IFCQUANTITYCOUNT" || !is_integer_in("IFCCOUNTMEASURE", schema) {
+        return Ok(step::real(value));
+    }
+    if value.fract() != 0.0 {
+        bail!("a count is a whole number in {}, not {value}", schema.name());
+    }
+    Ok(format!("{value:.0}"))
 }
 
 /// `IfcPropertySet`: GlobalId, OwnerHistory, Name, Description (`$`) and
@@ -78,8 +91,13 @@ mod tests {
     #[test]
     fn layouts() {
         assert_eq!(property_single_value("A'", "IFCLABEL('x')"), "('A''',$,IFCLABEL('x'),$)");
-        assert_eq!(quantity("Length", 2.0, Schema::Ifc4), "('Length',$,$,2.,$)");
-        assert_eq!(quantity("Length", 2.5, Schema::Ifc2x3), "('Length',$,$,2.5)");
+        assert_eq!(quantity("Length", "2.", Schema::Ifc4), "('Length',$,$,2.,$)");
+        assert_eq!(quantity("Length", "2.5", Schema::Ifc2x3), "('Length',$,$,2.5)");
+        let count = |v: f64, s: Schema| quantity_value("IFCQUANTITYCOUNT", v, s).ok();
+        assert_eq!(count(3.0, Schema::Ifc4).as_deref(), Some("3."));
+        assert_eq!(count(3.0, Schema::Ifc4x3).as_deref(), Some("3"));
+        assert_eq!(count(2.5, Schema::Ifc4x3), None);
+        assert_eq!(quantity_value("IFCQUANTITYAREA", 3.0, Schema::Ifc4x3).unwrap(), "3.");
         assert_eq!(property_set("g", "#5", "P", "(#1)"), "('g',#5,'P',$,(#1))");
         assert_eq!(element_quantity("g", "$", "Q", "()"), "('g',$,'Q',$,$,())");
         assert_eq!(relationship("g", "#5", "#1", "(#2)"), "('g',#5,$,$,#1,(#2))");

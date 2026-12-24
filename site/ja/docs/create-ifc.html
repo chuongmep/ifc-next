@@ -20,7 +20,7 @@
 <main>
 <h1>IFC ファイルの作成 <span class="tag">new</span></h1>
 <p class="lead">建築家と同じ感覚で建物を記述すると（ドアと窓のある壁、床スラブ、部屋、柱、梁、家具）、ifcnext が有効な
-IFC4 または IFC2X3 ファイルを書き出します。開口は壁を切り欠く本物の
+IFC4、IFC4X3 または IFC2X3 ファイルを書き出します。開口は壁を切り欠く本物の
 <code>IfcOpeningElement</code> で、ドアと窓がそこを埋めます。基本数量（<code>Qto_*</code>、開口控除後）と
 <code>Pset_WallCommon</code> も自動で設定されます。</p>
 
@@ -304,7 +304,8 @@ $summary = $w-&gt;finish();</code></pre>
 </table></div>
 <p>すべての要素操作は、ほかに <code>name</code>、<code>description</code>、<code>tag</code>、
 <code>material</code> と <code>type</code>（名前または ID）、<code>color</code>、<code>psets</code>
-（<code>{"Pset_WallCommon": {"FireRating": "REI60"}}</code>）、<code>quantities</code>、そして <code>key</code> を受け取ります。
+（<code>{"Pset_WallCommon": {"FireRating": "REI60"}}</code>）、<code>quantities</code>、
+<code>attributes</code>（そのクラスだけが持つ属性。<code>IfcReinforcingBar</code> なら <code>{"NominalDiameter": 0.016}</code>）、そして <code>key</code> を受け取ります。
 これはユーザー側の安定した ID（Revit の UniqueId やデータベースのキーなど）で、エクスポートのたびに同じ GlobalId を生成します。
 指定した値は計算値より優先されます。各操作のリクエストと応答の全容は <code>docs/ABI.md</code>（Writer）にあります。</p>
 

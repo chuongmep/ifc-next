@@ -163,10 +163,47 @@ ENDSEC;\nEND-ISO-10303-21;\n";
     assert!(e.contains("has no attribute"), "{e}");
     assert_eq!(set_attr(&mut ed, 1, "OperationType", json!("double_door_single_swing")).unwrap()["set"]["OperationType"], 8);
     assert_eq!(set_attr(&mut ed, 2, "ElementType", json!("Basic")).unwrap()["set"]["ElementType"], 8);
-    assert_eq!(set_attr(&mut ed, 2, "PredefinedType", json!("movable")).unwrap()["set"]["PredefinedType"], 9);
+    assert_eq!(set_attr(&mut ed, 2, "PredefinedType", json!("shear")).unwrap()["set"]["PredefinedType"], 9);
     let t = text(&mut ed);
     assert_eq!(line(&t, 1), "#1=IFCDOORSTYLE('0aS3BCk291UvhgP2a6eflL',$,'DS',$,$,$,$,$,.DOUBLE_DOOR_SINGLE_SWING.,.WOOD.,.F.,.F.);");
-    assert_eq!(line(&t, 2), "#2=IFCWALLTYPE('1aS3BCk291UvhgP2a6eflL',$,'WT',$,$,$,$,$,'Basic',.MOVABLE.);");
+    assert_eq!(line(&t, 2), "#2=IFCWALLTYPE('1aS3BCk291UvhgP2a6eflL',$,'WT',$,$,$,$,$,'Basic',.SHEAR.);");
+}
+
+/// Any attribute of any entity by name, with the values its type allows.
+#[test]
+fn every_attribute_is_known_by_name() {
+    let ifc = "ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4X3_ADD2'));ENDSEC;\nDATA;\n\
+#1=IFCSTAIRFLIGHT('0aS3BCk291UvhgP2a6eflL',$,'SF',$,$,$,$,$,$,$,$,$,$);\n\
+#2=IFCTASK('1aS3BCk291UvhgP2a6eflL',$,'T',$,$,$,$,$,$,.F.,$,$,$);\n\
+#3=IFCMATERIALLAYER($,0.2,$,$,$,$,$);\n\
+#4=IFCPAVEMENT('2aS3BCk291UvhgP2a6eflL',$,'P',$,$,$,$,$,$);\n\
+ENDSEC;\nEND-ISO-10303-21;\n";
+    let mut ed = Editor::from_bytes(tmp("x4x3.ifc"), ifc.as_bytes().to_vec()).unwrap();
+    set_attr(&mut ed, 1, "NumberOfRisers", json!(12)).unwrap();
+    set_attr(&mut ed, 1, "RiserHeight", json!(0.17)).unwrap();
+    set_attr(&mut ed, 2, "IsMilestone", json!(true)).unwrap();
+    set_attr(&mut ed, 3, "IsVentilated", json!("unknown")).unwrap();
+    set_attr(&mut ed, 3, "Name", json!("Core")).unwrap();
+    set_attr(&mut ed, 4, "PredefinedType", json!("rigid")).unwrap();
+    for (id, name, value, why) in [
+        (1, "NumberOfRisers", json!(1.5), "whole number"),
+        (2, "IsMilestone", json!("yes"), "true or false"),
+        (4, "PredefinedType", json!("soft"), "FLEXIBLE, RIGID"),
+        (4, "ObjectPlacement", json!("x"), "raw STEP"),
+        (4, "Elevation", json!(1), "has no attribute"),
+    ] {
+        let e = set_attr(&mut ed, id, name, value).unwrap_err();
+        assert!(e.contains(why), "{name}: {e}");
+    }
+    let count = |v: Json| json!({"element": 4, "qto": "Q", "name": "Count", "value": v});
+    ed.call("set_quantity", &count(json!(3)), &[]).unwrap();
+    assert!(ed.call("set_quantity", &count(json!(2.5)), &[]).unwrap_err().message.contains("whole number"));
+    let t = text(&mut ed);
+    assert_eq!(line(&t, 1), "#1=IFCSTAIRFLIGHT('0aS3BCk291UvhgP2a6eflL',$,'SF',$,$,$,$,$,12,$,0.17,$,$);");
+    assert_eq!(line(&t, 2), "#2=IFCTASK('1aS3BCk291UvhgP2a6eflL',$,'T',$,$,$,$,$,$,.T.,$,$,$);");
+    assert_eq!(line(&t, 3), "#3=IFCMATERIALLAYER($,0.2,.U.,'Core',$,$,$);");
+    assert!(line(&t, 4).ends_with(",.RIGID.);"));
+    assert!(t.contains("IFCQUANTITYCOUNT('Count',$,$,3,$)"), "IFC4X3 counts in whole numbers: {t}");
 }
 
 #[test]
