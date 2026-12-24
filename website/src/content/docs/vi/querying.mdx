@@ -1,0 +1,393 @@
+---
+title: "Truy vấn phần tử"
+description: "Lọc, chọn trường, nhóm, cộng tổng và đếm đối tượng IFC bằng ifcnext elements."
+updated: "2026-12-08"
+source: "89a10cba2860"
+---
+
+<p class="lead">`ifcnext elements` (alias `select`) là một engine truy vấn nhỏ cho các đối tượng trong một mô hình IFC. Bạn chọn kiểu, lọc theo bất kỳ trường hay thuộc tính nào, chọn các trường đầu ra, rồi nhóm, cộng tổng hoặc đếm. Mỗi truy vấn là một dòng lệnh, và đầu ra có thể đưa vào bảng tính, cơ sở dữ liệu hoặc một AI agent.</p>
+
+```sh
+ifcnext [-f table|text|json|ndjson|csv] elements FILE
+        [-t TYPES]          # which object types (globs, comma separated or repeated)
+        [-w FILTER]...      # conditions, all must match
+        [-s FIELDS]         # which fields to output
+        [-g FIELDS [--sum FIELDS]]   # group, count and sum
+        [-l N] [--count]    # stop after N records / print only the count
+```
+
+Mọi ví dụ trên trang này chạy trên `crates/ifcnext-core/tests/data/wall_opening.ifc`, một mô hình mẫu trong repository. Nó có một project, một site, một building, một tầng, một tường có lỗ mở và một sàn. Tường mang `Pset_WallCommon` (`IsExternal = true`, `FireRating = "REI60"`) và khối lượng `Qto_WallBaseQuantities.Length = 4000`.
+
+## Chọn kiểu {#choosing-types}
+
+`-t` nhận tên kiểu entity hoặc glob, so khớp không phân biệt hoa thường. Nhiều giá trị có thể ngăn cách bằng dấu phẩy hoặc truyền bằng nhiều tùy chọn `-t`. Không có `-t` thì mọi kiểu đối tượng đều được lấy. Xem [đối tượng](concepts.html#objects-the-things-in-the-building).
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t "IfcBuilding*" -s id,type,name
+{"id":40,"type":"IFCBUILDING","name":"Building"}
+{"id":50,"type":"IFCBUILDINGSTOREY","name":"Level 1"}
+```
+
+<Callout>
+
+**Mẹo: kiểu con phải ghi rõ** File IFC2X3 thường dùng `IfcWallStandardCase` còn file IFC4 dùng `IfcWall`. Viết `-t "IfcWall*"` để khớp cả hai.
+
+</Callout>
+
+## Bộ lọc {#filters}
+
+Mỗi `-w` thêm một điều kiện. Một bản ghi phải thỏa mãn tất cả (AND logic). Hãy đặt bộ lọc trong dấu nháy khi dùng shell, vì `<`, `>` và `!` có ý nghĩa đặc biệt ở đó.
+
+| Cú pháp | Ý nghĩa | Ví dụ |
+|---|---|---|
+| `FIELD=VALUE` | Bằng. Số được so theo giá trị số, văn bản so không phân biệt hoa thường. `*` và `?` là ký tự đại diện. | `Pset_WallCommon.FireRating=REI*` |
+| `FIELD!=VALUE` | Khác | `storey!=Level 1` |
+| `FIELD~TEXT` | Chứa (không phân biệt hoa thường) | `material~concrete` |
+| `FIELD>N`, `>=`, `<`, `<=` | So sánh thứ tự: theo số khi cả hai vế là số, ngược lại theo văn bản | `Qto_WallBaseQuantities.Length>=3000` |
+| `FIELD?` | Trường có mặt (có giá trị) | `Pset_DoorCommon.FireRating?` |
+| `!FIELD?` | Trường bị thiếu | `!Pset_DoorCommon.FireRating?` |
+
+### Văn bản và ký tự đại diện {#text-and-wildcards}
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "name~wall" -s id,name
+{"id":100,"name":"Wall 'A'"}
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "pset_wallcommon.firerating=rei*" -s id,Pset_WallCommon.FireRating
+{"id":100,"Pset_WallCommon.FireRating":"REI60"}
+```
+
+Tên thuộc tính được so khớp chính xác trước. Nếu không khớp, ifcnext chuyển sang so khớp không phân biệt hoa thường, vì các phần mềm tạo mô hình không nhất quán về cách viết hoa.
+
+### Số và khoảng giá trị {#numbers-and-ranges}
+
+```sh verify
+$ ifcnext -f csv elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "Qto_WallBaseQuantities.Length>=3000" -s id,name,Qto_WallBaseQuantities.Length
+id,name,Qto_WallBaseQuantities.Length
+100,Wall 'A',4000
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "id>=100" -w "id<300" -s id,type
+{"id":100,"type":"IFCWALL"}
+{"id":200,"type":"IFCOPENINGELEMENT"}
+```
+
+### Có mặt và vắng mặt {#presence-and-absence}
+
+Kiểm tra chất lượng dữ liệu thường tìm những gì bị *thiếu*:
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall,IfcSlab -w '!Pset_WallCommon.FireRating?' -s id,name
+{"id":300,"name":"Slab"}
+```
+
+## Chọn trường {#selecting-fields}
+
+Không có `-s`, mỗi bản ghi chứa mọi trường có giá trị, kể cả `props`, đối tượng lồng nhau chứa tất cả bộ thuộc tính. Có `-s`, bạn nhận đúng các trường đã liệt kê theo đúng thứ tự, với `null` hoặc ô CSV trống cho giá trị thiếu. Chọn ít trường hơn cũng nhanh hơn, vì ifcnext chỉ tính những gì bạn yêu cầu. Xem [danh sách trường](concepts.html#element-records-objects-as-rows).
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
+{"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","storey":"Level 1","container":"Level 1","props":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}
+```
+
+## Nhóm, đếm và cộng tổng {#grouping-counting-and-sums}
+
+`-g` nhóm theo một hoặc nhiều trường và đếm từng nhóm. `--sum` thêm tổng số của các trường khác. Cách này giống `GROUP BY … COUNT(*), SUM(…)` của SQL:
+
+```sh verify
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -g storey --sum Qto_WallBaseQuantities.Length
+[
+{"count":1,"storey":"Level 1","sum(Qto_WallBaseQuantities.Length)":4000.0}
+]
+$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -g type
+IFCBUILDING	1
+IFCBUILDINGSTOREY	1
+IFCOPENINGELEMENT	1
+IFCPROJECT	1
+IFCSITE	1
+IFCSLAB	1
+IFCWALL	1
+```
+
+`--count` chỉ in ra số kết quả khớp:
+
+```sh verify
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall,IfcSlab --count
+{
+  "count": 2
+}
+```
+
+### Đếm theo tầng: phần mô hình không nói ra {#storey-coverage}
+
+`storey` và `container` lấy từ các quan hệ của mô hình (`IfcRelContainedInSpatialStructure`, `IfcRelAggregates`, `IfcRelNests`), không bao giờ từ hình học. Một cửa mà mô hình không đặt vào tầng nào thì không có `storey`, nên `storey=Level 3` không khớp được nó và phép đếm bỏ qua nó mà không báo gì. Cửa chỉ lấp một lỗ mở trong tường (`IfcRelFillsElement`) và phần tử nằm trên một tầng không có tên cũng vậy.
+
+Vì thế một phép đếm hoặc nhóm có bộ lọc `storey` hoặc `container` còn báo dữ liệu đứng sau nó: `candidates` (các không gian và phần tử qua được các bộ lọc khác; dự án, khu đất, toà nhà, tầng, đối tượng kiểu và lỗ mở không được tính vì cấu trúc không cần chứa chúng), bao nhiêu trong số đó là `unassigned` (chưa gán), và `duplicate_storeys` (tên mà nhiều tầng dùng chung, bộ lọc tầng sẽ khớp chúng cùng lúc, và các tầng không tên). Bộ lọc tầng còn đối chiếu từng cửa đi, cửa sổ hoặc phần tử khác lấp một lỗ mở với phần tử chứa lỗ mở đó: `host_mismatch` đếm những phần tử nằm khác tầng với phần tử chủ, hoặc không thuộc tầng nào trong khi phần tử chủ có tầng, và `host_mismatches` liệt kê 20 phần tử đầu tiên kèm cả hai tầng. Cửa mà phần mềm xuất đặt vào Level 2 trong khi tường của nó ở Level 3 sẽ hiện ở đây; không cần đọc hình học. `warnings` nói lại tất cả bằng lời; CLI in chúng ra stderr.
+
+```sh verify
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w 'storey=Level 1' --count
+{
+  "count": 2,
+  "spatial": {
+    "candidates": 2,
+    "duplicate_storeys": [],
+    "fields": [
+      "storey"
+    ],
+    "host_mismatch": 0,
+    "host_mismatches": [],
+    "unassigned": 0
+  },
+  "warnings": []
+}
+```
+
+Hãy đọc kết quả là "2 trên 2": mọi phần tử có thể nằm trên tầng đều đã nằm trên một tầng. Nếu `unassigned` là 17 thì câu trả lời trung thực là "2, và còn 17 phần tử không thuộc tầng nào". `-w '!storey?'` liệt kê chúng. Nhóm theo `storey` đặt chúng vào hàng có khoá rỗng và thêm cảnh báo khi có.
+
+Một file bị cắt sau một câu lệnh hoàn chỉnh (đang được sao chép, ghi hoặc tải về) vẫn mở được mà không báo lỗi nhưng chỉ chứa một phần mô hình. Khi file không kết thúc bằng `END-ISO-10303-21;`, kết quả của `info`, `count` và `group` có cảnh báo rằng file có thể bị cắt và số đếm có thể thiếu.
+
+### Đường tắt nhanh {#fast-paths}
+
+Một số truy vấn không bao giờ phải chạm vào chính các đối tượng:
+
+- `--count` không có bộ lọc được trả lời từ chỉ mục theo kiểu.
+- `-g type` không có bộ lọc hay tổng được trả lời từ chỉ mục theo kiểu.
+- Chỉ chọn `id` và `type` thì không phải giải mã attribute nào.
+
+Trên file benchmark 35.8 GB, hai trường hợp đầu mất 0.09 s và 0.07 s. Xem [benchmark](benchmarks.html).
+
+## Giới hạn và streaming {#limits-and-streaming}
+
+`-l N` dừng sau N bản ghi. Đầu ra ndjson và csv được tạo theo lô 65,536 bản ghi, nên khi bên nhận ngừng đọc thì công việc cũng dừng. Pipe vào `head` rất rẻ, kể cả với file khổng lồ:
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -l 2 -s id
+{"id":1}
+{"id":30}
+```
+
+## Kết quả rỗng và lỗi {#empty-results-and-errors}
+
+Truy vấn không khớp gì sẽ không in gì và thoát với mã **1**, để script có thể kiểm tra "tìm thấy" hay "không tìm thấy". Bộ lọc sai cú pháp thoát với mã **2** và một lỗi máy đọc được:
+
+```sh verify
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "bad filter"
+{"error":{"code":"bad_input","message":"filter \"bad filter\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}}
+```
+
+Xem [Lỗi & mã thoát](errors.html).
+
+## Từ code {#from-code}
+
+Các SDK nhận cùng tham số như dòng lệnh: `types` cho `-t`, `where` cho `-w`, `select` cho `-s`, `limit` cho `-l`. `elements` stream từng bản ghi một, nên vòng lặp qua hàng triệu phần tử chỉ tốn ít bộ nhớ:
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import ifcnext
+
+with ifcnext.open("wall_opening.ifc") as m:
+    print(m.count(types=["IfcWall", "IfcSlab"]))                       # 2
+
+    for w in m.elements(types=["IfcWall"], where=["Pset_WallCommon.IsExternal=true"],
+                        select=["id", "name", "storey", "Pset_WallCommon.FireRating"]):
+        print(w["id"], w["name"], w["storey"], w["Pset_WallCommon.FireRating"])  # 100 Wall 'A' Level 1 REI60
+
+    g = m.group(["storey", "type"], types=["IfcWall", "IfcSlab"])
+    for row in g["rows"]:
+        print(row["keys"], row["count"])                                # ['Level 1', 'IFCSLAB'] 1 ...
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const ifcnext = require("@chuongmep/ifcnext");
+const m = ifcnext.open("wall_opening.ifc");
+
+console.log(m.count({ types: ["IfcWall", "IfcSlab"] }));               // 2
+for (const w of m.elements({ types: ["IfcWall"], where: ["Pset_WallCommon.IsExternal=true"],
+                             select: ["id", "name", "storey", "Pset_WallCommon.FireRating"] })) {
+  console.log(w.id, w.name, w.storey, w["Pset_WallCommon.FireRating"]);  // 100 Wall 'A' Level 1 REI60
+}
+const g = m.group({ by: ["storey", "type"], types: ["IfcWall", "IfcSlab"] });
+for (const row of g.rows) console.log(row.keys, row.count);
+m.close();
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+using Ifcnext;
+using var m = Model.Open("wall_opening.ifc");
+
+Console.WriteLine(m.Count(types: ["IfcWall", "IfcSlab"]));            // 2
+foreach (var w in m.Elements(types: ["IfcWall"], where: ["Pset_WallCommon.IsExternal=true"],
+                             select: ["id", "name", "storey", "Pset_WallCommon.FireRating"]))
+    Console.WriteLine($"{w.Id} {w.Name} {w.Storey} {w.Value("Pset_WallCommon.FireRating")}");
+foreach (var row in m.Group(by: ["storey", "type"], types: ["IfcWall", "IfcSlab"]).Rows)
+    Console.WriteLine($"{string.Join("/", row.Keys)} {row.Count}");
+```
+
+</Tab>
+</Tabs>
+
+Trang của từng SDK có tài liệu tham chiếu đầy đủ: [Python](sdk-python.html), [JavaScript](sdk-javascript.html), [C#](sdk-csharp.html) và [các ngôn ngữ khác](bindings.html).
+
+## Giá trị và đơn vị {#units}
+
+Truy vấn trả về số **đúng như được lưu trong file**. Chiều dài tường là `4000` vì chiều dài trong mô hình này tính bằng milimét; cùng bức tường đó trong một mô hình tính bằng mét sẽ là `4`. Đó là mặc định an toàn (không có gì bị làm tròn hay quy đổi hộ bạn), nhưng nghĩa là bạn phải biết đơn vị trước khi so sánh, cộng dồn hay hiển thị số liệu từ các mô hình khác nhau.
+
+### Không kèm đơn vị: số thô {#without-units-the-raw-numbers}
+
+Ổn khi làm việc với từng mô hình một, khi lọc và khi sắp xếp:
+
+```sh verify
+$ ifcnext -f csv elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s name,Qto_WallBaseQuantities.Length
+name,Qto_WallBaseQuantities.Length
+Wall 'A',4000
+```
+
+Bộ lọc cũng so sánh số thô: `-w "Qto_WallBaseQuantities.Length>=3000"` nghĩa là 3000 theo đơn vị của file (ở đây là 3 m, còn trong mô hình tính bằng mét là 3000 m).
+
+### Đơn vị nào? Hỏi mô hình {#which-unit-ask-the-model}
+
+Trên dòng lệnh, `info` hiển thị đơn vị chiều dài của project (`length unit 0.001 m`: milimét). Trong code, `units(fields)` cho biết đơn vị của mọi trường bạn hỏi, ưu tiên đơn vị khai báo trên chính thuộc tính, sau đó là đơn vị của project cho loại đại lượng đó. Văn bản, true/false và số đếm không có đơn vị nên bị bỏ qua:
+
+<Tabs>
+<Tab label="Python">
+
+```python
+fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
+unit = m.units(fields)["fields"]          # {'Qto_WallBaseQuantities.Length': 'mm'}
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"];
+const unit = m.call("units", { fields }).fields;   // { 'Qto_WallBaseQuantities.Length': 'mm' }
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+string[] fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"];
+var unit = m.Call("units", new { fields }).GetProperty("fields");   // {"Qto_WallBaseQuantities.Length":"mm"}
+```
+
+</Tab>
+</Tabs>
+
+### Kèm đơn vị: hiển thị cạnh giá trị {#with-units-show-them-next-to-the-value}
+
+Với báo cáo hoặc giao diện người dùng, hãy in mỗi giá trị kèm đơn vị của nó:
+
+<Tabs>
+<Tab label="Python">
+
+```python
+for w in m.elements(types=["IfcWall"], select=["name", *fields]):
+    print(w["name"], *(f"{w[f]} {unit.get(f, '')}".strip() for f in fields))
+# Wall 'A' 4000 mm REI60
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+for (const w of m.elements({ types: ["IfcWall"], select: ["name", ...fields] })) {
+  console.log(w.name, ...fields.map((f) => `${w[f]} ${unit[f] ?? ""}`.trim()));
+}
+// Wall 'A' 4000 mm REI60
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+foreach (var w in m.Elements(types: ["IfcWall"], select: ["name", .. fields]))
+{
+    var parts = fields.Select(f => unit.TryGetProperty(f, out var u) ? $"{w.Value(f)} {u.GetString()}" : $"{w.Value(f)}");
+    Console.WriteLine($"{w.Name} {string.Join(" ", parts)}");
+}
+// Wall 'A' 4000 mm REI60
+```
+
+</Tab>
+</Tabs>
+
+### Kèm đơn vị: quy đổi về một đơn vị {#with-units-convert-to-one-unit}
+
+Để cộng dồn hoặc so sánh các mô hình dùng đơn vị khác nhau, trước hết hãy quy đổi mọi giá trị về một đơn vị. Mét (m, m², m³) là lựa chọn thông thường. Các hệ số dưới đây là chính xác:
+
+<Tabs>
+<Tab label="Python">
+
+```python
+TO_SI = {"mm": 1e-3, "cm": 1e-2, "m": 1, "ft": 0.3048, "in": 0.0254,
+         "mm²": 1e-6, "cm²": 1e-4, "m²": 1, "ft²": 0.09290304, "in²": 0.00064516,
+         "mm³": 1e-9, "cm³": 1e-6, "m³": 1, "ft³": 0.028316846592, "L": 1e-3}
+
+def in_si(value, symbol):
+    """A stored number in metres, square metres or cubic metres; None stays None."""
+    return None if value is None else value * TO_SI[symbol]
+
+f = "Qto_WallBaseQuantities.Length"
+for w in m.elements(types=["IfcWall"], select=["name", f]):
+    print(w["name"], in_si(w[f], unit[f]), "m")       # Wall 'A' 4.0 m
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const TO_SI = { mm: 1e-3, cm: 1e-2, m: 1, ft: 0.3048, in: 0.0254,
+                "mm²": 1e-6, "cm²": 1e-4, "m²": 1, "ft²": 0.09290304, "in²": 0.00064516,
+                "mm³": 1e-9, "cm³": 1e-6, "m³": 1, "ft³": 0.028316846592, L: 1e-3 };
+const inSi = (value, symbol) => (value == null ? null : value * TO_SI[symbol]);
+
+const f = "Qto_WallBaseQuantities.Length";
+for (const w of m.elements({ types: ["IfcWall"], select: ["name", f] })) {
+  console.log(w.name, inSi(w[f], unit[f]), "m");      // Wall 'A' 4 m
+}
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+var toSi = new Dictionary<string, double> {
+    ["mm"] = 1e-3, ["cm"] = 1e-2, ["m"] = 1, ["ft"] = 0.3048, ["in"] = 0.0254,
+    ["mm²"] = 1e-6, ["cm²"] = 1e-4, ["m²"] = 1, ["ft²"] = 0.09290304, ["in²"] = 0.00064516,
+    ["mm³"] = 1e-9, ["cm³"] = 1e-6, ["m³"] = 1, ["ft³"] = 0.028316846592, ["L"] = 1e-3 };
+
+var f = "Qto_WallBaseQuantities.Length";
+var symbol = unit.GetProperty(f).GetString()!;
+foreach (var w in m.Elements(types: ["IfcWall"], select: ["name", f]))
+    if (w.Value(f) is { } v) Console.WriteLine($"{w.Name} {v.GetDouble() * toSi[symbol]} m");   // Wall 'A' 4 m
+```
+
+</Tab>
+</Tabs>
+
+<Callout>
+
+**Quy tắc kinh nghiệm** Gọi `units()` một lần cho mỗi mô hình, không phải cho mỗi phần tử. Quy đổi trước khi cộng dồn giá trị từ nhiều mô hình. Giữ số thô khi ghi ngược lại vào cùng file. Hình học xuất bằng `convert` và khoảng cách va chạm (clash) đã tính bằng mét.
+
+</Callout>
+
+Về bảng, tổng và biểu đồ trong Python, xem [Phân tích dữ liệu bằng Python](python-data.html).
+
+## Cùng truy vấn, mọi ngôn ngữ {#same-query-any-language}
+
+C ABI cung cấp cùng engine đó qua các thao tác `count`, `group` và `elements`. Tham số của chúng là các tùy chọn CLI dưới dạng JSON:
+
+| CLI | Request ABI |
+|---|---|
+| `elements F -t IfcDoor --count` | `{"op":"count","types":["IfcDoor"]}` |
+| `elements F -t IfcDoor -g storey --sum Qto.Area` | `{"op":"group","types":["IfcDoor"],"by":["storey"],"sum":["Qto.Area"]}` |
+| `elements F -w "name=W2" -s id,name -l 10` | `{"op":"elements","where":["name=W2"],"select":["id","name"],"limit":10}` (stream) |
+
+Xem [C ABI & các thao tác](c-abi.html), và [Công thức](recipes.html) cho các câu hỏi thực tế.

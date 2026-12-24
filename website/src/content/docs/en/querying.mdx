@@ -1,0 +1,392 @@
+---
+title: "Querying elements"
+description: "Filter, select, group, sum and count IFC objects with ifcnext elements."
+updated: "2026-12-08"
+---
+
+<p class="lead">`ifcnext elements` (alias `select`) is a small query engine for the objects in an IFC model. You choose types, filter on any field or property, pick the output fields, then group, sum or count. Each query is one command line, and the output can feed a spreadsheet, a database or an AI agent.</p>
+
+```sh
+ifcnext [-f table|text|json|ndjson|csv] elements FILE
+        [-t TYPES]          # which object types (globs, comma separated or repeated)
+        [-w FILTER]...      # conditions, all must match
+        [-s FIELDS]         # which fields to output
+        [-g FIELDS [--sum FIELDS]]   # group, count and sum
+        [-l N] [--count]    # stop after N records / print only the count
+```
+
+All examples on this page run on `crates/ifcnext-core/tests/data/wall_opening.ifc`, a sample model in the repository. It has a project, a site, a building, one storey, a wall with an opening, and a slab. The wall carries `Pset_WallCommon` (`IsExternal = true`, `FireRating = "REI60"`) and the quantity `Qto_WallBaseQuantities.Length = 4000`.
+
+## Choosing types
+
+`-t` takes entity type names or globs, matched case-insensitively. Several values can be separated by commas or given with repeated `-t` options. Without `-t`, every object type is included. See [objects](concepts.html#objects-the-things-in-the-building).
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t "IfcBuilding*" -s id,type,name
+{"id":40,"type":"IFCBUILDING","name":"Building"}
+{"id":50,"type":"IFCBUILDINGSTOREY","name":"Level 1"}
+```
+
+<Callout>
+
+**Tip: subtypes are explicit** IFC2X3 files often use `IfcWallStandardCase` and IFC4 files use `IfcWall`. Write `-t "IfcWall*"` to match both.
+
+</Callout>
+
+## Filters
+
+Each `-w` adds one condition. A record must satisfy all of them (logical AND). Quote filters in your shell, because `<`, `>` and `!` have special meanings there.
+
+| Syntax | Meaning | Example |
+|---|---|---|
+| `FIELD=VALUE` | Equal. Numbers compare numerically, text case-insensitively. `*` and `?` are wildcards. | `Pset_WallCommon.FireRating=REI*` |
+| `FIELD!=VALUE` | Not equal | `storey!=Level 1` |
+| `FIELD~TEXT` | Contains (case-insensitive) | `material~concrete` |
+| `FIELD>N`, `>=`, `<`, `<=` | Ordered comparison: numeric when both sides are numbers, else text | `Qto_WallBaseQuantities.Length>=3000` |
+| `FIELD?` | The field is present (has a value) | `Pset_DoorCommon.FireRating?` |
+| `!FIELD?` | The field is missing | `!Pset_DoorCommon.FireRating?` |
+
+### Text and wildcards
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "name~wall" -s id,name
+{"id":100,"name":"Wall 'A'"}
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "pset_wallcommon.firerating=rei*" -s id,Pset_WallCommon.FireRating
+{"id":100,"Pset_WallCommon.FireRating":"REI60"}
+```
+
+Property names are matched exactly first. If that fails, ifcnext falls back to a case-insensitive match, because authoring tools are not consistent about capitalisation.
+
+### Numbers and ranges
+
+```sh verify
+$ ifcnext -f csv elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "Qto_WallBaseQuantities.Length>=3000" -s id,name,Qto_WallBaseQuantities.Length
+id,name,Qto_WallBaseQuantities.Length
+100,Wall 'A',4000
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "id>=100" -w "id<300" -s id,type
+{"id":100,"type":"IFCWALL"}
+{"id":200,"type":"IFCOPENINGELEMENT"}
+```
+
+### Presence and absence
+
+Data quality checks usually look for what is *missing*:
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall,IfcSlab -w '!Pset_WallCommon.FireRating?' -s id,name
+{"id":300,"name":"Slab"}
+```
+
+## Selecting fields
+
+Without `-s`, each record contains every field that has a value, including `props`, the nested object of all property sets. With `-s`, you get exactly the listed fields in that order, with `null` or an empty CSV cell for missing values. Selecting fewer fields is also faster, because ifcnext only computes what you ask for. See the [field list](concepts.html#element-records-objects-as-rows).
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
+{"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","storey":"Level 1","container":"Level 1","props":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}
+```
+
+## Grouping, counting and sums
+
+`-g` groups by one or more fields and counts each group. `--sum` adds the numeric totals of other fields. This works like SQL's `GROUP BY … COUNT(*), SUM(…)`:
+
+```sh verify
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -g storey --sum Qto_WallBaseQuantities.Length
+[
+{"count":1,"storey":"Level 1","sum(Qto_WallBaseQuantities.Length)":4000.0}
+]
+$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -g type
+IFCBUILDING	1
+IFCBUILDINGSTOREY	1
+IFCOPENINGELEMENT	1
+IFCPROJECT	1
+IFCSITE	1
+IFCSLAB	1
+IFCWALL	1
+```
+
+`--count` prints only the number of matches:
+
+```sh verify
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall,IfcSlab --count
+{
+  "count": 2
+}
+```
+
+### Counts by storey: what the model does not say {#storey-coverage}
+
+`storey` and `container` come from the model's relationships (`IfcRelContainedInSpatialStructure`, `IfcRelAggregates`, `IfcRelNests`), never from geometry. A door the model does not place on a storey has no `storey`, so `storey=Level 3` cannot match it and a count leaves it out without a sound. The same goes for a door that only fills an opening in a wall (`IfcRelFillsElement`) and for elements on a storey with no name.
+
+So a count or group with a `storey` or `container` filter also reports the data behind it: `candidates` (the spaces and elements that pass the other filters; the project, sites, buildings, storeys, type objects and openings are not counted, since the structure is not expected to hold them), how many of them are `unassigned`, and `duplicate_storeys` (names several storeys share, which a storey filter matches together, and unnamed storeys). A storey filter also checks each door, window or other element that fills an opening against the element the opening is in: `host_mismatch` counts those that are on another storey than their host, or on none while the host is on one, and `host_mismatches` lists the first 20 with both storeys. A door the exporter put on Level 2 while its wall is on Level 3 shows up there; no geometry is read. `warnings` says all this in words; the CLI prints them on stderr.
+
+```sh verify
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w 'storey=Level 1' --count
+{
+  "count": 2,
+  "spatial": {
+    "candidates": 2,
+    "duplicate_storeys": [],
+    "fields": [
+      "storey"
+    ],
+    "host_mismatch": 0,
+    "host_mismatches": [],
+    "unassigned": 0
+  },
+  "warnings": []
+}
+```
+
+Read the count as "2 of 2": every element that could be on a storey is on one. Had `unassigned` been 17, the honest answer is "2, and 17 more elements are on no storey". `-w '!storey?'` lists them. Grouping by `storey` puts them in the row with an empty key and adds a warning when there are any.
+
+A file cut off after a whole statement (still being copied, written or downloaded) opens without an error but holds only part of the model. When the file does not end with `END-ISO-10303-21;`, `info`, `count` and `group` replies carry a warning that it may be cut off and that counts may be short.
+
+### Fast paths
+
+Some queries never touch the objects themselves:
+
+- `--count` without filters is answered from the per-type index.
+- `-g type` without filters or sums is answered from the per-type index.
+- Selecting only `id` and `type` decodes no attributes.
+
+On the 35.8 GB benchmark file, the first two take 0.09 s and 0.07 s. See [benchmarks](benchmarks.html).
+
+## Limits and streaming
+
+`-l N` stops after N records. ndjson and csv output is produced in batches of 65,536 records, so a consumer that stops reading also stops the work. Piping into `head` is cheap even on huge files:
+
+```sh verify
+$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -l 2 -s id
+{"id":1}
+{"id":30}
+```
+
+## Empty results and errors
+
+A query that matches nothing prints nothing and exits with code **1**, so scripts can test for "found" or "not found". A malformed filter exits with code **2** and a machine-readable error:
+
+```sh verify
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "bad filter"
+{"error":{"code":"bad_input","message":"filter \"bad filter\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}}
+```
+
+See [Errors & exit codes](errors.html).
+
+## From code
+
+The SDKs take the same arguments as the command line: `types` for `-t`, `where` for `-w`, `select` for `-s`, `limit` for `-l`. `elements` streams its records one by one, so a loop over millions of elements uses little memory:
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import ifcnext
+
+with ifcnext.open("wall_opening.ifc") as m:
+    print(m.count(types=["IfcWall", "IfcSlab"]))                       # 2
+
+    for w in m.elements(types=["IfcWall"], where=["Pset_WallCommon.IsExternal=true"],
+                        select=["id", "name", "storey", "Pset_WallCommon.FireRating"]):
+        print(w["id"], w["name"], w["storey"], w["Pset_WallCommon.FireRating"])  # 100 Wall 'A' Level 1 REI60
+
+    g = m.group(["storey", "type"], types=["IfcWall", "IfcSlab"])
+    for row in g["rows"]:
+        print(row["keys"], row["count"])                                # ['Level 1', 'IFCSLAB'] 1 ...
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const ifcnext = require("@chuongmep/ifcnext");
+const m = ifcnext.open("wall_opening.ifc");
+
+console.log(m.count({ types: ["IfcWall", "IfcSlab"] }));               // 2
+for (const w of m.elements({ types: ["IfcWall"], where: ["Pset_WallCommon.IsExternal=true"],
+                             select: ["id", "name", "storey", "Pset_WallCommon.FireRating"] })) {
+  console.log(w.id, w.name, w.storey, w["Pset_WallCommon.FireRating"]);  // 100 Wall 'A' Level 1 REI60
+}
+const g = m.group({ by: ["storey", "type"], types: ["IfcWall", "IfcSlab"] });
+for (const row of g.rows) console.log(row.keys, row.count);
+m.close();
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+using Ifcnext;
+using var m = Model.Open("wall_opening.ifc");
+
+Console.WriteLine(m.Count(types: ["IfcWall", "IfcSlab"]));            // 2
+foreach (var w in m.Elements(types: ["IfcWall"], where: ["Pset_WallCommon.IsExternal=true"],
+                             select: ["id", "name", "storey", "Pset_WallCommon.FireRating"]))
+    Console.WriteLine($"{w.Id} {w.Name} {w.Storey} {w.Value("Pset_WallCommon.FireRating")}");
+foreach (var row in m.Group(by: ["storey", "type"], types: ["IfcWall", "IfcSlab"]).Rows)
+    Console.WriteLine($"{string.Join("/", row.Keys)} {row.Count}");
+```
+
+</Tab>
+</Tabs>
+
+Each SDK page has the complete reference: [Python](sdk-python.html), [JavaScript](sdk-javascript.html), [C#](sdk-csharp.html) and [the others](bindings.html).
+
+## Values and units {#units}
+
+A query returns numbers **exactly as they are stored in the file**. The wall's length is `4000` because this model's lengths are in millimetres; the same wall from a model in metres would say `4`. That is the safe default (nothing is rounded or converted for you), but it means you have to know the unit before you compare, add up or show numbers from different models.
+
+### Without units: the raw numbers
+
+Fine for one model at a time, for filters and for sorting:
+
+```sh verify
+$ ifcnext -f csv elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s name,Qto_WallBaseQuantities.Length
+name,Qto_WallBaseQuantities.Length
+Wall 'A',4000
+```
+
+Filters compare the raw numbers too: `-w "Qto_WallBaseQuantities.Length>=3000"` means 3000 of the file's unit (3 m here, 3000 m in a model in metres).
+
+### Which unit? Ask the model
+
+On the command line, `info` shows the project's length unit (`length unit 0.001 m`: millimetres). In code, `units(fields)` names the unit of every field you ask for, taking a unit declared on the property itself first, then the project's unit for that kind of measure. Text, true/false and counts have no unit and are left out:
+
+<Tabs>
+<Tab label="Python">
+
+```python
+fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
+unit = m.units(fields)["fields"]          # {'Qto_WallBaseQuantities.Length': 'mm'}
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"];
+const unit = m.call("units", { fields }).fields;   // { 'Qto_WallBaseQuantities.Length': 'mm' }
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+string[] fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"];
+var unit = m.Call("units", new { fields }).GetProperty("fields");   // {"Qto_WallBaseQuantities.Length":"mm"}
+```
+
+</Tab>
+</Tabs>
+
+### With units: show them next to the value
+
+For a report or a user interface, print each value with its unit:
+
+<Tabs>
+<Tab label="Python">
+
+```python
+for w in m.elements(types=["IfcWall"], select=["name", *fields]):
+    print(w["name"], *(f"{w[f]} {unit.get(f, '')}".strip() for f in fields))
+# Wall 'A' 4000 mm REI60
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+for (const w of m.elements({ types: ["IfcWall"], select: ["name", ...fields] })) {
+  console.log(w.name, ...fields.map((f) => `${w[f]} ${unit[f] ?? ""}`.trim()));
+}
+// Wall 'A' 4000 mm REI60
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+foreach (var w in m.Elements(types: ["IfcWall"], select: ["name", .. fields]))
+{
+    var parts = fields.Select(f => unit.TryGetProperty(f, out var u) ? $"{w.Value(f)} {u.GetString()}" : $"{w.Value(f)}");
+    Console.WriteLine($"{w.Name} {string.Join(" ", parts)}");
+}
+// Wall 'A' 4000 mm REI60
+```
+
+</Tab>
+</Tabs>
+
+### With units: convert to one unit
+
+To add up or compare models that use different units, convert every value to one unit first. Metres (m, m², m³) are the usual choice. The factors are exact:
+
+<Tabs>
+<Tab label="Python">
+
+```python
+TO_SI = {"mm": 1e-3, "cm": 1e-2, "m": 1, "ft": 0.3048, "in": 0.0254,
+         "mm²": 1e-6, "cm²": 1e-4, "m²": 1, "ft²": 0.09290304, "in²": 0.00064516,
+         "mm³": 1e-9, "cm³": 1e-6, "m³": 1, "ft³": 0.028316846592, "L": 1e-3}
+
+def in_si(value, symbol):
+    """A stored number in metres, square metres or cubic metres; None stays None."""
+    return None if value is None else value * TO_SI[symbol]
+
+f = "Qto_WallBaseQuantities.Length"
+for w in m.elements(types=["IfcWall"], select=["name", f]):
+    print(w["name"], in_si(w[f], unit[f]), "m")       # Wall 'A' 4.0 m
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const TO_SI = { mm: 1e-3, cm: 1e-2, m: 1, ft: 0.3048, in: 0.0254,
+                "mm²": 1e-6, "cm²": 1e-4, "m²": 1, "ft²": 0.09290304, "in²": 0.00064516,
+                "mm³": 1e-9, "cm³": 1e-6, "m³": 1, "ft³": 0.028316846592, L: 1e-3 };
+const inSi = (value, symbol) => (value == null ? null : value * TO_SI[symbol]);
+
+const f = "Qto_WallBaseQuantities.Length";
+for (const w of m.elements({ types: ["IfcWall"], select: ["name", f] })) {
+  console.log(w.name, inSi(w[f], unit[f]), "m");      // Wall 'A' 4 m
+}
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+var toSi = new Dictionary<string, double> {
+    ["mm"] = 1e-3, ["cm"] = 1e-2, ["m"] = 1, ["ft"] = 0.3048, ["in"] = 0.0254,
+    ["mm²"] = 1e-6, ["cm²"] = 1e-4, ["m²"] = 1, ["ft²"] = 0.09290304, ["in²"] = 0.00064516,
+    ["mm³"] = 1e-9, ["cm³"] = 1e-6, ["m³"] = 1, ["ft³"] = 0.028316846592, ["L"] = 1e-3 };
+
+var f = "Qto_WallBaseQuantities.Length";
+var symbol = unit.GetProperty(f).GetString()!;
+foreach (var w in m.Elements(types: ["IfcWall"], select: ["name", f]))
+    if (w.Value(f) is { } v) Console.WriteLine($"{w.Name} {v.GetDouble() * toSi[symbol]} m");   // Wall 'A' 4 m
+```
+
+</Tab>
+</Tabs>
+
+<Callout>
+
+**Rules of thumb** Ask `units()` once per model, not per element. Convert before you add up values from several models. Keep the raw number when you write it back to the same file. Geometry exported by `convert` and clash distances are already in metres.
+
+</Callout>
+
+For tables, totals and charts in Python, see [Data analysis in Python](python-data.html).
+
+## Same query, any language
+
+The C ABI exposes the same engine as the `count`, `group` and `elements` operations. Their arguments are the CLI options as JSON:
+
+| CLI | ABI request |
+|---|---|
+| `elements F -t IfcDoor --count` | `{"op":"count","types":["IfcDoor"]}` |
+| `elements F -t IfcDoor -g storey --sum Qto.Area` | `{"op":"group","types":["IfcDoor"],"by":["storey"],"sum":["Qto.Area"]}` |
+| `elements F -w "name=W2" -s id,name -l 10` | `{"op":"elements","where":["name=W2"],"select":["id","name"],"limit":10}` (stream) |
+
+See [C ABI & operations](c-abi.html), and [Recipes](recipes.html) for real-world questions.

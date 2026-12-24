@@ -1,0 +1,639 @@
+---
+title: "Build from source"
+description: "For contributors: build the ifcnext command line and native library from the repository, and use each language binding from a checkout."
+updated: "2026-12-11"
+---
+
+<p class="lead">For contributors and for platforms without a prebuilt package: build the command line and the native library from the repository, and use each language binding straight from a checkout.</p>
+
+<Callout>
+
+**Just using ifcnext?** You do not need any of this. Install the command line or the package for your language as shown on [Installation](installation.html): every package already contains the native library.
+
+</Callout>
+
+## Requirements
+
+| Component | Version | Notes |
+|---|---|---|
+| Rust toolchain | 1.88 or newer | Install with [rustup](https://rustup.rs). Stable channel. |
+| C compiler / linker | Platform default | MSVC Build Tools on Windows, `cc` on Linux, Xcode CLT on macOS. Rust needs one anyway. |
+| Disk | \~1.5 GB | For the `target/` build directory |
+| Everything else | — | No OpenCASCADE, CGAL, Boost or Python. No code generation step. |
+
+## Build the command line and the native library {#build}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$ git clone https://github.com/chuongmep/ifc-next
+$ cd ifc-next
+$ cargo build --release
+# CLI:     target\release\ifcnext.exe
+# library: target\release\ifcnext.dll (+ ifcnext.dll.lib import library, ifcnext.lib static)
+```
+
+</Tab>
+<Tab label="Linux">
+
+```sh
+$ git clone https://github.com/chuongmep/ifc-next
+$ cd ifc-next
+$ cargo build --release
+# CLI:     target/release/ifcnext
+# library: target/release/libifcnext.so (+ libifcnext.a static)
+```
+
+</Tab>
+<Tab label="macOS">
+
+```sh
+$ git clone https://github.com/chuongmep/ifc-next
+$ cd ifc-next
+$ cargo build --release
+# CLI:     target/release/ifcnext
+# library: target/release/libifcnext.dylib (+ libifcnext.a static)
+```
+
+</Tab>
+</Tabs>
+
+Only the command line: `cargo build --release -p ifcnext-cli`. Only the native library: `cargo build --release -p ifcnext-ffi`. For the last few percent on a machine you control, build for its CPU (do not ship such a binary to other machines): `RUSTFLAGS="-C target-cpu=native" cargo build --release`.
+
+## The native library {#native-library}
+
+Every binding loads the same native library, built from this repository with a stable Rust toolchain (1.88+):
+
+```sh
+cargo build --release -p ifcnext-ffi
+```
+
+| OS | Library | Import library / link name |
+|---|---|---|
+| Windows | `target\release\ifcnext.dll` | `target\release\ifcnext.dll.lib` |
+| Linux | `target/release/libifcnext.so` | `-lifcnext` |
+| macOS | `target/release/libifcnext.dylib` | `-lifcnext` |
+
+Ship this file next to your program. The library has no runtime dependencies besides the C runtime.
+
+## Run the tests {#tests}
+
+```sh
+$ cargo test --workspace                      # unit, integration, CLI and C ABI tests
+$ cargo clippy --workspace --all-targets -- -D warnings
+$ powershell -File bindings/test_all.ps1      # every binding whose toolchain is installed
+```
+
+`python packaging/build.py --natives-from-target` builds every package for this machine, and `python packaging/test_packages.py` installs each one in a clean project. More on [Contributing](contributing.html).
+
+## Redistributing a build {#redistributing}
+
+A binary or library you build includes ifcnext and the Rust crates it depends on. Ship it with `COPYING`, `COPYING.LESSER` and `THIRD-PARTY-LICENSES.txt` from the root of the repository, as every official package does (see [Licence](introduction.html#licence)).
+
+## Rust
+
+Use the crate of the checkout instead of the one on crates.io:
+
+```toml
+[dependencies]
+ifcnext = { path = "../ifc-next/crates/ifcnext" }
+```
+
+## C
+
+Binding source: `crates/ifcnext-ffi/include/ifcnext.h`. Build the native library first (above).
+
+### Use the binding from the repository
+
+Add `crates/ifcnext-ffi/include` to your include path and link the library. Results are JSON text: parse them with the JSON library you already use (cJSON, yyjson, jansson…).
+
+### How the library is found
+
+This binding links the library at build time (`-lifcnext`), so there is no `IFCNEXT_LIB`. At run time the operating system loader must find it: put it next to the executable, or add its folder to `PATH` (Windows), `LD_LIBRARY_PATH` (Linux) or `DYLD_LIBRARY_PATH` (macOS).
+
+### Run the example from the repository
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+# from a "x64 Native Tools" prompt (MSVC)
+cl /W4 /I ifc-next\crates\ifcnext-ffi\include example.c ifc-next\target\release\ifcnext.dll.lib
+copy ifc-next\target\release\ifcnext.dll .
+.\example.exe C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+cc -Wall -I ifc-next/crates/ifcnext-ffi/include example.c \
+   -L ifc-next/target/release -lifcnext -o example
+LD_LIBRARY_PATH=ifc-next/target/release ./example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## C++ {#cpp}
+
+Binding source: `bindings/cpp/ifcnext.hpp`. Build the native library first (above).
+
+### Use the binding from the repository
+
+Copy `bindings/cpp/ifcnext.hpp` into your project (or add `bindings/cpp` to the include path), add `crates/ifcnext-ffi/include` to the include path and link the library.
+
+### How the library is found
+
+This binding links the library at build time (`-lifcnext`), so there is no `IFCNEXT_LIB`. At run time the operating system loader must find it: put it next to the executable, or add its folder to `PATH` (Windows), `LD_LIBRARY_PATH` (Linux) or `DYLD_LIBRARY_PATH` (macOS).
+
+### Run the example from the repository
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+cl /EHsc /std:c++17 /W4 /I ifc-next\crates\ifcnext-ffi\include /I ifc-next\bindings\cpp example.cpp ifc-next\target\release\ifcnext.dll.lib
+copy ifc-next\target\release\ifcnext.dll .
+.\example.exe C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+c++ -std=c++17 -Wall -I ifc-next/crates/ifcnext-ffi/include -I ifc-next/bindings/cpp \
+    example.cpp -L ifc-next/target/release -lifcnext -o example
+LD_LIBRARY_PATH=ifc-next/target/release ./example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## Python
+
+Binding source: `bindings/python/ifcnext.py`. Build the native library first (above).
+
+### Use the binding from the repository
+
+Copy `bindings/python/ifcnext.py` into your project (or add its folder to `sys.path`). It works in scripts, notebooks, Blender, FreeCAD, Dynamo CPython and any other embedded Python 3.9+.
+
+### How the library is found
+
+The binding looks for the library in this order: the `IFCNEXT_LIB` environment variable (a full path), then the copy bundled in the package (`native/<os>-<arch>/`), then the binding's own folder, then the system loader path (`PATH` on Windows, `LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on macOS).
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+### Run the example from the repository
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+python bindings\python\example.py C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+python3 bindings/python/example.py ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## JavaScript / TypeScript {#javascript}
+
+Binding source: `bindings/node/ifcnext.js + ifcnext.d.ts`. Build the native library first (above).
+
+### Use the binding from the repository
+
+Copy `bindings/node/ifcnext.js` and `ifcnext.d.ts` into your project, then install the FFI package (prebuilt binaries for Windows, Linux and macOS):
+
+```sh
+npm install koffi
+```
+
+TypeScript picks up `ifcnext.d.ts` automatically: `import * as ifcnext from "./ifcnext";`
+
+### How the library is found
+
+The binding looks for the library in this order: the `IFCNEXT_LIB` environment variable (a full path), then the copy bundled in the package (`native/<os>-<arch>/`), then the binding's own folder, then the system loader path (`PATH` on Windows, `LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on macOS).
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+### Run the example from the repository
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+cd bindings\node; npm install
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+node example.js C:\models\model.ifc      # or: bun example.js ...
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+cd bindings/node && npm install
+export IFCNEXT_LIB=$PWD/../../target/release/libifcnext.so
+node example.js ./model.ifc               # or: bun example.js ...
+```
+
+</Tab>
+</Tabs>
+
+## C# / .NET {#csharp}
+
+Binding source: `bindings/dotnet/Ifcnext.cs`. Build the native library first (above).
+
+### Use the binding from the repository
+
+Add `bindings/dotnet/Ifcnext.cs` to your project and allow unsafe code. The example project is the whole setup:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The binding is one source file: add it to your project. -->
+    <Compile Include="..\Ifcnext.cs" />
+  </ItemGroup>
+</Project>
+```
+
+### How the library is found
+
+The binding looks for the library in this order: the `IFCNEXT_LIB` environment variable (a full path), then the copy bundled in the package (`native/<os>-<arch>/`), then the binding's own folder, then the system loader path (`PATH` on Windows, `LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on macOS).
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+For an add-in, copy `ifcnext.dll` next to your add-in assembly.
+
+### Run the example from the repository
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+dotnet run --project bindings\dotnet\Example -- C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+dotnet run --project bindings/dotnet/Example -- ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## Java
+
+Binding source: `bindings/java/src/dev/ifcnext/Ifcnext.java`. Build the native library first (above).
+
+### Use the binding from the repository
+
+Add `bindings/java/src/dev/ifcnext/Ifcnext.java` (package `dev.ifcnext`) to your sources. Run the JVM with `--enable-native-access=ALL-UNNAMED` (or your module name) to allow the native calls.
+
+### How the library is found
+
+The binding looks for the library in this order: the `IFCNEXT_LIB` environment variable (a full path), then the copy bundled in the package (`native/<os>-<arch>/`), then the binding's own folder, then the system loader path (`PATH` on Windows, `LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on macOS).
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+### Run the example from the repository
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+cd bindings\java
+javac -d out src\dev\ifcnext\Ifcnext.java src\Example.java
+java --enable-native-access=ALL-UNNAMED -cp out Example C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+cd bindings/java
+javac -d out src/dev/ifcnext/Ifcnext.java src/Example.java
+java --enable-native-access=ALL-UNNAMED -cp out Example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## Kotlin
+
+Binding source: `bindings/kotlin/src/Ifcnext.kt (+ the Java file)`. Build the native library first (above).
+
+### Use the binding from the repository
+
+Add both `bindings/java/src/dev/ifcnext/Ifcnext.java` and `bindings/kotlin/src/Ifcnext.kt` (package `dev.ifcnext.kotlin`) to your project. Gradle compiles mixed Java/Kotlin sources as-is. Run with `--enable-native-access=ALL-UNNAMED`.
+
+### How the library is found
+
+The binding looks for the library in this order: the `IFCNEXT_LIB` environment variable (a full path), then the copy bundled in the package (`native/<os>-<arch>/`), then the binding's own folder, then the system loader path (`PATH` on Windows, `LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on macOS).
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+### Run the example from the repository
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+javac -d bindings\java\out bindings\java\src\dev\ifcnext\Ifcnext.java
+kotlinc -cp bindings\java\out bindings\kotlin\src\Ifcnext.kt bindings\kotlin\src\Example.kt -include-runtime -d example.jar
+java --enable-native-access=ALL-UNNAMED -cp "example.jar;bindings\java\out" ExampleKt C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+javac -d bindings/java/out bindings/java/src/dev/ifcnext/Ifcnext.java
+kotlinc -cp bindings/java/out bindings/kotlin/src/Ifcnext.kt bindings/kotlin/src/Example.kt -include-runtime -d example.jar
+java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out ExampleKt ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## Go
+
+Binding source: bindings/go (module `github.com/chuongmep/ifc-next/bindings/go`). Build the native library first (above).
+
+### Use the binding from the repository
+
+Each release tags the module (`bindings/go/v0.6.0`):
+
+```sh
+go get github.com/chuongmep/ifc-next/bindings/go@v0.6.0
+```
+
+The module carries the C header (`ifcnext.h`) but not the native library: unzip `ifcnext-c-0.6.0-<platform>.zip` from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) and point cgo at its `lib/` folder (`CGO_LDFLAGS="-L<lib dir>"`), as in the example below.
+
+### How the library is found
+
+This binding links the library at build time (`-lifcnext`), so there is no `IFCNEXT_LIB`. At run time the operating system loader must find it: put it next to the executable, or add its folder to `PATH` (Windows), `LD_LIBRARY_PATH` (Linux) or `DYLD_LIBRARY_PATH` (macOS). Tell the Go linker where the library is with `CGO_LDFLAGS`.
+
+### Run the example from the repository
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:CGO_ENABLED = "1"
+$env:CGO_LDFLAGS = "-LC:\ifc-next\target\release"
+$env:PATH = "C:\ifc-next\target\release;$env:PATH"
+cd bindings\go; go run ./example C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export CGO_LDFLAGS="-L$PWD/target/release"
+export LD_LIBRARY_PATH=$PWD/target/release      # DYLD_LIBRARY_PATH on macOS
+cd bindings/go && go run ./example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## Swift
+
+Binding source: bindings/swift (package with the `Ifcnext` library product). Build the native library first (above).
+
+### Use the binding from the repository
+
+SwiftPM cannot take a package from a subfolder of a repository, so download the release's source (`git clone --depth 1 --branch v0.6.0 https://github.com/chuongmep/ifc-next`, or the source archive on [GitHub Releases](https://github.com/chuongmep/ifc-next/releases)) and add `bindings/swift` as a local dependency in `Package.swift`:
+
+```swift
+.package(path: "../ifc-next/bindings/swift"),
+// target dependency:
+.product(name: "Ifcnext", package: "swift")
+```
+
+### How the library is found
+
+This binding links the library at build time (`-lifcnext`), so there is no `IFCNEXT_LIB`. At run time the operating system loader must find it: put it next to the executable, or add its folder to `PATH` (Windows), `LD_LIBRARY_PATH` (Linux) or `DYLD_LIBRARY_PATH` (macOS). Pass the folder to the linker with `-Xlinker -L<dir>`.
+
+### Run the example from the repository
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+cd bindings\swift
+swift run -Xlinker -LC:\ifc-next\target\release Example C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+cd bindings/swift
+export LD_LIBRARY_PATH=$PWD/../../target/release      # DYLD_LIBRARY_PATH on macOS
+swift run -Xlinker -L$PWD/../../target/release Example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## Ruby
+
+Binding source: `bindings/ruby/ifcnext.rb`. Build the native library first (above).
+
+### Use the binding from the repository
+
+Copy `bindings/ruby/ifcnext.rb` into your project and `require_relative "ifcnext"`.
+
+### How the library is found
+
+The binding looks for the library in this order: the `IFCNEXT_LIB` environment variable (a full path), then the copy bundled in the package (`native/<os>-<arch>/`), then the binding's own folder, then the system loader path (`PATH` on Windows, `LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on macOS).
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+### Run the example from the repository
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+ruby bindings\ruby\example.rb C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+ruby bindings/ruby/example.rb ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## PHP
+
+Binding source: `bindings/php/Ifcnext.php`. Build the native library first (above).
+
+### Use the binding from the repository
+
+Copy `bindings/php/Ifcnext.php` into your project and `require` it. Enable FFI in `php.ini` (`ffi.enable=1`, or `preload` for web servers) or per run with `php -d ffi.enable=1`.
+
+### How the library is found
+
+The binding looks for the library in this order: the `IFCNEXT_LIB` environment variable (a full path), then the copy bundled in the package (`native/<os>-<arch>/`), then the binding's own folder, then the system loader path (`PATH` on Windows, `LD_LIBRARY_PATH` on Linux, `DYLD_LIBRARY_PATH` on macOS).
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+### Run the example from the repository
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+php -d ffi.enable=1 bindings\php\example.php C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+php -d ffi.enable=1 bindings/php/example.php ./model.ifc
+```
+
+</Tab>
+</Tabs>

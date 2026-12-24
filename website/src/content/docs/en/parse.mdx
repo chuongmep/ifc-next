@@ -1,0 +1,234 @@
+---
+title: "Parse: open and inspect a model"
+description: "Open an IFC model, check it, see its structure and units, from the command line or from Python, JavaScript and C#."
+updated: "2026-12-13"
+---
+
+<p class="lead">The first thing to do with an IFC file: open it, see what is inside, check that it is sound, and find out which units its numbers are in. This page shows each step on the command line and in Python, JavaScript and C#.</p>
+
+Every example uses the sample model `crates/ifcnext-core/tests/data/wall_opening.ifc`: one storey with a wall (with an opening) and a slab, lengths in millimetres. Download it with `curl -LO https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc` to follow along.
+
+## 1. Open a model and see what is in it {#open}
+
+`ifcnext info` prints the file header, the schema, the units and how many entities of each type there are. `--top N` limits the list of types.
+
+```sh verify
+$ ifcnext info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
+file          …wall_opening.ifc
+size          0.00 MB
+schema        IFC4
+description   ViewDefinition [ReferenceView]
+name          wall_opening.ifc
+timestamp     2026-01-01T00:00:00
+author        Tester
+organization  ifcnext
+application   ifcnext tests / ifcnext
+length unit   0.001 m
+angle unit    1 rad
+entities      69
+index         in memory (…)
+open time     …
+types         37
+           6  IFCLOCALPLACEMENT
+           5  IFCCARTESIANPOINT
+           4  IFCAXIS2PLACEMENT3D
+```
+
+Read it like this: the file is IFC4, it has 69 entities of 37 types, and **one length unit is 0.001 m**, so every length stored in it is in millimetres. Add `-f json` to get the same as JSON for a script.
+
+From code, open the model once and keep it open while you ask questions. Opening is fast, and closing frees the memory:
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import ifcnext
+
+with ifcnext.open("wall_opening.ifc") as m:      # closed at the end of the block
+    info = m.info()
+    print(info["schema"], info["entities"], "entities")
+    print(info["type_count"], "types")           # 37 types
+    print(info["types"]["IFCWALL"])              # entities per type: 1
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const ifcnext = require("@chuongmep/ifcnext");
+
+const m = ifcnext.open("wall_opening.ifc");
+try {
+  const info = m.info();
+  console.log(info.schema, info.entities, "entities");
+} finally {
+  m.close();
+}
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+using Ifcnext;
+
+using var m = Model.Open("wall_opening.ifc");   // disposed (closed) at the end
+var info = m.Info();
+Console.WriteLine($"{info.Schema} {info.Entities} entities");
+```
+
+</Tab>
+</Tabs>
+
+A model can also come from memory or from a stream (a download, a database, cloud storage) without a temporary file: `ifcnext.open_bytes(data)`, `ifcnext.open_stream(f)`. See [Read from S3, Azure, HTTP](cloud-storage.html).
+
+## 2. Check that the file is sound {#check}
+
+`ifcnext validate` reads every entity and reports syntax errors, duplicate ids and references to entities that do not exist. It exits with code 0 when the file is clean and 1 when it found problems, so it fits in a script or a CI job.
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc
+69 entities checked, 0 problem(s)
+```
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
+duplicate id #1
+#2: dangling reference #99
+#3: syntax error at offset 8 in `((0.,0.)`
+3 entities checked, 3 problem(s)
+```
+
+## 3. See the structure {#structure}
+
+`ifcnext tree` prints the spatial structure: project, site, building, storeys, spaces and the elements placed in them. It is the quickest way to see how a model is organised.
+
+```sh verify
+$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+  IFCSITE #30 "Site"
+    IFCBUILDING #40 "Building"
+      IFCBUILDINGSTOREY #50 "Level 1"
+        IFCWALL #100 "Wall 'A'"
+        IFCSLAB #300 "Slab"
+```
+
+In code, `tree()` returns the same as nodes with `id`, `type`, `name`, `guid` and `children`, ready for a tree view:
+
+<Tabs>
+<Tab label="Python">
+
+```python
+def show(node, depth=0):
+    print("  " * depth + node["type"], node["name"])
+    for child in node["children"]:
+        show(child, depth + 1)
+
+for root in m.tree():
+    show(root)
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+function show(node, depth = 0) {
+  console.log("  ".repeat(depth) + node.type, node.name);
+  for (const child of node.children) show(child, depth + 1);
+}
+for (const root of m.tree()) show(root);
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+void Show(TreeNode node, int depth = 0)
+{
+    Console.WriteLine($"{new string(' ', depth * 2)}{node.Type} {node.Name}");
+    foreach (var child in node.Children) Show(child, depth + 1);
+}
+foreach (var root in m.Tree()) Show(root);
+```
+
+</Tab>
+</Tabs>
+
+## 4. Look at one element {#one-element}
+
+Every entity has a number, its STEP id (`#100`). `ifcnext query` prints the raw entity, and `ifcnext props` prints its property sets and quantities:
+
+```sh verify
+$ ifcnext query crates/ifcnext-core/tests/data/wall_opening.ifc '#100'
+#100=IFCWALL('0aS3BCk291UvhgP2a6eflL',$,'Wall ''A''',$,$,#101,#110,$,.STANDARD.);
+$ ifcnext props crates/ifcnext-core/tests/data/wall_opening.ifc --id 100
+[
+{"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","properties":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}
+]
+```
+
+The wall is 4000 long. 4000 what? That is the next step.
+
+## 5. Find out the units {#units}
+
+IFC files store plain numbers. The unit is declared once for the whole project (millimetres here, often metres or feet), and sometimes on a single property. ifcnext returns the numbers **exactly as stored**, so that nothing is rounded or converted behind your back, and tells you the unit separately:
+
+| Data | Unit |
+|---|---|
+| Properties and quantities (`Qto_WallBaseQuantities.Length`, areas, volumes) | As stored: the project's unit, or the unit named on the property. Ask `units()`. |
+| Geometry from `convert` (GLB, OBJ, STL) and clash results | Always metres, whatever the file uses |
+| Files you write or edit | The unit you choose when you create the file (`units="mm"`), default metres |
+
+`units()` gives the project's units, and the unit of each property you ask about. Properties that are not measures (text, true/false, counts) have no unit and are left out:
+
+<Tabs>
+<Tab label="Python">
+
+```python
+u = m.units(["Qto_WallBaseQuantities.Length", "Pset_WallCommon.IsExternal"])
+print(u["project"])   # {'LENGTHUNIT': 'mm', 'PLANEANGLEUNIT': 'rad'}
+print(u["fields"])    # {'Qto_WallBaseQuantities.Length': 'mm'}
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const u = m.call("units", { fields: ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.IsExternal"] });
+console.log(u.project);  // { LENGTHUNIT: 'mm', PLANEANGLEUNIT: 'rad' }
+console.log(u.fields);   // { 'Qto_WallBaseQuantities.Length': 'mm' }
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+var u = m.Call("units", new { fields = new[] { "Qto_WallBaseQuantities.Length", "Pset_WallCommon.IsExternal" } });
+Console.WriteLine(u.GetProperty("project"));   // {"LENGTHUNIT":"mm","PLANEANGLEUNIT":"rad"}
+Console.WriteLine(u.GetProperty("fields"));    // {"Qto_WallBaseQuantities.Length":"mm"}
+```
+
+</Tab>
+</Tabs>
+
+How to use values with and without units is shown with real queries in [Querying: values and units](querying.html#units).
+
+## 6. Large files: index once {#big-files}
+
+A model is scanned when it is opened. The first open of a file of 8 MB or more saves an index by itself; every later open then takes milliseconds:
+
+```sh
+$ ifcnext info tower.ifc        # saves the index in the cache
+$ ifcnext info tower.ifc        # opens instantly from now on
+```
+
+The SDKs use the saved index automatically. See [Large models](large-models.html).
+
+## Next
+
+<Cards>
+<Card href="querying.html" title="Query">Filter, select, group and sum elements, with or without units.</Card>
+<Card href="geometry.html" title="Geometry">Export meshes to GLB, OBJ or STL.</Card>
+<Card href="create-ifc.html" title="Write">Create new IFC files and edit existing ones.</Card>
+<Card href="python-data.html" title="Data analysis in Python">pandas, Polars, DuckDB, Excel and charts.</Card>
+</Cards>

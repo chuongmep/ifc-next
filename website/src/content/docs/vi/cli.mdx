@@ -1,0 +1,401 @@
+---
+title: "Tham chiếu CLI"
+description: "Tham chiếu đầy đủ cho công cụ dòng lệnh ifcnext: tùy chọn toàn cục, mọi lệnh, đối số, dạng đầu ra và ví dụ."
+updated: "2026-12-13"
+source: "644c2da04018"
+---
+
+<p class="lead">Đây là tham chiếu đầy đủ của lệnh `ifcnext`. Để lấy cùng thông tin đó từ chính file thực thi, hãy chạy `ifcnext --help`, `ifcnext <command> --help`, hoặc `ifcnext describe` để có JSON.</p>
+
+```sh
+ifcnext [-j THREADS] [-f table|text|json|ndjson|csv] [--no-index] [-v…] [--log-level LEVEL] [--log-file PATH] <COMMAND> [ARGS]
+```
+
+## Cài đặt {#install}
+
+Một file thực thi độc lập cho Windows, Linux và macOS (x64 và ARM64): không cần runtime, không cần trình biên dịch. Script tải bản release mới nhất, đối chiếu nó với `SHA256SUMS.txt` của bản release và đặt nó vào `PATH` của bạn, không cần quyền quản trị.
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$ irm https://ifcnext.org/install.ps1 | iex
+# %LOCALAPPDATA%\Programs\ifcnext\ifcnext.exe, added to your user PATH (open a new terminal)
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+$ curl -fsSL https://ifcnext.org/install.sh | sh
+# ~/.local/bin/ifcnext
+```
+
+</Tab>
+</Tabs>
+
+Sau đó kiểm tra bằng `ifcnext --version`. Chạy lại đúng lệnh đó để cập nhật. Một phiên bản cụ thể: `IFCNEXT_VERSION=X.Y.Z`; thư mục khác: `IFCNEXT_INSTALL=<folder>`. Không dùng script thì tải `ifcnext-cli-<version>-<platform>` từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases), hoặc dùng Docker (`ghcr.io/chuongmep/ifc-next`) hay `cargo install ifcnext-cli`; xem [Cài đặt](installation.html#cli). Để gỡ cài đặt, chỉ cần xóa file thực thi.
+
+## Tùy chọn toàn cục {#global-options}
+
+Tùy chọn toàn cục có thể đặt trước hoặc sau tên lệnh.
+
+| Tùy chọn | Mặc định | Mô tả |
+|---|---|---|
+| `-f, --format <FORMAT>` | xem bên phải | `table`, `text`, `json`, `ndjson` hoặc `csv`. Khi không chỉ định, `elements` in một bảng trong terminal: các cột thẳng hàng, vừa chiều rộng, 20 dòng đầu (`-l` để xem thêm) và tổng số dòng. Các lệnh khác, và `elements` khi được chương trình khác đọc, in `text`. `query` cũng có bảng khi bạn yêu cầu. Với các định dạng cho máy đọc, lỗi cũng được báo dưới dạng JSON trên stderr. |
+| `-j, --threads <N>` | mọi nhân | Số worker thread |
+| `--no-index` | tắt | Bỏ qua chỉ mục đã lưu và quét lại file; không lưu chỉ mục mới |
+| `-v`, `-vv`, `-vvv` | không ghi log | Ghi log ở mức info, debug hoặc trace ra stderr. Xem [Ghi log](#logging) |
+| `--log-level <LEVEL>` | `IFCNEXT_LOG` | `off`, `error`, `warn`, `info`, `debug` hoặc `trace` |
+| `--log-file <PATH>` | `IFCNEXT_LOG_FILE` | Ghi nối log vào file này (ở mức `info` nếu không chỉ định mức) thay vì stderr |
+| `-h, --help` |   | Trợ giúp cho công cụ hoặc cho một lệnh |
+| `-V, --version` |   | In phiên bản |
+
+## Các lệnh {#commands}
+
+`FILE` có thể là `-` để đọc mô hình từ standard input, một file gzip (`.ifc.gz`), hoặc một vị trí trên object storage hay web server, với mọi lệnh đọc: `ifcnext info s3://models/tower.ifc.gz`, `az://account/container/tower.ifc`, `https://…/tower.ifc`. Các nguồn này được đọc vào bộ nhớ thay vì được memory-map. Xem [Đọc từ S3, Azure, HTTP](cloud-storage.html).
+
+| Lệnh | Mục đích |
+|---|---|
+| [`info`](#info) | Header, schema, đơn vị và thống kê entity |
+| [`validate`](#validate) | Kiểm tra cú pháp, id trùng lặp và tham chiếu treo |
+| [`query`](#query) | Entity thô theo `#id`, tên loại hoặc glob |
+| [`elements`](#elements) (`select`) | Đối tượng dưới dạng bản ghi phẳng: lọc, chọn, nhóm, cộng tổng, đếm |
+| [`tree`](#tree) | Cây phân rã không gian |
+| [`props`](#props) | Bộ thuộc tính của các đối tượng dưới dạng JSON |
+| [`convert`](#convert) | Bảng (CSV, Excel, SQLite, Parquet, DuckDB, JSON), tiến độ P6 (XER) hoặc 3D (GLB, glTF, OBJ, STL, USD) |
+| [`write`](ifc-export.html) | glTF, GLB hoặc OBJ (+ một file metadata đi kèm) sang IFC |
+| [`clash`](#clash) | Phát hiện va chạm (clash) trong một mô hình hoặc giữa nhiều mô hình: va chạm cứng, khoảng hở, trùng lặp, theo quy tắc |
+| [`create`](#create) | Tạo file IFC mới từ các thao tác JSON (tường, cửa đi, cửa sổ, sàn, không gian) |
+| [`edit`](#edit) | Sửa một file IFC có sẵn: thuộc tính gốc, thuộc tính, khối lượng, xóa, thêm phần tử mới |
+| [`serve`](#serve) | HTTP API và MCP trên một thư mục mô hình |
+| [`mcp`](#mcp) | MCP server trên stdin/stdout cho AI agent |
+| [`keys`](#keys), [`projects`](#keys) | API key và dự án của một kho lưu trữ, dùng cho `serve` |
+| [`doctor`](#doctor) | Báo cáo để đính kèm khi báo lỗi: phiên bản, nền tảng, cài đặt, lỗi gần đây; tùy chọn kèm một mô hình |
+| [`upgrade`](#upgrade) | Thay chương trình bằng bản phát hành mới nhất |
+| [`describe`](#describe) | Toàn bộ giao diện dưới dạng JSON |
+
+## info
+
+```sh
+ifcnext info FILE [--top N]
+```
+
+In header (mô tả, tên, thời điểm, tác giả, tổ chức, ứng dụng), schema, đơn vị chiều dài và góc, số entity, trạng thái chỉ mục, thời gian mở và các loại entity phổ biến nhất. `--top N` đặt số loại được liệt kê (mặc định 20, `0` = tất cả).
+
+```sh verify
+$ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
+{
+  "bytes": 4028,
+  "duplicates": 0,
+  "entities": 69,
+  "file": "…wall_opening.ifc",
+  "header": {
+    "application": "ifcnext tests",
+    "author": [
+      "Tester"
+    ],
+    "authorization": "",
+    "description": [
+      "ViewDefinition [ReferenceView]"
+    ],
+    "name": "wall_opening.ifc",
+    "organization": [
+      "ifcnext"
+    ],
+    "preprocessor": "ifcnext",
+    "time_stamp": "2026-01-01T00:00:00"
+  },
+  "index": {
+    "bytes": 3884,
+    "saved": false
+  },
+  "open_seconds": …,
+  "schema": "IFC4",
+  "schemas": [
+    "IFC4"
+  ],
+  "type_count": 37,
+  "types": {
+    "IFCAXIS2PLACEMENT3D": 4,
+    "IFCCARTESIANPOINT": 5,
+    "IFCLOCALPLACEMENT": 6
+  },
+  "units": {
+    "angle_rad": 1.0,
+    "length_m": 0.001
+  }
+}
+```
+
+`units.length_m` là độ lớn của một đơn vị chiều dài trong mô hình tính bằng mét (0.001 = milimét). `units.angle_rad` là độ lớn của một đơn vị góc tính bằng radian (0.01745… = độ). `index.saved` cho biết có chỉ mục đã lưu hay không.
+
+## validate
+
+```sh
+ifcnext validate FILE [--max N]
+```
+
+Giải mã mọi entity và báo lỗi cú pháp, id trùng lặp và tham chiếu tới id không tồn tại. Liệt kê tối đa `--max` vấn đề (mặc định 1000). Thoát với mã **1** nếu có bất kỳ vấn đề nào. Bộ nhớ sử dụng nhỏ với mọi kích thước file (88 MB với file 35.8 GB).
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
+duplicate id #1
+#2: dangling reference #99
+#3: syntax error at offset 8 in `((0.,0.)`
+3 entities checked, 3 problem(s)
+```
+
+Dạng JSON: `{"entities", "problem_count", "problems": [..], "valid"}`. Lệnh này kiểm tra cấu trúc file. Nó không kiểm tra các where-rule của EXPRESS (xem [lộ trình](roadmap.html)).
+
+## index
+
+```sh
+ifcnext index FILE [-o, --output PATH]
+```
+
+Bạn hiếm khi cần lệnh này: các lệnh đầu tiên trên file từ 8 MB trở lên tự làm việc đó, nên nó không có trong danh sách của `ifcnext --help`. Lệnh dành cho script muốn chuẩn bị file từ trước, và để chọn nơi lưu chỉ mục.
+
+Quét file và lưu chỉ mục cùng [bảng cho truy vấn](large-models.html#tables) vào [cache](large-models.html#cache), hoặc chỉ lưu chỉ mục vào `PATH`. Mọi lệnh sau đó mở `FILE` sẽ memory-map nó. Chỉ mục bị bỏ qua khi file đã thay đổi. Xem [Mô hình lớn](large-models.html).
+
+## query
+
+```sh
+ifcnext query FILE SELECTOR...
+```
+
+In entity thô. Selector là `#id`, một loại entity (`IfcWall`) hoặc một glob (`Ifc*Type`). Đầu ra dạng text là dòng STEP đúng như trong file. Đầu ra JSON giải mã các đối số: chuỗi, số, `null` cho `$`, enum không có dấu chấm, và tham chiếu dưới dạng chuỗi `"#id"`. Entity có đối số không giải mã được là một lỗi `ifc` (mã thoát 2) kèm tên `#id` của nó.
+
+```sh verify
+$ ifcnext -f ndjson query crates/ifcnext-core/tests/data/wall_opening.ifc '#100' IfcSlab
+{"id":100,"type":"IFCWALL","args":["0aS3BCk291UvhgP2a6eflL",null,"Wall 'A'",null,null,"#101","#110",null,"STANDARD"]}
+{"id":300,"type":"IFCSLAB","args":["0dS3BCk291UvhgP2a6eflL",null,"Slab",null,null,"#301","#310",null,"FLOOR"]}
+```
+
+## elements
+
+```sh
+ifcnext elements FILE [-t TYPES] [-w FILTER]... [-s FIELDS] [-g FIELDS [--sum FIELDS]] [-l N] [--count]
+```
+
+| Tùy chọn | Mô tả |
+|---|---|
+| `-t, --type <TYPES>` | Loại entity hoặc glob, không phân biệt hoa thường (lặp lại được / ngăn cách bằng dấu phẩy) |
+| `-w, --where <FILTER>` | Biểu thức lọc (lặp lại được; tất cả phải khớp) |
+| `-s, --select <FIELDS>` | Các trường cần xuất, ngăn cách bằng dấu phẩy (mặc định: mọi trường có giá trị) |
+| `-g, --group-by <FIELDS>` | Nhóm theo các trường này và đếm |
+| `--sum <FIELDS>` | Dùng với `-g`: cộng tổng thêm các trường số này |
+| `-l, --limit <N>` | Dừng sau N bản ghi |
+| `--count` | Chỉ in số kết quả khớp |
+
+Thoát với mã 1 khi không có gì khớp. Hướng dẫn đầy đủ, với mọi toán tử, ở [Truy vấn phần tử](querying.html).
+
+```sh verify
+$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey
+100	Wall 'A'	Level 1
+```
+
+## tree
+
+```sh
+ifcnext tree FILE
+```
+
+In cấu trúc phân rã không gian, theo `IfcRelAggregates`, `IfcRelNests` và `IfcRelContainedInSpatialStructure`. Trong JSON, mỗi nút là `{"id", "type", "guid", "name", "children": [..]}`.
+
+```sh verify
+$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+  IFCSITE #30 "Site"
+    IFCBUILDING #40 "Building"
+      IFCBUILDINGSTOREY #50 "Level 1"
+        IFCWALL #100 "Wall 'A'"
+        IFCSLAB #300 "Slab"
+```
+
+## props
+
+```sh
+ifcnext props FILE [--id N]... [-o, --output PATH]
+```
+
+Xuất các bộ thuộc tính và bộ khối lượng của mọi đối tượng, hoặc chỉ của các id được chỉ định, dưới dạng mảng JSON (`-f text` và `-f json`), mỗi dòng một object (`-f ndjson`) hoặc các hàng CSV `id,type,guid,name,properties` với thuộc tính nằm trong một ô JSON (`-f csv`). Id không tồn tại được báo trên stderr và bỏ qua; khi không tìm thấy gì, mã thoát là 1. Với `-o`, kết quả được ghi ra file.
+
+```sh verify
+$ ifcnext props crates/ifcnext-core/tests/data/wall_opening.ifc --id 100
+[
+{"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","properties":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}
+]
+```
+
+## convert
+
+```sh
+ifcnext convert INPUT OUTPUT [--to FORMAT] [-n] [-t TYPES] [-w FILTER]
+                [--tables T,..] [--wide | --narrow] [-s COLUMNS] [--no-properties]
+                [--activities tasks|elements] [--duckdb PROGRAM]
+                [--exclude T,..] [--no-openings] [--segments N] [--y-up | --z-up] [--center]
+                [--glb-split-mb N] [--embed]
+ifcnext convert --formats
+```
+
+Ghi mô hình theo định dạng của phần mở rộng file đầu ra (hoặc `--to`): bảng, tiến độ Primavera P6 hoặc 3D. File đầu ra đã có sẽ bị thay thế trừ khi truyền `-n`, và file chỉ xuất hiện khi đã ghi xong. Phần tóm tắt được ghi ra stderr. Với `-f json` báo cáo được ghi ra stdout. Các bảng, mọi tùy chọn và các định dạng có ở [Chuyển đổi](convert.html), còn các tùy chọn 3D ở [Hình học](geometry.html).
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
+2 products, 44 triangles, 0 failed, 0 warnings
+… bytes in wall.glb | parse …
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc walls.parquet -t IfcWall
+elements: 1 rows, 14 columns
+… bytes in walls.parquet | parse …
+```
+
+## clash
+
+```sh
+ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicate] [-t METRES]
+              [-a TYPES] [-b TYPES] [--a-where F] [--b-where F] [--ignore-same FIELD] [--cross] [-l N]
+```
+
+Tìm các phần tử đâm vào nhau. Phép kiểm tra **hard** (va chạm cứng) báo các chồng lấn sâu hơn dung sai (độ sâu là khoảng một phần tử phải dời đi để thoát khỏi phần tử kia: một ống xuyên qua tường cho ra chiều dày tường), phép kiểm tra **clearance** (khoảng hở) báo các phần tử gần nhau hơn dung sai, phép kiểm tra **duplicate** (trùng lặp) báo các phần tử có cùng hộp bao và thể tích. Khoảng cách tính bằng mét: âm là chồng lấn, dương là khe hở còn lại.
+
+Mỗi bên của phép kiểm tra chọn phần tử theo loại (glob: `IfcDuct*`), theo [bộ lọc](#elements) (`--a-where 'storey=Level 1'`) và, khi có nhiều file, theo mô hình; bên B mặc định giống bên A. Các cặp bị bỏ qua khi chúng thuộc về nhau (cửa đi trong bức tường của nó, các bộ phận của một cụm lắp ghép), khi chúng có chung các trường của `--ignore-same`, hoặc, với `--cross`, khi chúng đến từ cùng một mô hình. Các phòng của một tầng không phải là bộ phận của một cụm lắp ghép, nên hai phòng chồng nhau vẫn được báo. Phép kiểm tra có hơn 20 triệu cặp phần tử ở gần nhau thì không chạy và là lỗi (mã thoát 2): hãy chọn ít phần tử hơn.
+
+```sh verify
+$ ifcnext clash crates/ifcnext-core/tests/data/geometry.ifc -k duplicate -l 2
+19 elements, 7060 triangles, meshed in … ms
+
+duplicate (duplicate, tolerance 0.001 m): 4 clashes (136 pairs checked, … ms)
+     0.000 m  #200 IFCFURNISHINGELEMENT "Mapped2x"  x  #400 IFCBUILDINGELEMENTPROXY "TFS"  at (1.00, 1.00, 1.00)
+…
+```
+
+Để chạy nhiều phép kiểm tra cùng lúc, `--rules` đọc chúng từ JSON (một danh sách, hoặc `{"tests": [...]}`):
+
+```json
+[{"name": "Structure x MEP", "kind": "hard", "tolerance": 0.01,
+  "a": {"models": ["arch"], "types": ["IfcWall*", "IfcSlab*", "IfcBeam*", "IfcColumn*"]},
+  "b": {"models": ["mep"], "types": ["IfcPipe*", "IfcDuct*"], "where": ["Pset_X.System=HVAC"]},
+  "ignore": {"same": ["storey"], "related": true, "same_model": false}, "limit": 500},
+ {"name": "Duct clearance", "kind": "clearance", "tolerance": 0.05, "a": {"types": ["IfcDuct*"]}, "b": {"types": ["IfcBeam*"]}}]
+```
+
+```sh
+ifcnext -f csv clash arch=arch.ifc mep=mep.ifc --rules tests.json > clashes.csv
+```
+
+`-f json` trả về mỗi va chạm kèm cả hai phần tử (mô hình, id, GlobalId, loại, tên, tầng), khoảng cách, một điểm và hộp bao của vùng va chạm, cùng một `key` ổn định để theo dõi một va chạm từ lần chạy này sang lần sau. Mã thoát là 1 khi không tìm thấy va chạm nào. Các phép kiểm tra tương tự chạy được trong trình duyệt: công cụ Clash detection của [trình xem web](web-viewer.html#built-in) (<kbd>C</kbd>). Mọi SDK cũng có: `m.clash(tests)` kiểm tra một mô hình đang mở, và `clash(models, tests)` (static, ví dụ `ifcnext.clash`, `Ifcnext.Clash`) mở nhiều file và kiểm tra chúng cùng nhau. Cả hai trả về báo cáo JSON này dưới dạng object có kiểu; xem thao tác `clash` trong [tham chiếu thao tác](c-abi.html#operations-abi-v1).
+
+## create
+
+```sh
+ifcnext create spec.json -o flat.ifc        # or: ... | ifcnext create - -o flat.ifc
+```
+
+Ghi một file IFC mới từ một JSON spec: các tùy chọn ghi (`schema`, `units`, `project`, ...) và một danh sách `ops` gồm các thao tác dựng hình. File chỉ xuất hiện nếu mọi thao tác đều thành công. Ngôn ngữ thao tác được mô tả ở [Tạo file IFC](create-ifc.html).
+
+```json
+{"units": "mm", "ops": [
+  {"op": "storey", "name": "Level 1"},
+  {"op": "wall", "start": [0, 0], "end": [6000, 0], "thickness": 200, "height": 3000,
+   "openings": [{"offset": 1000, "width": 900, "height": 2100}]},
+  {"op": "slab", "rect": [0, 0, 6000, 4000], "thickness": 200}
+]}
+```
+
+## edit
+
+```sh
+ifcnext edit FILE SPEC [-o OUT.ifc] [--overwrite]     # SPEC - reads stdin
+```
+
+Chạy một danh sách thao tác JSON (hoặc `{"ops": [...]}`) trên một file có sẵn và lưu nguyên tử tại chỗ, hoặc ra `-o` (file đầu ra đã tồn tại thì cần `--overwrite`). Entity không bị đụng tới được sao chép nguyên từng byte, và file không bao giờ được nạp vào bộ nhớ. Không có gì được ghi nếu một thao tác thất bại. Các thao tác được mô tả ở [Sửa file IFC](edit-ifc.html).
+
+```json
+[{"op": "set_property", "element": 51, "pset": "Pset_WallCommon", "name": "FireRating", "value": "REI60"},
+ {"op": "delete_element", "ids": [245]},
+ {"op": "wall", "storey": "Level 1", "start": [0, 4000], "end": [6000, 4000], "thickness": 200, "height": 3000}]
+```
+
+## serve
+
+```sh
+ifcnext serve [--root DIR] [--bind 127.0.0.1:8080] [--token T] [--allow-upload] [--allow-write] [--cors ORIGINS] [--no-mcp]
+              [--max-upload-mb 1024] [--max-model-mb 4096] [--max-models 16] [--rate-limit 1000] [--rate-limit-anonymous 100] [--config ifcnext.toml]
+```
+
+Phục vụ các file IFC trong `--root` dưới dạng JSON API (`GET|POST /api/v1/{op}`, stream NDJSON, dự án và API key) và một MCP endpoint (`POST /mcp`). `--root` cũng có thể là một bucket (`s3://bucket/prefix`, `gs://bucket/prefix`, `az://account/container/prefix`), nhận upload giống như một thư mục, hoặc một thư mục web, phục vụ ở chế độ chỉ đọc. `--bind` không cục bộ cần token, và in cảnh báo: hãy đặt reverse proxy phía trước. Với `-v`, nó ghi một dòng log cho mỗi yêu cầu ([log yêu cầu](logging.html#server-request-logs)). Mọi tùy chọn có ở trang [HTTP API](http-api.html); triển khai xem ở [Tự host](self-hosting.html).
+
+## mcp
+
+```sh
+ifcnext mcp [--root DIR] [--max-models N] [--max-model-mb 4096] [--allow-write]
+```
+
+Một Model Context Protocol server qua stdio, cho Claude Desktop, Claude Code, VS Code và các MCP client khác. Xem [MCP server](mcp.html). Nó không ghi gì, trừ khi bạn truyền `--allow-write` (`IFCNEXT_ALLOW_WRITE`): trước đó `ifc_create`, `ifc_edit` và `ifc_convert` chỉ [chạy thử](mcp.html#dry-run). `--max-model-mb` (`IFCNEXT_MAX_MODEL_MB`) hoạt động như với [serve](http-api.html#server-options).
+
+## keys, projects {#keys}
+
+```sh
+ifcnext projects create --root STORE ID [--name NAME] [--description TEXT]
+ifcnext projects list --root STORE
+ifcnext projects delete --root STORE ID [--cascade]
+ifcnext keys create --root STORE --name NAME [--permissions read,write,admin] [--scope full_access|project:ID[/FOLDER]]... [--expires-in-days N] [--rate-limit N]
+ifcnext keys list --root STORE
+ifcnext keys revoke --root STORE ID
+```
+
+Quản lý [dự án và API key](http-api.html#projects) của một kho lưu trữ (một thư mục, hoặc một bucket với thông tin xác thực trong biến môi trường) mà không cần server đang chạy: server trên kho đó sẽ thấy thay đổi trong vài giây. `keys create` in key ra một lần duy nhất (`ifk_...`); kho chỉ giữ hash của nó. `--root` mặc định là `IFCNEXT_ROOT`, nên trong Docker: `docker compose run --rm ifcnext keys create --name ci --permissions read,write --scope project:hospital`. `projects delete --cascade` xóa mọi phiên bản của các mô hình của dự án trước.
+
+## doctor
+
+```sh
+ifcnext doctor [FILE] [--geometry] [--json]
+```
+
+Một báo cáo dành cho việc báo lỗi: phiên bản, nền tảng, thread, cài đặt log, tên các biến `IFCNEXT_*`, `AWS_*` và `AZURE_*` đang được đặt (không bao giờ kèm giá trị), các cảnh báo và lỗi gần đây, và lỗi cuối cùng. Với `FILE`, nó mở mô hình và hiển thị những gì đã được ghi log; `--geometry` còn tạo lưới cho mọi product và liệt kê tối đa 20 lỗi. Mã thoát là 1 khi file hoặc bất kỳ product nào thất bại. Hãy đính kèm `ifcnext doctor --json model.ifc` vào issue: nó không chứa nội dung mô hình hay thông tin bí mật nào. Xem [Báo lỗi](logging.html#reporting-a-bug).
+
+```sh
+ifcnext doctor --cache [--json]
+ifcnext doctor --clean | --clean-all [--dry-run]
+```
+
+`--cache` liệt kê những gì có trong [cache](large-models.html#cache): đang chứa bao nhiêu, được chứa tối đa bao nhiêu, và từng file. `--clean` xoá những gì đã lỗi thời, bị hỏng hoặc không dùng trong 90 ngày, rồi tới thứ lâu không dùng nhất cho đến khi cache nằm trong hạn mức. `--clean-all` xoá sạch. Với `--dry-run` thì không xoá gì.
+
+## upgrade
+
+```sh
+ifcnext upgrade [VERSION] [--check] [--force]
+```
+
+Tải bản phát hành mới nhất từ GitHub, kiểm tra với `SHA256SUMS.txt` của bản đó, chạy thử chương trình mới một lần, rồi mới thay chương trình cũ. Nếu có gì sai thì không có gì thay đổi. `--check` chỉ cho biết có bản mới hơn hay không. Với `VERSION`, lệnh cài đúng phiên bản đó, kể cả bản cũ hơn. `update` là cùng một lệnh.
+
+Các chương trình đang chạy (`serve`, `mcp`) dùng phiên bản mới sau khi được khởi động lại. Chương trình do Cargo hoặc trình quản lý gói cài thì để chúng cập nhật, trừ khi bạn thêm `--force`. ifcnext không bao giờ tự tìm phiên bản mới. `IFCNEXT_DOWNLOAD` chỉ tới một bản sao của các file phát hành, giống như với script cài đặt.
+
+## Ghi log {#logging}
+
+Mặc định không ghi log gì, và standard output không bao giờ thay đổi. `-v`, `-vv` và `-vvv` in log ở mức info, debug hoặc trace ra stderr. `--log-file PATH` thay vào đó ghi nối chúng vào một file (file không mở được sẽ thoát với mã 2). Đây là các tùy chọn toàn cục: `convert -v` chính là `-v` đó, và `serve -v` ghi một dòng cho mỗi yêu cầu. Những gì được ghi log: [Ghi log & báo lỗi](logging.html).
+
+```sh
+ifcnext -vv info model.ifc                       # how the model was opened: saved index or scan, and why
+ifcnext --log-file convert.log convert model.ifc model.glb
+```
+
+## describe
+
+```sh
+ifcnext describe
+```
+
+In toàn bộ giao diện dưới dạng JSON: các lệnh cùng đối số, tùy chọn toàn cục, trường bản ghi, cú pháp lọc, định dạng, mã lỗi và mã thoát. Xem [AI agent](agents.html#discover-the-interface).
+
+## Mã thoát {#exit-codes}
+
+| Mã | Ý nghĩa |
+|---|---|
+| `0` | Thành công |
+| `1` | Không tìm thấy gì, hoặc có vấn đề khi kiểm tra hợp lệ |
+| `2` | Đầu vào sai: file, đối số hoặc cú pháp IFC |
+| `3` | Lỗi nội bộ. Vui lòng báo lại. |
+
+Chi tiết và mã lỗi: [Lỗi & mã thoát](errors.html).

@@ -1,0 +1,88 @@
+---
+title: "Troubleshooting"
+description: "The most common problems when you start with ifcnext, each with its fix."
+updated: "2026-12-22"
+---
+
+<p class="lead">Find your problem in the headings, then follow its fix. More answers are in the [FAQ](faq.html) and in [Errors & exit codes](errors.html).</p>
+
+## "ifcnext is not recognized" or "command not found" {#not-found}
+
+- **Windows:** close PowerShell and open a new window. The installer adds ifcnext to your `PATH`, and only new windows see it.
+- **macOS, Linux:** the installer printed `Add … to your PATH` and a line to run. Run that line, for example:
+
+  ```sh
+  $ echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.profile
+  ```
+
+  Then open a new terminal.
+
+## macOS blocks the downloaded program {#macos-blocked}
+
+You downloaded `ifcnext` with a browser. Run this once in the folder of the file:
+
+```sh
+$ xattr -d com.apple.quarantine ifcnext
+```
+
+The install command does not need this.
+
+## A query prints nothing {#nothing-found}
+
+Nothing matched. It is not an error: the exit code is 1.
+
+1. Check the class names of the model: `ifcnext info model.ifc --top 0`.
+2. IFC2X3 files often use `IfcWallStandardCase`. Write `-t "IfcWall*"`.
+3. Check the property set names in one full record: `ifcnext -f json elements model.ifc -t IfcDoor -l 1`. Authoring tools often use their own names instead of `Pset_…Common`.
+4. `=` ignores upper and lower case, but the text must be exact. Use `~` for "contains".
+
+## "expected FIELD OP VALUE" {#filter-error}
+
+The filter has no operator, or the shell split it at a space. Put the whole filter in quotes:
+
+```sh
+$ ifcnext elements model.ifc -w "storey=Level 1"
+```
+
+## The storey column is empty {#no-storey}
+
+The element is not in a storey, for example an element placed on the site or the building. The `container` column shows where it is.
+
+## The first command on a big file is slow {#slow}
+
+The first command that opens a big file reads all of it and saves its index. The next ones open it in well under a millisecond. To do the first part ahead of time:
+
+```sh
+$ ifcnext index model.ifc
+```
+
+If every command is slow, run `ifcnext doctor --cache`: it shows whether the index was saved, and whether the disk is too full for it.
+
+## My file does not open {#wont-open}
+
+- `.ifc` and `.ifc.gz` open. Unzip an `.ifczip` file first. `.ifcxml` is not read.
+- `not a STEP file: missing ISO-10303-21 signature`: the file is not an IFC file in STEP format. Export it again as `.ifc` from your BIM app.
+- A path with spaces needs quotes: `"My model.ifc"`.
+
+## Elements are missing from the 3D export {#missing-geometry}
+
+Read the summary line of `ifcnext convert`. `failed` counts the elements whose geometry could not be built.
+
+- Run the command again with `-vv` to see which ones and why.
+- `IfcSpace` and `IfcOpeningElement` are left out on purpose. Add `--exclude ""` to export them too.
+
+## The model is far from the origin, or shakes in a viewer {#far-away}
+
+Georeferenced models use large coordinates. Export with `--center`:
+
+```sh
+$ ifcnext convert model.ifc model.glb --center
+```
+
+## The AI assistant does not see ifcnext {#ai-assistant}
+
+1. Quit Claude Desktop completely and start it again.
+2. In `claude_desktop_config.json`, `command` must be the full path to ifcnext. On Windows, write each `\` as `\\`.
+3. Check that `--root` is the folder that holds your `.ifc` files.
+
+Steps: [Ask an AI assistant](ask-ai.html).

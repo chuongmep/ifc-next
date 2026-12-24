@@ -1,0 +1,41 @@
+---
+import Icon from "./Icon.astro";
+import { LANGS, REPO, VERSION, href, t } from "../lib/site";
+interface Props { lang: string; slug: string; kind: string }
+const { lang, slug, kind } = Astro.props;
+const links = [
+  ["introduction", t(lang, "docs")], ["cli", "CLI"], ["bindings", "SDK"], ["http-api", "API"], ["mcp", "MCP"],
+  ["web-viewer", "Viewer"], ["benchmarks", t(lang, "benchmarks")],
+];
+const here = kind === "doc" ? slug : "index";
+---
+<header class="topbar">
+  {kind === "doc" && (
+    <button class="iconbtn menu-btn" type="button" aria-label={t(lang, "menu")} aria-controls="sidebar" aria-expanded="false" data-menu>
+      <Icon name="menu" />
+    </button>
+  )}
+  <a class="site-brand" href={href(lang, "index")}>
+    <img src="/assets/logo.svg" width="28" height="28" alt="" />
+    <span>ifcnext</span><small>v{VERSION}</small>
+  </a>
+  <nav class="topnav" aria-label="Main">
+    {links.map(([s, label]) => <a href={href(lang, s)} aria-current={s === slug ? "page" : undefined}>{label}</a>)}
+  </nav>
+  <span class="spacer"></span>
+  <button class="search-btn" type="button" data-search-open aria-label={t(lang, "search")}>
+    <Icon name="search" size={16} /><span class="search-label">{t(lang, "search")}</span><kbd>/</kbd>
+  </button>
+  <label class="lang">
+    <Icon name="languages" size={16} />
+    <select data-lang-switch aria-label={t(lang, "lang")} title={t(lang, "lang")}>
+      {LANGS.map((l) => <option value={href(l.code, here)} selected={l.code === lang} data-short={l.short}>{l.name}</option>)}
+    </select>
+  </label>
+  <a class="iconbtn" href={REPO} target="_blank" rel="noopener" aria-label={t(lang, "github")} title={t(lang, "github")}>
+    <Icon name="github" />
+  </a>
+  <button class="iconbtn" type="button" data-theme-toggle aria-label={t(lang, "theme")} title={t(lang, "theme")}>
+    <Icon name="moon" class="when-light" /><Icon name="sun" class="when-dark" />
+  </button>
+</header>

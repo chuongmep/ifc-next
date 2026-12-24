@@ -1,0 +1,116 @@
+---
+title: "Contributing"
+description: "How to build, test and contribute to ifcnext: development setup, quality bar, where code lives, and how to update these docs."
+updated: "2026-12-08"
+---
+
+<p class="lead">Contributions are welcome: bug reports with sample files, geometry fixes, bindings, exporters and documentation. This page explains how to work on the code and what a change needs before it is merged.</p>
+
+## Development setup
+
+```sh
+$ cargo build --workspace
+$ cargo test --workspace                       # unit, integration, CLI and C ABI tests
+$ cargo clippy --workspace --all-targets -- -D warnings
+```
+
+Useful extras:
+
+```sh
+$ cargo run --release --example gen -- bench.ifc 20000      # synthetic model (~54 MB)
+$ cargo run --release --example audit -- real.ifc           # geometry audit of a real file
+$ powershell -File bindings/test_all.ps1                     # all language bindings
+$ node site/tools/check.mjs                                  # docs: links, examples, search index
+```
+
+## The quality bar
+
+Our rule is **"show it, don't claim it"**. Every change comes with evidence:
+
+- **Bug fixes** include a test that fails before the fix and passes after it. For geometry, add a minimal IFC fixture under `crates/ifcnext-core/tests/` and assert on volume, bounding box or closedness, not only "no panic".
+- **Performance changes** include before/after numbers from `bench/measure.ps1` or `bench/scale.ps1`, and proof that the output is unchanged (for example, matching SHA-256 hashes of the converted files).
+- **New CLI options** show up automatically in `ifcnext describe`. Add a CLI test in `crates/ifcnext-cli/tests/cli.rs` and document the option on this site.
+- **New ABI operations** are added in `crates/ifcnext-ops/src/ops/`, listed in `docs/ABI.md`, and covered by the ABI round-trip test. The 8 C functions stay stable (see [compatibility](c-abi.html#compatibility)). A model operation is one row of `MODEL_OPS`: every front end reads that table, and a test asks for its line in the HTTP document.
+- **Bindings** report PASS from `bindings/test_all.ps1` on a real toolchain before they are called "tested".
+- Clippy is clean with `-D warnings`.
+
+## Where things live
+
+| To change… | Edit |
+|---|---|
+| Parsing, the index, the saved index format | `crates/ifcnext-core/src/step.rs`, `model/` |
+| Element records, filters, grouping | `crates/ifcnext-core/src/query/` |
+| Geometry for a representation type | `crates/ifcnext-core/src/geom/` (`solid.rs`, `profile.rs`, `curve.rs`, `csg.rs`) |
+| Triangulation and mesh repair | `crates/ifcnext-core/src/tess.rs`, `mesh.rs` |
+| Output formats: meshes; everything else | `crates/ifcnext-core/src/export.rs`; `crates/ifcnext-convert/src/` |
+| Creating, editing, clashes, conversion, checks | `crates/ifcnext-write/src/`, `crates/ifcnext-edit/src/`, `crates/ifcnext-clash/src/`, `crates/ifcnext-convert/src/`, `crates/ifcnext-validate/src/` |
+| CLI commands and their options | `crates/ifcnext-cli/src/cli.rs`, `cmd/` |
+| The error contract of the CLI | `crates/ifcnext-cli/src/error.rs` |
+| An HTTP endpoint | `crates/ifcnext-cli/src/http/routes/`, `openapi.rs` |
+| An MCP tool | `crates/ifcnext-cli/src/mcp.rs` |
+| The served folder: models, uploads, open models | `crates/ifcnext-cli/src/workspace/` |
+| An operation (C ABI, SDKs, HTTP, MCP) | `crates/ifcnext-ops/src/ops/` |
+| A language binding | `bindings/<language>/` |
+| An application exporter | `exporters/<host>/` |
+| This website | `site/` (see below) |
+
+## Sending a change
+
+<Steps>
+
+1. Fork the repository and branch off `dev`: `git switch -c my-fix origin/dev`.
+2. Commit with sign-off (`git commit -s`, see [licensing](#licensing-of-contributions)).
+3. Open a pull request against `dev` (not `main`). CI tests it on Windows, Linux and macOS.
+
+</Steps>
+
+`dev` is where work happens. `main` is what users get: the docs site and every release come from it, and `dev` is merged into it when it is ready to ship.
+
+## Reporting a bug
+
+<Steps>
+
+1. Run the failing command with `-f json` and keep the full output and exit code.
+2. For geometry problems, run `cargo run --release --example audit -- file.ifc` and note the affected ids (`-vv` on `convert` also lists them).
+3. Reduce the file if you can: `ifcnext query file.ifc '#id'` shows the entities involved.
+4. Include the ifcnext version (`ifcnext --version`), your OS, and which application exported the file.
+
+</Steps>
+
+## Working on the docs
+
+The site is plain HTML with one stylesheet and one script. There is no build step, and it works from disk or from any static host such as GitHub Pages.
+
+| File | Purpose |
+|---|---|
+| `site/index.html` | Landing page |
+| `site/docs/*.html` | One file per page; contains only the page's `<main>` content |
+| `site/assets/app.js` | Sidebar (the `NAV` list), top bar, table of contents, search, tabs, copy buttons, dark mode |
+| `site/assets/style.css` | All styles, light and dark |
+| `site/assets/search-index.js` | Generated search index; do not edit |
+| `site/tools/check.mjs` | Checks links, anchors and navigation, runs examples, rebuilds the search index |
+
+To add a page, copy an existing one, change `data-page`, `<title>` and the content, add it to `NAV` in `app.js`, then run the check. Mark a terminal example with `data-verify` to have its output compared with the real binary. Write `…` for parts that vary, such as timings:
+
+```html
+<pre data-lang="sh" data-verify><code>$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+…</code></pre>
+```
+
+```sh
+$ cargo build --release
+$ node site/tools/check.mjs
+# … pages, … in sidebar, … search entries, … examples run
+# OK
+```
+
+## Generated and copied files
+
+- `THIRD-PARTY-LICENSES.txt` lists the licenses of the Rust crates compiled into the binaries. It is generated by `python packaging/third_party.py`, and CI fails when it is out of date: after a change to `Cargo.lock`, run it and commit the result.
+- `bindings/go/ifcnext.h`, `bindings/go/COPYING*` and `crates/ifcnext-core/COPYING*` are copies of `crates/ifcnext-ffi/include/ifcnext.h` and the root `COPYING*`, kept identical by the packaging unit tests. Edit the original, then copy it.
+- The SDK pages (`sdk-*.html`) come from `node site/tools/gen-sdk.mjs` and the search index from `node site/tools/check.mjs`.
+
+## Licensing of contributions
+
+ifcnext is licensed under LGPL-3.0-or-later, and contributions are accepted under the same licence (inbound = outbound). Every commit must be signed off (`git commit -s` adds `Signed-off-by: Your Name <you@example.com>`) to certify the [Developer Certificate of Origin](https://developercertificate.org/): you wrote the change or otherwise have the right to submit it under this licence. Security problems are reported privately, not in issues: see `SECURITY.md` at the root of the repository.

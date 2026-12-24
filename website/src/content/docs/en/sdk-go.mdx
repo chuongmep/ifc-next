@@ -1,0 +1,345 @@
+---
+title: "Go SDK guide"
+badge: "draft"
+description: "Use ifcnext from Go: install, load the library, query elements, stream, handle errors. Complete example with expected output."
+updated: "2026-12-11"
+---
+
+<p class="lead">Use ifcnext from Go with `go get`: values and errors returned the usual Go way, and records read one by one like rows from `database/sql`.</p>
+
+<Callout type="warn">
+
+**New SDK** The Go SDK is new and has had less use than the others. If something does not work, [open an issue](https://github.com/chuongmep/ifc-next/issues/new/choose).
+
+</Callout>
+
+## 1. Install
+
+Each release tags the module (`bindings/go/v0.6.0`):
+
+```sh
+go get github.com/chuongmep/ifc-next/bindings/go@v0.6.0
+```
+
+The module carries the C header (`ifcnext.h`) but not the native library: unzip `ifcnext-c-0.6.0-<platform>.zip` from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) and point cgo at its `lib/` folder (`CGO_LDFLAGS="-L<lib dir>"`), as in the example below.
+
+### Where the library goes
+
+This binding links the library at build time (`-lifcnext`), so there is no `IFCNEXT_LIB`. At run time the operating system loader must find it: put it next to the executable, or add its folder to `PATH` (Windows), `LD_LIBRARY_PATH` (Linux) or `DYLD_LIBRARY_PATH` (macOS). Tell the Go linker where the library is with `CGO_LDFLAGS`.
+
+Requirements: Go 1.21+ and a C compiler for cgo (gcc/clang; MinGW on Windows).
+
+## 2. Complete example
+
+The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey and shows how an error arrives. The sections after it explain each part.
+
+```go source="bindings/go/example/main.go"
+// ifcnext from Go: the example used in the docs (site/docs/sdk-go.html).
+//
+//	CGO_LDFLAGS="-L<dir with the library> -lifcnext" go run ./example <model.ifc>
+package main
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"os"
+
+	ifcnext "github.com/chuongmep/ifc-next/bindings/go"
+)
+
+func main() {
+	m, err := ifcnext.Open(os.Args[1])
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer m.Close()
+
+	info, err := m.Info()
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("schema %s, %d entities\n", info.Schema, info.Entities)
+
+	n, err := m.Count([]string{"IfcWall"}, nil) // answered from the index
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("walls:", n)
+
+	// elements: a lazy stream, decoded into any struct
+	it, err := m.Elements(ifcnext.Query{Types: []string{"IfcWall", "IfcSlab"}, Select: []string{"id", "name", "storey"}})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer it.Close()
+	for it.Next() {
+		var r struct {
+			ID     int    `json:"id"`
+			Name   string `json:"name"`
+			Storey string `json:"storey"`
+		}
+		if err := it.Decode(&r); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(r.ID, r.Name, r.Storey)
+	}
+	if err := it.Err(); err != nil {
+		log.Fatal(err)
+	}
+
+	// any operation by name: group by storey and count
+	var g struct {
+		Rows []struct {
+			Keys  []string `json:"keys"`
+			Count int      `json:"count"`
+		} `json:"rows"`
+	}
+	if err := m.Call("group", map[string]any{"types": []string{"IfcWall", "IfcSlab"}, "by": []string{"storey"}}, &g); err != nil {
+		log.Fatal(err)
+	}
+	for _, row := range g.Rows {
+		fmt.Printf("%s: %d elements\n", row.Keys[0], row.Count)
+	}
+
+	// errors are *ifcnext.Error with a machine-readable code
+	var e *ifcnext.Error
+	if _, err := m.Elements(ifcnext.Query{Where: []string{"bad filter"}}); errors.As(err, &e) {
+		fmt.Println("error:", e.Code)
+	}
+}
+```
+
+### Run it
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+# ifcnext-c-0.6.0-win-x64.zip unzipped to C:\ifcnext-c
+$env:CGO_ENABLED = "1"
+$env:CGO_LDFLAGS = "-LC:\ifcnext-c\lib"
+$env:PATH = "C:\ifcnext-c\lib;$env:PATH"
+go run . C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+# ifcnext-c-0.6.0-<platform>.zip unzipped to ~/ifcnext-c
+export CGO_LDFLAGS="-L$HOME/ifcnext-c/lib"
+export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
+go run . ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+### Expected output
+
+For the sample model `crates/ifcnext-core/tests/data/wall_opening.ifc`
+
+```text source="bindings/example_output.txt"
+schema IFC4, 69 entities
+walls: 1
+100 Wall 'A' Level 1
+300 Slab Level 1
+Level 1: 2 elements
+error: bad_request
+```
+
+## 3. Queries
+
+All languages share the query model of the [querying guide](querying.html):
+
+| Argument | Meaning | Example value |
+|---|---|---|
+| `types` | Exact IFC classes; list subtypes yourself ([why](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `where` | Filters, all must match ([syntax](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | Fields of each record (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
+| `limit` | Stop after N records | `100` |
+
+Operations without a typed helper go through the generic call with the operation name and its arguments as in the [operation reference](c-abi.html). The example does this for `group`. New operations added to the library work right away, without updating the binding.
+
+### Property values, with and without units {#units}
+
+Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select `props` for every property set of an element, or one field as `Pset.Property`. To show a number with its unit, ask `m.Units(fields)`: it gives the unit of each field that has one (the unit named on the property, else the project's unit for that kind of value). Text, booleans and counts have no unit. Without fields it gives only the project's units.
+
+```go
+fields := []string{"Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"}
+u, err := m.Units(fields) // u.Fields: {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+if err != nil {
+	return err
+}
+it, err := m.Elements(ifcnext.Query{Types: []string{"IfcWall"}, Select: append([]string{"name"}, fields...)})
+if err != nil {
+	return err
+}
+defer it.Close()
+for it.Next() {
+	w, err := it.Element()
+	if err != nil {
+		return err
+	}
+	for _, f := range fields {
+		fmt.Println(w.Name, f, "=", w.Value(f))                                                 // without unit
+		fmt.Println(w.Name, f, "=", strings.TrimSpace(fmt.Sprint(w.Value(f), " ", u.Fields[f]))) // with unit
+	}
+}
+
+p, err := m.Units(nil)
+if err != nil {
+	return err
+}
+fmt.Println("length unit:", p.Project["LENGTHUNIT"])
+```
+
+For the sample model it prints:
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+Values are not converted: a length in a model in millimetres is in millimetres. See [Values and units](querying.html#units) for how filters compare values.
+
+## 4. Spatial tree {#tree}
+
+`m.Tree()` returns the model's structure as a tree: the project, then site, building, storeys and spaces, then the elements in each. Every node has an `id`, its `type`, `name` and `guid`, and its `children`. Use it to fill a tree view in an app or to walk a model storey by storey.
+
+```go
+var show func(n ifcnext.TreeNode, depth int)
+show = func(n ifcnext.TreeNode, depth int) {
+	fmt.Println(strings.Repeat("  ", depth)+n.Type, n.Name)
+	for _, c := range n.Children {
+		show(c, depth+1)
+	}
+}
+
+roots, err := m.Tree()
+if err != nil {
+	return err
+}
+for _, r := range roots {
+	show(r, 0)
+}
+```
+
+For the sample model it prints:
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. Clash detection {#clash}
+
+`m.Clash(tests, "")` checks the elements of a model against each other. Each test has a `kind`: `hard` (elements overlap), `clearance` (closer than `tolerance` metres) or `duplicate` (the same element twice). Its `a` and `b` pick the two sides with `types` and `where`, as in queries; without `b`, every pair within `a` is checked. `ifcnext.Clash(models, tests)` checks several files together, for example architecture against MEP.
+
+```go
+tests := []map[string]any{
+	{"name": "beam in wall", "kind": "hard",
+		"a": map[string]any{"types": []string{"IfcBeam"}}, "b": map[string]any{"types": []string{"IfcWall"}}},
+	{"name": "rail near wall", "kind": "clearance", "tolerance": 0.05,
+		"a": map[string]any{"types": []string{"IfcMember"}}, "b": map[string]any{"types": []string{"IfcWall"}}},
+}
+report, err := m.Clash(tests, "")
+if err != nil {
+	return err
+}
+for _, t := range report.Tests {
+	fmt.Printf("%v: %d clashes\n", t.Test["name"], t.Count)
+	for _, c := range t.Clashes {
+		fmt.Printf("  %s x %s, distance %v m\n", c.A.Name, c.B.Name, c.Distance)
+	}
+}
+```
+
+For the sample model `crates/ifcnext-core/tests/data/clash.ifc` it prints:
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+Distances are in metres whatever the file's units: negative is how deep the elements overlap, positive the gap left. Each clash also has both elements' `id`, `guid`, `type` and `storey`, and a `point` and `box` to zoom to. Every test option is in the [clash reference](cli.html#clash).
+
+## 6. Streaming and cleanup
+
+Loop with `for it.Next()`, then check `it.Err()`. `defer it.Close()` releases the stream if you stop early. A `Records` value must stay on one goroutine; separate models can be used from separate goroutines.
+
+Open a model once and reuse it: with a saved index opening takes milliseconds even for very large files (see [large models](large-models.html)).
+
+## 7. Errors
+
+Errors are `*ifcnext.Error` values; use `errors.As(err, &e)` to read `e.Code`.
+
+Codes are the same in every language: `bad_request`, `io`, `ifc`, `unknown_op`, … See the [error reference](errors.html).
+
+### Logging and bug reports {#logging}
+
+The library keeps its last 500 log records in memory and can also write them to a file or to stderr, for the whole process; it never logs model contents or secrets. The `IFCNEXT_LOG` and `IFCNEXT_LOG_FILE` environment variables set the same at start-up. The diagnostics report (version, platform, log settings, recent records, last error) is what to attach to a bug report. Details on [Logging and diagnostics](logging.html).
+
+```go
+ifcnext.SetLog(ifcnext.LogOptions{Level: "debug", File: "ifcnext.log"}) // empty fields keep a value
+recs, _ := ifcnext.LogRecords(0)
+for _, r := range recs {
+	fmt.Println(r.Level, r.Message)
+}
+ifcnext.StopLogFile()
+report, _ := ifcnext.Diagnostics(200) // 0: the default
+out, _ := json.MarshalIndent(report, "", "  ")
+fmt.Println(string(out)) // attach this to bug reports
+```
+
+## 8. API reference
+
+| Call | Returns | Notes |
+|---|---|---|
+| `ifcnext.Open(path)` | (\*Model, error) | `defer m.Close()` |
+| `m.Info()` | (Info, error) | `Schema`, `Entities`, `Bytes`, `Types`… |
+| `m.Count(types, where []string)` | (int64, error) | `nil` to omit |
+| `m.Get(ids ...uint64)` | (\[\]\*Entity, error) |   |
+| `m.Elements(Query{Types, Where, Select, Limit})` | (\*Records, error) | `Next`, `Decode`, `JSON`, `Err`, `Close` |
+| `m.Clash(tests, name)` | (ClashReport, error) | Clash detection: `tests` as in [ifcnext clash](cli.html#clash); `""` for no name |
+| `ifcnext.Clash(models, tests)` | (ClashReport, error) | Several files checked together; `models` are paths or `{path, name}` |
+| `m.Convert(output, options)` | (ConvertReport, error) | Convert to a file: tables, a P6 schedule or 3D, the format from the extension; options as in [Convert](convert.html) |
+| `m.ConvertBytes(format, options)` | (\[\]byte, ConvertReport, error) | Convert in memory (every format but obj and duckdb) |
+| `ifcnext.Convert(path, output, options)` | (ConvertReport, error) | Convert a file without keeping it open; `ifcnext.ConvertFormats()` lists the formats |
+| `m.Validate(rules, options)` | (ValidationReport, error) | Check the data against rules (formulas, rule objects, a rule set, rule text or an IDS file); options as in [Validate](validate.html) |
+| `m.Evaluate(formula, q)` | (\[\]FormulaValue, error) | A formula's value on each element (`q`: Types, Where, Limit) |
+| `ifcnext.Validate(path, rules, options)` | (ValidationReport, error) | Validate a file without keeping it open; `ifcnext.CheckFormula(formula)` compiles a formula |
+| `m.Call(op, args, &out), m.Stream(op, args, nil)` | error, (\*Records, error) | Any operation; `out` is decoded with encoding/json |
+| `ifcnext.Call(op, args, &out)` | error | Stateless operations such as `version` |
+| `*ifcnext.Error` | error | `.Code`, `.Message` |
+| `m.Units(fields)` | (UnitsResult, error) | [Property values and units](#units) |
+| `m.Tree()` | (\[\]TreeNode, error) | [Spatial tree](#tree) |
+
+## 9. Create IFC files {#writing}
+
+The binding also writes IFC: a `Writer` with one method per building operation (storey, wall with doors and windows, slab, space, column, beam, box, element, opening, pset) and a one-call `create(path, ops)`. The smoke test of the binding writes a wall with a door and a window plus a slab and reads it back. The Go code and the operation language are on [Create IFC files](create-ifc.html).
+
+## Working on ifcnext itself? {#from-source}
+
+Everything above uses the published packages. To change the engine or the binding, or to target a platform without a prebuilt library, see [Build from source: Go](build-from-source.html#go).
+
+## Next steps
+
+<Cards>
+<Card href="querying.html" title="Querying elements">Filters, fields and grouping in detail.</Card>
+<Card href="create-ifc.html" title="Create IFC files">Walls, doors, windows, slabs and rooms.</Card>
+<Card href="c-abi.html" title="Operations">Every operation and its arguments.</Card>
+<Card href="bindings.html" title="All SDKs">Status of the 12 language bindings.</Card>
+</Cards>

@@ -1,0 +1,136 @@
+---
+title: "MCP server cho AI agent"
+badge: "mới"
+description: "Cho Claude và các AI agent khác quyền đọc mô hình IFC qua MCP server (Model Context Protocol) của ifcnext, bằng stdio hoặc HTTP."
+updated: "2026-12-13"
+source: "c6691ffbc2b9"
+---
+
+<p class="lead">ifcnext có sẵn một server [Model Context Protocol](https://modelcontextprotocol.io). Claude và các MCP client khác có thể liệt kê, đếm, nhóm và đọc trực tiếp các phần tử của mô hình IFC. Câu trả lời lấy từ chỉ mục, nên agent nhận được con số tổng chính xác từ một mô hình 1 GB trong vài mili giây, thay vì đoán từ một mẫu.</p>
+
+<Callout>
+
+**Đã kiểm chứng** MCP Python SDK chính thức (`mcp` 1.28.1) đã kết nối tới `ifcnext mcp` (stdio) và tới `ifcnext serve` (`/mcp`, streamable HTTP), rồi liệt kê các tool và gọi chúng. Các test Rust trong `crates/ifcnext-cli/tests/serve.rs` bao phủ cả hai transport, và ví dụ stdio bên dưới được chạy ở mỗi lần kiểm tra tài liệu.
+
+</Callout>
+
+## Hai cách chạy {#two-ways-to-run-it}
+
+| Transport | Lệnh | Dùng khi |
+|---|---|---|
+| stdio | `ifcnext mcp --root DIR` | Agent chạy trên cùng máy với các mô hình (Claude Desktop, Claude Code, VS Code, Cursor…). Không có gì lắng nghe trên mạng. |
+| Streamable HTTP | `ifcnext serve --root DIR`, endpoint `/mcp` | Các mô hình nằm trên một server bạn [tự host](self-hosting.html), dùng chung cho một nhóm hoặc cho agent từ xa. [HTTP API](http-api.html) chạy trên cùng cổng. |
+
+## Kết nối một client {#connect-a-client}
+
+<Tabs>
+<Tab label="Claude Code">
+
+```sh
+# local models (stdio)
+claude mcp add ifcnext -- ifcnext mcp --root /path/to/models
+
+# a self-hosted server (HTTP)
+claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+</Tab>
+<Tab label="Claude Desktop">
+
+Thêm đoạn này vào `claude_desktop_config.json` (Settings → Developer → Edit config), rồi khởi động lại Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "ifcnext": {
+      "command": "C:\\tools\\ifcnext.exe",
+      "args": ["mcp", "--root", "C:\\Projects\\IFC"]
+    }
+  }
+}
+```
+
+</Tab>
+<Tab label="VS Code">
+
+`.vscode/mcp.json` trong workspace của bạn:
+
+```json
+{
+  "servers": {
+    "ifcnext": {
+      "type": "stdio",
+      "command": "ifcnext",
+      "args": ["mcp", "--root", "${workspaceFolder}/models"]
+    }
+  }
+}
+```
+
+</Tab>
+<Tab label="Any client">
+
+stdio: chạy `ifcnext mcp --root DIR`. Client ghi mỗi dòng một thông điệp JSON-RPC vào stdin và đọc phản hồi từ stdout. Log được ghi ra stderr.
+
+HTTP: POST các thông điệp JSON-RPC tới `https://HOST/mcp` kèm `Authorization: Bearer TOKEN`. Phản hồi là `application/json`, còn notification nhận `202 Accepted`.
+
+</Tab>
+</Tabs>
+
+## Các tool {#tools}
+
+Các tool truy vấn chỉ đọc (`readOnlyHint`) và làm việc trên các file nằm dưới `--root`. `ifc_create` ghi file mới vào đó, `ifc_edit` sửa file có sẵn (ghi đè tại chỗ, hoặc ra một file mới) và `ifc_convert` ghi các bản sao đã chuyển đổi. Các tool này chỉ ghi khi bạn truyền `--allow-write`: nếu không, văn bản bên trong một mô hình có thể dẫn dắt agent sửa đổi file.
+
+### Chạy thử {#dry-run}
+
+Khi không có `--allow-write`, `ifcnext mcp` cung cấp ba tool này ở chế độ **chạy thử**. Lời gọi được kiểm tra và thực hiện trong bộ nhớ, và câu trả lời cho biết những gì sẽ thay đổi: bao nhiêu entity, cùng 50 dòng đầu tiên trước và sau khi sửa. Không có gì được ghi, và agent không thể tự bật chế độ ghi. Hãy xem kết quả, rồi chạy server với `--allow-write` khi bạn muốn lưu.
+
+Khi có `--allow-write`, các tool nhận `dry_run: true` để có cùng báo cáo đó, và phần mô tả yêu cầu agent làm bước này trước rồi cho bạn xem thay đổi. `ifcnext serve` không có `--allow-write` thì không cung cấp các tool này.
+
+| Tool | Tham số | Trả về |
+|---|---|---|
+| `ifc_list_models` | không có | Đường dẫn mô hình, kích thước, và mỗi mô hình đã có chỉ mục lưu sẵn hay chưa |
+| `ifc_info` | `model` | Schema, số entity, số lượng theo từng kiểu IFC |
+| `ifc_count` | `model`, `types`, `where` | `{"count": n}`; có bộ lọc tầng hoặc container thì thêm `spatial` và `warnings`: bao nhiêu phần tử không có tầng nên không thể được đếm, cửa đi và cửa sổ nào nằm khác tầng với tường của nó, và file có vẻ bị cắt hay không ([đếm theo tầng](querying.html#storey-coverage)) |
+| `ifc_group` | `model`, `by`, `types`, `where`, `sum` | Số lượng và tổng theo nhóm (ví dụ theo tầng, theo kiểu) |
+| `ifc_elements` | `model`, `types`, `where`, `select`, `limit` | Tối đa `limit` bản ghi (mặc định 100, tối đa 5000) và cờ `truncated` |
+| `ifc_clash` | `model` hoặc `models`, `tests`, `limit` | Phát hiện va chạm (hard, clearance, trùng lặp) trong một mô hình hoặc giữa nhiều mô hình, như [ifcnext clash](cli.html#clash): mọi va chạm đều được đếm, `limit` va chạm đầu tiên của mỗi test (mặc định 50) được liệt kê kèm cả hai phần tử, khoảng cách và một khóa ổn định |
+| `ifc_get` | `model`, `ids` | Entity STEP thô, để lần theo các tham chiếu |
+| `ifc_create` | `path`, `ops`, `units`, `schema`, `project`, `overwrite`, ... | Ghi một file `.ifc` mới (tường có cửa đi và cửa sổ, sàn, không gian, cột, dầm, đồ nội thất) và trả về bản tóm tắt; xem [Tạo file IFC](create-ifc.html) |
+| `ifc_edit` | `model`, `ops`, `output`, `overwrite` | Sửa một mô hình (thuộc tính, property, khối lượng, xóa phần tử, thêm phần tử vào các tầng của nó) và lưu nguyên tử (atomic) tại chỗ hoặc ra `output`; trả về những gì đã thay đổi và kết quả của từng thao tác; xem [Sửa file IFC](edit-ifc.html) |
+| `ifc_convert` | `model`, `output`, `format`, `types`, `where`, `tables`, `wide`, `select`, `activities`, `overwrite`, ... | Ghi mô hình vào thư mục được phục vụ dưới dạng bảng (CSV, Excel, SQLite, Parquet, JSON), tiến độ Primavera P6 (XER) hoặc 3D (GLB, glTF, OBJ, STL, USD), định dạng lấy theo phần mở rộng của `output`; trả về báo cáo (các file, các bảng kèm số dòng, số liệu hình học); xem [Chuyển đổi](convert.html) |
+
+Mỗi kết quả được trả về cả dưới dạng `structuredContent` lẫn dạng văn bản JSON. Lỗi trong một tool, như bộ lọc sai hay mô hình không tồn tại, được trả về dưới dạng kết quả có `isError: true` kèm [mã lỗi](errors.html) thông thường, để agent đọc thông báo và tự sửa. Cú pháp lọc giống trong [hướng dẫn truy vấn](querying.html). Phần `instructions` của server và mô tả của các tool giải thích cú pháp này cho agent.
+
+## Thử bằng tay {#try-it-by-hand}
+
+Một phiên MCP chỉ là JSON-RPC thuần, nên bạn có thể điều khiển server stdio bằng `printf`:
+
+```sh verify
+$ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"wall_opening.ifc","types":["IfcWall"]}}}' | ifcnext mcp --root crates/ifcnext-core/tests/data
+ifcnext 0.6.0 MCP server on stdio, serving …
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.6.0"}}}
+{"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}
+```
+
+Dòng đầu tiên là log khởi động trên stderr; stdout chỉ chứa JSON-RPC. Các thông điệp tương tự cũng dùng được qua HTTP:
+
+```sh verify
+$ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'
+{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"…","type":"text"}],"isError":false,"structuredContent":{"count":1,"records":[{"id":100,"name":"Wall 'A'"}],"truncated":true}}}
+```
+
+## Agent có thể trả lời những gì {#what-agents-can-answer}
+
+- "Mỗi tầng có bao nhiêu cửa đi?" dùng `ifc_group` với `types=["IfcDoor"]` và `by=["storey"]`. Cửa mà mô hình không đặt vào tầng nào nằm ở hàng có khoá rỗng, kèm một cảnh báo cho biết số lượng, để agent trả lời "42 ở Level 3, 17 không thuộc tầng nào" thay vì một con số trông như đầy đủ.
+- "Tổng thể tích thực của tường ngoài" dùng `ifc_group` với `where=["Pset_WallCommon.IsExternal=true"]` và `sum=["Qto_WallBaseQuantities.NetVolume"]`.
+- "Cửa đi nào không có thuộc tính cấp chống cháy?" dùng `ifc_elements` với `where=["!Pset_DoorCommon.FireRating?"]`.
+- "So sánh hai phiên bản của mô hình" gọi `ifc_group` trên cả hai file rồi so sánh kết quả.
+- "Có ống gió nào đâm vào dầm không, và ở đâu?" dùng `ifc_clash` với `models=["arch.ifc","mep.ifc"]` và một test hard từ `IfcDuct*` tới `IfcBeam`, rồi `ifc_elements` trên các id nó trả về.
+
+## Chi tiết giao thức {#protocol-details}
+
+- Các phiên bản giao thức 2025-06-18, 2025-03-26 và 2024-11-05. Server trả lời bằng phiên bản client yêu cầu nếu hỗ trợ, nếu không thì dùng phiên bản mới nhất.
+- Các method: `initialize`, `ping`, `tools/list`, `tools/call`, cùng với `resources/list` và `prompts/list` rỗng. Chấp nhận JSON-RPC batch.
+- Thông điệp không phải là một đối tượng request JSON-RPC (một số, một chuỗi, một batch rỗng `[]`, `method` không phải chuỗi, `id` là đối tượng hoặc mảng) nhận lỗi `-32600` Invalid Request; một batch gồm các thông điệp như vậy nhận một mảng lỗi. Các response do client gửi lên bị bỏ qua.
+- HTTP: server không bao giờ chủ động đẩy dữ liệu, nên `GET /mcp` trả 405 và mọi phản hồi là một JSON response duy nhất. Khi đặt token, `/mcp` yêu cầu token giống như `/api/v1`.

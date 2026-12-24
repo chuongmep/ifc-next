@@ -1,0 +1,112 @@
+---
+title: "Những câu hỏi đầu tiên cho mô hình"
+description: "Đếm số tường của một mô hình, liệt kê các cửa cùng tầng của chúng, và xuất mô hình ra Excel và CSV bằng công cụ dòng lệnh ifcnext."
+updated: "2026-12-22"
+source: "f774efe9fb4a"
+---
+
+<p class="lead">Sáu lệnh trả lời những câu hỏi BIM hằng ngày. Bạn cần [công cụ dòng lệnh](install-cli.html). Gõ từng lệnh vào terminal rồi nhấn Enter.</p>
+
+<Steps>
+
+1. **Tải mô hình mẫu.** Đó là một căn hộ nhỏ có 6 bức tường và 3 cửa.
+
+   <Tabs>
+   <Tab label="Windows (PowerShell)">
+
+   ```powershell
+   $ irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/examples/web-viewer/samples/apartment.ifc -OutFile apartment.ifc
+   ```
+
+   </Tab>
+   <Tab label="macOS">
+
+   ```sh
+   $ curl -fsSL -o apartment.ifc https://raw.githubusercontent.com/chuongmep/ifc-next/main/examples/web-viewer/samples/apartment.ifc
+   ```
+
+   </Tab>
+   <Tab label="Linux">
+
+   ```sh
+   $ curl -fsSL -o apartment.ifc https://raw.githubusercontent.com/chuongmep/ifc-next/main/examples/web-viewer/samples/apartment.ifc
+   ```
+
+   </Tab>
+   </Tabs>
+
+   Không có gì được in ra. File `apartment.ifc` giờ nằm trong thư mục mà terminal của bạn đang đứng.
+
+2. **Xem bên trong mô hình.** Bạn thấy phiên bản IFC, đơn vị và những gì mô hình chứa:
+
+   ```sh verify
+   $ ifcnext info apartment.ifc
+   file          apartment.ifc
+   size          0.03 MB
+   schema        IFC4
+   …
+   ```
+
+3. **Đếm số tường.** `-t` chọn lớp IFC:
+
+   ```sh verify
+   $ ifcnext elements apartment.ifc -t IfcWall --count
+   6
+   ```
+
+4. **Liệt kê các cửa cùng tầng của chúng.** `-s` chọn các cột, `-f csv` in ra một bảng:
+
+   ```sh verify
+   $ ifcnext -f csv elements apartment.ifc -t IfcDoor -s name,storey
+   name,storey
+   Entrance door D1,Level 1
+   WC door D2,Level 1
+   Bedroom door D3,Level 1
+   ```
+
+5. **Đếm số cửa theo từng tầng.** `-g` gom nhóm chúng:
+
+   ```sh verify
+   $ ifcnext -f json elements apartment.ifc -t IfcDoor -g storey
+   [
+   {"count":3,"storey":"Level 1"}
+   ]
+   ```
+
+6. **Xuất toàn bộ mô hình ra Excel.** Mỗi dòng là một sheet của file:
+
+   ```sh verify
+   $ ifcnext convert apartment.ifc apartment.xlsx
+   elements: 32 rows, 24 columns
+   properties: 54 rows, 6 columns
+   tree: 32 rows, 6 columns
+   model: 17 rows, 2 columns
+   … bytes in apartment.xlsx | parse …
+   ```
+
+   Mở `apartment.xlsx` bằng Excel. Sheet `elements` có một dòng cho mỗi phần tử.
+
+7. **Chỉ xuất các cửa ra CSV:**
+
+   ```sh verify
+   $ ifcnext convert apartment.ifc doors.csv -t IfcDoor -s name,storey
+   elements: 3 rows, 2 columns
+   … bytes in doors.csv | parse …
+   ```
+
+</Steps>
+
+<p class="done"><b>Xong:</b> bạn đã đếm, liệt kê, gom nhóm và xuất các phần tử của một mô hình.</p>
+
+## Dùng mô hình của bạn {#use-your-own-model}
+
+- Thay `apartment.ifc` bằng tên file của bạn. Để gõ đường dẫn đầy đủ, hãy kéo file thả vào cửa sổ terminal.
+- Tên file có dấu cách cần đặt trong ngoặc kép: `"My model.ifc"`.
+- File IFC2X3 thường có tường kiểu `IfcWallStandardCase`. Viết `-t "IfcWall*"` để lấy mọi loại tường.
+- Không có kết quả? Tìm tên các lớp bằng `ifcnext info model.ifc --top 0`, và xem [Xử lý sự cố](troubleshooting.html#nothing-found).
+
+<Cards>
+<Card href="querying.html" title="Lọc theo thuộc tính">`-w Pset_WallCommon.IsExternal=true` và các bộ lọc khác.</Card>
+<Card href="recipes.html" title="Công thức">Câu trả lời sao chép dùng ngay cho các câu hỏi BIM thường gặp.</Card>
+<Card href="convert.html" title="Mọi định dạng xuất">Excel, CSV, SQLite, Parquet, GLB và nhiều hơn nữa.</Card>
+</Cards>

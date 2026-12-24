@@ -1,0 +1,569 @@
+---
+title: "HTTP API"
+description: "ifcnext の REST API。すべての操作に共通の URL パターン、Bearer トークンによる認可、NDJSON ストリーミング、アップロード、作成と編集、安定したエラーコード。"
+updated: "2026-12-13"
+source: "4b6eb06ab893"
+---
+
+<p class="lead">`ifcnext serve` は、IFC ファイルのフォルダーを小さな JSON API にします。URL パターンはすべての操作で共通、 認可の方法も 1 つ、エラー形式も 1 つです。操作は CLI、[SDK](bindings.html)、[MCP サーバー](mcp.html)が 実行するものと同じなので、同じ答えを返します。</p>
+
+## クイックスタート {#quick-start}
+
+```sh
+ifcnext serve --root ./models                                   # http://127.0.0.1:8080
+curl 'http://localhost:8080/api/v1/count?model=house.ifc&types=IfcWall'
+# {"count":128}
+```
+
+自分のマシンではトークンは不要です。サーバーは `127.0.0.1` だけで待ち受けます。ネットワークに公開するには、 トークンを追加します（[認可](#authorization)を参照）。チームのサーバーなら、 [Docker イメージ](self-hosting.html#docker)を `docker compose up -d` で起動できます。
+
+## 概要 {#overview}
+
+<table>
+<tr><td>ベース URL</td><td>`http://<host>:8080/api/v1`（0.4 と同じ `/v1` も使えます）</td></tr>
+<tr><td>操作</td><td>`GET /api/v1/{op}?arg=…`、または引数の JSON オブジェクトを付けた `POST /api/v1/{op}`</td></tr>
+<tr><td>モデル</td><td>`model` 引数は `--root` からの相対パスです（例: `projects/house.ifc`）</td></tr>
+<tr><td>応答</td><td>`application/json`、ストリームの場合は `application/x-ndjson`（1 行に 1 レコード）</td></tr>
+<tr><td>リクエスト</td><td>POST の本文は `application/json`、アップロードは `application/octet-stream`</td></tr>
+<tr><td>認可</td><td>サーバーにトークンがある場合は `X-API-Key: <API key or token>` または `Authorization: Bearer <…>`（[API キー](#api-keys)）</td></tr>
+<tr><td>プロジェクト</td><td>`/api/v1/projects/{p}/models/{path}`: プロジェクトのモデルは、その id で始まるパスです（[プロジェクト](#projects)）</td></tr>
+<tr><td>一覧</td><td>`limit`、`offset`、`search`、`sort_by`、`order`、`fields`。応答は `{"data", "pagination", "filters_applied"}`（[一覧](#lists)）</td></tr>
+<tr><td>レート制限</td><td>キーごとに 1 分あたり 1000 リクエスト、キーなしではアドレスごとに 100。すべての応答に `RateLimit-*` ヘッダーが付きます（[レート制限](#rate-limits)）</td></tr>
+<tr><td>エラー</td><td>`{"error":{"code","message"}}`。HTTP ステータスは `code` から決まります</td></tr>
+</table>
+
+## エンドポイント {#endpoints}
+
+| エンドポイント | 用途 | トークン（設定時） | 有効化 |
+|---|---|---|---|
+| `GET /health` | ロードバランサー向けの死活確認とバージョン | 不要 | 常時 |
+| `GET /api/v1/openapi.json` | ツールやクライアント生成器のための、OpenAPI 文書としての API | 不要 | 常時 |
+| `GET /api/v1/docs` | API を読んで試すページ（Swagger UI、CDN から読み込み） | 不要 | 常時 |
+| `GET /api/v1/auth/status` | 呼び出し元が誰か: サーバーのトークン、キー（その権限とスコープ）、または匿名 | 必要 | 常時 |
+| `GET\|POST /api/v1/projects` | 呼び出し元が見られるプロジェクトの一覧。プロジェクトの作成（管理者） | 必要 | 常時 |
+| `GET\|PATCH\|DELETE /api/v1/projects/{p}` | プロジェクトとその `model_count`。名前や説明の変更。削除（`?cascade=true`: そのモデルごと）（管理者） | 必要 | 常時 |
+| `GET /api/v1/projects/{p}/models[/{folder}]` | そのモデルの一覧（[フィルター、並べ替え、ページ分割](#lists)付き） | 必要 | 常時 |
+| `PUT /api/v1/projects/{p}/models/{path}` | プロジェクトのモデルの新しいバージョンをアップロード | 必要 | `--allow-upload` |
+| `GET\|DELETE /api/v1/projects/{p}/models/{path}` | その最新のレコード（`?version=N`: そのバージョン）。全バージョン、または `?version=N` の削除 | 必要 | 常時 / `--allow-upload` |
+| `GET /api/v1/projects/{p}/models/{path}/versions`, `/content` | そのバージョンの一覧。そのバイト列（`?version=N`） | 必要 | 常時 |
+| `GET\|POST /api/v1/projects/{p}/models/{path}/{op}` | モデルに対する任意の操作: `…/ARC.ifc/count?types=IfcWall` | 必要 | 常時 |
+| `GET\|POST /api/v1/auth/api-keys`, `GET\|DELETE /api/v1/auth/api-keys/{key_id}` | [API キー](#api-keys)の一覧、作成、取得、失効（管理者） | 必要 | 常時 |
+| `GET /api/v1/models` | ルート以下で呼び出し元が読める IFC モデル：パス、サイズ、インデックスの状態、[ファイル](#files)の場合はその id とバージョン。プロジェクトの一覧と同じフィルターが使えます | 必要 | 常時 |
+| `GET\|POST /api/v1/{op}` | 読み取り操作の実行（下表） | 必要 | 常時 |
+| `POST /api/v1/clash` | 1 つのモデル内、または複数モデル間の干渉チェック（[後述](#clash-detection)） | 必要 | 常時 |
+| `GET\|POST /api/v1/convert` | モデルを CSV、Excel、SQLite、Parquet、GLB などで取得（ダウンロード。[後述](#convert)） | 必要 | 常時 |
+| `POST /api/v1/convert`（`output` 付き） | 提供フォルダー内のファイルに変換 | 必要 | `--allow-write` |
+| `PUT /api/v1/files/{path}` | `.ifc` ファイルのアップロード：そのパスの新しいバージョン（[ファイル](#files)） | 必要 | `--allow-upload` |
+| `GET /api/v1/files/{path or id}` | ファイルの記録。パスの場合は全バージョン | 必要 | 常時 |
+| `GET /api/v1/files/{path or id}/content` | ファイルのダウンロード（パスの場合は最新バージョン） | 必要 | 常時 |
+| `GET /api/v1/files/{path or id}/link`、`GET /api/v1/projects/{p}/models/{path}/link` | ヘッダーなしで使える 15 分間の[ダウンロードリンク](#links) | はい | 常時 |
+| `DELETE /api/v1/files/{path or id}` | 1 つのバージョン（id）、またはパスの全バージョンを削除 | 必要 | `--allow-upload` |
+| `POST /api/v1/create` | 新しい IFC ファイルの書き出し（[IFC の作成](create-ifc.html)） | 必要 | `--allow-write` |
+| `POST /api/v1/edit` | モデルの編集：結果はそのモデル、または別のパスの新しいバージョンになります（[IFC の編集](edit-ifc.html)） | 必要 | `--allow-write` |
+| `POST /mcp` | AI エージェント向けの [Model Context Protocol](mcp.html) | 必要 | 有効（`--no-mcp` で無効） |
+
+### 読み取り操作 {#read-operations}
+
+| `{op}` | 引数 | 応答 |
+|---|---|---|
+| `info` | `model` | スキーマ、エンティティ数、サイズ、タイプごとの数 |
+| `count` | `model`, `types`, `where` | `{"count":n}` |
+| `group` | `model`, `types`, `where`, `by`, `sum` | キー、数、合計の行 |
+| `get` | `model`, `ids` | 生のエンティティ |
+| `tree` | `model` | 空間構造：`[{"id", "type", "name", "guid", "children"}]`。プロジェクトごとに 1 つのルートを持ち、サイト、建物、階、スペースと、それぞれに含まれる要素が並びます |
+| `units` | `model`, `fields` | プロジェクトの単位と、各 `fields`（`Pset.Property`）の単位 |
+| `props` | `model`、`ids`（または `types`、`where`、`limit`） | 各オブジェクトのすべてのプロパティセットと数量セット：`[{"id","type","guid","name","properties":{"Pset":{"Prop":value}}}]`。既定 100 件、最大 1000 件 |
+| `fields` | `model`、`types`、`where` | それらのオブジェクトについて `select` と `where` で指定できるもの：組み込みフィールドと、各 `Pset.Property` およびそれを持つオブジェクトの数 |
+| `elements` | `model`, `types`, `where`, `select`, `limit` | レコードの NDJSON ストリーム |
+| `entities` | `model`, `type` | 生のエンティティの NDJSON ストリーム |
+| `version` | なし | ライブラリと ABI のバージョン |
+
+引数は[操作リファレンス](c-abi.html)のものと同じです。フィルター（`where`）は [クエリ構文](querying.html)を使います。
+
+## 認可 {#authorization}
+
+`/health` 以外のリクエストはすべて認証されます。サーバーのトークン（すべての操作が可能）、 [API キー](#api-keys)（その権限とスコープで、何を読み書きできるかが決まる）、またはローカルのサーバーでは認証なしのいずれかです。 実行方法は 3 通りです:
+
+| モード | 起動方法 | 呼び出せる相手 |
+|---|---|---|
+| **ローカル**（既定） | `ifcnext serve` | このマシン上のプログラム。トークンなし。ほかのサイトのブラウザーページはブロックされます（後述）。 |
+| **トークン** | `IFCNEXT_TOKEN=… ifcnext serve --bind 0.0.0.0:8080` | トークンを送るクライアント。ローカル以外の `--bind` にはこのモードが必要です。 |
+| **管理者ログイン** | `IFCNEXT_ADMIN_USER=admin IFCNEXT_ADMIN_PASSWORD=… ifcnext serve --bind 0.0.0.0:8080` | ユーザー名とパスワードでログインする管理者（[下記](#login)）と、管理者から [API キー](#api-keys)を受け取ったメンバー。トークンと併用することも、トークンの代わりにすることもできます。 |
+| **プロキシの背後** | `ifcnext serve --bind 0.0.0.0:8080 --no-auth` | プロキシが通すもの（OAuth2 Proxy、Cloudflare Access、Tailscale、...）。ユーザーごとのアクセス制御にはこれを使います。 |
+
+### トークンを送る {#send-the-token}
+
+```sh
+export IFCNEXT_TOKEN=$(openssl rand -hex 32)     # 256-bit random token
+ifcnext serve --root /srv/ifc --bind 0.0.0.0:8080
+
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" https://ifc.example.com/api/v1/models
+```
+
+- トークンは `/api/v1/*` と `/mcp` を保護します。`/health` は常に公開されています。
+- プロセス一覧に表示されないよう、`--token` ではなく `IFCNEXT_TOKEN` で渡してください。
+- ローカル以外の `--bind` では、トークンが 16 文字未満の場合や、`change-me`、`secret`、 `password` のようなプレースホルダーの場合、サーバーは起動を拒否します。
+- スキームは大文字・小文字を区別せず（`Bearer`、`bearer`）、比較はトークンの値にかかわらず同じ時間で行われるため、 タイミングから値を推測されることはありません。
+- トークンがない、または誤っている場合は、`WWW-Authenticate: Bearer realm="ifcnext"` 付きの `401` が返ります:
+
+```sh
+$ curl -si https://ifc.example.com/api/v1/models
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+WWW-Authenticate: Bearer realm="ifcnext"
+
+{"error":{"code":"unauthorized","message":"missing credentials: send X-API-Key: <API key> or Authorization: Bearer <token or API key>"}}
+```
+
+- **ローテーション**は、新しい `IFCNEXT_TOKEN` を設定して再起動します。トークンはサーバーを運用する人だけが持ち、 ほかの人には [API キー](#api-keys)を渡してください。キーは再起動なしで個別に失効できます。
+- **TLS を使う:** サーバーは平文の HTTP で通信するため、トークンがネットワークを通る場合は必ずリバースプロキシの背後に置いてください （[セルフホスト](self-hosting.html#https-with-a-reverse-proxy)）。
+
+### 管理者ログイン {#login}
+
+管理者のユーザー名とパスワードは設定に置き、ストアには置きません：`IFCNEXT_ADMIN_USER` と `IFCNEXT_ADMIN_PASSWORD`（Docker では `.env`、または `ifcnext.toml` の `admin_user` と `admin_password`）。管理者は 1 人で、ほかの人は必要な範囲に限った [API キー](#api-keys)を管理者から受け取ります。
+
+```sh
+# log in: an access token, for 12 hours
+TOKEN=$(curl -s https://ifc.example.com/api/v1/auth/login -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"…"}' | jq -r .access_token)
+
+# use it like the token, as Bearer or X-API-Key
+curl -H "Authorization: Bearer $TOKEN" https://ifc.example.com/api/v1/auth/status
+
+# give a member a key for one project
+curl -X POST https://ifc.example.com/api/v1/auth/api-keys -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"name":"Anna","scopes":["project:hospital"]}'
+```
+
+- `POST /api/v1/auth/login` は `{"access_token", "token_type": "bearer", "expires_in": 43200, "expires_at", "username"}` を返します。ユーザー名かパスワードが違えば `401` です。
+- アクセストークンは期限が切れるまで、サーバーのトークンと同じことができます。切れたらもう一度ログインします。再起動後も、同じストアのどのサーバーでも使え、パスワードを変えるとすべてのアクセストークンがすぐに無効になります。
+- ログインのリクエストは成否にかかわらず数えられます：クライアントのアドレスごとに 1 分 10 回まで、超えると `429`。
+- ローカル以外の `--bind` では、12 文字より短いパスワードや、パスワードのないユーザー名ではサーバーが起動しません。
+
+### 権限 {#permissions}
+
+リクエストに何が許されるかは 2 つで決まります。どの種類の書き込みがそもそも存在するかはサーバーが決めるため、読み取り専用のデプロイでは、 誰が呼び出してもファイルを変更できません。どのモデルを読み書きできるかは、呼び出し元のトークンまたはキーが決めます （[権限とスコープ](#scopes)）。
+
+| フラグ | 許可される操作 | フラグがない場合 |
+|---|---|---|
+| （なし） | すべての読み取り操作、`/api/v1/models`、MCP の読み取りツール |   |
+| `--allow-upload` / `IFCNEXT_ALLOW_UPLOAD=true` | `PUT /api/v1/files/{path}` | `403 forbidden` |
+| `--allow-write` / `IFCNEXT_ALLOW_WRITE=true` | `POST /api/v1/create`、`POST /api/v1/edit`、MCP の `ifc_create` / `ifc_edit` | `403 forbidden` |
+
+読み書きするパスはすべて `--root` の内側になければなりません。`..`、絶対パス、ドライブ文字、外を指すリンクは `403 forbidden` になります。
+
+### ブラウザーからの呼び出し {#calling-from-a-browser}
+
+ローカルのサーバーにはトークンがないため、サーバーを呼び出そうとする Web ページから自身を守ります:
+
+- **Host のチェック。**ループバックで待ち受けている場合、`Host` ヘッダーはサーバーのポート付きの `localhost`、`127.0.0.1`、 `[::1]` のいずれかでなければなりません。これで DNS リバインディングを防ぎます。
+- <b>Origin のチェック。</b>`Origin` ヘッダー付きのリクエストは、オリジンがサーバー自身のものか `--cors` に列挙されたものでない限り `403` になります。
+- <b>Content-Type。</b>POST の本文は `application/json`、アップロードは `application/octet-stream` でなければなりません。それ以外は `415` になるため、普通の HTML フォームからは API に届きません。
+
+Web アプリから API を呼べるようにするには、そのオリジンを列挙します: `--cors https://app.example.com`（複数ならカンマ区切り）。 `--cors '*'` はトークンと一緒の場合にだけ受け付けます。
+
+## プロジェクトと API キー {#projects}
+
+**プロジェクト**は 1 つの案件のモデルをまとめたものです。プロジェクトのモデルはその id で始まるパスなので、 `hospital/Block A/ARC.ifc` はプロジェクト `hospital` に属します。**API キー**は 1 人の人または 1 つのプログラムのもので、 **スコープ**に対する**権限**（何を、どこでできるか）を持ちます。どちらもデータベースを使わずストア （`.ifcnext/projects`、`.ifcnext/keys`）に保存されるため、同じフォルダーやバケットを使うサーバーはすべてこれらを共有します。
+
+```sh
+ADMIN="X-API-Key: $IFCNEXT_TOKEN"
+# 1. a project (admin)
+curl -H "$ADMIN" -H 'Content-Type: application/json' \
+  -d '{"project_id":"hospital","project_name":"City hospital","description":"Phase 1"}' https://ifc.example.com/api/v1/projects
+# 2. a key that may read the project's Block A folder; the reply holds it once ("api_key": "ifk_...")
+curl -H "$ADMIN" -H 'Content-Type: application/json' \
+  -d '{"name":"Anna, structural","permissions":["read"],"scopes":["project:hospital/Block A"],"expires_in_days":90}' \
+  https://ifc.example.com/api/v1/auth/api-keys
+# 3. upload into the project (a key with write, or the admin)
+curl -H "$ADMIN" -T ARC.ifc "https://ifc.example.com/api/v1/projects/hospital/models/Block%20A/ARC.ifc"
+# 4. the key queries what it may read
+curl -H "X-API-Key: ifk_..." "https://ifc.example.com/api/v1/projects/hospital/models/Block%20A/ARC.ifc/count?types=IfcWall"
+```
+
+同じことは、サーバーを動かさずにストアに対して直接行うこともできます:
+
+```sh
+ifcnext projects create --root /srv/ifc hospital --name "City hospital"
+ifcnext keys create --root /srv/ifc --name ci --permissions read,write --scope project:hospital
+ifcnext keys list --root /srv/ifc
+ifcnext keys revoke --root /srv/ifc 3f9c2a7d41e08b56
+```
+
+### プロジェクト {#project-routes}
+
+| リクエスト | 動作 |
+|---|---|
+| `POST /api/v1/projects` | `{"project_id", "project_name"?, "description"?}`: プロジェクトを付けて `201` を返します。id は 1〜64 文字の英小文字、数字、`-`、`_` です（管理者） |
+| `GET /api/v1/projects` | 呼び出し元が見られるプロジェクトの[一覧](#lists): `search`（id と名前）、`sort_by` は `created_at`（既定。新しい順）、`updated_at`、`project_id`、`project_name`、`model_count` |
+| `GET /api/v1/projects/{p}` | `{"project_id", "project_name", "description", "created_at", "updated_at", "model_count"}` |
+| `PATCH /api/v1/projects/{p}` | `{"project_name"?, "description"?}`（管理者） |
+| `DELETE /api/v1/projects/{p}` | モデルのないプロジェクトだけを削除します（そうでなければ `409`）。`?cascade=true` を付けると、先にそのモデルの全バージョンを削除します（管理者、`--allow-upload`） |
+| `GET /api/v1/projects/{p}/models[/{folder}]` | そのモデルの[一覧](#lists)（後述） |
+| `PUT /api/v1/projects/{p}/models/{path}` | 新しいバージョンをアップロード（`201`）。`If-None-Match: *` を付けると、使用中のパスを拒否します |
+| `GET /api/v1/projects/{p}/models/{path}` | その最新バージョン（`?version=N`: そのバージョン）。`version_count` 付き |
+| `GET /api/v1/projects/{p}/models/{path}/versions` | そのバージョンの[一覧](#lists): 新しい順、`version_from`、`version_to`。応答には `version_count` と `latest_version` が加わります |
+| `GET /api/v1/projects/{p}/models/{path}/content` | そのバイト列（`?version=N`）。gzip を受け付けるクライアントには圧縮して送ります |
+| `DELETE /api/v1/projects/{p}/models/{path}` | 全バージョン、または `?version=N` を削除（`--allow-upload`） |
+| `GET\|POST /api/v1/projects/{p}/models/{path}/{op}` | モデルに対する任意の操作（`info`、`count`、`elements`、`convert`、`clash`、`edit`、...）。モデルは URL から決まります |
+
+### API キー {#api-keys}
+
+キーは `ifk_<key_id>_<secret>` の形で、`X-API-Key: ifk_...` または `Authorization: Bearer ifk_...` として送ります。ストアが保存するのはシークレットの SHA-256 だけでシークレット自体は保存しないため、 キーが表示されるのは作成時の一度だけです。シークレットマネージャーに保管してください。`POST /api/v1/auth/api-keys`（管理者）は次を受け取ります:
+
+| フィールド | 意味 |
+|---|---|
+| `name` | 必須: 誰が、または何が使うか（`"ci"`、`"Anna, structural"`） |
+| `permissions` | `["read"]`（既定）、`"write"`、`"admin"`（[権限とスコープ](#scopes)） |
+| `scopes` | `["full_access"]`（既定）、または `"project:<id>"`、`"project:<id>/<folder>"` |
+| `expires_in_days`、または `expires_at` | 使えなくなるまでの日数、または日付か UTC の時刻（`2027-06-30`）。どちらも省略すると、期限切れになりません |
+| `rate_limit` | サーバーの `--rate-limit` の代わりに使う、このキー独自の 1 分あたりのリクエスト数 |
+
+```sh
+HTTP/1.1 201 Created
+
+{"key_id":"3f9c2a7d41e08b56","api_key":"ifk_3f9c2a7d41e08b56_9c1e…","key_preview":"ifk_3f9c2a7d41e08b56_...a41f",
+ "name":"Anna, structural","permissions":["read"],"scopes":["project:hospital/Block A"],
+ "created_at":"2026-12-14T09:00:00Z","expires_at":"2027-03-14T09:00:00Z","rate_limit":null,"status":"active"}
+```
+
+- `GET /api/v1/auth/api-keys` はキーの[一覧](#lists)（`search` は名前を検索）を、`api_key` を除く同じフィールドで返します。 `status` は `active` または `expired` です。`GET /api/v1/auth/api-keys/{key_id}` は 1 つのキーを返します。
+- `DELETE /api/v1/auth/api-keys/{key_id}` はキーを失効させます。このサーバーは即座に拒否するようになり、同じストアを使うほかのサーバーも 2 秒（フォルダー）または 30 秒（バケット）以内に拒否します。
+- `GET /api/v1/auth/status` で、クライアントは自分が誰かを確認できます: `auth_enabled`、`auth_type` （`api_key`、`token`、`anonymous`）、キーの場合はそのフィールド。
+- キーとプロジェクトを管理できるのはサーバーのトークンと `admin` キーだけで、それ以外のキーには `403` が返ります。
+
+### 権限とスコープ {#scopes}
+
+キーは、そのスコープが及ぶモデルに対して、権限が許すことを行えます:
+
+| 権限 | 許可される操作 |
+|---|---|
+| `read` | 一覧、ダウンロード、クエリ（`info`、`count`、`elements`、...）、ダウンロードへの変換、干渉チェック |
+| `write` | 読み取りに加え、アップロード、`create`、`edit`、削除（サーバーがそれらを許可している場合: `--allow-upload`、`--allow-write`） |
+| `admin` | スコープにかかわらず、すべてのモデルに対するすべての操作。プロジェクトとキーも含みます |
+
+| スコープ | 対象 |
+|---|---|
+| `full_access` | プロジェクトに属するかどうかにかかわらず、すべてのモデル |
+| `project:hospital` | `hospital` のモデル |
+| `project:hospital/Block A` | `hospital/Block A/` 以下のモデルだけ（`hospital/Block AB/` は含まない） |
+
+これらは、リクエストが読み書きするすべてのモデルについて、名前の指定方法（パス、ファイル id、干渉チェックの `models`、編集や変換の `output`）にかかわらず、MCP 経由でもチェックされます。キーが届かないモデルには `403 forbidden` が返ります。スコープのないプロジェクトは、そのキーからは存在しないものとして扱われ（`404`）、 `GET /api/v1/models` と `GET /api/v1/projects` は読めるものだけを一覧します。パスは、ストアと同じく大文字と小文字を区別せずに比較されます。 プロジェクトごとに権限を変えたい場合は、それぞれにキーを作ってください。
+
+### 一覧: ページ、検索、並べ替え、フィールド {#lists}
+
+一覧（プロジェクト、そのモデル、バージョン、API キー）はすべて同じ引数を受け取り、同じ形で応答します:
+
+| 引数 | 意味 |
+|---|---|
+| `limit` | 1 ページあたりの項目数: 既定は 100、1〜1000 |
+| `offset` | 飛ばす項目数: 前のページの `next_offset` |
+| `search` | 名前にこの文字列を含む項目（大文字と小文字を区別しない。モデルではファイル名） |
+| `sort_by`, `order` | 項目のフィールドと、`asc` または `desc`。`*_at` のフィールドは、指定がなければ新しい順に並びます |
+| `fields` | 各項目で返すフィールド: `fields=path,bytes` |
+
+モデルはさらに `under`（プロジェクトのフォルダー）、`created_after` と `created_before` （日付または UTC の時刻。API 経由で書き込まれたファイル）、`sort_by` の `path`（既定）、 `name`、`created_at`、`bytes`、`version` を受け取ります。`GET /api/v1/models` も これらに加えて `project_id` を受け取ります。
+
+```sh
+$ curl -s -H "$AUTH" "https://ifc.example.com/api/v1/projects/hospital/models?under=Block%20A&sort_by=created_at&limit=2"
+{"data":[{"path":"hospital/Block A/STR.ifc","name":"STR.ifc","id":"0193…","version":3,"bytes":152331264,"stored_bytes":27770593,"created_at":"2026-12-14T09:12:40Z",…},
+         {"path":"hospital/Block A/ARC.ifc","name":"ARC.ifc","id":"0193…","version":1,…}],
+ "pagination":{"total":7,"limit":2,"offset":0,"returned":2,"has_more":true,"next_offset":2},
+ "filters_applied":{"project_id":"hospital","under":"block a","sort_by":"created_at","order":"desc"}}
+```
+
+`has_more` が `false` なら、それ以上のページはありません。`GET /api/v1/models`（と MCP ツール `ifc_list_models`）は項目の名前として `models` を使い続け、既定で最大 1000 件を一覧します。バケットから読むオブジェクトは最大 100,000 個です。それより多いときは、一覧が途中までであることを示す `note` が応答に付きます。
+
+### レート制限 {#rate-limits}
+
+各 API キーは 1 分あたり `--rate-limit` 件（`IFCNEXT_RATE_LIMIT`、`ifcnext.toml` の `rate_limit`。既定は 1000）、またはキーの `rate_limit` 件までリクエストを送れます。 トークンのないサーバーへのキーなしのリクエストと、誤ったトークンやキーは、クライアントのアドレスごとに `--rate-limit-anonymous`（`IFCNEXT_RATE_LIMIT_ANONYMOUS`、`rate_limit_anonymous`。既定は 100）に対して数えられるため、 キーの推測には時間がかかります。トークンのないサーバーでは、同じマシン上のクライアント（`localhost` 上のビューアーやスクリプト）は数えられません。 `0` で制限を無効にします。サーバー自身のトークンは数えられません。同じマシン上のリバースプロキシの背後では、 アドレスはプロキシが `X-Forwarded-For` の最後に追加したものになります。
+
+数えられた応答にはすべて、呼び出し元の残り状況が付きます（[RateLimit ヘッダー](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/)）。上限を超えると、サーバーは `429` を返します:
+
+```sh
+HTTP/1.1 429 Too Many Requests
+RateLimit-Limit: 1000
+RateLimit-Remaining: 0
+RateLimit-Reset: 1
+Retry-After: 1
+
+{"error":{"code":"rate_limited","message":"more than 1000 requests a minute: retry in 1 s"}}
+```
+
+キーは 1 分ぶんの上限を一度に使い切ることができ（バースト）、その後は `60 / limit` 秒ごとに 1 リクエストになります。 `RateLimit-Reset` は上限いっぱいまで回復するまでの秒数で、`429` の場合は次のリクエストが許可されるまでの秒数です。
+
+## 引数 {#arguments}
+
+短い読み取りにはクエリ文字列付きの GET を、長いものには JSON 本文付きの POST を使います。1 つのリクエストで両方を送ることもでき、 その場合はマージされます。
+
+- リスト（`types`、`select`、`by`、`sum`、`ids`）はカンマ区切りの値を受け取り、 繰り返し指定もできます: `types=IfcWall,IfcSlab`。
+- フィルターにはカンマが含まれることがあるため、`where` は 1 パラメーターにつき 1 つのフィルターを受け取ります。複数のフィルターは繰り返し指定し、 `=` を `%3D`、スペースを `+` にエンコードします: `where=storey%3DLevel+1`。
+- JSON 本文では、リストは配列です: `{"types":["IfcWall"],"where":["storey=Level 1"]}`。
+
+## 例 {#examples}
+
+これらはドキュメントのチェックのたびに実際のサーバーに対して実行され、出力が一致しなければなりません。
+
+### モデルの一覧 {#list-models}
+
+```sh verify
+$ curl -s http://localhost:8080/api/v1/models
+{"filters_applied":{"order":"asc","sort_by":"path"},"models":[{"bytes":…,"indexed":false,"name":"broken.ifc","path":"broken.ifc"},…,{"bytes":…,"indexed":false,"name":"wall_opening.ifc","path":"wall_opening.ifc"}],"pagination":{"has_more":false,"limit":1000,"next_offset":null,"offset":0,"returned":5,"total":5}}
+```
+
+### 数える {#count}
+
+```sh verify
+$ curl -s 'http://localhost:8080/api/v1/count?model=wall_opening.ifc&types=IfcWall'
+{"count":1}
+```
+
+### グループ化（JSON 本文付きの POST） {#group-post-with-a-json-body}
+
+```sh verify
+$ curl -s http://localhost:8080/api/v1/group -H 'Content-Type: application/json' -d '{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"by":["storey"]}'
+{"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}
+```
+
+### レコードのストリーミング {#stream-records}
+
+```sh verify
+$ curl -s 'http://localhost:8080/api/v1/elements?model=wall_opening.ifc&types=IfcWall,IfcSlab&select=id,name,storey'
+{"id":100,"name":"Wall 'A'","storey":"Level 1"}
+{"id":300,"name":"Slab","storey":"Level 1"}
+```
+
+レコードは生成されたそばから送られるため、クライアントは残りが届く前に処理でき、サーバーのメモリも一定に保たれます。 1.09 GB のモデルで、2,220,001 レコード（NDJSON で 139 MB）が 3.1 s でストリーミングされ、サーバーのメモリのピークは 84 MB でした。
+
+### フィルターとプロパティの選択 {#filter-and-select-properties}
+
+```sh verify
+$ curl -s 'http://localhost:8080/api/v1/elements?model=wall_opening.ifc&where=storey%3DLevel+1&where=name~wall&select=id,name,Pset_WallCommon.FireRating'
+{"id":100,"name":"Wall 'A'","Pset_WallCommon.FireRating":"REI60"}
+```
+
+### 生のエンティティ {#raw-entities}
+
+```sh verify
+$ curl -s 'http://localhost:8080/api/v1/get?model=wall_opening.ifc&ids=100'
+[{"args":["0aS3BCk291UvhgP2a6eflL",null,"Wall 'A'",null,null,"#101","#110",null,"STANDARD"],"id":100,"type":"IFCWALL"}]
+```
+
+### 干渉チェック {#clash-detection}
+
+`POST /api/v1/clash` は [ifcnext clash](cli.html#clash) と同じように JSON 本文でテストを受け取り、 干渉レポートを返します。1 つのモデルなら `"model"`（`"name"` でレポート上の名前を付けます）、 複数をまとめてチェックするなら `"models"` を指定します。ルート以下のパス、または `{"path","name"}` で、各テストの `a` と `b` は名前でモデルを選びます。 1 回のリクエストで受け付けるテストは 1000 個までです。近接する要素のペアが 2000 万を超えるテストは実行されず、`errors` に id `0` の項目としてその旨が入ります。
+
+```sh verify
+$ curl -s http://localhost:8080/api/v1/clash -H 'Content-Type: application/json' -d '{"model":"clash.ifc","tests":[{"kind":"duplicate"}]}'
+{"elements":5,"errors":[],"mesh_ms":…,"models":["clash"],"tests":[{"candidates":3,"checked":3,"clashes":[{"a":{"guid":"1imbKJ$rbU8vnC6J$fTCGl","id":36,"model":"clash","name":"Wall A","storey":"Level 1","type":"IFCWALL"},"b":{"guid":"0o_W5bz5zHfQHZwkLdRPL2","id":44,"model":"clash","name":"Wall A copy","storey":"Level 1","type":"IFCWALL"},"box":[[0.0,0.0,0.0],[4.0,0.2,3.0]],"distance":0.0,"key":"0o_W5bz5zHfQHZwkLdRPL2|1imbKJ$rbU8vnC6J$fTCGl","point":[2.0,0.1,1.5]}],"count":1,"listed":1,"ms":…,"test":{"a":{"models":[],"types":[],"where":[]},"b":null,"ignore":{"related":true,"same":[],"same_model":false},"kind":"duplicate","limit":10000,"name":"duplicate","tolerance":0.001}}],"triangles":60,"units":"m"}
+```
+
+```sh
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json"      -d '{"models":[{"path":"arch.ifc","name":"arch"},{"path":"mep/level2.ifc","name":"mep"}],
+          "tests":[{"name":"ducts x beams","kind":"hard","a":{"models":["mep"],"types":["IfcDuct*"]},"b":{"models":["arch"],"types":["IfcBeam"]}}]}'      https://ifc.example.com/api/v1/clash
+```
+
+開いたモデルはサーバーのキャッシュに残るため、1 つのファイルを変更した後にテストを再実行しても、開き直すのはそのファイルだけです。 ほかの操作と同じく、ルート外のパスは拒否されます（`403 forbidden`）。テストには本文が必要なため、`GET /api/v1/clash` は `405` を返します。
+
+### 変換 {#convert}
+
+`/api/v1/convert` はモデルを別の形式でダウンロードとして返します（`Content-Disposition: attachment`、 ファイル名はモデル名から）。`format` と [変換](convert.html#options) のオプションを、クエリ引数または JSON 本文で指定します。1 ファイルで完結する形式はすべて使えます：`obj` と `duckdb` 以外のすべてです。 `?formats=true` で一覧を取得できます。
+
+```sh verify
+$ curl -s 'http://localhost:8080/api/v1/convert?model=wall_opening.ifc&format=xlsx&types=IfcWall' -o walls.xlsx -w '%{http_code} %{content_type}\n'
+200 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+```
+
+`--allow-write` を指定すると、`POST /api/v1/convert` に `output` パス（ルート内で、形式の拡張子を持つもの）を 渡せばファイルがそこに書き込まれ、レポートが返されます。既存のファイルは `"overwrite": true` を指定しない限り 残されます（`409 exists`）。`output` 付きの GET は `405` を返します。
+
+```sh
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \
+     -d '{"model":"house.ifc","output":"exports/house.sqlite"}' https://ifc.example.com/api/v1/convert
+# {"bytes":…,"files":["exports/house.sqlite"],"format":"sqlite","model":"house.ifc","seconds":…,"tables":[…],"warnings":[]}
+```
+
+## ファイルの書き込み {#files}
+
+### アップロード {#upload}
+
+```sh
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
+     -T ARC.ifc "https://ifc.example.com/api/v1/files/Hospital/Block%20A/ARC.ifc"
+# 201 {"id":"0193f6c2-…","path":"Hospital/Block A/ARC.ifc","version":1,"bytes":…,"sha256":"…","created":"2026-12-13T09:30:00Z",
+#      "encoding":"gzip","stored_bytes":…}
+
+# smaller and faster to send: the same upload, compressed
+gzip -c ARC.ifc | curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
+     -T - "https://ifc.example.com/api/v1/files/Hospital/Block%20A/ARC.ifc"
+```
+
+サーバー経由でアップロード、作成、編集されたファイルは、ストア（フォルダーまたはバケット）の `.ifcnext/files` に、 固有の id（UUIDv7 なので、id は時刻順に並びます）で保存されます。パスは名前であり、大文字と小文字を区別せずに比較されます。 `Project/Building/Model.ifc` のように自由にモデルを整理でき、そのためのフォルダーは作られません。 同じパスに再び書き込むとバージョンが追加され、上書きされることは一切ありません。
+
+- **パスでも id でも。** どの `model=` もパス（その最新バージョン）または id（そのバージョン）を受け付けるため、 id へのリンクは新しいアップロードの後も同じモデルを表示し続けます。フォルダー内の通常のファイルは、引き続きパスで提供されます。
+- **一度だけ。** `If-None-Match: *` を送ると、すでに使われているパスを拒否します（`412 precondition_failed`）。
+- **圧縮して保存。** すべてのファイルは gzip（`<id>.ifc.gz`）として保持されます。IFC ファイルは 5 分の 1 以下に圧縮されるため、バケットの費用もその分下がります。送信は非圧縮でも gzip でも構いません（ifcnext はヘッダーではなくバイト列を見ます）。 `bytes` と `sha256` は IFC ファイルのもの、`stored_bytes` はストアが保持する量です。 開く際、ファイルはディスクキャッシュに一度だけ展開されてメモリマップされ、その `sha256` と照合されます。ダウンロードは、受け付けるクライアントには圧縮して（`Content-Encoding: gzip`）送られます。 ブラウザー、`curl --compressed`、各種 HTTP ライブラリは受け付けます。
+- **IFC のみ。** 本文は IFC ファイル（`ISO-10303-21;` で始まるもの）でなければならず、非圧縮でも gzip でも構いません。 `Content-Type` は何でも受け付けます。接続が切れた場合は `400` になり、何も保存されません。
+- **サイズ。** アップロードは既定で、送信時と展開後のどちらも 1024 MB までです。 `--max-upload-mb N` で変更できます（`0`: 制限なし）。それより大きい `Content-Length` は、1 バイトも読む前に `413` で拒否されます。各バージョンはそれぞれの `sha256` を保持します。
+
+```sh
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" "https://ifc.example.com/api/v1/files/Hospital/Block%20A/ARC.ifc"
+# {"path":"Hospital/Block A/ARC.ifc","versions":[{"id":…,"version":1,…},{"id":…,"version":2,…}]}
+curl --compressed -H "Authorization: Bearer $IFCNEXT_TOKEN" -o ARC.ifc "https://ifc.example.com/api/v1/files/0193f6c2-…/content"
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -X DELETE "https://ifc.example.com/api/v1/files/0193f6c2-…"   # one version
+```
+
+### ビューアー向け {#links}
+
+ブラウザーのビューアー（[Web ビューアー](https://github.com/chuongmep/ifc-next/tree/main/examples/web-viewer)など）はモデルをダウンロードして自分で読みます。軽いビューアーは [`convert`](#convert) の GLB を表示し、残りをサーバーに問い合わせます。
+
+- **ダウンロード。**`…/content` の `GET` と `HEAD` は `Content-Length`、`ETag`、`Last-Modified` を返します。そのバージョンを持つクライアントは `If-None-Match` を送り、`304` を受け取ります。id で指定したバージョンは変わりません（`Cache-Control: immutable`）。パスで指定するとブラウザーは毎回確認します（`no-cache`）。
+- <b>範囲。</b>`Range: bytes=…`（1 つの範囲）は IFC ファイルの一部を圧縮なしで `206` として返します。末尾を越える範囲は `416` です。
+- **リンク。**ブラウザーは、ビューアーのワーカーや `<a href>` が出すすべてのリクエストに `Authorization` を付けられません。`GET …/link` は 1 つのバージョンの署名付き URL（`?expires=…&sig=…`）を返します。これ自体が、そのファイルだけに対する、期限（900 秒、`expires_in` で最大 1 日）までの資格情報です。モデルを読めるなら誰でも取得できます。キーを失効させても、そのキーが作ったリンクは終わりません。期限は短くしてください。
+- <b>プロパティ。</b>GLB のノード名は GlobalId で、`extras: {id, type, name}` を持ちます。その id で `props` を呼ぶとすべてのプロパティセットが、`tree` で空間構造が、`fields` でフィルターに使える名前が得られます。
+- <b>変換したモデル。</b>`convert` のダウンロードには、モデルのバージョンと引数による `ETag` が付きます。同じリクエストに `If-None-Match` を付けると、変換し直さずに `304` が返ります。
+
+```sh
+# a link anyone can open for 15 minutes (expires_in: seconds, at most 86400)
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/link"
+# {"url":"https://ifc.example.com/api/v1/files/0193f6c2-…/content?expires=1765706400&sig=9c1f…","path":"/api/v1/files/…","expires_in":900,"expires_at":"…"}
+
+# the viewer opens it as any URL: no header, streamed, kept in the browser's cache by its ETag
+#   https://viewer.example.com/?file=<url>
+
+# every property of an element (ids from a click: the GLB node's extras.id), and the fields to choose from
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/props?ids=120,121"
+# [{"id":120,"type":"IFCWALL","guid":"0Rl0…","name":"External wall South","properties":{"Pset_WallCommon":{"IsExternal":true},…}},…]
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/fields?types=IfcWall"
+# {"elements":6,"fields":["id","type",…],"properties":[{"field":"Pset_WallCommon.IsExternal","count":6},…]}
+```
+
+### 作成と編集 {#create-and-edit}
+
+```sh
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \
+     -d '{"model":"house.ifc","ops":[{"op":"set_property","element":100,"pset":"Pset_WallCommon","name":"FireRating","value":"REI90"}]}' \
+     https://ifc.example.com/api/v1/edit
+```
+
+`POST /api/v1/create` は `{"path","ops",…}` を受け取り、`201` を返します。`POST /api/v1/edit` は `{"model","ops","output"?,"overwrite"?}` を受け取り、結果をそのモデル、または `output` の新しいバージョンとして保存します。編集元のバージョンはそのまま残ります。どちらも新しいバージョンの `id` と `version` を返し、`"overwrite": true` を指定しない限り、すでにモデルがあるパスを拒否します （`409 exists`）。指定した場合はバージョンを追加します。操作の詳細は [IFC の作成](create-ifc.html)と[IFC の編集](edit-ifc.html)にあります。
+
+## エラー {#errors}
+
+エラーはすべて同じ形です。分岐には安定した `code` を使ってください。`message` は人が読むためのものです。
+
+```sh verify
+$ curl -s -w ' %{http_code}\n' 'http://localhost:8080/api/v1/elements?model=wall_opening.ifc&where=bad+filter'
+{"error":{"code":"bad_request","message":"filter \"bad filter\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}} 400
+$ curl -s -w ' %{http_code}\n' 'http://localhost:8080/api/v1/info?model=../secret.ifc'
+{"error":{"code":"forbidden","message":"model paths are relative to the served folder, without '..', '.' or empty parts: \"../secret.ifc\""}} 403
+```
+
+モデルのパスは `--root` からの相対パスで、`/` で区切ります（`\` も受け付け、 `/` として読みます）。空、`.`、`..` の部分は拒否されるため、`./sub/x.ifc` ではなく `sub/x.ifc` と書いてください。
+
+| ステータス | コード | 意味 | 再試行 |
+|---|---|---|---|
+| 400 | `bad_request` | 引数の不足、不正なフィルター、壊れた本文、不完全なアップロード、無効なファイル名 | 不可。リクエストを修正 |
+| 401 | `unauthorized` | トークンまたは API キーがない、誤っている、失効している、期限切れ | 不可 |
+| 403 | `forbidden` | ルート外のパス、または空・`.`・`..` の部分を含むパス、アップロードや書き込みが無効、外部の `Host` / `Origin`、キーのスコープまたは権限の外にあるモデル、管理者キー以外でのプロジェクトやキーの管理、サーバー専用の `.ifcnext` フォルダー内のパス | 不可 |
+| 404 | `not_found`, `unknown_op` | モデルまたは操作が存在しない | 不可 |
+| 405 | `method_not_allowed` | メソッドの誤り（例: `GET /api/v1/edit`） | 不可 |
+| 409 | `exists` | 対象のファイルが存在し、`"overwrite": true` が指定されていない | 不可 |
+| 409 | `conflict` | ファイルが使用中、または開いた後に変更された。モデルが残っているプロジェクトは削除できない。モデルをすべて一覧できないプロジェクトも同じ | 可 |
+| 412 | `precondition_failed` | リクエストの条件が成り立たない：すでに使われているパスへの `If-None-Match: *` | 不可 |
+| 413 | `too_large` | アップロードや本文が上限を超えた、またはモデルが `--max-model-mb` を超えた | 不可 |
+| 415 | `unsupported_media_type` | `Content-Type` の誤り | 不可 |
+| 422 | `ifc` | ファイルを IFC として読めない | 不可 |
+| 429 | `rate_limited` | キーまたはアドレスの[レート制限](#rate-limits)を超えた | 可。`Retry-After` 秒後に |
+| 500 | `io`, `internal` | サーバー側の障害 | 場合による |
+| 503 | `busy` | 処理中のリクエストが多すぎる（512 超） | 可。バックオフ付きで |
+
+ストリームは開始時点で `200` を送っているため、途中で起きたエラーは最後の行 `{"error":{…}}` として届きます。各行に `error` キーがないか確認してください。
+
+## クライアント {#clients}
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import json, os, urllib.request
+
+BASE = "http://localhost:8080/api/v1"
+HEADERS = {"Authorization": f"Bearer {os.environ['IFCNEXT_TOKEN']}"} if "IFCNEXT_TOKEN" in os.environ else {}
+
+def call(op, **args):
+    req = urllib.request.Request(f"{BASE}/{op}", json.dumps(args).encode(),
+                                 {**HEADERS, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req) as r:
+        if r.headers.get_content_type() == "application/x-ndjson":
+            return [json.loads(line) for line in r]
+        return json.load(r)
+
+print(call("count", model="wall_opening.ifc", types=["IfcWall"]))   # {'count': 1}
+for rec in call("elements", model="wall_opening.ifc", select=["id", "name"]):
+    print(rec)
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const BASE = "http://localhost:8080/api/v1";
+const headers = { "Content-Type": "application/json" };
+if (process.env.IFCNEXT_TOKEN) headers.Authorization = `Bearer ${process.env.IFCNEXT_TOKEN}`;
+
+async function call(op, args) {
+  const res = await fetch(`${BASE}/${op}`, { method: "POST", headers, body: JSON.stringify(args) });
+  const text = await res.text();
+  if (!res.ok) throw new Error(JSON.parse(text).error.code);
+  return res.headers.get("content-type").includes("ndjson")
+    ? text.split("\n").filter(Boolean).map(JSON.parse)
+    : JSON.parse(text);
+}
+
+console.log(await call("count", { model: "wall_opening.ifc", types: ["IfcWall"] }));
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+using var http = new HttpClient { BaseAddress = new Uri("http://localhost:8080/api/v1/") };
+if (Environment.GetEnvironmentVariable("IFCNEXT_TOKEN") is { } token)
+    http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+var res = await http.PostAsJsonAsync("count", new { model = "wall_opening.ifc", types = new[] { "IfcWall" } });
+res.EnsureSuccessStatusCode();
+Console.WriteLine(await res.Content.ReadFromJsonAsync<JsonElement>());
+```
+
+</Tab>
+</Tabs>
+
+大きなストリームは、まとめてではなく 1 行ずつ読んでください。SDK はこれを自動で行います。 [バインディング](bindings.html)を参照してください。
+
+## サーバーのオプション {#server-options}
+
+各オプションは横に書いた環境変数でも設定できます。[Docker イメージ](self-hosting.html#docker)はこの方法で設定します。
+
+| オプション | 既定値 | 意味 |
+|---|---|---|
+| `--root DIR` | `.` | 配信するフォルダー、または `s3://bucket/prefix`、`az://account/container/prefix`、`https://host/folder`（読み取り専用。[S3、Azure、HTTP からの読み込み](cloud-storage.html#serve)を参照） |
+| `--bind ADDR` | `127.0.0.1:8080` | 待ち受けアドレス。ローカル以外のアドレスにはトークン（16 文字以上で、プレースホルダーでないもの）か `--no-auth` が必要で、[リバースプロキシ](self-hosting.html#https-with-a-reverse-proxy)を使うよう警告が表示されます |
+| `--token T` / `IFCNEXT_TOKEN` | なし | `Authorization: Bearer T` を必須にする |
+| `--no-auth` | オフ | 独自の認証プロキシの背後で、トークンなしでローカル以外のアドレスで待ち受けることを許可する |
+| `--cors ORIGINS` / `IFCNEXT_CORS` | なし | API の呼び出しを許可するブラウザーのオリジン |
+| `--allow-upload` / `IFCNEXT_ALLOW_UPLOAD=true` | オフ | `PUT /api/v1/files/{path}` を有効にする |
+| `--allow-write` / `IFCNEXT_ALLOW_WRITE=true` | オフ | `create` と `edit` を有効にする |
+| `--max-upload-mb N` / `IFCNEXT_MAX_UPLOAD_MB` | `1024` | アップロードの最大サイズ（MB）。`0`: 制限なし |
+| `--max-model-mb N` / `IFCNEXT_MAX_MODEL_MB` | `4096` | メモリに保持するモデルの最大サイズ（MB）: 展開後の `.ifc.gz`、または `s3://`、`az://`、`https://` からのモデル。通常のローカルファイルはメモリマップされるため制限されません。超えた場合: `413 too_large`。`0`: 制限なし |
+| `--max-connections N` / `IFCNEXT_MAX_CONNECTIONS` | `512` | 同時に処理する接続の数。超えると、新しい接続には `503` を返して閉じます |
+| `--rate-limit N` / `IFCNEXT_RATE_LIMIT` | `1000` | API キーごとの 1 分あたりのリクエスト数（[レート制限](#rate-limits)）。`0`: 制限なし。サーバーのトークンは制限されません |
+| `--rate-limit-anonymous N` / `IFCNEXT_RATE_LIMIT_ANONYMOUS` | `100` | キーなしのアドレスごと、および誤った認証情報に対する 1 分あたりのリクエスト数。`0`: 制限なし |
+| `--max-models N` / `IFCNEXT_MAX_MODELS` | `16` | 開いたままにするモデルの数。最も長く使われていないものから閉じます |
+| `--no-mcp` | オフ | `/mcp` を配信しない |
+| `-j N` | 全コア | モデルを同時に処理するリクエストの数。遅いクライアントがほかをブロックすることはありません |
+| `--no-index` | オフ | 保存済みの `.ifcx` インデックスを無視する（グローバルオプション: `ifcnext --no-index serve …`） |

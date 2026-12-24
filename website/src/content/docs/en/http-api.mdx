@@ -1,0 +1,568 @@
+---
+title: "HTTP API"
+description: "The ifcnext REST API: one URL pattern for every operation, bearer-token authorization, NDJSON streaming, uploads, create and edit, and stable error codes."
+updated: "2026-12-13"
+---
+
+<p class="lead">`ifcnext serve` turns a folder of IFC files into a small JSON API. It has one URL pattern for every operation, one way to authorize and one error format. The operations are the same ones the CLI, the [SDKs](bindings.html) and the [MCP server](mcp.html) run, so they return the same answers.</p>
+
+## Quick start
+
+```sh
+ifcnext serve --root ./models                                   # http://127.0.0.1:8080
+curl 'http://localhost:8080/api/v1/count?model=house.ifc&types=IfcWall'
+# {"count":128}
+```
+
+On your own machine no token is needed: the server listens on `127.0.0.1` only. To open it to a network, add a token (see [Authorization](#authorization)). For a team server, the [Docker image](self-hosting.html#docker) runs with `docker compose up -d`.
+
+## Overview
+
+<table>
+<tr><td>Base URL</td><td>`http://<host>:8080/api/v1` (`/v1`, as in 0.4, works too)</td></tr>
+<tr><td>Operations</td><td>`GET /api/v1/{op}?arg=…` or `POST /api/v1/{op}` with a JSON object of arguments</td></tr>
+<tr><td>Models</td><td>The `model` argument is a path relative to `--root`, for example `projects/house.ifc`</td></tr>
+<tr><td>Replies</td><td>`application/json`, or `application/x-ndjson` (one record per line) for streams</td></tr>
+<tr><td>Requests</td><td>POST bodies are `application/json`; uploads are `application/octet-stream`</td></tr>
+<tr><td>Authorization</td><td>`X-API-Key: <API key or token>` or `Authorization: Bearer <…>` when the server has a token ([API keys](#api-keys))</td></tr>
+<tr><td>Projects</td><td>`/api/v1/projects/{p}/models/{path}`: a project's models are the paths that start with its id ([Projects](#projects))</td></tr>
+<tr><td>Lists</td><td>`limit`, `offset`, `search`, `sort_by`, `order`, `fields`; replies `{"data", "pagination", "filters_applied"}` ([Lists](#lists))</td></tr>
+<tr><td>Rate limit</td><td>1000 requests a minute per key, 100 per address without one; every reply has `RateLimit-*` headers ([Rate limits](#rate-limits))</td></tr>
+<tr><td>Errors</td><td>`{"error":{"code","message"}}`, with the HTTP status mapped from `code`</td></tr>
+</table>
+
+## Endpoints
+
+| Endpoint | Purpose | Token, if set | Enabled by |
+|---|---|---|---|
+| `GET /health` | Liveness and version, for load balancers | never | always |
+| `GET /api/v1/openapi.json` | The API as an OpenAPI document, for tools and client generators | never | always |
+| `GET /api/v1/docs` | A page to read and try it (Swagger UI, loaded from a CDN) | never | always |
+| `GET /api/v1/auth/status` | Who the caller is: the server's token, a key (its permissions and scopes), or anonymous | yes | always |
+| `GET\|POST /api/v1/projects` | The projects the caller may see; create one (admin) | yes | always |
+| `GET\|PATCH\|DELETE /api/v1/projects/{p}` | A project, with its `model_count`; rename or describe it; delete it (`?cascade=true`: with its models) (admin) | yes | always |
+| `GET /api/v1/projects/{p}/models[/{folder}]` | Its models, [filtered, sorted and in pages](#lists) | yes | always |
+| `PUT /api/v1/projects/{p}/models/{path}` | Upload a new version of a model of the project | yes | `--allow-upload` |
+| `GET\|DELETE /api/v1/projects/{p}/models/{path}` | Its latest record (`?version=N`: that one); delete every version, or `?version=N` | yes | always / `--allow-upload` |
+| `GET /api/v1/projects/{p}/models/{path}/versions`, `/content` | Its versions; its bytes (`?version=N`) | yes | always |
+| `GET\|POST /api/v1/projects/{p}/models/{path}/{op}` | Any operation on the model: `…/ARC.ifc/count?types=IfcWall` | yes | always |
+| `GET\|POST /api/v1/auth/api-keys`, `GET\|DELETE /api/v1/auth/api-keys/{key_id}` | List, create, read and revoke [API keys](#api-keys) (admin) | yes | always |
+| `GET /api/v1/models` | The IFC models under the root the caller may read: path, size, index status, and for [files](#files) their id and version; the same filters as a project's | yes | always |
+| `GET\|POST /api/v1/{op}` | Run a read operation (table below) | yes | always |
+| `POST /api/v1/clash` | Clash detection in one model or between several ([below](#clash-detection)) | yes | always |
+| `GET\|POST /api/v1/convert` | The model as CSV, Excel, SQLite, Parquet, GLB, ... (a download; [below](#convert)) | yes | always |
+| `POST /api/v1/convert` with `output` | Convert into a file in the served folder | yes | `--allow-write` |
+| `PUT /api/v1/files/{path}` | Upload an `.ifc` file: a new version of the path ([Files](#files)) | yes | `--allow-upload` |
+| `GET /api/v1/files/{path or id}` | A file's record; for a path, every version | yes | always |
+| `GET /api/v1/files/{path or id}/content` | Download the file (a path: its latest version) | yes | always |
+| `GET /api/v1/files/{path or id}/link`, `GET /api/v1/projects/{p}/models/{path}/link` | A [download link](#links) that needs no header, for 15 minutes | yes | always |
+| `DELETE /api/v1/files/{path or id}` | Delete one version (an id) or every version of a path | yes | `--allow-upload` |
+| `POST /api/v1/create` | Write a new IFC file ([Create IFC](create-ifc.html)) | yes | `--allow-write` |
+| `POST /api/v1/edit` | Edit a model: the result is a new version, of it or of another path ([Edit IFC](edit-ifc.html)) | yes | `--allow-write` |
+| `POST /mcp` | [Model Context Protocol](mcp.html) for AI agents | yes | on (`--no-mcp` turns it off) |
+
+### Read operations
+
+| `{op}` | Arguments | Reply |
+|---|---|---|
+| `info` | `model` | Schema, entity count, size and count per type |
+| `count` | `model`, `types`, `where` | `{"count":n}` |
+| `group` | `model`, `types`, `where`, `by`, `sum` | Rows of keys, count and sums |
+| `get` | `model`, `ids` | Raw entities |
+| `tree` | `model` | The spatial structure: `[{"id", "type", "name", "guid", "children"}]`, one root per project; site, buildings, storeys, spaces and the elements each contains |
+| `units` | `model`, `fields` | Units of the project, and of each `fields` (`Pset.Property`) |
+| `props` | `model`, `ids` (or `types`, `where`, `limit`) | Every property and quantity set of each object: `[{"id","type","guid","name","properties":{"Pset":{"Prop":value}}}]`; 100 objects by default, at most 1000 |
+| `fields` | `model`, `types`, `where` | What `select` and `where` can name for those objects: the built-in fields, and each `Pset.Property` with the number of objects that have it |
+| `elements` | `model`, `types`, `where`, `select`, `limit` | NDJSON stream of records |
+| `entities` | `model`, `type` | NDJSON stream of raw entities |
+| `version` | none | Library and ABI versions |
+
+The arguments are those of the [operation reference](c-abi.html). Filters (`where`) use the [query syntax](querying.html).
+
+## Authorization
+
+Every request but `/health` is authenticated: by the server's token (it may do everything), by an [API key](#api-keys) (its permissions and scopes say what it may read or write), or by nothing on a local server. There are three ways to run it:
+
+| Mode | Start with | Who can call it |
+|---|---|---|
+| **Local** (default) | `ifcnext serve` | Programs on this machine. No token. Browser pages from other sites are blocked (see below). |
+| **Token** | `IFCNEXT_TOKEN=… ifcnext serve --bind 0.0.0.0:8080` | Clients that send the token. This mode is required for any non-local `--bind`. |
+| **Admin login** | `IFCNEXT_ADMIN_USER=admin IFCNEXT_ADMIN_PASSWORD=… ifcnext serve --bind 0.0.0.0:8080` | The admin, with a username and password ([below](#login)), and the members the admin gives [API keys](#api-keys). Can be set with a token or instead of one. |
+| **Behind your proxy** | `ifcnext serve --bind 0.0.0.0:8080 --no-auth` | Whatever your proxy lets through (OAuth2 Proxy, Cloudflare Access, Tailscale, ...). Use this for per-user access. |
+
+### Send the token
+
+```sh
+export IFCNEXT_TOKEN=$(openssl rand -hex 32)     # 256-bit random token
+ifcnext serve --root /srv/ifc --bind 0.0.0.0:8080
+
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" https://ifc.example.com/api/v1/models
+```
+
+- The token protects `/api/v1/*` and `/mcp`. `/health` is always open.
+- Pass it as `IFCNEXT_TOKEN` rather than `--token`, so it does not show up in the process list.
+- On a non-local `--bind` the server refuses to start with a token shorter than 16 characters or a placeholder such as `change-me`, `secret` or `password`.
+- The scheme is case-insensitive (`Bearer`, `bearer`), and the comparison takes the same time whatever the token, so its value cannot be guessed from timing.
+- A missing or wrong token gets `401` with `WWW-Authenticate: Bearer realm="ifcnext"`:
+
+```sh
+$ curl -si https://ifc.example.com/api/v1/models
+HTTP/1.1 401 Unauthorized
+Content-Type: application/json
+WWW-Authenticate: Bearer realm="ifcnext"
+
+{"error":{"code":"unauthorized","message":"missing credentials: send X-API-Key: <API key> or Authorization: Bearer <token or API key>"}}
+```
+
+- **Rotate** by setting a new `IFCNEXT_TOKEN` and restarting. Keep the token for the people who run the server, and give everyone else an [API key](#api-keys): a key is revoked on its own, without a restart.
+- **Use TLS:** the server speaks plain HTTP, so put it behind a reverse proxy whenever the token crosses a network ([Self-hosting](self-hosting.html#https-with-a-reverse-proxy)).
+
+### Admin login {#login}
+
+The admin's username and password are set in the configuration, never in the store: `IFCNEXT_ADMIN_USER` and `IFCNEXT_ADMIN_PASSWORD` (in `.env` for Docker, or `admin_user` and `admin_password` in `ifcnext.toml`). There is one admin; everyone else gets an [API key](#api-keys) from the admin, limited to what they need.
+
+```sh
+# log in: an access token, for 12 hours
+TOKEN=$(curl -s https://ifc.example.com/api/v1/auth/login -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"…"}' | jq -r .access_token)
+
+# use it like the token, as Bearer or X-API-Key
+curl -H "Authorization: Bearer $TOKEN" https://ifc.example.com/api/v1/auth/status
+
+# give a member a key for one project
+curl -X POST https://ifc.example.com/api/v1/auth/api-keys -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"name":"Anna","scopes":["project:hospital"]}'
+```
+
+- `POST /api/v1/auth/login` answers `{"access_token", "token_type": "bearer", "expires_in": 43200, "expires_at", "username"}`. A wrong username or password is `401`.
+- The access token may do what the server's token may do, until it expires; then log in again. It still works after a restart and on every server of the same store, and changing the password ends every access token at once.
+- Every login request counts, right or wrong: 10 a minute per client address, then `429`.
+- On a non-local `--bind` the server refuses to start with a password shorter than 12 characters, or with a username without a password.
+
+### Permissions
+
+Two things decide what a request may do. The server decides which kinds of writes exist at all, so a read-only deployment cannot change files whoever calls it. The caller's token or key decides which models it may read and write ([Permissions and scopes](#scopes)).
+
+| Flag | Allows | Without it |
+|---|---|---|
+| (none) | Every read operation, `/api/v1/models`, MCP read tools |   |
+| `--allow-upload` / `IFCNEXT_ALLOW_UPLOAD=true` | `PUT /api/v1/files/{path}` | `403 forbidden` |
+| `--allow-write` / `IFCNEXT_ALLOW_WRITE=true` | `POST /api/v1/create`, `POST /api/v1/edit`, MCP `ifc_create` / `ifc_edit` | `403 forbidden` |
+
+Every path, read or written, must stay inside `--root`. `..`, absolute paths, drive letters and links leading out of it get `403 forbidden`.
+
+### Calling from a browser
+
+A local server has no token, so it protects itself against web pages that try to call it:
+
+- **Host check.** On a loopback bind the `Host` header must be `localhost`, `127.0.0.1` or `[::1]` with the server's port. This blocks DNS rebinding.
+- **Origin check.** A request with an `Origin` header gets `403`, unless the origin is the server's own or is listed in `--cors`.
+- **Content type.** POST bodies must be `application/json` and uploads `application/octet-stream`. Anything else gets `415`, so a plain HTML form cannot reach the API.
+
+To let your web app call the API, list its origin: `--cors https://app.example.com` (comma-separated for several). `--cors '*'` is accepted only together with a token.
+
+## Projects and API keys {#projects}
+
+A **project** groups the models of one job: its models are the paths that start with its id, so `hospital/Block A/ARC.ifc` is in project `hospital`. An **API key** belongs to one person or program and has **permissions** over **scopes**: what it may do, and where. Both are kept in the store (`.ifcnext/projects`, `.ifcnext/keys`), with no database, so every server on the same folder or bucket shares them.
+
+```sh
+ADMIN="X-API-Key: $IFCNEXT_TOKEN"
+# 1. a project (admin)
+curl -H "$ADMIN" -H 'Content-Type: application/json' \
+  -d '{"project_id":"hospital","project_name":"City hospital","description":"Phase 1"}' https://ifc.example.com/api/v1/projects
+# 2. a key that may read the project's Block A folder; the reply holds it once ("api_key": "ifk_...")
+curl -H "$ADMIN" -H 'Content-Type: application/json' \
+  -d '{"name":"Anna, structural","permissions":["read"],"scopes":["project:hospital/Block A"],"expires_in_days":90}' \
+  https://ifc.example.com/api/v1/auth/api-keys
+# 3. upload into the project (a key with write, or the admin)
+curl -H "$ADMIN" -T ARC.ifc "https://ifc.example.com/api/v1/projects/hospital/models/Block%20A/ARC.ifc"
+# 4. the key queries what it may read
+curl -H "X-API-Key: ifk_..." "https://ifc.example.com/api/v1/projects/hospital/models/Block%20A/ARC.ifc/count?types=IfcWall"
+```
+
+The same can be done without a server running, on the store itself:
+
+```sh
+ifcnext projects create --root /srv/ifc hospital --name "City hospital"
+ifcnext keys create --root /srv/ifc --name ci --permissions read,write --scope project:hospital
+ifcnext keys list --root /srv/ifc
+ifcnext keys revoke --root /srv/ifc 3f9c2a7d41e08b56
+```
+
+### Projects {#project-routes}
+
+| Request | Does |
+|---|---|
+| `POST /api/v1/projects` | `{"project_id", "project_name"?, "description"?}`: `201` with the project. The id is 1 to 64 lower case letters, digits, `-` and `_` (admin) |
+| `GET /api/v1/projects` | The projects the caller may see, as a [list](#lists): `search` (id and name), `sort_by` `created_at` (default, newest first), `updated_at`, `project_id`, `project_name`, `model_count` |
+| `GET /api/v1/projects/{p}` | `{"project_id", "project_name", "description", "created_at", "updated_at", "model_count"}` |
+| `PATCH /api/v1/projects/{p}` | `{"project_name"?, "description"?}` (admin) |
+| `DELETE /api/v1/projects/{p}` | Only a project without models (`409` otherwise); `?cascade=true` deletes every version of its models first (admin, `--allow-upload`) |
+| `GET /api/v1/projects/{p}/models[/{folder}]` | Its models, as a [list](#lists) (below) |
+| `PUT /api/v1/projects/{p}/models/{path}` | Upload a new version (`201`); `If-None-Match: *` refuses a path that is taken |
+| `GET /api/v1/projects/{p}/models/{path}` | Its latest version (`?version=N`: that one), with `version_count` |
+| `GET /api/v1/projects/{p}/models/{path}/versions` | Its versions, as a [list](#lists): newest first, `version_from`, `version_to`; the reply adds `version_count` and `latest_version` |
+| `GET /api/v1/projects/{p}/models/{path}/content` | Its bytes (`?version=N`), compressed for clients that accept gzip |
+| `DELETE /api/v1/projects/{p}/models/{path}` | Every version, or `?version=N` (`--allow-upload`) |
+| `GET\|POST /api/v1/projects/{p}/models/{path}/{op}` | Any operation on it (`info`, `count`, `elements`, `convert`, `clash`, `edit`, ...): the model comes from the URL |
+
+### API keys
+
+A key is `ifk_<key_id>_<secret>`, sent as `X-API-Key: ifk_...` or `Authorization: Bearer ifk_...`. The store keeps the SHA-256 of the secret, never the secret, so the key is shown once, when it is made: keep it in a secret manager. `POST /api/v1/auth/api-keys` (admin) takes:
+
+| Field | Meaning |
+|---|---|
+| `name` | Required: who or what uses it (`"ci"`, `"Anna, structural"`) |
+| `permissions` | `["read"]` (default), `"write"`, `"admin"` ([Permissions and scopes](#scopes)) |
+| `scopes` | `["full_access"]` (default), or `"project:<id>"`, `"project:<id>/<folder>"` |
+| `expires_in_days`, or `expires_at` | Days until it stops working, or a date or UTC time (`2027-06-30`); leave both out: it never expires |
+| `rate_limit` | Its own requests per minute, instead of the server's `--rate-limit` |
+
+```sh
+HTTP/1.1 201 Created
+
+{"key_id":"3f9c2a7d41e08b56","api_key":"ifk_3f9c2a7d41e08b56_9c1e…","key_preview":"ifk_3f9c2a7d41e08b56_...a41f",
+ "name":"Anna, structural","permissions":["read"],"scopes":["project:hospital/Block A"],
+ "created_at":"2026-12-14T09:00:00Z","expires_at":"2027-03-14T09:00:00Z","rate_limit":null,"status":"active"}
+```
+
+- `GET /api/v1/auth/api-keys` lists the keys as a [list](#lists) (`search` in the name), the same fields without `api_key`; `status` is `active` or `expired`. `GET /api/v1/auth/api-keys/{key_id}` is one.
+- `DELETE /api/v1/auth/api-keys/{key_id}` revokes one: this server refuses it at once, other servers on the same store within 2 seconds (a folder) or 30 seconds (a bucket).
+- `GET /api/v1/auth/status` tells a client who it is: `auth_enabled`, `auth_type` (`api_key`, `token` or `anonymous`), and for a key its fields.
+- Only the server's token and `admin` keys manage keys and projects; any other key gets `403`.
+
+### Permissions and scopes {#scopes}
+
+A key may do what its permissions say, on the models its scopes cover:
+
+| Permission | Allows |
+|---|---|
+| `read` | List, download, query (`info`, `count`, `elements`, ...), convert to a download, clash |
+| `write` | Read, and also upload, `create`, `edit` and delete (when the server allows those: `--allow-upload`, `--allow-write`) |
+| `admin` | Everything, on every model whatever its scopes: projects and keys too |
+
+| Scope | Covers |
+|---|---|
+| `full_access` | Every model, in a project or not |
+| `project:hospital` | The models of `hospital` |
+| `project:hospital/Block A` | The models under `hospital/Block A/` only (not `hospital/Block AB/`) |
+
+They are checked on every model a request reads or writes, however it names it (a path, a file id, the `models` of a clash, the `output` of an edit or a conversion) and through MCP as well. A model the key may not reach gets `403 forbidden`; a project it has no scope on does not exist for it (`404`), and `GET /api/v1/models` and `GET /api/v1/projects` list only what it may read. Paths are compared without case, as the store compares them. For different permissions on different projects, make one key each.
+
+### Lists: pages, search, sort, fields {#lists}
+
+Every list (projects, their models, versions, API keys) takes the same arguments and answers the same way:
+
+| Argument | Meaning |
+|---|---|
+| `limit` | Items per page: 100 by default, 1 to 1000 |
+| `offset` | Items to skip: the `next_offset` of the page before |
+| `search` | Items whose name holds it, without case (for models, the file name) |
+| `sort_by`, `order` | A field of the items, and `asc` or `desc`; a `*_at` field sorts newest first unless told otherwise |
+| `fields` | The fields of each item to return: `fields=path,bytes` |
+
+Models also take `under` (a folder of the project), `created_after` and `created_before` (a date or a UTC time; files written through the API), and `sort_by` `path` (default), `name`, `created_at`, `bytes` or `version`. `GET /api/v1/models` takes them too, with `project_id`.
+
+```sh
+$ curl -s -H "$AUTH" "https://ifc.example.com/api/v1/projects/hospital/models?under=Block%20A&sort_by=created_at&limit=2"
+{"data":[{"path":"hospital/Block A/STR.ifc","name":"STR.ifc","id":"0193…","version":3,"bytes":152331264,"stored_bytes":27770593,"created_at":"2026-12-14T09:12:40Z",…},
+         {"path":"hospital/Block A/ARC.ifc","name":"ARC.ifc","id":"0193…","version":1,…}],
+ "pagination":{"total":7,"limit":2,"offset":0,"returned":2,"has_more":true,"next_offset":2},
+ "filters_applied":{"project_id":"hospital","under":"block a","sort_by":"created_at","order":"desc"}}
+```
+
+When `has_more` is `false` there are no more pages. `GET /api/v1/models` (and the MCP tool `ifc_list_models`) keep their name for the items, `models`, and list up to 1000 by default. At most 100,000 objects of a bucket are read: when there are more, the reply has a `note` that says the list is cut.
+
+### Rate limits
+
+Each API key may send `--rate-limit` requests a minute (`IFCNEXT_RATE_LIMIT`, `rate_limit` in `ifcnext.toml`; 1000 by default), or the `rate_limit` of the key. Requests without a key on a server without a token, and wrong tokens or keys, are counted per client address against `--rate-limit-anonymous` (`IFCNEXT_RATE_LIMIT_ANONYMOUS`, `rate_limit_anonymous`; 100 by default), which makes guessing keys slow; clients on the machine itself (a viewer or a script on `localhost`) of a server without a token are not counted. `0` turns a limit off. The server's own token is not counted. Behind a reverse proxy on the same machine the address is the one the proxy adds last to `X-Forwarded-For`.
+
+Every counted reply says where the caller stands ([RateLimit headers](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/)), and past the limit the server answers `429`:
+
+```sh
+HTTP/1.1 429 Too Many Requests
+RateLimit-Limit: 1000
+RateLimit-Remaining: 0
+RateLimit-Reset: 1
+Retry-After: 1
+
+{"error":{"code":"rate_limited","message":"more than 1000 requests a minute: retry in 1 s"}}
+```
+
+A key may spend its whole minute at once (a burst), then gets one request every `60 / limit` seconds. `RateLimit-Reset` is the seconds until its full allowance is back; on a `429`, until the next request is allowed.
+
+## Arguments
+
+Use GET with a query string for short reads, and POST with a JSON body for anything long. You can send both in one request; they are merged.
+
+- Lists (`types`, `select`, `by`, `sum`, `ids`) take comma-separated values and may repeat: `types=IfcWall,IfcSlab`.
+- `where` takes one filter per parameter, because filters can contain commas. Repeat it for several filters, and encode `=` as `%3D` and a space as `+`: `where=storey%3DLevel+1`.
+- In a JSON body, lists are arrays: `{"types":["IfcWall"],"where":["storey=Level 1"]}`.
+
+## Examples
+
+These run against a real server each time the docs are checked, and the output must match.
+
+### List models
+
+```sh verify
+$ curl -s http://localhost:8080/api/v1/models
+{"filters_applied":{"order":"asc","sort_by":"path"},"models":[{"bytes":…,"indexed":false,"name":"broken.ifc","path":"broken.ifc"},…,{"bytes":…,"indexed":false,"name":"wall_opening.ifc","path":"wall_opening.ifc"}],"pagination":{"has_more":false,"limit":1000,"next_offset":null,"offset":0,"returned":5,"total":5}}
+```
+
+### Count
+
+```sh verify
+$ curl -s 'http://localhost:8080/api/v1/count?model=wall_opening.ifc&types=IfcWall'
+{"count":1}
+```
+
+### Group (POST with a JSON body)
+
+```sh verify
+$ curl -s http://localhost:8080/api/v1/group -H 'Content-Type: application/json' -d '{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"by":["storey"]}'
+{"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}
+```
+
+### Stream records
+
+```sh verify
+$ curl -s 'http://localhost:8080/api/v1/elements?model=wall_opening.ifc&types=IfcWall,IfcSlab&select=id,name,storey'
+{"id":100,"name":"Wall 'A'","storey":"Level 1"}
+{"id":300,"name":"Slab","storey":"Level 1"}
+```
+
+Records are sent as they are produced, so the client can process them before the rest arrive and the server's memory stays flat. On a 1.09 GB model, 2,220,001 records (139 MB of NDJSON) streamed in 3.1 s with a peak of 84 MB server memory.
+
+### Filter and select properties
+
+```sh verify
+$ curl -s 'http://localhost:8080/api/v1/elements?model=wall_opening.ifc&where=storey%3DLevel+1&where=name~wall&select=id,name,Pset_WallCommon.FireRating'
+{"id":100,"name":"Wall 'A'","Pset_WallCommon.FireRating":"REI60"}
+```
+
+### Raw entities
+
+```sh verify
+$ curl -s 'http://localhost:8080/api/v1/get?model=wall_opening.ifc&ids=100'
+[{"args":["0aS3BCk291UvhgP2a6eflL",null,"Wall 'A'",null,null,"#101","#110",null,"STANDARD"],"id":100,"type":"IFCWALL"}]
+```
+
+### Clash detection
+
+`POST /api/v1/clash` takes the tests in a JSON body, like [ifcnext clash](cli.html#clash), and answers the clash report. Give `"model"` for one model (`"name"` names it in the report), or `"models"` to check several together: paths under the root, or `{"path","name"}`; each test's `a` and `b` choose models by name. A request takes up to 1000 tests. A test with more than 20 million pairs of elements near each other is not run: `errors` then has an entry with the id `0` that says so.
+
+```sh verify
+$ curl -s http://localhost:8080/api/v1/clash -H 'Content-Type: application/json' -d '{"model":"clash.ifc","tests":[{"kind":"duplicate"}]}'
+{"elements":5,"errors":[],"mesh_ms":…,"models":["clash"],"tests":[{"candidates":3,"checked":3,"clashes":[{"a":{"guid":"1imbKJ$rbU8vnC6J$fTCGl","id":36,"model":"clash","name":"Wall A","storey":"Level 1","type":"IFCWALL"},"b":{"guid":"0o_W5bz5zHfQHZwkLdRPL2","id":44,"model":"clash","name":"Wall A copy","storey":"Level 1","type":"IFCWALL"},"box":[[0.0,0.0,0.0],[4.0,0.2,3.0]],"distance":0.0,"key":"0o_W5bz5zHfQHZwkLdRPL2|1imbKJ$rbU8vnC6J$fTCGl","point":[2.0,0.1,1.5]}],"count":1,"listed":1,"ms":…,"test":{"a":{"models":[],"types":[],"where":[]},"b":null,"ignore":{"related":true,"same":[],"same_model":false},"kind":"duplicate","limit":10000,"name":"duplicate","tolerance":0.001}}],"triangles":60,"units":"m"}
+```
+
+```sh
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json"      -d '{"models":[{"path":"arch.ifc","name":"arch"},{"path":"mep/level2.ifc","name":"mep"}],
+          "tests":[{"name":"ducts x beams","kind":"hard","a":{"models":["mep"],"types":["IfcDuct*"]},"b":{"models":["arch"],"types":["IfcBeam"]}}]}'      https://ifc.example.com/api/v1/clash
+```
+
+Open models stay in the server's cache, so running the tests again after a change to one file only reopens that file. A path outside the root is refused (`403 forbidden`) as for any other operation; `GET /api/v1/clash` answers `405`, since the tests need a body.
+
+### Convert
+
+`/api/v1/convert` returns the model in another format as a download (`Content-Disposition: attachment`, named after the model). Give `format` and the options of [Convert](convert.html#options) as query arguments or a JSON body. Every format that is one file is available: all but `obj` and `duckdb`. `?formats=true` lists them.
+
+```sh verify
+$ curl -s 'http://localhost:8080/api/v1/convert?model=wall_opening.ifc&format=xlsx&types=IfcWall' -o walls.xlsx -w '%{http_code} %{content_type}\n'
+200 application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+```
+
+With `--allow-write`, `POST /api/v1/convert` with an `output` path (inside the root, with a format's extension) writes the file there and answers the report. An existing file is kept unless `"overwrite": true` (`409 exists`). A GET with `output` answers `405`.
+
+```sh
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \
+     -d '{"model":"house.ifc","output":"exports/house.sqlite"}' https://ifc.example.com/api/v1/convert
+# {"bytes":…,"files":["exports/house.sqlite"],"format":"sqlite","model":"house.ifc","seconds":…,"tables":[…],"warnings":[]}
+```
+
+## Writing files {#files}
+
+### Upload
+
+```sh
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
+     -T ARC.ifc "https://ifc.example.com/api/v1/files/Hospital/Block%20A/ARC.ifc"
+# 201 {"id":"0193f6c2-…","path":"Hospital/Block A/ARC.ifc","version":1,"bytes":…,"sha256":"…","created":"2026-12-13T09:30:00Z",
+#      "encoding":"gzip","stored_bytes":…}
+
+# smaller and faster to send: the same upload, compressed
+gzip -c ARC.ifc | curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
+     -T - "https://ifc.example.com/api/v1/files/Hospital/Block%20A/ARC.ifc"
+```
+
+A file uploaded, created or edited through the server is stored under an id of its own (a UUIDv7, so ids sort by time) in `.ifcnext/files` of the store: a folder or a bucket. Its path is a name, compared without case: `Project/Building/Model.ifc` organises models any way you like, and no folders are made for it. Writing a path again adds a version; nothing is ever overwritten.
+
+- **By path or by id.** Every `model=` takes a path (its latest version) or an id (that version), so a link to an id keeps showing the same model after new uploads. Plain files in the folder are still served by their path.
+- **Only once.** Send `If-None-Match: *` to refuse a path that is taken (`412 precondition_failed`).
+- **Stored compressed.** Every file is kept as gzip (`<id>.ifc.gz`): an IFC file packs to a fifth or less, so the bucket costs that much less. Send it plain or gzip (ifcnext looks at the bytes, not the headers); `bytes` and `sha256` are those of the IFC file, `stored_bytes` what the store holds. To be opened, a file is unpacked once to the disk cache and memory-mapped, and checked against its `sha256`. A download is sent compressed (`Content-Encoding: gzip`) to a client that accepts it: browsers, `curl --compressed` and the HTTP libraries do.
+- **Only IFC.** The body must be an IFC file (it starts with `ISO-10303-21;`), plain or gzip; any `Content-Type` is accepted. A dropped connection gets `400` and stores nothing.
+- **Size.** Uploads are limited to 1024 MB by default, as sent and once unpacked; change it with `--max-upload-mb N` (`0`: no limit). A larger `Content-Length` is refused with `413` before any byte is read. Each version keeps its `sha256`.
+
+```sh
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" "https://ifc.example.com/api/v1/files/Hospital/Block%20A/ARC.ifc"
+# {"path":"Hospital/Block A/ARC.ifc","versions":[{"id":…,"version":1,…},{"id":…,"version":2,…}]}
+curl --compressed -H "Authorization: Bearer $IFCNEXT_TOKEN" -o ARC.ifc "https://ifc.example.com/api/v1/files/0193f6c2-…/content"
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -X DELETE "https://ifc.example.com/api/v1/files/0193f6c2-…"   # one version
+```
+
+### For a viewer {#links}
+
+A viewer in the browser (such as [the web viewer](https://github.com/chuongmep/ifc-next/tree/main/examples/web-viewer)) downloads the model and reads it itself; a lighter one shows a GLB from [`convert`](#convert) and asks the server for the rest.
+
+- **Downloads.** `GET` and `HEAD` of `…/content` answer `Content-Length`, `ETag` and `Last-Modified`. A client that has the version sends `If-None-Match` and gets `304`. By id the version never changes (`Cache-Control: immutable`); by path the browser asks again (`no-cache`).
+- **Ranges.** `Range: bytes=…` (one range) gets `206` with part of the IFC file, uncompressed; a range past the end gets `416`.
+- **Links.** A browser cannot add `Authorization` to every request a viewer's worker or an `<a href>` makes. `GET …/link` answers a signed URL of one version (`?expires=…&sig=…`) that is its own credential, for that file only, until it expires (900 s, `expires_in` up to a day). Whoever may read the model may get one. Revoking a key does not end the links it made: keep them short.
+- **Properties.** The GLB nodes are named by GlobalId and carry `extras: {id, type, name}`; `props` with those ids answers every property set, `tree` the spatial structure, `fields` what the filters can name.
+- **Converted models.** A download from `convert` has an `ETag` of the model's version and the arguments: the same request with `If-None-Match` gets `304` without converting again.
+
+```sh
+# a link anyone can open for 15 minutes (expires_in: seconds, at most 86400)
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/link"
+# {"url":"https://ifc.example.com/api/v1/files/0193f6c2-…/content?expires=1765706400&sig=9c1f…","path":"/api/v1/files/…","expires_in":900,"expires_at":"…"}
+
+# the viewer opens it as any URL: no header, streamed, kept in the browser's cache by its ETag
+#   https://viewer.example.com/?file=<url>
+
+# every property of an element (ids from a click: the GLB node's extras.id), and the fields to choose from
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/props?ids=120,121"
+# [{"id":120,"type":"IFCWALL","guid":"0Rl0…","name":"External wall South","properties":{"Pset_WallCommon":{"IsExternal":true},…}},…]
+curl -H "Authorization: Bearer $TOKEN" "https://ifc.example.com/api/v1/projects/hospital/models/ARC.ifc/fields?types=IfcWall"
+# {"elements":6,"fields":["id","type",…],"properties":[{"field":"Pset_WallCommon.IsExternal","count":6},…]}
+```
+
+### Create and edit
+
+```sh
+curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -H "Content-Type: application/json" \
+     -d '{"model":"house.ifc","ops":[{"op":"set_property","element":100,"pset":"Pset_WallCommon","name":"FireRating","value":"REI90"}]}' \
+     https://ifc.example.com/api/v1/edit
+```
+
+`POST /api/v1/create` takes `{"path","ops",…}` and answers `201`. `POST /api/v1/edit` takes `{"model","ops","output"?,"overwrite"?}` and saves the result as a new version of the model, or of `output`; the version edited stays as it was. Both answer with the new version's `id` and `version`, and refuse a path that names a model already unless `"overwrite": true` is given (`409 exists`); then they add a version. The operations are described in [Create IFC](create-ifc.html) and [Edit IFC](edit-ifc.html).
+
+## Errors
+
+Every error has the same shape. Branch on `code`, which is stable; `message` is for people.
+
+```sh verify
+$ curl -s -w ' %{http_code}\n' 'http://localhost:8080/api/v1/elements?model=wall_opening.ifc&where=bad+filter'
+{"error":{"code":"bad_request","message":"filter \"bad filter\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}} 400
+$ curl -s -w ' %{http_code}\n' 'http://localhost:8080/api/v1/info?model=../secret.ifc'
+{"error":{"code":"forbidden","message":"model paths are relative to the served folder, without '..', '.' or empty parts: \"../secret.ifc\""}} 403
+```
+
+Model paths are relative to `--root` and separated by `/` (`\` is accepted and read as `/`). Empty, `.` and `..` parts are refused, so write `sub/x.ifc`, not `./sub/x.ifc`.
+
+| Status | Code | Meaning | Retry? |
+|---|---|---|---|
+| 400 | `bad_request` | Missing argument, bad filter, malformed body, incomplete upload, invalid file name | no, fix the request |
+| 401 | `unauthorized` | Token or API key missing, wrong, revoked or expired | no |
+| 403 | `forbidden` | Path outside the root or with an empty, `.` or `..` part, uploads or writes turned off, foreign `Host` / `Origin`, a model outside the key's scopes or permissions, managing projects or keys without an admin key, a path in the server's own `.ifcnext` folder | no |
+| 404 | `not_found`, `unknown_op` | No such model, or no such operation | no |
+| 405 | `method_not_allowed` | Wrong method, for example `GET /api/v1/edit` | no |
+| 409 | `exists` | The target file exists and `"overwrite": true` was not given | no |
+| 409 | `conflict` | The file is in use, or changed since it was opened; a project that still has models cannot be deleted, nor one whose models could not all be listed | yes |
+| 412 | `precondition_failed` | A condition of the request does not hold: `If-None-Match: *` on a path that is taken | no |
+| 413 | `too_large` | Upload or body over the limit, or a model over `--max-model-mb` | no |
+| 415 | `unsupported_media_type` | Wrong `Content-Type` | no |
+| 422 | `ifc` | The file cannot be read as IFC | no |
+| 429 | `rate_limited` | Over the [rate limit](#rate-limits) of the key or the address | yes, after `Retry-After` seconds |
+| 500 | `io`, `internal` | Server-side failure | maybe |
+| 503 | `busy` | Too many requests in progress (over 512) | yes, with backoff |
+
+A stream has already sent `200` when it starts, so an error part-way through arrives as its last line, `{"error":{…}}`. Check each line for an `error` key.
+
+## Clients
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import json, os, urllib.request
+
+BASE = "http://localhost:8080/api/v1"
+HEADERS = {"Authorization": f"Bearer {os.environ['IFCNEXT_TOKEN']}"} if "IFCNEXT_TOKEN" in os.environ else {}
+
+def call(op, **args):
+    req = urllib.request.Request(f"{BASE}/{op}", json.dumps(args).encode(),
+                                 {**HEADERS, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req) as r:
+        if r.headers.get_content_type() == "application/x-ndjson":
+            return [json.loads(line) for line in r]
+        return json.load(r)
+
+print(call("count", model="wall_opening.ifc", types=["IfcWall"]))   # {'count': 1}
+for rec in call("elements", model="wall_opening.ifc", select=["id", "name"]):
+    print(rec)
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const BASE = "http://localhost:8080/api/v1";
+const headers = { "Content-Type": "application/json" };
+if (process.env.IFCNEXT_TOKEN) headers.Authorization = `Bearer ${process.env.IFCNEXT_TOKEN}`;
+
+async function call(op, args) {
+  const res = await fetch(`${BASE}/${op}`, { method: "POST", headers, body: JSON.stringify(args) });
+  const text = await res.text();
+  if (!res.ok) throw new Error(JSON.parse(text).error.code);
+  return res.headers.get("content-type").includes("ndjson")
+    ? text.split("\n").filter(Boolean).map(JSON.parse)
+    : JSON.parse(text);
+}
+
+console.log(await call("count", { model: "wall_opening.ifc", types: ["IfcWall"] }));
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+using var http = new HttpClient { BaseAddress = new Uri("http://localhost:8080/api/v1/") };
+if (Environment.GetEnvironmentVariable("IFCNEXT_TOKEN") is { } token)
+    http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+var res = await http.PostAsJsonAsync("count", new { model = "wall_opening.ifc", types = new[] { "IfcWall" } });
+res.EnsureSuccessStatusCode();
+Console.WriteLine(await res.Content.ReadFromJsonAsync<JsonElement>());
+```
+
+</Tab>
+</Tabs>
+
+For large streams, read the reply line by line instead of all at once. The SDKs do this for you; see [Bindings](bindings.html).
+
+## Server options
+
+Each option can also be set by the environment variable next to it, which is how the [Docker image](self-hosting.html#docker) is configured.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--root DIR` | `.` | The folder that is served, or `s3://bucket/prefix`, `az://account/container/prefix`, `https://host/folder`: read-only, see [Read from S3, Azure, HTTP](cloud-storage.html#serve) |
+| `--bind ADDR` | `127.0.0.1:8080` | Listen address. A non-local address needs a token (at least 16 characters, not a placeholder) or `--no-auth`, and prints a warning to use a [reverse proxy](self-hosting.html#https-with-a-reverse-proxy) |
+| `--token T` / `IFCNEXT_TOKEN` | none | Require `Authorization: Bearer T` |
+| `--no-auth` | off | Allow a non-local bind without a token, behind your own auth proxy |
+| `--cors ORIGINS` / `IFCNEXT_CORS` | none | Browser origins allowed to call the API |
+| `--allow-upload` / `IFCNEXT_ALLOW_UPLOAD=true` | off | Enable `PUT /api/v1/files/{path}` |
+| `--allow-write` / `IFCNEXT_ALLOW_WRITE=true` | off | Enable `create` and `edit` |
+| `--max-upload-mb N` / `IFCNEXT_MAX_UPLOAD_MB` | `1024` | Largest upload in MB; `0`: no limit |
+| `--max-model-mb N` / `IFCNEXT_MAX_MODEL_MB` | `4096` | Largest model held in memory in MB: a `.ifc.gz` once unpacked, or a model from `s3://`, `az://`, `https://`. Plain local files are memory-mapped and not limited. Over it: `413 too_large`; `0`: no limit |
+| `--max-connections N` / `IFCNEXT_MAX_CONNECTIONS` | `512` | Connections served at once; past it a new connection gets `503` and is closed |
+| `--rate-limit N` / `IFCNEXT_RATE_LIMIT` | `1000` | Requests a minute per API key ([Rate limits](#rate-limits)); `0`: no limit. The server's token is not limited |
+| `--rate-limit-anonymous N` / `IFCNEXT_RATE_LIMIT_ANONYMOUS` | `100` | Requests a minute per address without a key, and for wrong credentials; `0`: no limit |
+| `--max-models N` / `IFCNEXT_MAX_MODELS` | `16` | Models kept open; the least recently used one closes first |
+| `--no-mcp` | off | Do not serve `/mcp` |
+| `-j N` | all cores | Requests that work on models at the same time. A slow client never blocks the others |
+| `--no-index` | off | Ignore saved indexes (a global option: `ifcnext --no-index serve …`) |

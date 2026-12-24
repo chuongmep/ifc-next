@@ -1,0 +1,238 @@
+---
+title: "Data analysis in Python"
+description: "Turn IFC models into pandas or Polars DataFrames: quantity take-off, units, data quality checks, several models, Excel, DuckDB and charts."
+updated: "2026-12-13"
+---
+
+<p class="lead">ifcnext gives you every element as a flat record: one row per element, one column per field or property. That is exactly what a DataFrame wants, so a model becomes a table in one line, and from there quantity take-offs, checks, Excel reports and charts are ordinary pandas or Polars code.</p>
+
+## Which libraries {#libraries}
+
+| Library | Use it for | Install |
+|---|---|---|
+| **pandas** | The default: tables, grouping, Excel, works with everything else. Start here. | `pip install pandas` |
+| **Polars** | Large models (millions of elements): faster than pandas and uses less memory. | `pip install polars` |
+| **DuckDB** | SQL on your tables or straight on CSV, Parquet and NDJSON files; joins across several models. | `pip install duckdb` |
+| **openpyxl** | Lets pandas write `.xlsx` files for people who work in Excel. | `pip install openpyxl` |
+| **matplotlib** / **Plotly** | Charts: static images (matplotlib) or interactive charts in notebooks and web pages (Plotly). | `pip install matplotlib plotly` |
+| **JupyterLab** | Notebooks: run a query, look at the table, refine, chart. | `pip install jupyterlab` |
+
+Everything on this page needs only `pip install ifcnext pandas`; the other libraries are named where they are used. The examples run on the sample model `wall_opening.ifc` (see [Parse](parse.html)).
+
+## 1. A model as a DataFrame {#dataframe}
+
+`m.elements()` streams dicts, and `pd.DataFrame` takes them as they come. Choose the columns with `select`: a model has hundreds of properties, and asking only for what you need is much faster.
+
+```python
+import ifcnext
+import pandas as pd
+
+with ifcnext.open("wall_opening.ifc") as m:
+    df = pd.DataFrame(m.elements(
+        types=["IfcWall", "IfcSlab"],
+        select=["id", "guid", "type", "name", "storey",
+                "Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating", "Pset_WallCommon.IsExternal"],
+    ))
+
+print(df[["id", "type", "name", "storey", "Qto_WallBaseQuantities.Length"]])
+```
+
+```text
+    id     type      name   storey  Qto_WallBaseQuantities.Length
+0  100  IFCWALL  Wall 'A'  Level 1                         4000.0
+1  300  IFCSLAB      Slab  Level 1                            NaN
+```
+
+Columns keep their IFC names. A property an element does not have is empty (`NaN` or `None`), never an error, so one table can hold walls, slabs and doors together. Rename columns for a report with `df.rename(columns={"Qto_WallBaseQuantities.Length": "length"})`.
+
+## 2. Units: raw numbers or converted {#units}
+
+Numbers come exactly as stored in the file, in the file's unit (here millimetres). Keep them raw when you work on one model; add a converted column when you add up, compare or report (see [Querying: values and units](querying.html#units)):
+
+```python
+LEN = "Qto_WallBaseQuantities.Length"
+TO_SI = {"mm": 1e-3, "cm": 1e-2, "m": 1, "ft": 0.3048, "in": 0.0254,
+         "mm²": 1e-6, "cm²": 1e-4, "m²": 1, "ft²": 0.09290304, "in²": 0.00064516,
+         "mm³": 1e-9, "cm³": 1e-6, "m³": 1, "ft³": 0.028316846592, "L": 1e-3}
+
+with ifcnext.open("wall_opening.ifc") as m:
+    unit = m.units([LEN])["fields"]                       # {'Qto_WallBaseQuantities.Length': 'mm'}
+    df = pd.DataFrame(m.elements(types=["IfcWall"], select=["name", "storey", LEN]))
+
+df["length_m"] = df[LEN] * TO_SI[unit[LEN]]                # raw column kept, converted column added
+print(df)
+```
+
+```text
+       name   storey  Qto_WallBaseQuantities.Length  length_m
+0  Wall 'A'  Level 1                           4000       4.0
+```
+
+To convert every measured column at once:
+
+```python
+def add_si_columns(df, unit):
+    """For each column with a unit, add ' [m]' (or m², m³) next to the raw one."""
+    for col, sym in unit.items():
+        if col in df and sym in TO_SI:
+            si = "m" + sym[-1] if sym[-1] in "²³" else "m"
+            df[f"{col} [{si}]"] = df[col] * TO_SI[sym]
+    return df
+```
+
+## 3. Quantity take-off: totals per storey and type {#takeoff}
+
+Group and sum like in a spreadsheet pivot table. Use `size` to count elements (`count` would skip the ones without the property):
+
+```python
+with ifcnext.open("wall_opening.ifc") as m:
+    df = pd.DataFrame(m.elements(types=["IfcWall", "IfcSlab"], select=["storey", "type", LEN]))
+
+takeoff = df.groupby(["storey", "type"]).agg(elements=("type", "size"), length=(LEN, "sum"))
+print(takeoff)
+```
+
+```text
+                 elements  length
+storey  type                     
+Level 1 IFCSLAB         1     0.0
+        IFCWALL         1  4000.0
+```
+
+For very large models, let the engine do the grouping and get only the totals back. `m.group()` reads the model once on all cores and returns one row per group, which is a much smaller table:
+
+```python
+with ifcnext.open("wall_opening.ifc") as m:
+    g = m.group(["storey", "type"], types=["IfcWall", "IfcSlab"], sum=[LEN])
+
+takeoff = pd.DataFrame([[*r["keys"], r["count"], *r["sums"]] for r in g["rows"]],
+                       columns=[*g["by"], "count", *g["sum"]])
+```
+
+## 4. Data quality checks {#quality}
+
+Most checks are "which elements are missing something". Ask for the property and keep the empty rows:
+
+```python
+FIRE = "Pset_WallCommon.FireRating"
+with ifcnext.open("wall_opening.ifc") as m:
+    df = pd.DataFrame(m.elements(types=["IfcWall", "IfcSlab"], select=["id", "guid", "type", "name", FIRE]))
+
+missing = df[df[FIRE].isna()]
+print(f"{len(missing)} of {len(df)} elements have no fire rating")
+missing.to_csv("missing_fire_rating.csv", index=False)
+```
+
+The same check without Python, on the command line: `ifcnext elements model.ifc -t IfcWall,IfcSlab -w '!Pset_WallCommon.FireRating?'`. Other useful checks: duplicate names (`df[df.duplicated("name", keep=False)]`), elements without a storey (`df[df["storey"].isna()]`), values out of range (`df[df[LEN] <= 0]`).
+
+## 5. Several models in one table {#several}
+
+Add a column with the model's name, then concatenate. Convert to SI first if the models may use different units:
+
+```python
+from pathlib import Path
+
+frames = []
+for path in Path("models").glob("*.ifc"):
+    with ifcnext.open(path) as m:
+        f = pd.DataFrame(m.elements(select=["type", "name", "storey"]))
+    f.insert(0, "model", path.name)
+    frames.append(f)
+
+everything = pd.concat(frames, ignore_index=True)
+print(everything.groupby(["model", "type"]).size())
+```
+
+## 6. Excel, CSV and Parquet {#export}
+
+```python
+# Excel, one sheet per table (pip install openpyxl)
+with pd.ExcelWriter("report.xlsx") as xl:
+    df.to_excel(xl, sheet_name="Elements", index=False)
+    takeoff.to_excel(xl, sheet_name="Take-off")
+
+df.to_csv("elements.csv", index=False)          # any tool
+df.to_parquet("elements.parquet")               # compact and typed, for DuckDB, Polars, Power BI (pip install pyarrow)
+```
+
+Without Python at all, the command line writes CSV directly: `ifcnext -f csv elements model.ifc -t IfcDoor -s guid,name,storey,Pset_DoorCommon.FireRating > doors.csv`.
+
+## 7. Large models: Polars and DuckDB {#large}
+
+A DataFrame holds every row in memory. For models with millions of elements, select few columns and filter in the query (`types`, `where`) so only the rows you need arrive. Polars builds the table faster and smaller than pandas:
+
+```python
+import polars as pl
+
+with ifcnext.open("tower.ifc") as m:
+    walls = pl.DataFrame(m.elements(types=["IfcWall"], select=["storey", "type", LEN]))
+
+print(walls.group_by("storey").agg(pl.len().alias("walls"), pl.col(LEN).sum()))
+```
+
+Or let the command line stream the records to a file and query it with SQL. DuckDB reads NDJSON, CSV and Parquet directly, without loading the whole file:
+
+```sh
+$ ifcnext -f ndjson elements tower.ifc -t IfcWall,IfcSlab -s storey,type,Qto_WallBaseQuantities.Length > tower.ndjson
+```
+
+```python
+import duckdb
+
+duckdb.sql("""
+    SELECT storey, type, count(*) AS elements, sum("Qto_WallBaseQuantities.Length") AS length
+    FROM read_json_auto('tower.ndjson')
+    GROUP BY ALL ORDER BY ALL
+""").show()
+```
+
+DuckDB also queries a pandas DataFrame by its variable name: `duckdb.sql("SELECT type, count(*) FROM df GROUP BY type")`.
+
+## 8. Charts {#charts}
+
+```python
+import matplotlib.pyplot as plt   # pip install matplotlib
+
+with ifcnext.open("wall_opening.ifc") as m:
+    by_type = pd.DataFrame(m.group(["type"])["rows"])
+by_type["type"] = by_type["keys"].str[0]
+by_type.plot.barh(x="type", y="count", legend=False, title="Elements per type")
+plt.tight_layout()
+plt.savefig("elements_per_type.png")
+```
+
+In a notebook, Plotly gives an interactive chart in one line: `plotly.express.bar(by_type, x="type", y="count")`.
+
+## 9. The spatial structure as a table {#tree}
+
+`m.tree()` is nested; flatten it to get one row per object with its path, handy for filtering by building or storey and for reports:
+
+```python
+def rows(node, path=()):
+    here = (*path, node["name"] or node["type"])
+    yield {"id": node["id"], "type": node["type"], "name": node["name"],
+           "path": " / ".join(here), "depth": len(path)}
+    for child in node["children"]:
+        yield from rows(child, here)
+
+with ifcnext.open("wall_opening.ifc") as m:
+    structure = pd.DataFrame([r for root in m.tree() for r in rows(root)])
+
+print(structure[["id", "type", "path"]])
+```
+
+```text
+    id               type                                               path
+0    1         IFCPROJECT                                         Demo École
+1   30            IFCSITE                                  Demo École / Site
+2   40        IFCBUILDING                       Demo École / Site / Building
+3   50  IFCBUILDINGSTOREY             Demo École / Site / Building / Level 1
+4  100            IFCWALL  Demo École / Site / Building / Level 1 / Wall 'A'
+5  300            IFCSLAB      Demo École / Site / Building / Level 1 / Slab
+```
+
+## Tips
+
+- **Select fields.** `select` with the 5 fields you need is many times faster than every property of every element.
+- **Filter in the query, not in pandas.** `types=` and `where=` run inside the engine, on all cores, before any row reaches Python.
+- **Keep the GlobalId** (`guid`) in your tables: it is how you find the element again in a viewer or write a change back with the [Editor](edit-ifc.html).

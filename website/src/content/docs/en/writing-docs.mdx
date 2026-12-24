@@ -1,0 +1,171 @@
+---
+title: "Writing docs"
+description: "How the docs site is built: add a page in Markdown, put a live 3D view in it, and check it before you push."
+updated: "2026-12-22"
+---
+
+<p class="lead">Every page of this site is one Markdown (MDX) file in <code>website/src/content/docs/</code>. You write prose, code and tables in Markdown, and drop in a few components where plain Markdown is not enough: tabs, callouts, cards and a live 3D view of an IFC file.</p>
+
+## Run the site
+
+<Steps>
+
+1. Build the browser engine once (it is not in git): `sh bindings/web/build.sh`, or `bindings/web/build.ps1` on Windows.
+2. Install and start the site:
+
+   ```sh
+   cd website
+   bun install
+   bun run dev
+   ```
+
+3. Open the address it prints. Pages reload as you save them.
+
+</Steps>
+
+`bun run build` writes the finished site to `website/dist/`, and `bun run check` checks it (see [Checks](#checks)).
+
+## Add a page
+
+<Steps>
+
+1. Create `website/src/content/docs/en/my-page.mdx`. Its address becomes `/docs/my-page.html`.
+2. Start it with a title and a one-line description (used by search engines and link previews):
+
+   ```md
+   ---
+   title: "My page"
+   description: "What a reader learns here, in one sentence."
+   updated: "2026-12-22"
+   ---
+
+   <p class="lead">The first paragraph, a little larger.</p>
+
+   ## A section
+
+   Text, `code`, [a link](quickstart.html), **bold**.
+   ```
+
+3. Add it to the sidebar in `website/src/data/nav.json`, in the group and at the place it belongs. The order there is also the order of the "Previous" and "Next" links.
+
+</Steps>
+
+Headings `##` and `###` appear in "On this page". A heading gets its id from its text (`## Query elements` is `#query-elements`); to keep a short or stable id, write it after the heading: `## Doors, windows and openings {#openings}`. Link to other pages by their address, relative to the page: `[CLI reference](cli.html#elements)`.
+
+## Code blocks
+
+Name the language after the fence, so the block is highlighted. Shell examples start commands with `$ `: the copy button copies only the commands, and output lines are shown dimmer.
+
+````md
+```sh
+$ ifcnext elements model.ifc -t IfcWall --count
+```
+````
+
+Words after the language change the block:
+
+| Meta | What it does |
+|---|---|
+| `title="main.rs"` | A title bar above the code |
+| `verify` | `bun run check` runs each `$ ` command with the real `ifcnext` binary and fails when the output differs from the lines below it. `…` in a line matches anything; a line that is only `…` skips any number of lines. |
+| `source="bindings/c/example.c"` | The block must equal that repository file (the check fails when they drift apart) |
+
+A tested example, as written in the page:
+
+````md
+```sh verify
+$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall --count
+1
+```
+````
+
+## Components
+
+These work in every page without an import.
+
+### Tabs
+
+Tabs with the same labels switch together on the whole page, and the reader's choice is remembered.
+
+````md
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$ irm https://ifcnext.org/install.ps1 | iex
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+$ curl -fsSL https://ifcnext.org/install.sh | sh
+```
+
+</Tab>
+</Tabs>
+````
+
+Leave an empty line after `<Tab ...>` and before `</Tab>`: Markdown inside a component needs them.
+
+### Callouts
+
+<Callout>A note: `<Callout>` … `</Callout>`.</Callout>
+
+<Callout type="warn">A warning: `<Callout type="warn">`.</Callout>
+
+<Callout type="tip">A tip: `<Callout type="tip">`.</Callout>
+
+### Cards and steps
+
+```md
+<Cards>
+<Card href="querying.html" title="Querying elements">Filters, fields and grouping.</Card>
+<Card href="cli.html" title="CLI reference">Every command and option.</Card>
+</Cards>
+```
+
+<Cards>
+<Card href="querying.html" title="Querying elements">Filters, fields and grouping.</Card>
+<Card href="cli.html" title="CLI reference">Every command and option.</Card>
+</Cards>
+
+`<Steps>` around a numbered list draws the numbers as steps, like the lists on this page.
+
+## A live 3D view {#view3d}
+
+`<View3D>` opens an IFC file with the real engine, compiled to WebAssembly, right in the page:
+
+```md
+<View3D src="/samples/wall_opening.ifc" height="360" caption="One wall with an opening, and a slab" />
+```
+
+<View3D src="/samples/wall_opening.ifc" height="360" caption="One wall with an opening, and a slab" />
+
+| Attribute | Default | What it does |
+|---|---|---|
+| `src` | | The IFC file: a path in `website/public/` or any URL the browser may fetch |
+| `height` | `420` | Height of the view, in pixels (or any CSS length) |
+| `caption` | | A line under the view |
+| `tools` | off | The viewer's full toolbar and panels (model tree, properties, sections) instead of the compact one |
+| `open` | off | A button **Open your .ifc**, and drag and drop, so the reader can open their own file in the view. The file is read in the browser, never uploaded. |
+
+The engine and three.js load only when the view comes near the screen, so a page with a demo stays as fast as any other. Drag to orbit, right-drag (or two fingers) to pan, scroll or pinch to zoom, click an element to see its type and name; the frame button fits the model again.
+
+To show your own model, put the file in `website/public/samples/` (keep it small: it is downloaded by every reader who scrolls to it), or list it in `SAMPLES` in `website/tools/copy-engine.mjs` when it already lives in the repository.
+
+## Translations
+
+A translation is the same file under `website/src/content/docs/vi/`, `zh/` or `ja/`, with the same code, ids and links; only the prose changes. Its `source` field records the English page it follows: after updating a translation, run `bun tools/i18n.mjs stamp vi my-page` (from `website/`). A page that has no translation yet is shown in English, with a note.
+
+## Checks
+
+`bun run check` (from `website/`) fails when:
+
+- a link points to a page, file or `#anchor` that does not exist;
+- a page is missing from the sidebar, or the sidebar names a page that does not exist;
+- a `verify` block's output differs from what the `ifcnext` binary prints (it needs `cargo build --release`, or `IFCNEXT_BIN`; `bun run check -- --no-run` skips this);
+- a `source` block differs from its file;
+- a translation that is up to date lost code, heading ids or links of the English page.
+
+The SDK guides (`sdk-*.mdx`) and `build-from-source.mdx` are generated: change `site/tools/gen-sdk.mjs`, then run `bun run gen-sdk`.

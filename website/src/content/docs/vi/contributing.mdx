@@ -1,0 +1,117 @@
+---
+title: "Đóng góp"
+description: "Cách build, test và đóng góp cho ifcnext: thiết lập môi trường phát triển, tiêu chuẩn chất lượng, code nằm ở đâu, và cách cập nhật tài liệu này."
+updated: "2026-12-08"
+source: "6324c26a8c09"
+---
+
+<p class="lead">Mọi đóng góp đều được hoan nghênh: báo lỗi kèm file mẫu, sửa lỗi hình học, binding, exporter và tài liệu. Trang này giải thích cách làm việc với code và một thay đổi cần những gì trước khi được merge.</p>
+
+## Thiết lập môi trường phát triển {#development-setup}
+
+```sh
+$ cargo build --workspace
+$ cargo test --workspace                       # unit, integration, CLI and C ABI tests
+$ cargo clippy --workspace --all-targets -- -D warnings
+```
+
+Các lệnh hữu ích khác:
+
+```sh
+$ cargo run --release --example gen -- bench.ifc 20000      # synthetic model (~54 MB)
+$ cargo run --release --example audit -- real.ifc           # geometry audit of a real file
+$ powershell -File bindings/test_all.ps1                     # all language bindings
+$ node site/tools/check.mjs                                  # docs: links, examples, search index
+```
+
+## Tiêu chuẩn chất lượng {#the-quality-bar}
+
+Nguyên tắc của chúng tôi là **"chứng minh, đừng chỉ khẳng định"**. Mọi thay đổi đều đi kèm bằng chứng:
+
+- **Sửa lỗi** phải kèm một test thất bại trước khi sửa và vượt qua sau khi sửa. Với hình học, hãy thêm một fixture IFC tối giản vào `crates/ifcnext-core/tests/` và assert trên thể tích, bounding box hoặc tính kín, không chỉ là "không panic".
+- **Thay đổi về hiệu năng** phải kèm số liệu trước/sau từ `bench/measure.ps1` hoặc `bench/scale.ps1`, và bằng chứng output không đổi (ví dụ: hash SHA-256 của các file đã chuyển đổi trùng nhau).
+- **Tùy chọn CLI mới** tự động xuất hiện trong `ifcnext describe`. Hãy thêm một CLI test vào `crates/ifcnext-cli/tests/cli.rs` và viết tài liệu cho tùy chọn đó trên site này.
+- **Thao tác ABI mới** được thêm vào `crates/ifcnext-ops/src/ops/`, liệt kê trong `docs/ABI.md`, và được bao phủ bởi test round-trip của ABI. 8 hàm C giữ ổn định (xem [tương thích](c-abi.html#compatibility)). Một thao tác trên mô hình là một dòng của `MODEL_OPS`: mọi giao diện đều đọc bảng đó, và một test đòi dòng tương ứng trong tài liệu HTTP.
+- **Binding** phải báo PASS từ `bindings/test_all.ps1` trên một toolchain thật trước khi được gọi là "đã test".
+- Clippy sạch với `-D warnings`.
+
+## Mọi thứ nằm ở đâu {#where-things-live}
+
+| Để thay đổi… | Sửa |
+|---|---|
+| Phân tích file, chỉ mục, định dạng chỉ mục lưu sẵn | `crates/ifcnext-core/src/step.rs`, `model/` |
+| Bản ghi phần tử, bộ lọc, nhóm | `crates/ifcnext-core/src/query/` |
+| Hình học cho một kiểu representation | `crates/ifcnext-core/src/geom/` (`solid.rs`, `profile.rs`, `curve.rs`, `csg.rs`) |
+| Tam giác hóa và sửa lưới | `crates/ifcnext-core/src/tess.rs`, `mesh.rs` |
+| Định dạng output: lưới; mọi thứ khác | `crates/ifcnext-core/src/export.rs`; `crates/ifcnext-convert/src/` |
+| Tạo, sửa, va chạm, chuyển đổi, kiểm tra | `crates/ifcnext-write/src/`, `crates/ifcnext-edit/src/`, `crates/ifcnext-clash/src/`, `crates/ifcnext-convert/src/`, `crates/ifcnext-validate/src/` |
+| Lệnh CLI và tùy chọn của chúng | `crates/ifcnext-cli/src/cli.rs`, `cmd/` |
+| Quy ước lỗi của CLI | `crates/ifcnext-cli/src/error.rs` |
+| Một endpoint HTTP | `crates/ifcnext-cli/src/http/routes/`, `openapi.rs` |
+| Một công cụ MCP | `crates/ifcnext-cli/src/mcp.rs` |
+| Thư mục được phục vụ: mô hình, upload, mô hình đang mở | `crates/ifcnext-cli/src/workspace/` |
+| Một thao tác (C ABI, SDK, HTTP, MCP) | `crates/ifcnext-ops/src/ops/` |
+| Một binding ngôn ngữ | `bindings/<language>/` |
+| Một exporter cho ứng dụng | `exporters/<host>/` |
+| Website này | `site/` (xem bên dưới) |
+
+## Gửi một thay đổi {#sending-a-change}
+
+<Steps>
+
+1. Fork repository và tạo branch từ `dev`: `git switch -c my-fix origin/dev`.
+2. Commit kèm sign-off (`git commit -s`, xem [giấy phép](#licensing-of-contributions)).
+3. Mở pull request vào `dev` (không phải `main`). CI sẽ test nó trên Windows, Linux và macOS.
+
+</Steps>
+
+`dev` là nơi diễn ra công việc. `main` là thứ người dùng nhận được: site tài liệu và mọi release đều đến từ đó, và `dev` được merge vào khi sẵn sàng phát hành.
+
+## Báo lỗi {#reporting-a-bug}
+
+<Steps>
+
+1. Chạy lệnh bị lỗi với `-f json` và giữ lại toàn bộ output cùng mã thoát.
+2. Với vấn đề hình học, chạy `cargo run --release --example audit -- file.ifc` và ghi lại các id bị ảnh hưởng (`-vv` trên `convert` cũng liệt kê chúng).
+3. Thu gọn file nếu có thể: `ifcnext query file.ifc '#id'` cho thấy các entity liên quan.
+4. Ghi kèm phiên bản ifcnext (`ifcnext --version`), hệ điều hành, và ứng dụng nào đã xuất file.
+
+</Steps>
+
+## Làm việc với tài liệu {#working-on-the-docs}
+
+Site là HTML thuần với một stylesheet và một script. Không có bước build, và nó chạy được từ ổ đĩa hoặc từ bất kỳ static host nào như GitHub Pages.
+
+| File | Mục đích |
+|---|---|
+| `site/index.html` | Trang chủ |
+| `site/docs/*.html` | Mỗi trang một file; chỉ chứa nội dung `<main>` của trang |
+| `site/assets/app.js` | Sidebar (danh sách `NAV`), thanh trên cùng, mục lục, tìm kiếm, tab, nút sao chép, chế độ tối |
+| `site/assets/style.css` | Toàn bộ style, sáng và tối |
+| `site/assets/search-index.js` | Chỉ mục tìm kiếm được sinh tự động; không sửa tay |
+| `site/tools/check.mjs` | Kiểm tra link, anchor và điều hướng, chạy các ví dụ, xây lại chỉ mục tìm kiếm |
+
+Để thêm một trang, sao chép một trang có sẵn, đổi `data-page`, `<title>` và nội dung, thêm nó vào `NAV` trong `app.js`, rồi chạy kiểm tra. Đánh dấu một ví dụ terminal bằng `data-verify` để output của nó được so với binary thật. Viết `…` cho những phần thay đổi giữa các lần chạy, như thời gian:
+
+```html
+<pre data-lang="sh" data-verify><code>$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+…</code></pre>
+```
+
+```sh
+$ cargo build --release
+$ node site/tools/check.mjs
+# … pages, … in sidebar, … search entries, … examples run
+# OK
+```
+
+## File được sinh và file sao chép {#generated-and-copied-files}
+
+- `THIRD-PARTY-LICENSES.txt` liệt kê giấy phép của các crate Rust được biên dịch vào binary. File này được sinh bởi `python packaging/third_party.py`, và CI sẽ thất bại khi nó lỗi thời: sau khi thay đổi `Cargo.lock`, hãy chạy lệnh đó và commit kết quả.
+- `bindings/go/ifcnext.h`, `bindings/go/COPYING*` và `crates/ifcnext-core/COPYING*` là bản sao của `crates/ifcnext-ffi/include/ifcnext.h` và `COPYING*` ở thư mục gốc, được các unit test packaging giữ cho giống hệt nhau. Hãy sửa bản gốc, rồi sao chép sang.
+- Các trang SDK (`sdk-*.html`) được sinh từ `node site/tools/gen-sdk.mjs` và chỉ mục tìm kiếm từ `node site/tools/check.mjs`.
+
+## Giấy phép cho các đóng góp {#licensing-of-contributions}
+
+ifcnext được cấp phép theo LGPL-3.0-or-later, và các đóng góp được chấp nhận theo cùng giấy phép (inbound = outbound). Mọi commit phải có sign-off (`git commit -s` thêm `Signed-off-by: Your Name <you@example.com>`) để xác nhận [Developer Certificate of Origin](https://developercertificate.org/): bạn là người viết thay đổi hoặc có quyền gửi nó theo giấy phép này. Vấn đề bảo mật được báo riêng, không qua issue: xem `SECURITY.md` ở thư mục gốc của repository.

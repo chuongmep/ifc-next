@@ -1,0 +1,112 @@
+---
+title: "向模型提出你的第一批问题"
+description: "用 ifcnext 命令行工具统计模型中的墙，列出门及其所在楼层，并把模型导出为 Excel 和 CSV。"
+updated: "2026-12-22"
+source: "f774efe9fb4a"
+---
+
+<p class="lead">六条命令回答日常的 BIM 问题。你需要 [命令行工具](install-cli.html)。在终端中输入每条命令，然后按 Enter。</p>
+
+<Steps>
+
+1. **下载示例模型。** 它是一个小公寓，有 6 面墙和 3 扇门。
+
+   <Tabs>
+   <Tab label="Windows (PowerShell)">
+
+   ```powershell
+   $ irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/examples/web-viewer/samples/apartment.ifc -OutFile apartment.ifc
+   ```
+
+   </Tab>
+   <Tab label="macOS">
+
+   ```sh
+   $ curl -fsSL -o apartment.ifc https://raw.githubusercontent.com/chuongmep/ifc-next/main/examples/web-viewer/samples/apartment.ifc
+   ```
+
+   </Tab>
+   <Tab label="Linux">
+
+   ```sh
+   $ curl -fsSL -o apartment.ifc https://raw.githubusercontent.com/chuongmep/ifc-next/main/examples/web-viewer/samples/apartment.ifc
+   ```
+
+   </Tab>
+   </Tabs>
+
+   不会打印任何内容。文件 `apartment.ifc` 现在位于终端当前所在的文件夹中。
+
+2. **查看模型内部。** 你会看到它的 IFC 版本、单位以及包含的内容：
+
+   ```sh verify
+   $ ifcnext info apartment.ifc
+   file          apartment.ifc
+   size          0.03 MB
+   schema        IFC4
+   …
+   ```
+
+3. **统计墙的数量。** `-t` 选择 IFC 类：
+
+   ```sh verify
+   $ ifcnext elements apartment.ifc -t IfcWall --count
+   6
+   ```
+
+4. **列出门及其所在楼层。** `-s` 选择列，`-f csv` 打印成表格：
+
+   ```sh verify
+   $ ifcnext -f csv elements apartment.ifc -t IfcDoor -s name,storey
+   name,storey
+   Entrance door D1,Level 1
+   WC door D2,Level 1
+   Bedroom door D3,Level 1
+   ```
+
+5. **按楼层统计门的数量。** `-g` 对它们分组：
+
+   ```sh verify
+   $ ifcnext -f json elements apartment.ifc -t IfcDoor -g storey
+   [
+   {"count":3,"storey":"Level 1"}
+   ]
+   ```
+
+6. **把整个模型导出到 Excel。** 每一行是文件中的一个工作表：
+
+   ```sh verify
+   $ ifcnext convert apartment.ifc apartment.xlsx
+   elements: 32 rows, 24 columns
+   properties: 54 rows, 6 columns
+   tree: 32 rows, 6 columns
+   model: 17 rows, 2 columns
+   … bytes in apartment.xlsx | parse …
+   ```
+
+   用 Excel 打开 `apartment.xlsx`。`elements` 工作表中每个构件占一行。
+
+7. **只把门导出到 CSV：**
+
+   ```sh verify
+   $ ifcnext convert apartment.ifc doors.csv -t IfcDoor -s name,storey
+   elements: 3 rows, 2 columns
+   … bytes in doors.csv | parse …
+   ```
+
+</Steps>
+
+<p class="done"><b>完成：</b>你已经对一个模型的构件做了统计、列出、分组和导出。</p>
+
+## 使用你自己的模型 {#use-your-own-model}
+
+- 把 `apartment.ifc` 换成你的文件名。要输入完整路径，把文件拖到终端窗口上即可。
+- 带空格的文件名需要加引号：`"My model.ifc"`。
+- IFC2X3 文件的墙常常是 `IfcWallStandardCase`。写 `-t "IfcWall*"` 可以得到所有种类的墙。
+- 没有结果？用 `ifcnext info model.ifc --top 0` 查出类名，并参阅 [故障排除](troubleshooting.html#nothing-found)。
+
+<Cards>
+<Card href="querying.html" title="按属性筛选">`-w Pset_WallCommon.IsExternal=true` 以及其他筛选条件。</Card>
+<Card href="recipes.html" title="实用示例">常见 BIM 问题的可直接复制的答案。</Card>
+<Card href="convert.html" title="所有导出格式">Excel、CSV、SQLite、Parquet、GLB 等。</Card>
+</Cards>

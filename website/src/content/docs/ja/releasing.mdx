@@ -1,0 +1,133 @@
+---
+title: "CI/CD とリリース"
+badge: "new"
+description: "ifcnext がコミットごとにどうテストされ、各言語のパッケージがどうビルド・公開され、ドキュメントがどう Cloudflare Pages に届くか。"
+updated: "2026-12-08"
+source: "b0696519ad91"
+---
+
+<p class="lead">すべてのコミットは Rust と各言語でテストされます。どのパッケージも 6 つのプラットフォーム向けにビルドされ、 Windows、Linux、macOS のクリーンなプロジェクトにインストールして確認されます。リリースはタグ 1 つで行い、CI がすべてのレジストリに公開します。 あるレジストリが失敗してもほかはブロックされず、再実行時には公開済みのものはスキップされます。</p>
+
+<Callout type="warn">
+
+**状況** 各リリースは GitHub Releases、PyPI、npm、NuGet、RubyGems、crates.io、GitHub Container Registry に公開されます。Maven Central はまだ設定されていません。ジョブは実行されますが、下記のシークレットを追加するまで何もアップロードしません。
+
+</Callout>
+
+## ワークフロー {#workflows}
+
+| ファイル | 実行タイミング | 内容 |
+|---|---|---|
+| `.github/workflows/ci.yml` | `main` または `dev` へのすべてのプッシュ、すべてのプルリクエスト | バージョンの確認、パッケージングのユニットテスト、`THIRD-PARTY-LICENSES.txt` と生成ドキュメントが最新かの確認。3 つの OS で Rust のテスト ＋ clippy ＋ `cargo publish --dry-run`。3 つの OS で各バインディングのユニットテスト、スモークテスト、ドキュメント掲載の例。その後 `build.yml` |
+| `.github/workflows/build.yml` | ci と release から呼び出し | 6 プラットフォーム向けのネイティブライブラリ、全パッケージ、`twine check`、Maven バンドルの検証、3 つの OS で全パッケージのクリーンインストールテスト。クロスコンパイルしたネイティブ（linux-arm64、win-arm64、osx-x64）は、それぞれのアーキテクチャのランナーでテスト |
+| `.github/workflows/release.yml` | タグ `vX.Y.Z`（semver。例：`v0.2.0`、`v0.2.0-rc.1`）、または手動でドライラン | タグがバージョンと一致することを確認。`build.yml`。`SHA256SUMS.txt` 付きの GitHub Release。レジストリごとに 1 ジョブ |
+| `.github/workflows/docker.yml` | `main` へのプッシュ、タグ `vX.Y.Z`。プルリクエストではビルドのみ | GitHub Container Registry に amd64 と arm64 のサーバーイメージ：`main` からは `edge`、タグからは `X.Y.Z`、`X.Y`、`latest` |
+| `.github/workflows/docs.yml` | `main`、`dev`、またはプルリクエストでの `site/`、`bindings/`、`crates/` の変更 | CLI をビルドし、サイト上のすべてのリンク、アンカー、例を確認（公開は後述の Cloudflare Pages が行います） |
+| `.github/dependabot.yml` | 毎週 | Actions、Cargo、npm、NuGet の更新プルリクエスト。CI がそれぞれをテストします。 |
+
+## CI でのテスト {#tests-in-ci}
+
+| レイヤー | コマンド |
+|---|---|
+| Rust のエンジン、CLI、サーバー、ライター | `cargo test --workspace`、`cargo clippy -- -D warnings` |
+| Python バインディング | `python -m unittest discover -s bindings/python -p "test_*.py"` |
+| Node.js / Bun バインディング | `npm test`（node:test）、`bun test ./test` |
+| .NET バインディング | `dotnet test bindings/dotnet/Tests`（xUnit） |
+| Go バインディング | `go test ./...` |
+| 全 12 バインディング | `bindings/test_all.ps1`（スモーク）と `-Examples`（出力がドキュメントと一致すること）。CI はインストールしたすべての言語を `-Require` に渡すので、ツールチェーンが欠けているとスキップではなく失敗になります（スキップできるのは wasm と、Windows 上の Swift だけ） |
+| arm64 のネイティブ | `ubuntu-24.04-arm` と `windows-11-arm` 上で（macOS は Apple シリコンの `macos-15` でテストし、Intel Mac 用ネイティブはビルドのみで実行しません）：`cargo test --workspace`、Python、Node.js、.NET のスモークテスト、`test_packages.py --only python,node,nuget` |
+| パッケージングツール | `python -m unittest discover -s packaging/tests`：wheel の RECORD ハッシュ、アーカイブ構成、Maven バンドル、バージョンツール |
+| パッケージ | `packaging/test_packages.py`：各パッケージを空のプロジェクトにインストールし、例を実行して出力を比較 |
+| ドキュメント | `node site/tools/check.mjs`：リンク、アンカー、ナビゲーション、すべての例の実行 |
+
+これらはすべて、同じコマンドでローカルでも実行できます。
+
+## リリースの手順 {#make-a-release}
+
+<Steps>
+
+1. **バージョンを設定します**。記載されているすべての箇所が対象です。
+
+   ```sh
+   python packaging/version.py set 0.2.0
+   python packaging/version.py check
+   ```
+
+2. CI が実行されるよう、プルリクエスト経由で**コミットしてマージします**。
+
+3. **任意でドライラン**：Actions \> release \> Run workflow で「Dry run」にチェックを入れます。すべてをビルド・テストし、 各レジストリ自身のドライラン（`npm publish --dry-run`、`cargo publish --dry-run` など）を実行します。 何もアップロードされません。
+
+4. マージしたコミットに**タグを付けます**。
+
+   ```sh
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+5. `release` 環境を**承認します**（[リリースの承認](#release-approval-once)を参照）。その後、各レジストリのジョブがそれぞれ実行されます。
+
+</Steps>
+
+タグが `Cargo.toml` と `package.json` のバージョンと一致しないと、何もビルドされないうちにリリースが止まります。 あるレジストリが失敗した場合（トークンの期限切れ、障害など）は、原因を直してそのジョブだけを再実行してください。 公開済みのバージョンはスキップされ、二重にプッシュされることはありません。
+
+## リリースの承認（初回のみ） {#release-approval-once}
+
+`release.yml` の公開ジョブ（GitHub Release と各レジストリ）はすべて `release` 環境で実行されます。GitHub はこの環境を初回使用時に保護**なし**で作成するので、設定するまでは `vX.Y.Z` タグをプッシュするだけで全レジストリに公開されてしまいます。Settings \> Environments \> `release` で次を設定します。
+
+- **Required reviewers**：1 人以上のメンテナー。以降、各リリース（と手動のドライラン）は `build.yml` の通過後に承認待ちになります。
+- **Deployment branches and tags**：selected only にし、タグルール `v*.*.*` とブランチ `main`（ドライラン用）を指定します。
+- **Environment secrets**：下記のレジストリ用シークレットをリポジトリシークレットからこの環境に移し、承認されたジョブだけが読めるようにします。
+
+プライベートリポジトリで Required reviewers を使うには有料プラン（Team または Enterprise）が必要です。必要に応じてタグのルールセット （Settings \> Rules）を追加し、`v*` タグをプッシュできるのをメンテナーだけに限定してください。
+
+## レジストリの設定（初回のみ） {#registry-setup-once}
+
+Settings \> Secrets and variables \> Actions で次を追加します。シークレットのないレジストリは通知付きでスキップされるので、 1 つずつ有効にしていけます。
+
+| レジストリ | パッケージ | シークレット | 備考 |
+|---|---|---|---|
+| GitHub Releases | 全ファイル ＋ `SHA256SUMS.txt` | なし | 常に有効 |
+| PyPI | `ifcnext` | `PYPI_API_TOKEN` | または Trusted Publishing：pypi.org にこのワークフローを追加し（ワークフロー `release.yml`、環境 `release`）、変数 `PYPI_TRUSTED_PUBLISHING=true` を設定します |
+| npm（Node.js と Bun） | `@chuongmep/ifcnext`（npm は `ifcnext` を `i18next` に近すぎるとして拒否します） | `NPM_TOKEN` | `bun publish` で公開します。npmjs.com の Granular アクセストークンを使います（Access Tokens \> Generate New Token \> Granular、読み書き、パッケージは初回リリースでは all、以降は `@chuongmep/ifcnext` のみ。スコープは npm 組織 `chuongmep`。“bypass two-factor authentication” にチェック）。Bun は provenance に署名しないので、パッケージができたら Trusted Publishing に切り替えます。npmjs.com で `@chuongmep/ifcnext` \> Settings \> Trusted Publisher、GitHub Actions（ユーザー `chuongmep`、リポジトリ `ifc-next`、ワークフロー `release.yml`、環境 `release`）を設定し、変数 `NPM_TRUSTED_PUBLISHING=true` を設定してシークレットを削除します。以降、ジョブはシークレットなしで provenance 付きの `npm publish` を実行します。 |
+| npm（ブラウザー） | `@chuongmep/ifcnext-web`、WebAssembly エンジンと Web ビューアー | `NPM_TOKEN` | `@chuongmep/ifcnext` と同じジョブで、同じ 2 つの方法が使えます。トークンにはこのパッケージの公開も許可しておく必要があります（初回リリースではパッケージは all）。Trusted Publishing はパッケージが存在して初めて使えるので、一度トークンで公開してから、`@chuongmep/ifcnext-web` にも同じ Trusted Publisher を追加します。例は、`version.py set` が書き込んだバージョンで jsDelivr から読み込みます。 |
+| NuGet | `Ifcnext` | `NUGET_USER` または `NUGET_API_KEY` | Trusted Publishing なら保管すべきキーがありません。nuget.org で自分の名前 \> Trusted Publishing \> Create（リポジトリオーナー `chuongmep`、リポジトリ `ifc-next`、ワークフローファイル `release.yml`、環境 `release`）を設定し、変数（またはシークレット）`NUGET_USER` に nuget.org のプロフィール名（メールアドレスではありません）を設定します。初回リリースでも使えます。あるいは API キー：`NUGET_API_KEY`、スコープ “Push new packages and package versions”、glob `Ifcnext`。両方が設定されている場合は Trusted Publishing が使われます。 |
+| RubyGems | `ifcnext` | `RUBYGEMS_API_KEY` | プッシュのスコープのみ |
+| crates.io | `ifcnext`（利用者向けの 1 クレート）とその構成クレート `ifcnext-core`、`ifcnext-write`、`ifcnext-edit`、`ifcnext-clash`、`ifcnext-ops`、`ifcnext-cli` | `CARGO_REGISTRY_TOKEN` | `publish = false` のないすべてのクレートを、依存先から順に公開します。既に存在するバージョンはスキップします（`packaging/publish_crates.py`）。クレートを追加するリリースには、`publish-new` と `publish-update` のスコープ、クレートパターン `ifcnext*` を持つトークンが必要です。crates.io は新規クレートの作成速度を制限しており、そう指示されたときはジョブが待機します。すべてのクレートが揃ったら、Trusted Publishing でトークンを置き換えられます。crates.io で各クレートの Settings \> Trusted Publishing（リポジトリ `chuongmep/ifc-next`、ワークフロー `release.yml`、環境 `release`）を設定し、変数 `CRATES_TRUSTED_PUBLISHING=true` を設定してシークレットを削除します |
+| Maven Central | `io.github.chuongmep:ifcnext`、`ifcnext-kotlin` | `MAVEN_CENTRAL_USERNAME`、`MAVEN_CENTRAL_PASSWORD`、`MAVEN_GPG_PRIVATE_KEY`、`MAVEN_GPG_PASSPHRASE` | central.sonatype.com のユーザートークン。`io.github.chuongmep` 名前空間は GitHub アカウントで検証済みです。GPG 公開鍵は鍵サーバーに登録しておく必要があります。 |
+
+PHP（Composer の zip）、C/C++ のアーカイブ、コマンドラインのアーカイブ（`ifcnext-cli-*`。`install.sh` / `install.ps1` が使用）は GitHub Release に添付されます。Packagist は git リポジトリからパッケージを作るので、ネイティブライブラリを含められません。Go モジュールは `bindings/go` にあるため、各リリースでは 同じコミットにタグ `bindings/go/vX.Y.Z` もプッシュします。`go get github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z` にはこれが必要です。Swift にはまだパッケージがありません（ [ロードマップ](roadmap.html)を参照）。
+
+どのパッケージにも `COPYING`、`COPYING.LESSER`、`THIRD-PARTY-LICENSES.txt` が含まれます。 最後のものは `Cargo.lock` から `python packaging/third_party.py` で生成します。古くなると CI が失敗するので、 依存関係を変更したら実行してコミットしてください。
+
+## Docker イメージ（初回のみ） {#docker-image-once}
+
+GitHub Container Registry の新しいパッケージは、リポジトリの公開設定にかかわらず非公開で始まります。最初のイメージをプッシュしたら、 一度だけ公開に切り替えてください：パッケージの Package settings \> Change visibility \> Public。それまでは `docker pull ghcr.io/chuongmep/ifc-next` にログインが必要です。イメージにはライセンスが `/usr/share/licenses/ifcnext/` に含まれています。
+
+## Cloudflare Pages のドキュメント {#docs-site}
+
+`site/` のサイトは静的です。Cloudflare Pages は GitHub リポジトリに接続されていて、すべてのプッシュを自分で取得するので、 公開に GitHub Actions の実行時間は不要で、プライベートリポジトリでも動作します。
+
+| プッシュ先 | 結果 |
+|---|---|
+| `main`（マージされたプルリクエスト） | 1〜2 分以内に本番サイトがビルドされ、置き換わります |
+| その他のブランチ | 専用のアドレス（`<branch>.<project>.pages.dev`）にプレビューが作られます。本番サイトは変わりません |
+
+ビルドではまず `node site/tools/check.mjs --no-run` を実行します。リンク切れ、アンカーの欠落、サイドバーに載っていないページがあると ビルドは失敗し、本番サイトは元のままです。例はそこでは実行されません（`ifcnext` バイナリが必要なため）。マージ前に ローカルで `node site/tools/check.mjs` を実行するか、`docs.yml` に実行させてください。
+
+`site/tools/build-demo.sh` はブラウザー用エンジンをビルドし（マシンに Rust がなければインストールします）、Web ビューアーを `.gitignore` 対象の `site/demo/` に配置します。これはまだデプロイには含まれていません。デモを公開するには、ビルドコマンドの `rm -rf site/tools` の前に `sh site/tools/build-demo.sh &&` を追加します。所要時間は約 1 分半増えます。 `site/_headers` の `/demo/*` ルールですでにページはクロスオリジン分離されているので、エンジンはすべてのコアを使えます。
+
+初回のみ、Cloudflare のダッシュボードで設定します：Workers & Pages \> Create \> Pages \> **Import an existing Git repository** でリポジトリを選び（Cloudflare の GitHub アプリにそのリポジトリへのアクセス権が必要です）、次のように設定します。
+
+| 設定 | 値 |
+|---|---|
+| Production branch | `main` |
+| Framework preset | None |
+| Build command | `node site/tools/check.mjs --no-run && rm -rf site/tools` |
+| Build output directory | `site` |
+| Environment variable | `NODE_VERSION` = `22` |
+
+`site/_headers` が全ページのセキュリティヘッダーを設定し、`site/404.html` は存在しないアドレス用のページです。 ロールバックするには、ダッシュボードでプロジェクトの Deployments を開き、以前のデプロイで **Rollback** を選びます。 カスタムドメインはプロジェクトの Custom domains で追加します。プロジェクト名は `ifc-next` で、本番サイトはカスタムドメインの [ifcnext.org](https://ifcnext.org) です（Pages のアドレス `ifc-next.pages.dev` でも同じサイトが表示されます）。
+
+## main の保護（推奨） {#protect-main-recommended}
+
+Settings \> Branches で `main` のルールを追加し、プルリクエストを必須にして、`ci` と `docs` のチェックの通過を必須にします。これで CI が Dependabot の更新を含むすべての変更を検査します。

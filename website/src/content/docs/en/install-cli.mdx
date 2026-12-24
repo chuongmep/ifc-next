@@ -1,0 +1,92 @@
+---
+title: "Install the command line"
+description: "Install the ifcnext command line on Windows, macOS or Linux with one command, and check that it works."
+updated: "2026-12-22"
+---
+
+<p class="lead">One command installs one file, `ifcnext`, for your user only. You need no administrator rights and nothing else.</p>
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+<Steps>
+
+1. **Open PowerShell.** Press the Start key, type `PowerShell` and press Enter. A window with a blinking cursor opens.
+2. **Paste this line and press Enter:**
+
+   ```powershell
+   $ irm https://ifcnext.org/install.ps1 | iex
+   ```
+
+   You see `Downloading ifcnext …`, then `Installed ifcnext … to …\ifcnext.exe`.
+3. **Close PowerShell and open it again.** The new window finds `ifcnext`.
+4. **Type this and press Enter:**
+
+   ```powershell
+   $ ifcnext --version
+   ```
+
+   You see the version, for example `ifcnext 0.6.0`.
+
+</Steps>
+
+</Tab>
+<Tab label="macOS">
+
+<Steps>
+
+1. **Open Terminal.** Press <kbd>Cmd</kbd>+<kbd>Space</kbd>, type `Terminal` and press Enter.
+2. **Paste this line and press Enter:**
+
+   ```sh
+   $ curl -fsSL https://ifcnext.org/install.sh | sh
+   ```
+
+   You see `Installed ifcnext … to …/.local/bin/ifcnext`. If you also see `Add … to your PATH`, run the line it shows, then open a new Terminal window.
+3. **Type this and press Enter:**
+
+   ```sh
+   $ ifcnext --version
+   ```
+
+   You see the version, for example `ifcnext 0.6.0`.
+
+</Steps>
+
+</Tab>
+<Tab label="Linux">
+
+<Steps>
+
+1. **Open a terminal.**
+2. **Paste this line and press Enter:**
+
+   ```sh
+   $ curl -fsSL https://ifcnext.org/install.sh | sh
+   ```
+
+   You see `Installed ifcnext … to …/.local/bin/ifcnext`. If you also see `Add … to your PATH`, run the line it shows, then open a new terminal.
+3. **Type this and press Enter:**
+
+   ```sh
+   $ ifcnext --version
+   ```
+
+   You see the version, for example `ifcnext 0.6.0`.
+
+</Steps>
+
+</Tab>
+</Tabs>
+
+<p class="done"><b>Done:</b> you have the ifcnext command line, and your terminal finds it.</p>
+
+## Good to know
+
+- **Update:** run the same install command again.
+- **Uninstall:** delete the file. Where it is, and other ways to install, are on [Installation](installation.html#more-options).
+- **It does not work?** See [Troubleshooting](troubleshooting.html#not-found).
+
+<Cards>
+<Card href="first-questions.html" title="Next: your first questions to a model">Count walls, list doors, export to Excel.</Card>
+</Cards>

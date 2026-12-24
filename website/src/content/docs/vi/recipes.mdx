@@ -1,0 +1,162 @@
+---
+title: "Công thức"
+description: "Các lệnh ifcnext sao chép là dùng được cho những câu hỏi BIM thường gặp: bảng thống kê, khối lượng, chất lượng dữ liệu, phối hợp và pipeline."
+updated: "2026-12-08"
+source: "4c754af0aea8"
+---
+
+<p class="lead">Câu trả lời dùng ngay cho những câu hỏi đội BIM gặp hằng ngày. Thay `model.ifc` bằng file của bạn. Tên bộ thuộc tính theo chuẩn buildingSMART (`Pset_…Common`, `Qto_…BaseQuantities`). Phần mềm thiết kế của bạn có thể dùng tên khác: hãy xem trước một bản ghi đầy đủ bằng `-l 1`.</p>
+
+<Callout>
+
+**Dấu nháy** Bộ lọc chứa `!` hoặc `$` được viết trong dấu nháy đơn (`'!Pset_X.Y?'`). Trong bash và zsh, `!` trong dấu nháy kép sẽ kích hoạt history expansion, còn `$` (thường gặp trong GlobalId) mở đầu một biến. Dấu nháy đơn dùng được trong bash, zsh và PowerShell. Trong Windows cmd, hãy dùng dấu nháy kép.
+
+</Callout>
+
+## Khám phá một mô hình lạ {#explore-an-unknown-model}
+
+```sh
+# schema, units, authoring tool and every entity type with its count
+$ ifcnext info model.ifc --top 0
+# building structure
+$ ifcnext tree model.ifc
+# how many objects of each type (instant, from the index)
+$ ifcnext elements model.ifc -g type
+# what properties do doors carry in this model?
+$ ifcnext -f json elements model.ifc -t IfcDoor -l 1
+```
+
+## Bảng thống kê {#schedules}
+
+### Bảng thống kê cửa đi ra CSV {#door-schedule-to-csv}
+
+```sh
+$ ifcnext -f csv elements model.ifc -t IfcDoor -s guid,tag,name,type_name,storey,Pset_DoorCommon.FireRating,Pset_DoorCommon.IsExternal > doors.csv
+```
+
+### Phòng (không gian) kèm diện tích {#rooms-spaces-with-areas}
+
+```sh
+$ ifcnext -f csv elements model.ifc -t IfcSpace -s name,description,storey,Qto_SpaceBaseQuantities.NetFloorArea > rooms.csv
+```
+
+### Đếm phần tử theo tầng và kiểu {#count-elements-per-storey-and-type}
+
+```sh
+$ ifcnext -f csv elements model.ifc -t "IfcWall*,IfcDoor,IfcWindow,IfcSlab,IfcColumn,IfcBeam" -g storey,type > counts.csv
+```
+
+## Khối lượng {#quantities}
+
+### Thể tích tường theo type {#wall-volume-by-type}
+
+```sh
+$ ifcnext -f json elements model.ifc -t "IfcWall*" -g type_name --sum Qto_WallBaseQuantities.NetVolume,Qto_WallBaseQuantities.NetSideArea
+```
+
+### Thể tích bê tông theo tầng {#concrete-volume-by-storey}
+
+```sh
+$ ifcnext -f json elements model.ifc -w "material~concrete" -g storey --sum Qto_WallBaseQuantities.NetVolume,Qto_SlabBaseQuantities.NetVolume,Qto_ColumnBaseQuantities.NetVolume
+```
+
+Mỗi nhóm cộng các khối lượng được liệt kê mà từng phần tử có. Phần tử không có giá trị thì không đóng góp gì vào cột đó.
+
+## Kiểm tra chất lượng dữ liệu {#data-quality-checks}
+
+### Cửa đi không có cấp chống cháy {#doors-without-a-fire-rating}
+
+```sh
+$ ifcnext -f csv elements model.ifc -t IfcDoor -w '!Pset_DoorCommon.FireRating?' -s guid,name,storey
+```
+
+### Phần tử không nằm trên tầng nào {#elements-not-placed-on-a-storey}
+
+```sh
+$ ifcnext -f csv elements model.ifc -t "IfcWall*,IfcDoor,IfcWindow,IfcSlab,IfcColumn,IfcBeam" -w '!storey?' -s guid,type,name
+```
+
+### Phần tử không có type hoặc vật liệu {#elements-without-a-type-or-material}
+
+```sh
+$ ifcnext elements model.ifc -t "IfcWall*" -w '!type_name?' --count
+$ ifcnext elements model.ifc -t "IfcWall*" -w '!material?' --count
+```
+
+### Tính toàn vẹn cấu trúc của file {#structural-integrity-of-the-file}
+
+```sh
+$ ifcnext -f json validate model.ifc > validation.json || echo "model has problems"
+```
+
+## Phối hợp {#coordination}
+
+### Tường ngoài trên một tầng {#external-walls-on-one-level}
+
+```sh
+$ ifcnext -f ndjson elements model.ifc -t "IfcWall*" -w Pset_WallCommon.IsExternal=true -w "storey=Level 2" -s guid,name,type_name
+```
+
+### Tìm phần tử theo GlobalId (ví dụ từ một issue BCF) {#find-an-element-by-globalid-for-example-from-a-bcf-issue}
+
+```sh
+$ ifcnext -f json elements model.ifc -w 'guid=2O2Fr$t4X7Zf8NOew3FLOH'
+# the raw STEP line, using the returned id
+$ ifcnext query model.ifc "#1234"
+```
+
+### Mọi thứ có tên chứa một từ khóa {#everything-whose-name-contains-a-keyword}
+
+```sh
+$ ifcnext -f csv elements model.ifc -w "name~fire" -s guid,type,name,storey
+```
+
+## Hình học {#geometry}
+
+### Mỗi bộ môn một file {#one-discipline-per-file}
+
+```sh
+$ ifcnext convert model.ifc structure.glb --include IfcColumn,IfcBeam,IfcSlab,IfcFooting,IfcWall,IfcWallStandardCase
+$ ifcnext convert model.ifc mep.glb --include IfcFlowSegment,IfcFlowFitting,IfcFlowTerminal,IfcPipeSegment,IfcDuctSegment
+```
+
+### Mô hình georeference cho trình xem web {#georeferenced-model-for-a-web-viewer}
+
+```sh
+$ ifcnext convert site.ifc site.glb --center
+```
+
+### Lưới cho in 3D {#mesh-for-3d-printing}
+
+```sh
+$ ifcnext convert model.ifc print.stl --exclude IfcSpace,IfcOpeningElement,IfcFurnishingElement
+```
+
+## Pipeline {#pipelines}
+
+### Nạp bản ghi vào Python / pandas {#load-records-into-python-pandas}
+
+```python
+import io, subprocess
+import pandas as pd
+
+csv = subprocess.run(
+    ["ifcnext", "-f", "csv", "elements", "model.ifc", "-t", "IfcWall*",
+     "-s", "guid,name,storey,type_name,Qto_WallBaseQuantities.NetVolume"],
+    capture_output=True, text=True, check=False).stdout
+df = pd.read_csv(io.StringIO(csv))
+print(df.groupby("storey")["Qto_WallBaseQuantities.NetVolume"].sum())
+```
+
+### Nạp vào DuckDB {#load-into-duckdb}
+
+```sh
+$ ifcnext -f ndjson elements model.ifc -s guid,type,name,storey,type_name,material > elements.ndjson
+$ duckdb -c "SELECT storey, type, count(*) FROM read_json_auto('elements.ndjson') GROUP BY ALL ORDER BY 3 DESC"
+```
+
+### Kiểm tra hợp lệ cả thư mục hằng đêm {#nightly-validation-of-a-folder}
+
+```sh
+$ for f in models/*.ifc; do ifcnext -f json validate "$f" > "reports/${f##*/}.json"; done
+```
