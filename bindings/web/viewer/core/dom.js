@@ -178,7 +178,14 @@ export function formatValue(v, { unit = null, digits = 3, plain = false, locale,
   } else if (typeof v === "boolean") return v ? yes : no;
   else if (Array.isArray(v)) return v.map((x) => formatValue(x, { unit, digits, plain, locale, yes, no })).join(", ");
   else if (typeof v === "object") {
-    if ("upper" in v || "lower" in v) return [v.lower, v.upper].map((x) => formatValue(x, { digits, plain, locale })).join(" – ") + (unit ? ` ${unit}` : "");
+    if ("upper" in v || "lower" in v) {
+      // a bounded value: its range, then its set point in brackets
+      const show = (x) => formatValue(x, { digits, plain, locale });
+      const range = v.lower == null && v.upper == null ? "" : [v.lower, v.upper].map(show).join(" – ");
+      const setPoint = v.set_point == null ? "" : show(v.set_point);
+      const both = range && setPoint ? `${range} (${setPoint})` : range || setPoint;
+      return unit && both ? `${both} ${unit}` : both;
+    }
     return JSON.stringify(v);
   } else text = String(v);
   return unit && typeof v === "number" ? `${text} ${unit}` : text;
