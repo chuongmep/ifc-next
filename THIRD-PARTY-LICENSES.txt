@@ -51,7 +51,7 @@ futures-core 0.3.34                 MIT OR Apache-2.0                           
 futures-task 0.3.34                 MIT OR Apache-2.0                                    cli             28, 29
 futures-util 0.3.34                 MIT OR Apache-2.0                                    cli             28, 29
 getrandom 0.2.17                    MIT OR Apache-2.0                                    cli             30, 31
-getrandom 0.4.3                     MIT OR Apache-2.0                                    cli             30, 32
+getrandom 0.4.4                     MIT OR Apache-2.0                                    cli             30, 32
 hashbrown 0.17.2                    MIT OR Apache-2.0                                    cli             9, 33
 hmac 0.13.0                         MIT OR Apache-2.0                                    cli             9, 34
 http 1.6.0                          MIT OR Apache-2.0                                    cli             35, 36
@@ -88,7 +88,7 @@ once_cell_polyfill 1.70.2           MIT OR Apache-2.0                           
 percent-encoding 2.3.2              MIT OR Apache-2.0                                    cli             9, 43
 pin-project-lite 0.2.19             Apache-2.0 OR MIT                                    cli             46, 3
 potential_utf 0.1.6                 Unicode-3.0                                          cli             42
-r-efi 6.0.0                         MIT OR Apache-2.0 OR LGPL-2.1-or-later               cli             11
+r-efi 7.2.0                         MIT OR Apache-2.0 OR LGPL-2.1-or-later               cli             11
 rayon 1.12.0                        MIT OR Apache-2.0                                    native,web,cli  9, 57
 rayon-core 1.13.0                   MIT OR Apache-2.0                                    native,web,cli  9, 57
 regex 1.13.2                        MIT OR Apache-2.0                                    native,web,cli  9, 48
@@ -1178,8 +1178,8 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 [11] LICENSE
-used by: axum 0.8.9, r-efi 6.0.0
-note: r-efi 6.0.0 ships no license file: its MIT text here is copied from axum
+used by: axum 0.8.9, r-efi 7.2.0
+note: r-efi 7.2.0 ships no license file: its MIT text here is copied from axum
     0.8.9 (LICENSE); the copyright holders of r-efi are the authors of r-efi.
 ================================================================================
 
@@ -1963,7 +1963,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 [30] LICENSE-APACHE
-used by: getrandom 0.2.17, getrandom 0.4.3
+used by: getrandom 0.2.17, getrandom 0.4.4
 ================================================================================
 
                               Apache License
@@ -2204,7 +2204,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 [32] LICENSE-MIT
-used by: getrandom 0.4.3
+used by: getrandom 0.4.4
 ================================================================================
 
 Copyright (c) 2018-2026 The rust-random Project Developers
