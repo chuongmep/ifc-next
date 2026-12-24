@@ -163,7 +163,14 @@ fn load_model(src: Source, max_bytes: Option<u64>) -> OpResult<Arc<dyn Object>> 
             let model = ops::model::open_model(&shown, max_bytes)?;
             Ok(Arc::new(ops::model::ModelObj { path: shown.into_owned(), model }))
         }
-        Source::File { path, use_index: true } => ops::new_object("open", &json!({"path": path.to_string_lossy()})),
+        Source::File { path, use_index: true } => {
+            let obj = ops::new_object("open", &json!({"path": path.to_string_lossy()}))?;
+            // the questions about it come later: they are answered at once then
+            if let Some(m) = obj.ifc_model() {
+                ifcnext::cache::prepare_table(m);
+            }
+            Ok(obj)
+        }
         Source::File { path, use_index: false } => {
             let model = ifcnext::Model::open_with(path, &ifcnext::OpenOptions { use_index: false, ..Default::default() })?;
             Ok(Arc::new(ops::model::ModelObj { path: path.to_string_lossy().into_owned(), model }))

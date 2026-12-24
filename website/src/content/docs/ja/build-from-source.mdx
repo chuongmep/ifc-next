@@ -1,0 +1,640 @@
+---
+title: "ソースからビルド"
+description: "コントリビューター向け: リポジトリから ifcnext のコマンドラインとネイティブライブラリをビルドし、チェックアウトから各言語のバインディングを使います。"
+updated: "2026-12-11"
+source: "bffc77e959f0"
+---
+
+<p class="lead">コントリビューター向け、およびビルド済みパッケージのないプラットフォーム向けです。リポジトリからコマンドラインとネイティブ ライブラリをビルドし、チェックアウトから各言語のバインディングを直接使います。</p>
+
+<Callout>
+
+**ifcnext を使うだけですか?** それならこのページの手順は不要です。[インストール](installation.html)のとおりに、コマンドラインかお使いの言語のパッケージを インストールしてください。どのパッケージにもネイティブライブラリが含まれています。
+
+</Callout>
+
+## 必要なもの {#requirements}
+
+| コンポーネント | バージョン | 備考 |
+|---|---|---|
+| Rust ツールチェーン | 1.88 以降 | [rustup](https://rustup.rs) でインストールします。stable チャンネル。 |
+| C コンパイラー / リンカー | プラットフォームの既定 | Windows では MSVC Build Tools、Linux では `cc`、macOS では Xcode CLT。いずれにせよ Rust に必要です。 |
+| ディスク | 約 1.5 GB | `target/` ビルドディレクトリ用 |
+| その他 | — | OpenCASCADE、CGAL、Boost、Python は不要です。コード生成の手順もありません。 |
+
+## コマンドラインとネイティブライブラリをビルドする {#build}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$ git clone https://github.com/chuongmep/ifc-next
+$ cd ifc-next
+$ cargo build --release
+# CLI:     target\release\ifcnext.exe
+# library: target\release\ifcnext.dll (+ ifcnext.dll.lib import library, ifcnext.lib static)
+```
+
+</Tab>
+<Tab label="Linux">
+
+```sh
+$ git clone https://github.com/chuongmep/ifc-next
+$ cd ifc-next
+$ cargo build --release
+# CLI:     target/release/ifcnext
+# library: target/release/libifcnext.so (+ libifcnext.a static)
+```
+
+</Tab>
+<Tab label="macOS">
+
+```sh
+$ git clone https://github.com/chuongmep/ifc-next
+$ cd ifc-next
+$ cargo build --release
+# CLI:     target/release/ifcnext
+# library: target/release/libifcnext.dylib (+ libifcnext.a static)
+```
+
+</Tab>
+</Tabs>
+
+コマンドラインだけなら `cargo build --release -p ifcnext-cli`、ネイティブライブラリだけなら `cargo build --release -p ifcnext-ffi` です。自分で管理するマシンで最後の数パーセントを引き出すには、その CPU 向けにビルドします （このバイナリをほかのマシンに配布しないでください）: `RUSTFLAGS="-C target-cpu=native" cargo build --release`。
+
+## ネイティブライブラリ {#native-library}
+
+どのバインディングも同じネイティブライブラリを読み込みます。このリポジトリから stable の Rust ツールチェーン（1.88+）でビルドします:
+
+```sh
+cargo build --release -p ifcnext-ffi
+```
+
+| OS | ライブラリ | インポートライブラリ / リンク名 |
+|---|---|---|
+| Windows | `target\release\ifcnext.dll` | `target\release\ifcnext.dll.lib` |
+| Linux | `target/release/libifcnext.so` | `-lifcnext` |
+| macOS | `target/release/libifcnext.dylib` | `-lifcnext` |
+
+このファイルをプログラムの隣に置いて配布します。ライブラリには C ランタイム以外の実行時依存はありません。
+
+## テストを実行する {#tests}
+
+```sh
+$ cargo test --workspace                      # unit, integration, CLI and C ABI tests
+$ cargo clippy --workspace --all-targets -- -D warnings
+$ powershell -File bindings/test_all.ps1      # every binding whose toolchain is installed
+```
+
+`python packaging/build.py --natives-from-target` はこのマシン向けにすべてのパッケージをビルドし、 `python packaging/test_packages.py` は各パッケージをクリーンなプロジェクトにインストールします。詳しくは[コントリビュート](contributing.html)を参照してください。
+
+## ビルドを再配布する {#redistributing}
+
+自分でビルドしたバイナリやライブラリには、ifcnext とそれが依存する Rust クレートが含まれます。すべての 公式パッケージと同様に、リポジトリのルートにある `COPYING`、`COPYING.LESSER`、`THIRD-PARTY-LICENSES.txt` を添えて配布してください（[ライセンス](introduction.html#licence)を参照）。
+
+## Rust
+
+crates.io のクレートの代わりに、チェックアウトのクレートを使います:
+
+```toml
+[dependencies]
+ifcnext = { path = "../ifc-next/crates/ifcnext" }
+```
+
+## C
+
+バインディングのソース: `crates/ifcnext-ffi/include/ifcnext.h`。先にネイティブライブラリをビルドしてください（上記）。
+
+### リポジトリのバインディングを使う {#use-the-binding-from-the-repository}
+
+`crates/ifcnext-ffi/include` をインクルードパスに追加し、ライブラリをリンクします。結果は JSON テキストなので、 お使いの JSON ライブラリ（cJSON、yyjson、jansson…）で解析してください。
+
+### ライブラリの検索方法 {#how-the-library-is-found}
+
+このバインディングはビルド時にライブラリをリンクする（`-lifcnext`）ため、 `IFCNEXT_LIB` はありません。実行時には OS のローダーがライブラリを見つける必要があります。実行ファイルの隣に置くか、そのフォルダーを `PATH`（Windows）、`LD_LIBRARY_PATH`（Linux）、`DYLD_LIBRARY_PATH`（macOS）に追加してください。
+
+### リポジトリのサンプルを実行する {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+# from a "x64 Native Tools" prompt (MSVC)
+cl /W4 /I ifc-next\crates\ifcnext-ffi\include example.c ifc-next\target\release\ifcnext.dll.lib
+copy ifc-next\target\release\ifcnext.dll .
+.\example.exe C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+cc -Wall -I ifc-next/crates/ifcnext-ffi/include example.c \
+   -L ifc-next/target/release -lifcnext -o example
+LD_LIBRARY_PATH=ifc-next/target/release ./example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## C++ {#cpp}
+
+バインディングのソース: `bindings/cpp/ifcnext.hpp`。先にネイティブライブラリをビルドしてください（上記）。
+
+### リポジトリのバインディングを使う {#use-the-binding-from-the-repository}
+
+`bindings/cpp/ifcnext.hpp` をプロジェクトにコピーし（または `bindings/cpp` をインクルードパスに追加し）、 `crates/ifcnext-ffi/include` をインクルードパスに追加して、ライブラリをリンクします。
+
+### ライブラリの検索方法 {#how-the-library-is-found}
+
+このバインディングはビルド時にライブラリをリンクする（`-lifcnext`）ため、 `IFCNEXT_LIB` はありません。実行時には OS のローダーがライブラリを見つける必要があります。実行ファイルの隣に置くか、そのフォルダーを `PATH`（Windows）、`LD_LIBRARY_PATH`（Linux）、`DYLD_LIBRARY_PATH`（macOS）に追加してください。
+
+### リポジトリのサンプルを実行する {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+cl /EHsc /std:c++17 /W4 /I ifc-next\crates\ifcnext-ffi\include /I ifc-next\bindings\cpp example.cpp ifc-next\target\release\ifcnext.dll.lib
+copy ifc-next\target\release\ifcnext.dll .
+.\example.exe C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+c++ -std=c++17 -Wall -I ifc-next/crates/ifcnext-ffi/include -I ifc-next/bindings/cpp \
+    example.cpp -L ifc-next/target/release -lifcnext -o example
+LD_LIBRARY_PATH=ifc-next/target/release ./example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## Python
+
+バインディングのソース: `bindings/python/ifcnext.py`。先にネイティブライブラリをビルドしてください（上記）。
+
+### リポジトリのバインディングを使う {#use-the-binding-from-the-repository}
+
+`bindings/python/ifcnext.py` をプロジェクトにコピーします（またはそのフォルダーを `sys.path` に追加します）。 スクリプト、ノートブック、Blender、FreeCAD、Dynamo CPython など、組み込みの Python 3.9+ ならどこでも動作します。
+
+### ライブラリの検索方法 {#how-the-library-is-found}
+
+バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フル パス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、 システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+### リポジトリのサンプルを実行する {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+python bindings\python\example.py C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+python3 bindings/python/example.py ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## JavaScript / TypeScript {#javascript}
+
+バインディングのソース: `bindings/node/ifcnext.js + ifcnext.d.ts`。先にネイティブライブラリをビルドしてください（上記）。
+
+### リポジトリのバインディングを使う {#use-the-binding-from-the-repository}
+
+`bindings/node/ifcnext.js` と `ifcnext.d.ts` をプロジェクトにコピーし、FFI パッケージをインストールします （Windows、Linux、macOS 用のビルド済みバイナリがあります）:
+
+```sh
+npm install koffi
+```
+
+TypeScript は `ifcnext.d.ts` を自動で読み込みます: `import * as ifcnext from "./ifcnext";`
+
+### ライブラリの検索方法 {#how-the-library-is-found}
+
+バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フル パス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、 システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+### リポジトリのサンプルを実行する {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+cd bindings\node; npm install
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+node example.js C:\models\model.ifc      # or: bun example.js ...
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+cd bindings/node && npm install
+export IFCNEXT_LIB=$PWD/../../target/release/libifcnext.so
+node example.js ./model.ifc               # or: bun example.js ...
+```
+
+</Tab>
+</Tabs>
+
+## C# / .NET {#csharp}
+
+バインディングのソース: `bindings/dotnet/Ifcnext.cs`。先にネイティブライブラリをビルドしてください（上記）。
+
+### リポジトリのバインディングを使う {#use-the-binding-from-the-repository}
+
+`bindings/dotnet/Ifcnext.cs` をプロジェクトに追加し、unsafe コードを許可します。設定はサンプルプロジェクトがすべてです:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The binding is one source file: add it to your project. -->
+    <Compile Include="..\Ifcnext.cs" />
+  </ItemGroup>
+</Project>
+```
+
+### ライブラリの検索方法 {#how-the-library-is-found}
+
+バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フル パス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、 システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+アドインの場合は、`ifcnext.dll` をアドインのアセンブリの隣にコピーします。
+
+### リポジトリのサンプルを実行する {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+dotnet run --project bindings\dotnet\Example -- C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+dotnet run --project bindings/dotnet/Example -- ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## Java
+
+バインディングのソース: `bindings/java/src/dev/ifcnext/Ifcnext.java`。先にネイティブライブラリをビルドしてください（上記）。
+
+### リポジトリのバインディングを使う {#use-the-binding-from-the-repository}
+
+`bindings/java/src/dev/ifcnext/Ifcnext.java`（パッケージ `dev.ifcnext`）をソースに追加します。ネイティブ呼び出しを許可するため、JVM を `--enable-native-access=ALL-UNNAMED`（またはモジュール名）付きで実行します。
+
+### ライブラリの検索方法 {#how-the-library-is-found}
+
+バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フル パス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、 システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+### リポジトリのサンプルを実行する {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+cd bindings\java
+javac -d out src\dev\ifcnext\Ifcnext.java src\Example.java
+java --enable-native-access=ALL-UNNAMED -cp out Example C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+cd bindings/java
+javac -d out src/dev/ifcnext/Ifcnext.java src/Example.java
+java --enable-native-access=ALL-UNNAMED -cp out Example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## Kotlin
+
+バインディングのソース: `bindings/kotlin/src/Ifcnext.kt (+ the Java file)`。先にネイティブライブラリをビルドしてください（上記）。
+
+### リポジトリのバインディングを使う {#use-the-binding-from-the-repository}
+
+`bindings/java/src/dev/ifcnext/Ifcnext.java` と `bindings/kotlin/src/Ifcnext.kt`（パッケージ `dev.ifcnext.kotlin`）の両方をプロジェクトに追加します。Gradle は Java と Kotlin の混在したソースをそのままコンパイルします。 `--enable-native-access=ALL-UNNAMED` 付きで実行してください。
+
+### ライブラリの検索方法 {#how-the-library-is-found}
+
+バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フル パス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、 システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+### リポジトリのサンプルを実行する {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+javac -d bindings\java\out bindings\java\src\dev\ifcnext\Ifcnext.java
+kotlinc -cp bindings\java\out bindings\kotlin\src\Ifcnext.kt bindings\kotlin\src\Example.kt -include-runtime -d example.jar
+java --enable-native-access=ALL-UNNAMED -cp "example.jar;bindings\java\out" ExampleKt C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+javac -d bindings/java/out bindings/java/src/dev/ifcnext/Ifcnext.java
+kotlinc -cp bindings/java/out bindings/kotlin/src/Ifcnext.kt bindings/kotlin/src/Example.kt -include-runtime -d example.jar
+java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out ExampleKt ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## Go
+
+バインディングのソース: bindings/go（モジュール `github.com/chuongmep/ifc-next/bindings/go`）。先にネイティブライブラリをビルドしてください（上記）。
+
+### リポジトリのバインディングを使う {#use-the-binding-from-the-repository}
+
+リリースごとにモジュールにタグが付きます（`bindings/go/v0.6.0`）:
+
+```sh
+go get github.com/chuongmep/ifc-next/bindings/go@v0.6.0
+```
+
+モジュールには C ヘッダー（`ifcnext.h`）は含まれますが、ネイティブライブラリは含まれません。[GitHub Releases](https://github.com/chuongmep/ifc-next/releases) から `ifcnext-c-0.6.0-<platform>.zip` を展開し、下の例のように cgo にその `lib/` フォルダーを指定してください （`CGO_LDFLAGS="-L<lib dir>"`）。
+
+### ライブラリの検索方法 {#how-the-library-is-found}
+
+このバインディングはビルド時にライブラリをリンクする（`-lifcnext`）ため、 `IFCNEXT_LIB` はありません。実行時には OS のローダーがライブラリを見つける必要があります。実行ファイルの隣に置くか、そのフォルダーを `PATH`（Windows）、`LD_LIBRARY_PATH`（Linux）、`DYLD_LIBRARY_PATH`（macOS）に追加してください。Go のリンカーには `CGO_LDFLAGS` でライブラリの場所を伝えます。
+
+### リポジトリのサンプルを実行する {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:CGO_ENABLED = "1"
+$env:CGO_LDFLAGS = "-LC:\ifc-next\target\release"
+$env:PATH = "C:\ifc-next\target\release;$env:PATH"
+cd bindings\go; go run ./example C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export CGO_LDFLAGS="-L$PWD/target/release"
+export LD_LIBRARY_PATH=$PWD/target/release      # DYLD_LIBRARY_PATH on macOS
+cd bindings/go && go run ./example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## Swift
+
+バインディングのソース: bindings/swift（`Ifcnext` ライブラリプロダクトを持つパッケージ）。先にネイティブライブラリをビルドしてください（上記）。
+
+### リポジトリのバインディングを使う {#use-the-binding-from-the-repository}
+
+SwiftPM はリポジトリのサブフォルダーにあるパッケージを扱えないため、リリースのソースをダウンロードし （`git clone --depth 1 --branch v0.6.0 https://github.com/chuongmep/ifc-next`、または [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) のソースアーカイブ）、`Package.swift` で `bindings/swift` をローカル依存として追加します:
+
+```swift
+.package(path: "../ifc-next/bindings/swift"),
+// target dependency:
+.product(name: "Ifcnext", package: "swift")
+```
+
+### ライブラリの検索方法 {#how-the-library-is-found}
+
+このバインディングはビルド時にライブラリをリンクする（`-lifcnext`）ため、 `IFCNEXT_LIB` はありません。実行時には OS のローダーがライブラリを見つける必要があります。実行ファイルの隣に置くか、そのフォルダーを `PATH`（Windows）、`LD_LIBRARY_PATH`（Linux）、`DYLD_LIBRARY_PATH`（macOS）に追加してください。リンカーには `-Xlinker -L<dir>` でフォルダーを渡します。
+
+### リポジトリのサンプルを実行する {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+cd bindings\swift
+swift run -Xlinker -LC:\ifc-next\target\release Example C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+cd bindings/swift
+export LD_LIBRARY_PATH=$PWD/../../target/release      # DYLD_LIBRARY_PATH on macOS
+swift run -Xlinker -L$PWD/../../target/release Example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## Ruby
+
+バインディングのソース: `bindings/ruby/ifcnext.rb`。先にネイティブライブラリをビルドしてください（上記）。
+
+### リポジトリのバインディングを使う {#use-the-binding-from-the-repository}
+
+`bindings/ruby/ifcnext.rb` をプロジェクトにコピーし、`require_relative "ifcnext"` します。
+
+### ライブラリの検索方法 {#how-the-library-is-found}
+
+バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フル パス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、 システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+### リポジトリのサンプルを実行する {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+ruby bindings\ruby\example.rb C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+ruby bindings/ruby/example.rb ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## PHP
+
+バインディングのソース: `bindings/php/Ifcnext.php`。先にネイティブライブラリをビルドしてください（上記）。
+
+### リポジトリのバインディングを使う {#use-the-binding-from-the-repository}
+
+`bindings/php/Ifcnext.php` をプロジェクトにコピーし、`require` します。FFI は `php.ini` で有効にするか （`ffi.enable=1`、Web サーバーでは `preload`）、実行ごとに `php -d ffi.enable=1` で有効にします。
+
+### ライブラリの検索方法 {#how-the-library-is-found}
+
+バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フル パス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、 システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+### リポジトリのサンプルを実行する {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+php -d ffi.enable=1 bindings\php\example.php C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+php -d ffi.enable=1 bindings/php/example.php ./model.ifc
+```
+
+</Tab>
+</Tabs>

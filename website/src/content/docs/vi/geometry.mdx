@@ -1,0 +1,146 @@
+---
+title: "Hình học & chuyển đổi"
+description: "Chuyển hình học IFC sang GLB, glTF, OBJ, STL và USD bằng ifcnext: tùy chọn, hệ tọa độ, phạm vi hỗ trợ và hiệu năng."
+updated: "2026-12-13"
+source: "85dc20a08291"
+---
+
+<p class="lead">`ifcnext convert` biến các product của mô hình IFC thành lưới (mesh) tam giác và ghi ra dạng **GLB** (glTF 2.0 nhị phân), **glTF**, **OBJ** (+ MTL), **STL** hoặc **USD**. (Lệnh này cũng ghi ra bảng và tiến độ: xem [Chuyển đổi](convert.html).) Lỗ mở được trừ đi và mọi mesh đều hướng ra ngoài. Kết quả được ghi dạng stream, nên kể cả mô hình rất lớn cũng chuyển đổi được với bộ nhớ có giới hạn.</p>
+
+## Cách dùng cơ bản {#basic-usage}
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
+19 products, 7060 triangles, 0 failed, 0 warnings
+… bytes in model.glb | parse …
+```
+
+Định dạng đầu ra được xác định theo phần mở rộng của file. Mặc định giống `IfcConvert` của IfcOpenShell: `IfcOpeningElement` và `IfcSpace` không được xuất, lỗ mở được trừ đi, và GLB dùng trục Y hướng lên.
+
+## Tùy chọn {#options}
+
+| Tùy chọn | Mặc định | Tác dụng |
+|---|---|---|
+| `-t T,…` (`--include`) | mọi product | Chỉ các kiểu entity hoặc glob này (lặp lại được, phân tách bằng dấu phẩy) |
+| `--exclude T,…` | `IfcOpeningElement,IfcSpace` | Bỏ qua các kiểu này. Khi đặt, nó thay thế danh sách mặc định. |
+| `--no-openings` | tắt | Không trừ lỗ mở (nhanh hơn; tường vẫn đặc) |
+| `--segments N` | 24 | Số đoạn tối thiểu trên một vòng tròn đầy đủ. Bán kính lớn được chia nhiều hơn, để không dây cung nào cách cung quá 1 mm (tối đa 1024 đoạn cho một vòng tròn đầy đủ) |
+| `--y-up` / `--z-up` | Y hướng lên cho GLB và glTF, Z hướng lên cho OBJ, STL và USD | Trục hướng lên của đầu ra |
+| `--center` | tắt | Dời tâm bounding box của mô hình về gốc tọa độ (thêm một lượt duyệt). Dùng cho mô hình có tham chiếu địa lý với tọa độ rất lớn. |
+| `--glb-split-mb N` | 1536 | Bắt đầu một `.partN.glb` mới khi buffer nhị phân vượt quá N MB (GLB giới hạn ở 4 GiB) |
+| `--embed` | tắt | glTF: buffer nằm bên trong `.gltf` (base64) thay vì một file `.bin` bên cạnh |
+| `-n` | tắt | Giữ đầu ra đã có: thoát với mã 2 thay vì thay thế nó |
+| `-v`, `-vv` | tắt | Các tùy chọn log chung (xem [Ghi log](logging.html)): `-vv` ghi log các product bị bỏ qua và cảnh báo của chúng |
+| `-j N` | mọi nhân | Số worker thread |
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc columns.obj --include IfcColumn
+1 products, 44 triangles, 0 failed, 0 warnings
+… bytes in columns.obj, columns.mtl | parse …
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no-openings
+2 products, 24 triangles, 0 failed, 0 warnings
+… bytes in solid.stl | parse …
+```
+
+## Định dạng đầu ra {#output-formats}
+
+| Định dạng | Cấu trúc | Metadata | Ghi chú |
+|---|---|---|---|
+| GLB | Mỗi product một node, mesh dùng instancing cho mapped item | Tên node = GlobalId; extras `{id, type, name}`; vật liệu lấy từ style IFC | Chia thành các phần dưới 4 GiB; tốt nhất cho viewer và web |
+| glTF | Như GLB, với buffer trong một file `.bin` bên cạnh `.gltf` (hoặc nằm bên trong khi dùng `--embed`) | Như GLB | JSON dạng văn bản; dễ kiểm tra |
+| OBJ + MTL | Mỗi product một group | Tên group = GlobalId; vật liệu trong `.mtl` | Dạng văn bản, dung lượng lớn; phần mềm nào cũng import được |
+| STL | Một tập tam giác nhị phân không cấu trúc | Không có | Cho in 3D và công cụ xử lý mesh; số tam giác được ghi bù vào cuối stream |
+| USD (`.usda`) | Mỗi product một `Xform` dưới `/Model`, mỗi màu một `Mesh` | Thuộc tính `ifc:globalId`, `ifc:class`, `ifc:name`, `ifc:id` | Omniverse, Reality Composer, pipeline USD; `metersPerUnit = 1` |
+
+Màu lấy từ styled item trên representation, rồi từ style của vật liệu, rồi từ mặc định theo từng kiểu. Ví dụ, cửa sổ trông như kính còn sàn có màu xám.
+
+## Đơn vị và tọa độ {#units}
+
+Hình học xuất ra luôn tính bằng **mét**, bất kể file IFC dùng đơn vị gì: một bức tường dài 4000 trong mô hình milimét sẽ dài 4 đơn vị trong GLB, và mô hình tính bằng feet cũng được chuyển đổi như vậy. Bạn không bao giờ phải tự scale mesh.
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Đơn vị của tọa độ | Mét, ở mọi định dạng |
+| Trục hướng lên | Y hướng lên trong GLB và glTF (theo yêu cầu của glTF), Z hướng lên trong OBJ, STL và USD (như IFC). Đổi bằng `--y-up` / `--z-up`. |
+| Gốc tọa độ | Gốc tọa độ riêng của mô hình. Mô hình có tham chiếu địa lý có thể cách gốc hàng km, làm mất độ chính xác trong viewer: hãy thêm `--center`. |
+| Mesh nào là phần tử nào | Tên node GLB và tên group OBJ là GlobalId của phần tử; extras của GLB còn chứa `id`, `type` và `name`, nên một cú click trong viewer dẫn ngược về thuộc tính của phần tử. |
+
+## Từ một chương trình {#from-code}
+
+Mọi SDK cũng chuyển đổi được, ra file hoặc ra bytes trong bộ nhớ, với các tùy chọn ở trên dưới dạng trường JSON (`types`, `exclude`, `openings`, `y_up`, `center`, ...). Xem [Chuyển đổi](convert.html#from-code) để biết các lời gọi trong từng ngôn ngữ, báo cáo chúng trả về, và các đường HTTP và MCP.
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import ifcnext
+
+report = ifcnext.convert("wall_opening.ifc", "walls.glb", types=["IfcWall"])
+print(report["geometry"]["products"], "products,", report["geometry"]["failed"], "failed")
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const ifcnext = require("@chuongmep/ifcnext");
+
+const report = ifcnext.convert("wall_opening.ifc", "walls.glb", { types: ["IfcWall"] });
+console.log(report.geometry.products, "products,", report.geometry.failed, "failed");
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+using Ifcnext;
+
+var report = Ifc.Convert("wall_opening.ifc", "walls.glb", new ConvertOptions { Types = ["IfcWall"] });
+Console.WriteLine($"{report.Geometry!.Products} products, {report.Geometry.Failed} failed");
+```
+
+</Tab>
+</Tabs>
+
+Để hiển thị mô hình trong trình duyệt, [web viewer](web-viewer.html) tự tạo mesh từ file IFC bằng WebAssembly, không cần bước chuyển đổi. Để kiểm tra hình học với hình học (chồng lấn, khoảng hở), dùng [ifcnext clash](cli.html#clash).
+
+## Chuyển đổi mô hình lớn {#large-conversions}
+
+`convert` xử lý product theo từng lô 4,096 trên mọi nhân. Một writer thread riêng ghi một lô trong khi lô tiếp theo đang được tạo mesh. Bộ nhớ cho đầu ra luôn có giới hạn. Với mô hình 1 GB (1.48 M product, 113 M tam giác), chuyển sang STL mất 54 s với 334 MB bộ nhớ riêng, và kết quả giống hệt từng byte so với engine trước. Khi một GLB sắp vượt 4 GiB, nó được chia thành `model.part1.glb`, `model.part2.glb`, v.v., mỗi phần độc lập.
+
+Một product lỗi không bao giờ làm dừng việc chuyển đổi. Lỗi được đếm vào `failed` (và in ra với `-v`), phần còn lại của mô hình vẫn được ghi. Với `-f json`, phần tóm tắt là một object JSON trên stdout gồm `products`, `triangles`, `failed`, `warnings`, `errors`, `files` và `seconds`.
+
+Toán hạng boolean, đường cong và profile dùng chung chỉ được dựng một lần cho mỗi representation item, dù được dùng bao nhiêu lần. Mỗi product giới hạn khoảng 16.8 triệu tam giác, và mỗi representation item khoảng 4.2 triệu điểm đường cong và profile (xem [giới hạn](large-models.html#limits)), nên một file nhỏ không thể làm việc chuyển đổi hết bộ nhớ.
+
+## Phạm vi hỗ trợ hình học {#geometry-coverage}
+
+| Nhóm | Được hỗ trợ |
+|---|---|
+| Khối quét (swept solid) | Đùn (kể cả vuốt thon), xoay tròn, swept disk, quét theo directrix với mối nối vát góc và frame giảm thiểu xoay |
+| Profile tham số | Chữ nhật, chữ nhật bo góc và rỗng, tròn, tròn rỗng, elip, I, I không đối xứng, L, T, U, C, Z, hình thang, ray cầu trục (IFC2X3), có bo góc và cánh vát |
+| Profile khác | Profile kín tùy ý (có lỗ rỗng), hở, theo đường tâm và mặt cắt ngang đường; profile dẫn xuất, đối xứng gương và tổ hợp |
+| Đường cong | Polyline, indexed poly curve có cung tròn, đường tổ hợp, đường cắt (tròn, elip, đường thẳng, polyline), conic, B-spline hữu tỉ, đường offset, đường nằm trên mặt (`IfcPcurve`) |
+| Biểu diễn biên (B-rep) | Faceted brep, advanced brep (mặt phẳng, trụ, cầu, xuyến, B-spline, mặt tròn xoay và mặt đùn, được tam giác hóa trong không gian tham số), tập mặt tam giác và đa giác (kể cả `PnIndex` và mặt có lỗ rỗng), mô hình bề mặt dựa trên shell và face |
+| Tuyến (IFC4.3) | `IfcCurveSegment` trên đường thẳng, đường tròn, clothoid, đường đa thức và các đường xoắn đa thức, sin, cosin; `IfcGradientCurve`, `IfcSegmentedReferenceCurve` (siêu cao), `IfcOffsetCurveByDistances`, linear placement, `IfcSectionedSolidHorizontal`, `IfcSectionedSurface`, `IfcSectionedSpine`, khối quét dọc tuyến |
+| CSG | Khối cơ bản, `IfcBooleanResult` / `IfcBooleanClippingResult` (hợp, hiệu, giao), nửa không gian thường, giới hạn bởi hộp và giới hạn bởi đa giác |
+| Instancing | Mapped item với toán tử biến đổi đều và không đều, đối xứng gương |
+| Đơn vị | Tiền tố SI và đơn vị quy đổi (feet, inch, độ) |
+
+Chưa hỗ trợ: `IfcIndexedColourMap`. Xem [lộ trình](roadmap.html).
+
+## Độ bền vững {#robustness}
+
+File xuất thực tế chứa những lỗi mà nếu không xử lý sẽ tạo ra lỗ thủng, mặt bị lật hoặc làm crash. ifcnext phát hiện và sửa chúng: trục không trực giao, chiều sâu đùn âm, shell bị lật, hướng vòng sai, giá trị độ trong mô hình dùng radian, nút chữ T sau phép boolean, và nhiều lỗi khác. Danh sách đầy đủ có tại [Sửa lỗi hình học](geometry-fixes.html).
+
+## Hiệu năng {#performance}
+
+Trên một mô hình tổng hợp 56 MB (880 k entity, 80 k product, trong đó 40 k có hai lỗ mở mỗi cái, 5.3 M tam giác), dùng 20 thread:
+
+| Bước | Thời gian |
+|---|--:|
+| Phân tích file và lập chỉ mục | 0.06 s |
+| Hình học kể cả boolean, 20 thread | 0.47 s |
+| Hình học, 1 thread | 4.3 s |
+| Ghi GLB / STL / OBJ | 0.39 s / 0.15 s / 0.94 s |
+
+Tái hiện bằng `cargo run --release --example gen -- bench.ifc 20000`, rồi `ifcnext convert bench.ifc bench.glb`.

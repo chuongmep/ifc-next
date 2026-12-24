@@ -208,7 +208,7 @@ const MAX_REDIRECTS: usize = 4;
 const MAX_TEXT: u64 = 10 << 20;
 
 /// The HTTP client of a [`Remote`].
-fn agent(proxy_from_env: bool) -> ureq::Agent {
+pub(crate) fn agent(proxy_from_env: bool) -> ureq::Agent {
     // a store that stops reading an upload fails it, instead of holding the request for ever
     // deprecated for having no post-quantum key exchange: only aws-lc-rs does, a slow C build
     #[allow(deprecated)]

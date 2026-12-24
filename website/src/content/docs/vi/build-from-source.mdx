@@ -1,0 +1,640 @@
+---
+title: "Build từ mã nguồn"
+description: "Dành cho người đóng góp: build công cụ dòng lệnh và thư viện native của ifcnext từ repository, và dùng binding của từng ngôn ngữ ngay từ bản checkout."
+updated: "2026-12-11"
+source: "bffc77e959f0"
+---
+
+<p class="lead">Dành cho người đóng góp và cho các nền tảng chưa có gói dựng sẵn: build công cụ dòng lệnh và thư viện native từ repository, và dùng binding của từng ngôn ngữ ngay từ bản checkout.</p>
+
+<Callout>
+
+**Chỉ cần dùng ifcnext?** Bạn không cần làm gì ở trang này. Hãy cài công cụ dòng lệnh hoặc gói cho ngôn ngữ của bạn như hướng dẫn ở [Cài đặt](installation.html): mọi gói đều đã kèm sẵn thư viện native.
+
+</Callout>
+
+## Yêu cầu {#requirements}
+
+| Thành phần | Phiên bản | Ghi chú |
+|---|---|---|
+| Rust toolchain | 1.88 trở lên | Cài bằng [rustup](https://rustup.rs). Kênh stable. |
+| Trình biên dịch C / linker | Mặc định của nền tảng | MSVC Build Tools trên Windows, `cc` trên Linux, Xcode CLT trên macOS. Đằng nào Rust cũng cần. |
+| Ổ đĩa | \~1.5 GB | Cho thư mục build `target/` |
+| Mọi thứ khác | — | Không cần OpenCASCADE, CGAL, Boost hay Python. Không có bước sinh code. |
+
+## Build công cụ dòng lệnh và thư viện native {#build}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$ git clone https://github.com/chuongmep/ifc-next
+$ cd ifc-next
+$ cargo build --release
+# CLI:     target\release\ifcnext.exe
+# library: target\release\ifcnext.dll (+ ifcnext.dll.lib import library, ifcnext.lib static)
+```
+
+</Tab>
+<Tab label="Linux">
+
+```sh
+$ git clone https://github.com/chuongmep/ifc-next
+$ cd ifc-next
+$ cargo build --release
+# CLI:     target/release/ifcnext
+# library: target/release/libifcnext.so (+ libifcnext.a static)
+```
+
+</Tab>
+<Tab label="macOS">
+
+```sh
+$ git clone https://github.com/chuongmep/ifc-next
+$ cd ifc-next
+$ cargo build --release
+# CLI:     target/release/ifcnext
+# library: target/release/libifcnext.dylib (+ libifcnext.a static)
+```
+
+</Tab>
+</Tabs>
+
+Chỉ công cụ dòng lệnh: `cargo build --release -p ifcnext-cli`. Chỉ thư viện native: `cargo build --release -p ifcnext-ffi`. Để vắt thêm vài phần trăm hiệu năng trên máy bạn quản lý, hãy build cho đúng CPU của máy đó (đừng phát hành binary như vậy cho máy khác): `RUSTFLAGS="-C target-cpu=native" cargo build --release`.
+
+## Thư viện native {#native-library}
+
+Mọi binding đều nạp cùng một thư viện native, build từ repository này bằng Rust toolchain stable (1.88+):
+
+```sh
+cargo build --release -p ifcnext-ffi
+```
+
+| Hệ điều hành | Thư viện | Import library / tên link |
+|---|---|---|
+| Windows | `target\release\ifcnext.dll` | `target\release\ifcnext.dll.lib` |
+| Linux | `target/release/libifcnext.so` | `-lifcnext` |
+| macOS | `target/release/libifcnext.dylib` | `-lifcnext` |
+
+Đặt file này cạnh chương trình của bạn khi phát hành. Thư viện không phụ thuộc runtime nào ngoài C runtime.
+
+## Chạy test {#tests}
+
+```sh
+$ cargo test --workspace                      # unit, integration, CLI and C ABI tests
+$ cargo clippy --workspace --all-targets -- -D warnings
+$ powershell -File bindings/test_all.ps1      # every binding whose toolchain is installed
+```
+
+`python packaging/build.py --natives-from-target` build mọi gói cho máy này, và `python packaging/test_packages.py` cài từng gói vào một project sạch. Xem thêm ở [Đóng góp](contributing.html).
+
+## Phân phối lại bản build {#redistributing}
+
+Binary hay thư viện bạn build chứa ifcnext và các Rust crate mà nó phụ thuộc. Hãy phát hành kèm `COPYING`, `COPYING.LESSER` và `THIRD-PARTY-LICENSES.txt` ở thư mục gốc của repository, như mọi gói chính thức (xem [Giấy phép](introduction.html#licence)).
+
+## Rust
+
+Dùng crate trong bản checkout thay cho crate trên crates.io:
+
+```toml
+[dependencies]
+ifcnext = { path = "../ifc-next/crates/ifcnext" }
+```
+
+## C
+
+Mã nguồn binding: `crates/ifcnext-ffi/include/ifcnext.h`. Hãy build thư viện native trước (xem ở trên).
+
+### Dùng binding từ repository {#use-the-binding-from-the-repository}
+
+Thêm `crates/ifcnext-ffi/include` vào include path và link thư viện. Kết quả là văn bản JSON: hãy phân tích nó bằng thư viện JSON bạn đang dùng (cJSON, yyjson, jansson…).
+
+### Cách tìm thư viện {#how-the-library-is-found}
+
+Binding này link thư viện lúc build (`-lifcnext`), nên không có `IFCNEXT_LIB`. Lúc chạy, trình nạp của hệ điều hành phải tìm được nó: đặt nó cạnh file thực thi, hoặc thêm thư mục chứa nó vào `PATH` (Windows), `LD_LIBRARY_PATH` (Linux) hoặc `DYLD_LIBRARY_PATH` (macOS).
+
+### Chạy ví dụ từ repository {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+# from a "x64 Native Tools" prompt (MSVC)
+cl /W4 /I ifc-next\crates\ifcnext-ffi\include example.c ifc-next\target\release\ifcnext.dll.lib
+copy ifc-next\target\release\ifcnext.dll .
+.\example.exe C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+cc -Wall -I ifc-next/crates/ifcnext-ffi/include example.c \
+   -L ifc-next/target/release -lifcnext -o example
+LD_LIBRARY_PATH=ifc-next/target/release ./example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## C++ {#cpp}
+
+Mã nguồn binding: `bindings/cpp/ifcnext.hpp`. Hãy build thư viện native trước (xem ở trên).
+
+### Dùng binding từ repository {#use-the-binding-from-the-repository}
+
+Sao chép `bindings/cpp/ifcnext.hpp` vào project (hoặc thêm `bindings/cpp` vào include path), thêm `crates/ifcnext-ffi/include` vào include path và link thư viện.
+
+### Cách tìm thư viện {#how-the-library-is-found}
+
+Binding này link thư viện lúc build (`-lifcnext`), nên không có `IFCNEXT_LIB`. Lúc chạy, trình nạp của hệ điều hành phải tìm được nó: đặt nó cạnh file thực thi, hoặc thêm thư mục chứa nó vào `PATH` (Windows), `LD_LIBRARY_PATH` (Linux) hoặc `DYLD_LIBRARY_PATH` (macOS).
+
+### Chạy ví dụ từ repository {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+cl /EHsc /std:c++17 /W4 /I ifc-next\crates\ifcnext-ffi\include /I ifc-next\bindings\cpp example.cpp ifc-next\target\release\ifcnext.dll.lib
+copy ifc-next\target\release\ifcnext.dll .
+.\example.exe C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+c++ -std=c++17 -Wall -I ifc-next/crates/ifcnext-ffi/include -I ifc-next/bindings/cpp \
+    example.cpp -L ifc-next/target/release -lifcnext -o example
+LD_LIBRARY_PATH=ifc-next/target/release ./example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## Python
+
+Mã nguồn binding: `bindings/python/ifcnext.py`. Hãy build thư viện native trước (xem ở trên).
+
+### Dùng binding từ repository {#use-the-binding-from-the-repository}
+
+Sao chép `bindings/python/ifcnext.py` vào project (hoặc thêm thư mục của nó vào `sys.path`). Nó chạy được trong script, notebook, Blender, FreeCAD, Dynamo CPython và mọi môi trường Python 3.9+ nhúng khác.
+
+### Cách tìm thư viện {#how-the-library-is-found}
+
+Binding tìm thư viện theo thứ tự: biến môi trường `IFCNEXT_LIB` (đường dẫn đầy đủ), rồi bản đi kèm trong gói (`native/<os>-<arch>/`), rồi thư mục của chính binding, rồi đường dẫn của trình nạp hệ thống (`PATH` trên Windows, `LD_LIBRARY_PATH` trên Linux, `DYLD_LIBRARY_PATH` trên macOS).
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+### Chạy ví dụ từ repository {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+python bindings\python\example.py C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+python3 bindings/python/example.py ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## JavaScript / TypeScript {#javascript}
+
+Mã nguồn binding: `bindings/node/ifcnext.js + ifcnext.d.ts`. Hãy build thư viện native trước (xem ở trên).
+
+### Dùng binding từ repository {#use-the-binding-from-the-repository}
+
+Sao chép `bindings/node/ifcnext.js` và `ifcnext.d.ts` vào project, rồi cài gói FFI (có binary dựng sẵn cho Windows, Linux và macOS):
+
+```sh
+npm install koffi
+```
+
+TypeScript tự nhận `ifcnext.d.ts`: `import * as ifcnext from "./ifcnext";`
+
+### Cách tìm thư viện {#how-the-library-is-found}
+
+Binding tìm thư viện theo thứ tự: biến môi trường `IFCNEXT_LIB` (đường dẫn đầy đủ), rồi bản đi kèm trong gói (`native/<os>-<arch>/`), rồi thư mục của chính binding, rồi đường dẫn của trình nạp hệ thống (`PATH` trên Windows, `LD_LIBRARY_PATH` trên Linux, `DYLD_LIBRARY_PATH` trên macOS).
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+### Chạy ví dụ từ repository {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+cd bindings\node; npm install
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+node example.js C:\models\model.ifc      # or: bun example.js ...
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+cd bindings/node && npm install
+export IFCNEXT_LIB=$PWD/../../target/release/libifcnext.so
+node example.js ./model.ifc               # or: bun example.js ...
+```
+
+</Tab>
+</Tabs>
+
+## C# / .NET {#csharp}
+
+Mã nguồn binding: `bindings/dotnet/Ifcnext.cs`. Hãy build thư viện native trước (xem ở trên).
+
+### Dùng binding từ repository {#use-the-binding-from-the-repository}
+
+Thêm `bindings/dotnet/Ifcnext.cs` vào project và cho phép unsafe code. Project ví dụ là toàn bộ phần thiết lập:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The binding is one source file: add it to your project. -->
+    <Compile Include="..\Ifcnext.cs" />
+  </ItemGroup>
+</Project>
+```
+
+### Cách tìm thư viện {#how-the-library-is-found}
+
+Binding tìm thư viện theo thứ tự: biến môi trường `IFCNEXT_LIB` (đường dẫn đầy đủ), rồi bản đi kèm trong gói (`native/<os>-<arch>/`), rồi thư mục của chính binding, rồi đường dẫn của trình nạp hệ thống (`PATH` trên Windows, `LD_LIBRARY_PATH` trên Linux, `DYLD_LIBRARY_PATH` trên macOS).
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+Với add-in, hãy sao chép `ifcnext.dll` vào cạnh assembly của add-in.
+
+### Chạy ví dụ từ repository {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+dotnet run --project bindings\dotnet\Example -- C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+dotnet run --project bindings/dotnet/Example -- ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## Java
+
+Mã nguồn binding: `bindings/java/src/dev/ifcnext/Ifcnext.java`. Hãy build thư viện native trước (xem ở trên).
+
+### Dùng binding từ repository {#use-the-binding-from-the-repository}
+
+Thêm `bindings/java/src/dev/ifcnext/Ifcnext.java` (package `dev.ifcnext`) vào mã nguồn của bạn. Chạy JVM với `--enable-native-access=ALL-UNNAMED` (hoặc tên module của bạn) để cho phép gọi native.
+
+### Cách tìm thư viện {#how-the-library-is-found}
+
+Binding tìm thư viện theo thứ tự: biến môi trường `IFCNEXT_LIB` (đường dẫn đầy đủ), rồi bản đi kèm trong gói (`native/<os>-<arch>/`), rồi thư mục của chính binding, rồi đường dẫn của trình nạp hệ thống (`PATH` trên Windows, `LD_LIBRARY_PATH` trên Linux, `DYLD_LIBRARY_PATH` trên macOS).
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+### Chạy ví dụ từ repository {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+cd bindings\java
+javac -d out src\dev\ifcnext\Ifcnext.java src\Example.java
+java --enable-native-access=ALL-UNNAMED -cp out Example C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+cd bindings/java
+javac -d out src/dev/ifcnext/Ifcnext.java src/Example.java
+java --enable-native-access=ALL-UNNAMED -cp out Example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## Kotlin
+
+Mã nguồn binding: `bindings/kotlin/src/Ifcnext.kt (+ the Java file)`. Hãy build thư viện native trước (xem ở trên).
+
+### Dùng binding từ repository {#use-the-binding-from-the-repository}
+
+Thêm cả `bindings/java/src/dev/ifcnext/Ifcnext.java` và `bindings/kotlin/src/Ifcnext.kt` (package `dev.ifcnext.kotlin`) vào project. Gradle biên dịch nguyên trạng mã nguồn trộn Java/Kotlin. Chạy với `--enable-native-access=ALL-UNNAMED`.
+
+### Cách tìm thư viện {#how-the-library-is-found}
+
+Binding tìm thư viện theo thứ tự: biến môi trường `IFCNEXT_LIB` (đường dẫn đầy đủ), rồi bản đi kèm trong gói (`native/<os>-<arch>/`), rồi thư mục của chính binding, rồi đường dẫn của trình nạp hệ thống (`PATH` trên Windows, `LD_LIBRARY_PATH` trên Linux, `DYLD_LIBRARY_PATH` trên macOS).
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+### Chạy ví dụ từ repository {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+javac -d bindings\java\out bindings\java\src\dev\ifcnext\Ifcnext.java
+kotlinc -cp bindings\java\out bindings\kotlin\src\Ifcnext.kt bindings\kotlin\src\Example.kt -include-runtime -d example.jar
+java --enable-native-access=ALL-UNNAMED -cp "example.jar;bindings\java\out" ExampleKt C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+javac -d bindings/java/out bindings/java/src/dev/ifcnext/Ifcnext.java
+kotlinc -cp bindings/java/out bindings/kotlin/src/Ifcnext.kt bindings/kotlin/src/Example.kt -include-runtime -d example.jar
+java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out ExampleKt ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## Go
+
+Mã nguồn binding: bindings/go (module `github.com/chuongmep/ifc-next/bindings/go`). Hãy build thư viện native trước (xem ở trên).
+
+### Dùng binding từ repository {#use-the-binding-from-the-repository}
+
+Mỗi bản release đều gắn tag cho module (`bindings/go/v0.6.0`):
+
+```sh
+go get github.com/chuongmep/ifc-next/bindings/go@v0.6.0
+```
+
+Module có kèm C header (`ifcnext.h`) nhưng không kèm thư viện native: hãy giải nén `ifcnext-c-0.6.0-<platform>.zip` từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) và trỏ cgo tới thư mục `lib/` của nó (`CGO_LDFLAGS="-L<lib dir>"`), như trong ví dụ dưới đây.
+
+### Cách tìm thư viện {#how-the-library-is-found}
+
+Binding này link thư viện lúc build (`-lifcnext`), nên không có `IFCNEXT_LIB`. Lúc chạy, trình nạp của hệ điều hành phải tìm được nó: đặt nó cạnh file thực thi, hoặc thêm thư mục chứa nó vào `PATH` (Windows), `LD_LIBRARY_PATH` (Linux) hoặc `DYLD_LIBRARY_PATH` (macOS). Chỉ cho Go linker vị trí thư viện bằng `CGO_LDFLAGS`.
+
+### Chạy ví dụ từ repository {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:CGO_ENABLED = "1"
+$env:CGO_LDFLAGS = "-LC:\ifc-next\target\release"
+$env:PATH = "C:\ifc-next\target\release;$env:PATH"
+cd bindings\go; go run ./example C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export CGO_LDFLAGS="-L$PWD/target/release"
+export LD_LIBRARY_PATH=$PWD/target/release      # DYLD_LIBRARY_PATH on macOS
+cd bindings/go && go run ./example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## Swift
+
+Mã nguồn binding: bindings/swift (package có library product `Ifcnext`). Hãy build thư viện native trước (xem ở trên).
+
+### Dùng binding từ repository {#use-the-binding-from-the-repository}
+
+SwiftPM không lấy được package từ thư mục con của một repository, nên hãy tải mã nguồn của bản release (`git clone --depth 1 --branch v0.6.0 https://github.com/chuongmep/ifc-next`, hoặc file nén mã nguồn trên [GitHub Releases](https://github.com/chuongmep/ifc-next/releases)) và thêm `bindings/swift` làm dependency cục bộ trong `Package.swift`:
+
+```swift
+.package(path: "../ifc-next/bindings/swift"),
+// target dependency:
+.product(name: "Ifcnext", package: "swift")
+```
+
+### Cách tìm thư viện {#how-the-library-is-found}
+
+Binding này link thư viện lúc build (`-lifcnext`), nên không có `IFCNEXT_LIB`. Lúc chạy, trình nạp của hệ điều hành phải tìm được nó: đặt nó cạnh file thực thi, hoặc thêm thư mục chứa nó vào `PATH` (Windows), `LD_LIBRARY_PATH` (Linux) hoặc `DYLD_LIBRARY_PATH` (macOS). Truyền thư mục cho linker bằng `-Xlinker -L<dir>`.
+
+### Chạy ví dụ từ repository {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+cd bindings\swift
+swift run -Xlinker -LC:\ifc-next\target\release Example C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+cd bindings/swift
+export LD_LIBRARY_PATH=$PWD/../../target/release      # DYLD_LIBRARY_PATH on macOS
+swift run -Xlinker -L$PWD/../../target/release Example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## Ruby
+
+Mã nguồn binding: `bindings/ruby/ifcnext.rb`. Hãy build thư viện native trước (xem ở trên).
+
+### Dùng binding từ repository {#use-the-binding-from-the-repository}
+
+Sao chép `bindings/ruby/ifcnext.rb` vào project và gọi `require_relative "ifcnext"`.
+
+### Cách tìm thư viện {#how-the-library-is-found}
+
+Binding tìm thư viện theo thứ tự: biến môi trường `IFCNEXT_LIB` (đường dẫn đầy đủ), rồi bản đi kèm trong gói (`native/<os>-<arch>/`), rồi thư mục của chính binding, rồi đường dẫn của trình nạp hệ thống (`PATH` trên Windows, `LD_LIBRARY_PATH` trên Linux, `DYLD_LIBRARY_PATH` trên macOS).
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+### Chạy ví dụ từ repository {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+ruby bindings\ruby\example.rb C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+ruby bindings/ruby/example.rb ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+## PHP
+
+Mã nguồn binding: `bindings/php/Ifcnext.php`. Hãy build thư viện native trước (xem ở trên).
+
+### Dùng binding từ repository {#use-the-binding-from-the-repository}
+
+Sao chép `bindings/php/Ifcnext.php` vào project và `require` nó. Bật FFI trong `php.ini` (`ffi.enable=1`, hoặc `preload` cho web server) hoặc cho từng lần chạy bằng `php -d ffi.enable=1`.
+
+### Cách tìm thư viện {#how-the-library-is-found}
+
+Binding tìm thư viện theo thứ tự: biến môi trường `IFCNEXT_LIB` (đường dẫn đầy đủ), rồi bản đi kèm trong gói (`native/<os>-<arch>/`), rồi thư mục của chính binding, rồi đường dẫn của trình nạp hệ thống (`PATH` trên Windows, `LD_LIBRARY_PATH` trên Linux, `DYLD_LIBRARY_PATH` trên macOS).
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\path\to\ifc-next\target\release\ifcnext.dll"
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=/path/to/ifc-next/target/release/libifcnext.so   # .dylib on macOS
+```
+
+</Tab>
+</Tabs>
+
+### Chạy ví dụ từ repository {#run-the-example-from-the-repository}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+php -d ffi.enable=1 bindings\php\example.php C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+php -d ffi.enable=1 bindings/php/example.php ./model.ifc
+```
+
+</Tab>
+</Tabs>

@@ -373,7 +373,13 @@ export class Viewer extends Emitter {
       this._setLoading({ phase: "stream" });
       this.emit("model-loaded", { ...r, name });
       // properties answer at once on the first click when the IFC is open already
-      (globalThis.requestIdleCallback ?? setTimeout)(() => mine === this._opening && this.engine.warm().catch(() => {}));
+      const idle = globalThis.requestIdleCallback ?? setTimeout;
+      idle(() => mine === this._opening && this.engine.warm().catch(() => {}));
+      // shown from the cache at once; then the whole file is compared with what the cache was made from
+      idle(async () => {
+        const same = mine === this._opening ? await this.engine.verify?.().catch(() => null) : null;
+        if (same === false && mine === this._opening) this.load(source, { name, ...stream }).catch(() => {});
+      });
       return r;
     } catch (e) {
       if (mine !== this._opening || e.message === "cancelled") return null;

@@ -1,0 +1,256 @@
+---
+title: "Hướng dẫn SDK Ruby"
+badge: "bản nháp"
+description: "Dùng ifcnext từ Ruby: cài đặt, nạp thư viện, truy vấn phần tử, stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
+updated: "2026-12-11"
+source: "2f4d1b04fb68"
+---
+
+<p class="lead">Cài bằng `gem install ifcnext`. Block tự đóng mô hình cho bạn, và các bản ghi dùng như mọi Enumerable khác.</p>
+
+<Callout type="warn">
+
+**SDK mới** SDK Ruby còn mới và được dùng ít hơn các SDK khác. Nếu có gì không chạy, [hãy mở một issue](https://github.com/chuongmep/ifc-next/issues/new/choose).
+
+</Callout>
+
+## 1. Cài đặt {#1-install}
+
+```sh
+gem install ifcnext          # or in a Gemfile: gem "ifcnext"
+```
+
+Một gem duy nhất chứa thư viện native cho Windows x64 và ARM64, Linux x64 và ARM64 (glibc 2.17+), macOS x64 và ARM64. Ruby 3.1+; gem dùng Fiddle từ thư viện chuẩn, nên không có gì phải biên dịch.
+
+```ruby
+require "ifcnext"
+```
+
+Yêu cầu: Ruby 3.1+, không cần gem nào khác.
+
+## 2. Ví dụ đầy đủ {#2-complete-example}
+
+Ví dụ mở một mô hình, in schema, đếm số tường, stream các bản ghi tường và sàn, nhóm chúng theo tầng và cho thấy lỗi được trả về thế nào. Các phần sau giải thích từng đoạn.
+
+```ruby source="bindings/ruby/example.rb"
+# ifcnext from Ruby (3.1+, Fiddle from the standard library): the example used in the docs
+# (site/docs/sdk-ruby.html).
+# usage: ruby example.rb <model.ifc>   (from source: ruby -I bindings/ruby, with IFCNEXT_LIB=<library>)
+require "ifcnext"                                       # gem install ifcnext
+
+Ifcnext.open(ARGV.fetch(0)) do |m|                      # closed at the end of the block
+  info = m.info
+  puts "schema #{info["schema"]}, #{info["entities"]} entities"
+
+  puts "walls: #{m.count(types: ["IfcWall"])}"          # answered from the index
+
+  # elements: a lazy Enumerable of hashes
+  m.elements(types: %w[IfcWall IfcSlab], select: %w[id name storey]).each do |rec|
+    puts "#{rec["id"]} #{rec["name"]} #{rec["storey"]}"
+  end
+
+  # group by storey and count (any other operation by name: m.call("op", ...))
+  m.group(by: ["storey"], types: %w[IfcWall IfcSlab])["rows"].each do |row|
+    puts "#{row["keys"][0]}: #{row["count"]} elements"
+  end
+
+  # errors are Ifcnext::Error with a machine-readable code
+  begin
+    m.elements(where: ["bad filter"])
+  rescue Ifcnext::Error => e
+    puts "error: #{e.code}"
+  end
+end
+```
+
+### Chạy ví dụ {#run-it}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+ruby example.rb C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+ruby example.rb ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+### Kết quả mong đợi {#expected-output}
+
+Với mô hình mẫu `crates/ifcnext-core/tests/data/wall_opening.ifc`
+
+```text source="bindings/example_output.txt"
+schema IFC4, 69 entities
+walls: 1
+100 Wall 'A' Level 1
+300 Slab Level 1
+Level 1: 2 elements
+error: bad_request
+```
+
+## 3. Truy vấn {#3-queries}
+
+Mọi ngôn ngữ dùng chung mô hình truy vấn của [hướng dẫn truy vấn](querying.html):
+
+| Tham số | Ý nghĩa | Giá trị ví dụ |
+|---|---|---|
+| `types` | Đúng các lớp IFC; tự liệt kê các kiểu con ([vì sao](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `where` | Bộ lọc, tất cả phải khớp ([cú pháp](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | Các trường của mỗi bản ghi (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
+| `limit` | Dừng sau N bản ghi | `100` |
+
+Các thao tác chưa có helper định kiểu thì đi qua lời gọi chung, với tên thao tác và tham số như trong [tham chiếu thao tác](c-abi.html). Ví dụ làm như vậy với `group`. Thao tác mới thêm vào thư viện dùng được ngay, không cần cập nhật binding.
+
+### Giá trị thuộc tính, có và không có đơn vị {#units}
+
+Giá trị của property và quantity trả về dạng thô: số theo đơn vị của chính file, chữ và true/false. Chọn `props` để lấy mọi property set của một phần tử, hoặc một trường dạng `Pset.Property`. Muốn hiện số kèm đơn vị, gọi `m.units(fields)`: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị ghi trên property, nếu không có thì là đơn vị của dự án cho loại giá trị đó). Chữ, true/false và số đếm không có đơn vị. Gọi không kèm trường thì chỉ nhận đơn vị của dự án.
+
+```ruby
+fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
+unit = m.units(fields)["fields"] # {"Qto_WallBaseQuantities.Length" => "mm"}: text has no unit
+m.elements(types: ["IfcWall"], select: ["name", *fields]).each do |w|
+  fields.each do |f|
+    puts "#{w["name"]} #{f} = #{w[f]}"                 # without unit
+    puts "#{w["name"]} #{f} = #{w[f]} #{unit[f]}".strip # with unit
+  end
+end
+
+puts "length unit: #{m.units["project"]["LENGTHUNIT"]}"
+```
+
+Với mô hình mẫu, kết quả là:
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+Giá trị không được quy đổi: chiều dài trong mô hình tính bằng milimét thì vẫn là milimét. Xem [Giá trị và đơn vị](querying.html#units) để biết bộ lọc so sánh giá trị thế nào.
+
+## 4. Cây không gian {#tree}
+
+`m.tree` trả về cấu trúc của mô hình dưới dạng cây: project, rồi site, building, các tầng và không gian, rồi các phần tử trong từng cấp. Mỗi node có `id`, `type`, `name` và `guid`, cùng các `children`. Dùng nó để hiển thị tree view trong ứng dụng hoặc duyệt mô hình theo từng tầng.
+
+```ruby
+def show(node, depth = 0)
+  puts "#{"  " * depth}#{node["type"]} #{node["name"]}"
+  node["children"].each { |child| show(child, depth + 1) }
+end
+
+m.tree.each { |root| show(root) }
+```
+
+Với mô hình mẫu, kết quả in ra:
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. Phát hiện va chạm {#clash}
+
+`m.clash(tests)` kiểm tra các phần tử của một mô hình với nhau. Mỗi test có một `kind`: `hard` (phần tử chồng lên nhau), `clearance` (gần nhau hơn `tolerance` mét) hoặc `duplicate` (cùng một phần tử hai lần). `a` và `b` chọn hai phía bằng `types` và `where`, như trong truy vấn; không có `b` thì mọi cặp trong `a` đều được kiểm tra. `Ifcnext.clash(models, tests)` kiểm tra nhiều file cùng lúc, ví dụ kiến trúc với MEP.
+
+```ruby
+tests = [
+  { "name" => "beam in wall", "kind" => "hard", "a" => { "types" => ["IfcBeam"] }, "b" => { "types" => ["IfcWall"] } },
+  { "name" => "rail near wall", "kind" => "clearance", "tolerance" => 0.05,
+    "a" => { "types" => ["IfcMember"] }, "b" => { "types" => ["IfcWall"] } },
+]
+report = m.clash(tests)
+report["tests"].each do |t|
+  puts "#{t["test"]["name"]}: #{t["count"]} clashes"
+  t["clashes"].each { |c| puts "  #{c["a"]["name"]} x #{c["b"]["name"]}, distance #{c["distance"]} m" }
+end
+```
+
+Với mô hình mẫu `crates/ifcnext-core/tests/data/clash.ifc`, kết quả là:
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+Khoảng cách tính bằng mét, bất kể đơn vị của file: số âm là độ sâu hai phần tử chồng lên nhau, số dương là khoảng hở còn lại. Mỗi va chạm còn có `id`, `guid`, `type` và `storey` của cả hai phần tử, cùng `point` và `box` để zoom tới. Mọi tùy chọn của test có trong [tài liệu tham khảo clash](cli.html#clash).
+
+## 6. Stream và giải phóng {#6-streaming-and-cleanup}
+
+`elements` là một Enumerable lazy: `each`, `lazy.select`, `first(10)` đều chỉ đọc phần cần thiết. Dạng block của `open` sẽ đóng mô hình.
+
+Hãy mở mô hình một lần và dùng lại: khi có chỉ mục đã lưu, việc mở chỉ mất vài mili giây kể cả với file rất lớn (xem [mô hình lớn](large-models.html)).
+
+## 7. Lỗi {#7-errors}
+
+Lỗi raise `Ifcnext::Error` kèm `#code`; lỗi request được raise ngay khi tạo stream.
+
+Mã lỗi giống nhau ở mọi ngôn ngữ: `bad_request`, `io`, `ifc`, `unknown_op`, … Xem [tham chiếu lỗi](errors.html).
+
+### Log và báo lỗi {#logging}
+
+Thư viện giữ 500 bản ghi log gần nhất trong bộ nhớ và có thể ghi chúng ra file hoặc stderr, áp dụng cho toàn bộ tiến trình; nó không bao giờ ghi log nội dung mô hình hay thông tin bí mật. Biến môi trường `IFCNEXT_LOG` và `IFCNEXT_LOG_FILE` thiết lập điều tương tự lúc khởi động. Báo cáo chẩn đoán (phiên bản, nền tảng, cấu hình log, các bản ghi gần đây, lỗi cuối cùng) là thứ cần đính kèm khi báo lỗi. Chi tiết tại [Log và chẩn đoán](logging.html).
+
+```ruby
+Ifcnext.set_log(level: "debug", file: "ifcnext.log")  # file: nil stops writing to a file
+Ifcnext.log_records(0).each { |r| puts "#{r["level"]} #{r["message"]}" }
+report = Ifcnext.diagnostics(recent: 200)             # attach this to bug reports
+puts JSON.pretty_generate(report)
+```
+
+Bỏ qua `file` thì giữ nguyên file hiện tại (`Ifcnext::KEEP`).
+
+## 8. Tham chiếu API {#8-api-reference}
+
+| Lời gọi | Trả về | Ghi chú |
+|---|---|---|
+| `Ifcnext.open(path) { \|m\| }` | Model | Khi có block, đóng mô hình sau đó |
+| `m.info` | Hash |   |
+| `m.count(types:, where:)` | Integer |   |
+| `m.elements(types:, where:, select:, limit:)` | Enumerable gồm Hash | Lazy |
+| `m.clash(tests, name: nil)` | Hash | Phát hiện va chạm: `tests` như trong [ifcnext clash](cli.html#clash) |
+| `Ifcnext.clash(models, tests)` | Hash | Kiểm tra nhiều file cùng lúc; `models` là đường dẫn hoặc `{path, name}` |
+| `m.convert(output, **options)` | Hash | Chuyển đổi ra file: bảng, tiến độ P6 hoặc 3D, định dạng lấy theo phần mở rộng; tùy chọn giống như trong [Chuyển đổi](convert.html) |
+| `m.convert_bytes(format, **options)` | \[String, Hash\] | Chuyển đổi trong bộ nhớ (mọi định dạng trừ obj và duckdb) |
+| `Ifcnext.convert(path, output, **options)` | Hash | Chuyển đổi một file mà không giữ nó mở; `Ifcnext.convert_formats` liệt kê các định dạng |
+| `m.validate(rules, **options)` | Hash | Kiểm tra dữ liệu theo quy tắc (công thức, đối tượng quy tắc, bộ quy tắc, văn bản quy tắc hoặc file IDS); tùy chọn giống như trong [Kiểm tra](validate.html) |
+| `m.evaluate(formula, types:, where:, limit:)` | Array | Giá trị của một công thức trên từng phần tử |
+| `Ifcnext.validate(path, rules, **options)` | Hash | Kiểm tra một file mà không giữ nó mở; `Ifcnext.check_formula(formula)` biên dịch một công thức |
+| `m.call(op, **args), m.stream(op, **args)` | Object, Enumerable | Mọi thao tác |
+| `Ifcnext.call(op, **args)` | Object | Thao tác không trạng thái như `version` |
+| `m.units(fields)` | Hash | [Giá trị thuộc tính và đơn vị](#units) |
+| `Ifcnext::Error` | StandardError | `#code`, `#detail` |
+| `m.tree` | Array\<Hash\> | [Cây không gian](#tree) |
+
+## 9. Tạo file IFC {#writing}
+
+Binding cũng ghi được IFC: một `Writer` có một method cho mỗi thao tác dựng (tầng, tường có cửa đi và cửa sổ, sàn, không gian, cột, dầm, khối hộp, phần tử, lỗ mở, pset) và hàm gọi một lần `create(path, ops)`. Smoke test của binding ghi một bức tường có cửa đi và cửa sổ cùng một sàn rồi đọc lại. Code Ruby và ngôn ngữ thao tác có trong [Tạo file IFC](create-ifc.html).
+
+## Bạn đang phát triển chính ifcnext? {#from-source}
+
+Mọi thứ ở trên đều dùng package đã phát hành. Để sửa engine hoặc binding, hoặc nhắm tới một nền tảng chưa có thư viện build sẵn, xem [Build từ mã nguồn: Ruby](build-from-source.html#ruby).
+
+## Bước tiếp theo {#next-steps}
+
+<Cards>
+<Card href="querying.html" title="Truy vấn phần tử">Chi tiết về bộ lọc, trường và nhóm.</Card>
+<Card href="create-ifc.html" title="Tạo file IFC">Tường, cửa đi, cửa sổ, sàn và phòng.</Card>
+<Card href="c-abi.html" title="Thao tác">Mọi thao tác và tham số của chúng.</Card>
+<Card href="bindings.html" title="Tất cả SDK">Trạng thái của 12 binding ngôn ngữ.</Card>
+</Cards>

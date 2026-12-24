@@ -1,0 +1,220 @@
+---
+title: "C ABI と操作"
+description: "ifcnext の凍結された 8 関数の C ABI と、すべての言語バインディングが使う JSON 操作プロトコル。"
+updated: "2026-12-13"
+source: "4d0325e3bc7a"
+---
+
+<p class="lead">1 つのネイティブライブラリが**凍結された 8 つの C 関数**を公開しています。すべての機能は、これらの関数を通して送る JSON の*操作*です。 言語バインディングは文字列とバッファーを受け渡すだけなので、一度書けば新しい機能は自動的に使えるようになります。</p>
+
+```text
+ your code (Python, C#, Java, Go, JS, …)
+        │  {"op":"elements","types":["IfcDoor"],"select":["guid","name"]}
+        ▼
+ ifcnext_call / ifcnext_stream / ifcnext_next        ← 8 C functions, stable for ABI v1
+        │
+        ▼
+ operation registry (Rust)  →  model · query · geometry · writer
+        │
+        ▼  JSON result  (+ binary side buffer for meshes, GLB, arrays)
+```
+
+## ライブラリ {#the-library}
+
+<table>
+<tr><th>プラットフォーム</th><th>動的</th><th>静的</th><th>ヘッダー</th></tr>
+<tr><td>Windows</td><td>`ifcnext.dll` ＋ インポートライブラリ `ifcnext.dll.lib`</td><td>`ifcnext.lib`</td><td rowspan="3">`crates/ifcnext-ffi/include/ifcnext.h`</td></tr>
+<tr><td>Linux</td><td>`libifcnext.so`</td><td>`libifcnext.a`</td></tr>
+<tr><td>macOS</td><td>`libifcnext.dylib`</td><td>`libifcnext.a`</td></tr>
+</table>
+
+各リリースには、ヘッダーとこれらのライブラリを収めた `ifcnext-c-<version>-<platform>.zip` が添付されます（[GitHub Releases](https://github.com/chuongmep/ifc-next/releases)）。自分でビルドする場合は[ソースからのビルド](build-from-source.html#native-library)を参照してください。
+
+## 関数 {#functions}
+
+```c title="ifcnext.h (declarations)"
+#define IFCNEXT_ABI_VERSION 1
+#define IFCNEXT_OK     0   /* success                              */
+#define IFCNEXT_END    1   /* ifcnext_next: no more records        */
+#define IFCNEXT_ERROR (-1) /* details in the JSON output           */
+#define IFCNEXT_PANIC (-2) /* internal error caught at the boundary */
+
+typedef struct ifcnext_handle ifcnext_handle;          /* a model, a writer, ... */
+struct ifcnext_stream;                                  /* a lazy record sequence */
+typedef struct ifcnext_stream ifcnext_stream_t;
+typedef struct ifcnext_bytes { uint8_t *ptr; size_t len; } ifcnext_bytes;
+
+uint32_t ifcnext_abi_version(void);
+int32_t  ifcnext_new(const char *request, ifcnext_handle **out, ifcnext_bytes *out_json);
+int32_t  ifcnext_call(ifcnext_handle *h, const char *request, const uint8_t *in, size_t in_len,
+                      ifcnext_bytes *out_json, ifcnext_bytes *out_bin);
+int32_t  ifcnext_stream(ifcnext_handle *h, const char *request, const uint8_t *in, size_t in_len,
+                        struct ifcnext_stream **out, ifcnext_bytes *out_json);
+int32_t  ifcnext_next(struct ifcnext_stream *s, ifcnext_bytes *out_json, ifcnext_bytes *out_bin);
+void     ifcnext_stream_close(struct ifcnext_stream *s);
+void     ifcnext_close(ifcnext_handle *h);
+void     ifcnext_free(ifcnext_bytes bytes);
+```
+
+| 関数 | 用途 |
+|---|---|
+| `ifcnext_abi_version` | ABI バージョンを返します。`IFCNEXT_ABI_VERSION` と一致する必要があり、バインディングはライブラリの読み込み時にこれを確認します。 |
+| `ifcnext_new` | オブジェクトを作成します。`{"op":"open","path":…}` はモデルを開き、`{"op":"writer.new",…}` は IFC ライターを作成し、`{"op":"editor.open","path":…}` はファイルを編集用に開きます。`out_json` が新しいオブジェクトを説明します。 |
+| `ifcnext_call` | 操作を 1 つ実行します。`version` のような状態を持たない操作では `h` を `NULL` にできます。`in` は任意のバイナリ入力です。 |
+| `ifcnext_stream` | レコードの遅延ストリームを開始します。`ifcnext_next` が呼ばれるまで何も計算しません。 |
+| `ifcnext_next` | 次のレコードを返します。データがあれば `IFCNEXT_OK`、尽きれば `IFCNEXT_END`、それ以外は負のエラーです。途中で失敗したストリームはエラーで終わり、決して `IFCNEXT_END` では終わらないので、`IFCNEXT_END` は常に結果が完全であることを意味します。 |
+| `ifcnext_stream_close`、`ifcnext_close` | ストリームまたはオブジェクトを解放します。ストリームは元のオブジェクトを生かしておくので、先にモデルを閉じても安全です。 |
+| `ifcnext_free` | 返されたすべての `ifcnext_bytes` を解放します。空のものを渡しても構いません。 |
+
+<Callout>
+
+**なぜ `struct ifcnext_stream` なのか** C では typedef 名と関数名が同じ名前空間を共有するため、`ifcnext_stream` という typedef は関数 `ifcnext_stream()` と衝突します。`struct ifcnext_stream *` と書くか、別名 `ifcnext_stream_t` を使ってください。ヘッダーは C としても C++ としても問題なくコンパイルできます。
+
+</Callout>
+
+## プロトコル {#protocol}
+
+- **リクエスト**は `"op"` フィールドを持つ UTF-8 の JSON オブジェクトです。未知のフィールドは無視されるので、新しい任意引数が古い呼び出し側を壊すことはありません。
+- **レスポンス**は UTF-8 の JSON です。大量データ（頂点、インデックス、GLB のバイト列）はバイナリのサイドバッファーで渡され、 その内容を JSON が記述します。例：`{"bin":{"layout":…,"offsets":…}}`。
+- **エラー**はステータス `-1` を返し、JSON 出力に `{"error":{"code":"…","message":"…"}}` が入ります。 コードは `bad_request`、`unknown_op`、`not_implemented`、`ifc`、 `io`、`too_large` です。ステータス `-2` とコード `panic` は、内部エラーが境界で捕捉されたことを意味します。 パニックが呼び出し元のプロセスに波及することはありません。
+- **メモリ**：受け取ったバッファーはすべて呼び出し側のもので、`ifcnext_free` で解放します。 渡した文字列はコピーされるので、所有権は呼び出し側に残ります。
+- **スレッド**：1 つのハンドルに対する読み取り操作は、複数のスレッドから同時に実行できます。各ストリームは一度に 1 つのスレッドから使ってください。
+- **機能の検出**：`{"op":"version"}`（`NULL` ハンドルで呼ぶ）は、ABI バージョン、 クレートのバージョン、操作の一覧を返します。
+- **ログ**：既定では何も出力しません。`IFCNEXT_LOG` と `IFCNEXT_LOG_FILE`、または 静的な `log` 操作（`IFCNEXT_OP_LOG`）で有効にします。`diagnostics` （`IFCNEXT_OP_DIAGNOSTICS`）はバグ報告用のレポートを返します。どちらも ABI バージョン 1 の範囲内で追加されました。 [ログとバグ報告](logging.html)を参照してください。
+
+## 操作（ABI v1） {#operations-abi-v1}
+
+| オブジェクト | 操作 | 種類 | リクエスト → 結果 |
+|---|---|---|---|
+| — | `version` | call | ABI バージョン、クレートのバージョン、操作の一覧（`static_ops`：`NULL` ハンドルで呼ぶもの） |
+| — | `log` | call | `{"level"?,"file"?,"stderr"?,"since"?}` → `{"level","file","stderr","capacity","seq","records"?}`：ログ設定の変更、メモリ内ログの読み出し。[ログとバグ報告](logging.html)を参照 |
+| — | `diagnostics` | call | `{"recent"?}` → バージョン、プラットフォーム、スレッド、ログ設定、設定済み変数の名前、最近のレコード、最後のエラー。バグ報告用。[バグの報告](logging.html#reporting-a-bug)を参照 |
+| — | `clash` | call | `{"models":[path \| {"path","name"?}],"tests":[…]}` → 同じレポート。複数のモデルをまとめてチェックし、各テストの `a` / `b` で名前によりモデルを選びます |
+| — | `convert` | call | `{"path",…}`：モデルの `convert` と同じで、呼び出しのためにファイルを開きます。`{"formats":true}` → `{"formats":[{"name","extensions","kind","multi_table","bytes","description"}]}` |
+| model | `open` | new | `{"path","max_bytes"?}` → `{"kind":"model","path","schema","entities"}` |
+| model | `open.stream` | new | `{"size"?,"name"?,"max_bytes"?}`：`append` で少しずつデータを渡し、最後に `finish` するモデル。[S3、Azure、HTTP から読む](cloud-storage.html#c-abi)を参照 |
+| model | `info` | call | スキーマ、エンティティ数、バイト数、型ごとの件数 |
+| model | `get` | call | `{"ids":[1,2]}` → `{"id","type","args"}` の配列 |
+| model | `entities` | stream | `{"type"?}` → 1 レコードにつき生のエンティティ 1 つ |
+| model | `count` | call | `{"types"?,"where"?}` → `{"count":n}`。フィルターがなければインデックスのみで答えます。 |
+| model | `group` | call | `{"types"?,"where"?,"by":[…],"sum"?:[…]}` → `{"by","sum","rows":[{"keys","count","sums"}]}` |
+| model | `clash` | call | `{"tests":[…],"name"?}` → a clash report: `{"units","models","elements","triangles","mesh_ms","errors","tests":[{"test","count","listed","candidates","checked","ms","clashes":[{"key","a","b","distance","point","box"}]}]}`。テストの書き方は [ifcnext clash](cli.html#clash) と同じ |
+| model | `convert` | call | `{"output"?,"format"?,"types"?,"where"?,"tables"?,"wide"?,"select"?,"overwrite"?,…}` → レポート `{"format","files","bytes","tables":[{"name","rows","columns"}],"geometry"?,"warnings","seconds"}`。`output` があればファイルはそこに書き込まれ、なければ `format` が必須で、ファイルはバイナリの応答になります。オプションは [変換](convert.html#options) と同じ |
+| model | `tree` | call | `{}` → 空間構造。`IfcProject` ごとにルートが 1 つ：`[{"id","type","name","guid","children":[…]}]`（[ifcnext tree](cli.html) と同じ） |
+| model | `units` | call | `{"fields"?:["Pset.Prop",…]}` → `{"project":{"LENGTHUNIT":"mm",…},"fields":{"Pset.Prop":"mm",…}}`：プロジェクトの単位と、単位を持つ各プロパティフィールドの単位 |
+| model | `elements` | stream | `{"types"?,"where"?,"select"?,"limit"?}` → 要素レコード（[フィールド](concepts.html#element-records-objects-as-rows)を参照） |
+| writer | `writer.new`、`writer.*` | new / call | IFC の書き出し。[IFC のエクスポート](ifc-export.html)を参照 <span class="tag">beta</span> |
+| editor | `editor.open`、`set_attribute`、`set_property`、`set_quantity`、`delete_element`、ライターの各操作、`save`。静的な `edit` | new / call | 既存ファイルの編集。[IFC ファイルの編集](edit-ifc.html)を参照 <span class="tag">new</span> |
+
+`max_bytes` は受け付けるモデルの最大サイズ（バイト）です。`.ifc.gz` では展開後のデータで数えるので、 展開すると数 GB になる小さなファイルはその量に達した時点で拒否されます。非圧縮ファイルではファイルサイズです。それより大きいモデルは `too_large` で失敗します。省略、`null`、`0` は無制限を意味します。信頼できない入手元のモデルには設定してください。
+
+生のエンティティレコードは `{"id":12,"type":"IFCWALL","args":[…]}` のような形です。`args` では、参照は `"#12"` のような文字列、未設定の値は `null`、列挙値はそのままの文字列になります。 `ifcnext -f json query` と同じ形式です。
+
+## C での例 {#example-in-c}
+
+このプログラムは MSVC で C としても C++ としてもコンパイルし（`/W4`、ヘッダーからの警告なし）、 `ifcnext.dll` に対して実行しました。出力を下に示します。
+
+```c title="example.c"
+#include <stdio.h>
+#include "ifcnext.h"
+
+/* print a returned buffer as text and release it */
+static void show(const char *label, ifcnext_bytes b) {
+    printf("%s%.*s\n", label, (int)b.len, (const char *)b.ptr);
+    ifcnext_free(b);
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2 || ifcnext_abi_version() != IFCNEXT_ABI_VERSION) return 3;
+    ifcnext_bytes json = {0}, bin = {0};
+    char req[1024];
+    snprintf(req, sizeof req, "{\"op\":\"open\",\"path\":\"%s\"}", argv[1]);
+
+    ifcnext_handle *model = NULL;
+    if (ifcnext_new(req, &model, &json) != IFCNEXT_OK) { show("error: ", json); return 2; }
+    show("opened: ", json);
+
+    if (ifcnext_call(model, "{\"op\":\"count\",\"types\":[\"IfcWall*\"]}", NULL, 0, &json, &bin) == IFCNEXT_OK)
+        show("walls: ", json);
+    ifcnext_free(bin);
+
+    ifcnext_stream_t *s = NULL;
+    const char *q = "{\"op\":\"elements\",\"select\":[\"id\",\"type\",\"name\"],\"limit\":3}";
+    if (ifcnext_stream(model, q, NULL, 0, &s, &json) != IFCNEXT_OK) { show("error: ", json); return 2; }
+    ifcnext_free(json);
+    int rc;
+    while ((rc = ifcnext_next(s, &json, &bin)) == IFCNEXT_OK) { show("  ", json); ifcnext_free(bin); }
+    if (rc < 0) show("error: ", json);
+    ifcnext_stream_close(s);
+    ifcnext_close(model);
+    return 0;
+}
+```
+
+```sh title="Build and run"
+# Windows (Developer PowerShell)
+$ cl /W4 /I crates\ifcnext-ffi\include example.c /link target\release\ifcnext.dll.lib
+# Linux / macOS
+$ cc -Wall -I crates/ifcnext-ffi/include example.c -L target/release -lifcnext -o example
+
+$ example crates/ifcnext-core/tests/data/wall_opening.ifc
+opened: {"entities":69,"kind":"model","path":"…/wall_opening.ifc","schema":"IFC4"}
+walls: {"count":1}
+  {"id":1,"type":"IFCPROJECT","name":"Demo École"}
+  {"id":30,"type":"IFCSITE","name":"Site"}
+  {"id":40,"type":"IFCBUILDING","name":"Building"}
+```
+
+## Rust クレートを直接使う {#using-the-rust-crate-directly}
+
+Rust では ABI は不要です。`ifcnext` クレートに依存してください。このプログラムはサンプルファイルに対してコンパイル・実行したものです。
+
+```rust title="main.rs"
+use ifcnext::query::{Filter, Query};
+use ifcnext::Model;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let path = std::env::args().nth(1).expect("usage: example FILE");
+    let m = Model::open(&path)?; // uses FILE.ifcx when present
+    println!("{} entities, schema {}", m.len(), m.schema());
+
+    // raw entities by type
+    for wall in m.by_type("IFCWALL") {
+        let args = wall.args()?;
+        println!("#{} name={:?}", wall.id(), args.get(2).and_then(|v| v.as_str()));
+    }
+
+    // element records: the same engine as `ifcnext elements`
+    let q = Query {
+        types: vec!["IfcWall*".into(), "IfcSlab".into()],
+        filters: vec![Filter::parse("!Pset_WallCommon.FireRating?")?],
+        select: Some(vec!["id".into(), "name".into(), "storey".into()]),
+        limit: None,
+    };
+    println!("{} match", q.count(&m)?);
+    q.run(&m, |r| {
+        println!("{}", r.to_json(q.select.as_deref()));
+        true // return false to stop early
+    })?;
+    Ok(())
+}
+```
+
+```text title="Output"
+69 entities, schema IFC4
+#100 name=Some("Wall 'A'")
+1 match
+{"id":300,"name":"Slab","storey":"Level 1"}
+```
+
+```text title="Cargo.toml"
+[dependencies]
+ifcnext = { path = "path/to/ifc-next/crates/ifcnext" }
+```
+
+## 互換性 {#compatibility}
+
+- **0.x リリース。**破壊的変更はマイナーバージョンが上がるとき（0.1 から 0.2）にだけ行い、そのすべてを [変更履歴](https://github.com/chuongmep/ifc-next/blob/main/CHANGELOG.md)に記載します。パッチリリースで何かが壊れることはありません。
+- <b>C 関数は安定しています。</b>8 つの関数、そのシグネチャ、ABI バージョン 1 は変わりません。これらに破壊的変更を加える場合は ABI バージョン 2 として出荷し、バインディングは `ifcnext_abi_version()` で理解できないライブラリを拒否できます。
+- **JSON 操作はマイナーバージョン内では増えるだけです。**新機能は、新しい操作、新しい任意のリクエストフィールド、 新しい結果フィールドとして追加されます。古いバインディングはそのまま動き、`version` で新しい操作を見つけられます。 操作やフィールドの削除・改名は破壊的変更とみなします。
+- **知らないものは無視します。**クライアントは認識できない結果フィールドを無視しなければならず、ライブラリも 未知のリクエストフィールドを無視します。

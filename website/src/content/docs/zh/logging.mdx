@@ -1,0 +1,136 @@
+---
+title: "日志与问题报告"
+badge: "新"
+description: "ifcnext 会记录和绝不记录哪些内容，如何在 CLI、SDK 和浏览器中开启日志，内存日志，以及用于问题报告的 ifcnext doctor 和 diagnostics 操作。"
+updated: "2026-12-11"
+source: "97523d16e5bc"
+---
+
+<p class="lead">ifcnext 默认不输出任何内容。出现问题时，你可以开启日志，从内存中读取最近的 记录，并在问题报告中附上一份 JSON 报告。日志从不包含模型内容或机密信息。</p>
+
+## 记录哪些内容 {#what-is-logged}
+
+<table>
+<tr><th>目标</th><th>级别</th><th>内容</th></tr>
+<tr><td rowspan="3">`ifcnext::model`</td><td>info</td><td>每次打开：路径、字节数、实体数、使用了保存的索引还是扫描了文件（以及原因：`none`、`stale`、`damaged`、`not used`）、索引是否已保存、耗时。每次保存索引。</td></tr>
+<tr><td>debug</td><td>过期的索引、gzip 数据、超过 `max_bytes` 的模型</td></tr>
+<tr><td>warn</td><td>损坏的索引、无法保存的索引、打开失败</td></tr>
+<tr><td>`ifcnext::step`</td><td>warn</td><td>无法解析的实体，附 `#id TYPE` 及其字节偏移（此类记录最多 20 行）</td></tr>
+<tr><td rowspan="3">`ifcnext::geom`</td><td>warn</td><td>没有几何的产品；达到三角形、点或警告数量上限（每种只记录一次，见[限制](large-models.html#limits)）</td></tr>
+<tr><td>debug</td><td>被跳过的产品及其警告</td></tr>
+<tr><td>error</td><td>生成网格时发生 panic</td></tr>
+<tr><td rowspan="3">`ifcnext::op`</td><td>debug</td><td>操作的开始与结束及其耗时；流：`streamed N records in t`</td></tr>
+<tr><td>error</td><td>`io`、`ifc`、`panic` 和 `internal` 错误记为 `op failed: code: message`（panic 只记录一次）</td></tr>
+<tr><td>warn</td><td>其他所有错误码同上</td></tr>
+<tr><td>`ifcnext::http`</td><td>info</td><td>`ifcnext serve` 的每个请求一行（见[下文](#server-request-logs)）</td></tr>
+</table>
+
+来自依赖库（HTTP 和 TLS 库）的记录只保留 `warn` 及以上级别。
+
+### 绝不记录的内容 {#never-logged}
+
+- 模型内容：实体参数、属性值、几何。
+- 环境变量的值以及各种令牌。
+- URL 查询字符串，因此不会出现 SAS 令牌、会话令牌或预签名签名。URL 显示时不带查询部分。
+- 错误消息中引用的文件内容（反引号中的部分）会被脱敏。
+
+## 开启日志 {#turn-it-on}
+
+| 场景 | 方法 |
+|---|---|
+| 任意程序（CLI、SDK、服务器） | `IFCNEXT_LOG=off\|error\|warn\|info\|debug\|trace`：该级别及以上的记录输出到 stderr。 `IFCNEXT_LOG_FILE=path`：记录改为追加到该文件，级别为 `info`（除非 `IFCNEXT_LOG` 另有指定），且不再输出到 stderr。 |
+| CLI | `-v`（info）、`-vv`（debug）、`-vvv`（trace）输出到 stderr；`--log-level LEVEL`； `--log-file PATH`。标准输出不受影响。见 [CLI 参考](cli.html#logging)。 |
+| SDK 和 C ABI | 运行时使用 `log` 操作（见下文），或各 SDK 的 `set_log` / `setLog` 辅助方法 |
+| 浏览器 | `load(src, { log: "debug", onLog })`，或 `lib.followLog()`（见[下文](#in-the-browser)） |
+
+```sh
+IFCNEXT_LOG=debug python my_script.py              # any SDK: the environment variable
+ifcnext -vv elements model.ifc -t IfcWall -l 3       # CLI: debug lines on stderr, records on stdout
+ifcnext --log-file ifcnext.log convert model.ifc model.glb
+```
+
+### `log` 操作 {#the-log-operation}
+
+这是一个静态操作：在 C ABI 中，即以 `NULL` 句柄调用 `ifcnext_call`。除 Rust 外，每个 SDK 都把它 和 `diagnostics` 封装为辅助方法（`set_log`/`setLog`、`log_records`/`logRecords`、 `diagnostics`）：参见各指南的“日志与问题报告”一节，例如 [Python](sdk-python.html#logging)、[Node](sdk-javascript.html#logging)、 [.NET](sdk-csharp.html#logging) 或 [C++](sdk-cpp.html#logging)。
+
+```json
+{"op":"log","level":"debug","file":"ifcnext.log","stderr":false}
+→ {"level":"debug","file":"ifcnext.log","stderr":false,"capacity":500,"seq":42}
+```
+
+- `level`：`off`、`error`、`warn`、`info`、`debug` 或 `trace`。 `file`：要追加写入的路径，或用 `null` 停止写入。`stderr`：是否输出到 stderr。 省略的字段保持原值，因此 `{"op":"log"}` 只报告当前设置。
+- 无效的值会以 `bad_request` 失败；无法打开的文件会以 `io` 失败，且设置不会有任何 改变。
+- 在 WebAssembly 中，日志只存在于内存中：`file` 或 `"stderr":true` 会返回 `bad_request`。
+
+## 内存日志 {#the-in-memory-log}
+
+最近 500 条 `warn` 及以上级别的记录始终保存在内存中（级别设得更低时会保存更多）。 每条记录都有一个序号：
+
+```json
+{"seq":9,"time":"2026-12-11T12:21:21.435Z","level":"error","target":"ifcnext::op","op":"open","message":"open failed: io: ..."}
+```
+
+要在程序中持续跟踪日志，发送 `{"op":"log","since":N}`，其中 N 是你看到的最后一个 `seq`： 回复中的 `records` 就是它之后的记录，回复中的 `seq` 是最新的序号。
+
+## 报告问题 {#reporting-a-bug}
+
+请在 issue 中附上诊断报告。报告包含版本、平台、线程、日志设置、已设置的 `IFCNEXT_*`、`AWS_*` 和 `AZURE_*` 变量的*名称*（绝不包含其值）、 最近的警告和错误，以及最后一个错误。其中不含模型内容，也不含机密信息。
+
+<Tabs>
+<Tab label="CLI">
+
+```sh
+ifcnext doctor --json                           # the installation
+ifcnext doctor --json model.ifc                 # also opens the model and shows what was logged
+ifcnext doctor --json --geometry model.ifc      # also meshes every product
+```
+
+指定文件时，报告会增加 `file`（`path`、`ok`、`schema`、 `entities`、`bytes`、`duplicate_ids`、`seconds`、`records`）。加上 `--geometry` 时，会统计有几何和无几何的产品、失败的产品和警告，并列出 最多 20 个失败项。文件或任一产品失败时，退出码为 1。
+
+</Tab>
+<Tab label="SDK / C ABI">
+
+```json
+{"op":"diagnostics","recent":200}
+```
+
+这是一个静态操作（在 C ABI 中使用 `NULL` 句柄）。`recent`：包含多少条记录（默认 200，最多 500）。回复包含：`version`、`abi`、`host`（`c-abi`、 `wasm`、`cli` 或 `library`）、`target`（`os`、`arch`、 `family`、`pointer_width`）、`build`、`threads`、`log` （`level`、`file`、`stderr`、`installed`）、`env`（变量名）、 `recent`（记录）以及 `last_error`（一条记录或 `null`）。
+
+</Tab>
+<Tab label="Browser">
+
+```js
+JSON.stringify(lib.diagnostics())   // lib = await load()
+```
+
+</Tab>
+</Tabs>
+
+HTTP API 和 MCP 有意不提供 `log` 和 `diagnostics`：服务器的客户端 看不到服务器的设置和日志。
+
+## 在浏览器中 {#in-the-browser}
+
+```js
+import { load, logToConsole } from "./ifcnext.js";
+const lib = await load(undefined, { log: "debug", onLog: (r) => console.debug(r.message) });
+lib.setLog({ level: "info" });     // change the level later
+lib.followLog("warn", logToConsole); // new records from warn up to the console; followLog(null) stops
+lib.version();
+lib.diagnostics({ recent: 50 });
+```
+
+`onLog` 会收到每条新记录；不提供时记录输出到控制台。worker 引擎 （`ifcnext-worker.js`）尚不支持 diagnostics。
+
+## 使用你自己的 logger {#using-your-own-logger}
+
+库通过 Rust 的 [`log`](https://docs.rs/log) crate 记录日志。首次使用时，它会安装 自己的 logger，除非你的程序已经安装了一个：此时库的记录会交给你的 logger（可按上面的 `ifcnext::` 目标筛选），而内存日志仍会为 `diagnostics` 保留各操作自身的记录。
+
+## 服务器请求日志 {#server-request-logs}
+
+`ifcnext serve -v` 以 `info` 级别为每个请求记录一行，包含方法、不带查询部分的 路径、状态码、耗时和发送的字节数。请求头和令牌从不记录。
+
+```sh
+GET /api/v1/count 200 1.2 ms 345 bytes
+```
+
+不加 `-v` 时不记录请求；也可以使用反向代理的访问日志（见 [自托管](self-hosting.html#https-with-a-reverse-proxy)）。

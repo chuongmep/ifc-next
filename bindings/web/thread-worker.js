@@ -2,7 +2,7 @@
 // memory, says "ready", then runs the threads it is handed (see wasi.js).
 import { threadImports, runThreadWorker } from "./wasi.js";
 
-async function start({ module, memory, ctl, slot }, reply) {
+async function start({ module, memory, ctl, slot, failures }, reply) {
   try {
     // a helper never spawns threads itself
     const instance = await WebAssembly.instantiate(module, threadImports(memory, () => -6));
@@ -10,6 +10,9 @@ async function start({ module, memory, ctl, slot }, reply) {
     runThreadWorker(instance, ctl, slot);
   } catch (e) {
     reply(String(e?.message ?? e));
+    // the thread that waits for this one is blocked and reads no message: tell
+    // whoever can stop it (see `load`)
+    if (failures) new BroadcastChannel(failures).postMessage(String(e?.message ?? e));
   }
 }
 

@@ -1,0 +1,267 @@
+---
+title: "Rust SDK guide"
+description: "Use ifcnext from Rust: install, load the library, query elements, stream, handle errors. Complete example with expected output."
+updated: "2026-12-11"
+---
+
+<p class="lead">Open IFC models from Rust, count and filter elements, read properties and write new files. Install with `cargo add ifcnext`.</p>
+
+## 1. Install
+
+```sh
+cargo add ifcnext
+```
+
+One crate with no native dependencies: nothing else to install. It holds the reader, queries and geometry at its root, and `ifcnext::write` (new files), `ifcnext::edit` (existing files), `ifcnext::clash` (clash detection), `ifcnext::convert` (other formats) and `ifcnext::validate` (data checks) as modules, each a feature that is on by default. Only the reader: `ifcnext = { version = "0.6", default-features = false }`. Each part is also published on its own (`ifcnext-core`, `ifcnext-write`, `ifcnext-edit`, `ifcnext-clash`, `ifcnext-convert`, `ifcnext-validate`), and the command line with `cargo install ifcnext-cli`.
+
+Requirements: Rust 1.88+.
+
+## 2. Complete example
+
+The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey and shows how an error arrives. The sections after it explain each part.
+
+```rust source="bindings/rust/example.rs"
+//! ifcnext from Rust: the example used in the docs (site/docs/sdk-rust.html).
+//!
+//! Rust needs no binding. In Cargo.toml:  ifcnext = { path = "<repo>/crates/ifcnext" }
+//! Run: cargo run --manifest-path bindings/rust/Cargo.toml --bin example -- <model.ifc>
+use ifcnext::query::{group, Filter, Query, FieldValue};
+use ifcnext::Model;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let path = std::env::args().nth(1).ok_or("usage: example <model.ifc>")?;
+    let m = Model::open(&path)?; // memory-mapped; uses <file>.ifcx when present
+
+    println!("schema {}, {} entities", m.schema(), m.len());
+
+    let walls = Query { types: vec!["IfcWall".into()], ..Default::default() };
+    println!("walls: {}", walls.count(&m)?); // answered from the index
+
+    // element records, streamed to a closure (return false to stop early)
+    let q = Query {
+        types: vec!["IfcWall".into(), "IfcSlab".into()],
+        select: Some(vec!["id".into(), "name".into(), "storey".into()]),
+        ..Default::default()
+    };
+    q.run(&m, |r| {
+        let text = |f: &str| r.get(f).map(FieldValue::to_text).unwrap_or_default();
+        println!("{} {} {}", r.id, text("name"), text("storey"));
+        true
+    })?;
+
+    // group by storey and count
+    for (keys, count, _sums) in group(&m, &q, &["storey".into()], &[])? {
+        println!("{}: {count} elements", keys[0]);
+    }
+
+    // errors are ordinary Results
+    if let Err(e) = Filter::parse("bad filter") {
+        println!("error: {e}");
+    }
+    Ok(())
+}
+```
+
+### Run it
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+cargo run --release -- C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+cargo run --release -- ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+In this repository the example is built against the workspace crate with `rustc --edition 2021 bindings/rust/example.rs --extern ifcnext=target/debug/libifcnext.rlib -L target/debug/deps`.
+
+### Expected output
+
+For the sample model `crates/ifcnext-core/tests/data/wall_opening.ifc`. The last line differs from the other languages: Rust returns the parser's full message instead of an error code.
+
+```text source="bindings/rust/example.out"
+schema IFC4, 69 entities
+walls: 1
+100 Wall 'A' Level 1
+300 Slab Level 1
+Level 1: 2 elements
+error: filter "bad filter": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?
+```
+
+## 3. Queries
+
+All languages share the query model of the [querying guide](querying.html):
+
+| Argument | Meaning | Example value |
+|---|---|---|
+| `types` | Exact IFC classes; list subtypes yourself ([why](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `where` | Filters, all must match ([syntax](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | Fields of each record (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
+| `limit` | Stop after N records | `100` |
+
+Operations without a typed helper go through the generic call with the operation name and its arguments as in the [operation reference](c-abi.html). The example does this for `group`. New operations added to the library work right away, without updating the binding.
+
+### Property values, with and without units {#units}
+
+Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select `props` for every property set of an element, or one field as `Pset.Property`. To show a number with its unit, ask `ifcnext::meta::field_units(&m, &units, &fields)`: it gives the unit of each field that has one (the unit named on the property, else the project's unit for that kind of value). Text, booleans and counts have no unit. `ifcnext::units::Units::of(&m)` gives the project's units.
+
+```rust
+use ifcnext::query::{Query, FieldValue};
+
+let fields = vec!["Qto_WallBaseQuantities.Length".to_string(), "Pset_WallCommon.FireRating".to_string()];
+let units = ifcnext::units::Units::of(&m);
+// {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+let unit: std::collections::HashMap<String, String> = ifcnext::meta::field_units(&m, &units, &fields).into_iter().collect();
+let mut select = vec!["name".to_string()];
+select.extend(fields.iter().cloned());
+let q = Query { types: vec!["IfcWall".into()], select: Some(select), ..Default::default() };
+q.run(&m, |w| {
+    let name = w.get("name").map(FieldValue::to_text).unwrap_or_default();
+    for f in &fields {
+        let value = w.get(f).map(FieldValue::to_text).unwrap_or_default();
+        let u = unit.get(f).map(String::as_str).unwrap_or("");
+        println!("{name} {f} = {value}");                                   // without unit
+        println!("{}", format!("{name} {f} = {value} {u}").trim_end());     // with unit
+    }
+    true
+})?;
+
+println!("length unit: {}", units.symbol("LENGTHUNIT").unwrap_or(""));
+```
+
+For the sample model it prints:
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+Values are not converted: a length in a model in millimetres is in millimetres. See [Values and units](querying.html#units) for how filters compare values.
+
+## 4. Spatial tree {#tree}
+
+`m.tree()` returns the model's structure as a tree: the project, then site, building, storeys and spaces, then the elements in each. Every node has an `id`, its `type`, `name` and `guid`, and its `children`. Use it to fill a tree view in an app or to walk a model storey by storey.
+
+```rust
+fn show(node: &ifcnext::meta::Node, depth: usize) {
+    println!("{}{} {}", "  ".repeat(depth), node.ty, node.name);
+    for child in &node.children {
+        show(child, depth + 1);
+    }
+}
+
+for root in m.tree() {
+    show(&root, 0);
+}
+```
+
+For the sample model it prints:
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. Clash detection {#clash}
+
+`ifcnext::clash::run(&[(name, &m)], &tests)` checks the elements of a model against each other. Each test has a `kind`: `hard` (elements overlap), `clearance` (closer than `tolerance` metres) or `duplicate` (the same element twice). Its `a` and `b` pick the two sides with `types` and `where`, as in queries; without `b`, every pair within `a` is checked. `run` with several `(name, &model)` pairs checks several files together, for example architecture against MEP.
+
+```rust
+use serde_json::json;
+
+let tests = ifcnext::clash::tests_from_json(&json!([
+    {"name": "beam in wall", "kind": "hard", "a": {"types": ["IfcBeam"]}, "b": {"types": ["IfcWall"]}},
+    {"name": "rail near wall", "kind": "clearance", "tolerance": 0.05,
+     "a": {"types": ["IfcMember"]}, "b": {"types": ["IfcWall"]}}
+]))?;
+let report = ifcnext::clash::run(&[("model", &m)], &tests);
+for t in &report.tests {
+    println!("{}: {} clashes", t.test.name, t.clashes.len() + t.dropped);
+    for c in &t.clashes {
+        let (a, b) = (&report.items[c.a], &report.items[c.b]);
+        println!("  {} x {}, distance {} m", a.name, b.name, (c.distance * 1e6).round() / 1e6);
+    }
+}
+```
+
+For the sample model `crates/ifcnext-core/tests/data/clash.ifc` it prints:
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+Distances are in metres whatever the file's units: negative is how deep the elements overlap, positive the gap left. Each clash also has both elements' `id`, `guid`, `type` and `storey`, and a `point` and `box` to zoom to. Every test option is in the [clash reference](cli.html#clash).
+
+## 6. Streaming and cleanup
+
+Records are passed to your closure one at a time; nothing is collected unless you collect it. Return `false` from the closure to stop early. `Model` unmaps the file when it is dropped.
+
+Open a model once and reuse it: with a saved index opening takes milliseconds even for very large files (see [large models](large-models.html)).
+
+## 7. Errors
+
+Every fallible call returns `Result`. The error types implement `std::error::Error`, so `?` works with `Box<dyn Error>`, `anyhow` or `thiserror`.
+
+Codes are the same in every language: `bad_request`, `io`, `ifc`, `unknown_op`, … See the [error reference](errors.html).
+
+### Logging and bug reports {#logging}
+
+The library keeps its last 500 log records in memory and can also write them to a file or to stderr, for the whole process; it never logs model contents or secrets. The `IFCNEXT_LOG` and `IFCNEXT_LOG_FILE` environment variables set the same at start-up. The diagnostics report (version, platform, log settings, recent records, last error) is what to attach to a bug report. Details on [Logging and diagnostics](logging.html).
+
+Rust programs see the library's records through the `log` crate: install any logger (`env_logger`, `tracing-subscriber`'s log bridge, …) and filter the `ifcnext::` targets. For a bug report, attach `ifcnext doctor --json model.ifc`.
+
+## 8. API reference
+
+| Call | Returns | Notes |
+|---|---|---|
+| `Model::open(path)` | Result\<Model\> | Memory-maps the file; uses `<file>.ifcx` when present |
+| `m.schema(), m.len()` | &str, usize | Schema name and entity count |
+| `Query { types, filters, select, limit, .. }` | Query | Build with `..Default::default()` |
+| `q.count(&m)` | Result\<u64\> | Answered from the index when possible |
+| `q.run(&m, \|r\| -> bool)` | Result\<()\> | Streams records to a closure; return `false` to stop |
+| `group(&m, &q, &by, &sums)` | Result\<Vec\<(keys, count, sums)\>\> | Group and aggregate |
+| `ifcnext::clash::run(&[(name, &m), ..], &tests)` | Report | Clash detection in one model or several (feature `clash`, on by default); `ifcnext::clash::tests_from_json` reads the tests, `.to_json()` gives the report |
+| `ifcnext::convert::convert_file(&m, path, &opts)` | Result\<Report\> | Convert to a file: tables, a P6 schedule or 3D (feature `convert`, on by default); `Options::from_json` reads the JSON options of [Convert](convert.html) |
+| `ifcnext::convert::convert_bytes(&m, &opts)` | Result\<(Vec\<u8\>, Report)\> | Convert in memory (every format but OBJ and DuckDB) |
+| `ifcnext::validate::validate(&m, &rules, &opts)` | Report | Check the data against a `RuleSet` (`RuleSet::parse` reads JSON, rule text or an IDS file; feature `validate`, on by default); options as in [Validate](validate.html) |
+| `ifcnext::validate::evaluate(&m, &formula, types, filters, limit)` | Vec\<Evaluation\> | A `Formula`'s value on each element |
+| `Filter::parse(text)` | Result\<Filter\> | The same filter syntax as the CLI `--where` |
+| `ifcnext::meta::field_units(&m, &units, &fields)` | Vec\<(String, String)\> | [Property values and units](#units) |
+| `m.tree()` | Vec\<meta::Node\> | [Spatial tree](#tree) |
+
+## 9. Create IFC files {#writing}
+
+The binding also writes IFC: a `Writer` with one method per building operation (storey, wall with doors and windows, slab, space, column, beam, box, element, opening, pset) and a one-call `create(path, ops)`. The smoke test of the binding writes a wall with a door and a window plus a slab and reads it back. The Rust code and the operation language are on [Create IFC files](create-ifc.html).
+
+## Working on ifcnext itself? {#from-source}
+
+Everything above uses the published packages. To change the engine or the binding, or to target a platform without a prebuilt library, see [Build from source: Rust](build-from-source.html#rust).
+
+## Next steps
+
+<Cards>
+<Card href="querying.html" title="Querying elements">Filters, fields and grouping in detail.</Card>
+<Card href="create-ifc.html" title="Create IFC files">Walls, doors, windows, slabs and rooms.</Card>
+<Card href="c-abi.html" title="Operations">Every operation and its arguments.</Card>
+<Card href="bindings.html" title="All SDKs">Status of the 12 language bindings.</Card>
+</Cards>

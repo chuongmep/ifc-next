@@ -38,7 +38,7 @@ impl std::ops::Deref for Buf {
 }
 
 /// A slice of plain integers, owned or living inside a mapped index file.
-pub(super) enum Store<T> {
+pub(crate) enum Store<T> {
     Vec(Vec<T>),
     Map { map: Arc<Mmap>, at: usize, len: usize },
 }
@@ -49,7 +49,7 @@ impl<T: Copy> std::ops::Deref for Store<T> {
         match self {
             Store::Vec(v) => v,
             // SAFETY: `at` is 8-byte aligned inside a page-aligned mapping,
-            // bounds were checked when the index was opened, and T is u32/u64.
+            // bounds were checked when the index was opened, and T is u8/u32/u64.
             Store::Map { map, at, len } => unsafe { std::slice::from_raw_parts(map.as_ptr().add(*at) as *const T, *len) },
         }
     }
@@ -73,10 +73,10 @@ impl Table {
     pub(super) fn at(&self, pos: usize) -> Option<(u64, u64)> {
         match self {
             Table::Dense { base, slots } => {
-                let p = slots[pos];
+                let p = *slots.get(pos)?;
                 (p != EMPTY).then_some((base + pos as u64, p))
             }
-            Table::Sparse { ids, slots } => Some((ids[pos], slots[pos])),
+            Table::Sparse { ids, slots } => Some((*ids.get(pos)?, *slots.get(pos)?)),
         }
     }
     #[inline]
@@ -101,8 +101,8 @@ impl Positions {
     #[inline]
     pub(super) fn get(&self, i: usize) -> usize {
         match self {
-            Positions::U32(s) => s[i] as usize,
-            Positions::U64(s) => s[i] as usize,
+            Positions::U32(s) => s.get(i).map_or(usize::MAX, |&p| p as usize),
+            Positions::U64(s) => s.get(i).map_or(usize::MAX, |&p| p as usize),
         }
     }
 }

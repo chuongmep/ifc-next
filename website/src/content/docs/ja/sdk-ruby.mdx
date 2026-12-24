@@ -1,0 +1,256 @@
+---
+title: "Ruby SDK ガイド"
+badge: "ドラフト"
+description: "Ruby から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
+updated: "2026-12-11"
+source: "2f4d1b04fb68"
+---
+
+<p class="lead">`gem install ifcnext` でインストールします。ブロックがモデルを自動で閉じ、レコードは通常の Enumerable と同じように扱えます。</p>
+
+<Callout type="warn">
+
+**新しい SDK** Ruby SDK は新しく、ほかの SDK に比べて使われた実績が多くありません。うまく動かない場合は [issue を作成](https://github.com/chuongmep/ifc-next/issues/new/choose)してください。
+
+</Callout>
+
+## 1. インストール {#1-install}
+
+```sh
+gem install ifcnext          # or in a Gemfile: gem "ifcnext"
+```
+
+Windows x64・ARM64、Linux x64・ARM64（glibc 2.17 以降）、macOS x64・ARM64 用のネイティブライブラリを含む 1 つの gem です。Ruby 3.1 以降。標準ライブラリの Fiddle を使うため、コンパイルは不要です。
+
+```ruby
+require "ifcnext"
+```
+
+要件：Ruby 3.1 以降、追加の gem は不要。
+
+## 2. 完全な例 {#2-complete-example}
+
+この例はモデルを開いてスキーマを表示し、壁を数え、壁とスラブのレコードをストリーミングし、階ごとにグループ化し、エラーがどのように届くかを示します。続くセクションで各部分を説明します。
+
+```ruby source="bindings/ruby/example.rb"
+# ifcnext from Ruby (3.1+, Fiddle from the standard library): the example used in the docs
+# (site/docs/sdk-ruby.html).
+# usage: ruby example.rb <model.ifc>   (from source: ruby -I bindings/ruby, with IFCNEXT_LIB=<library>)
+require "ifcnext"                                       # gem install ifcnext
+
+Ifcnext.open(ARGV.fetch(0)) do |m|                      # closed at the end of the block
+  info = m.info
+  puts "schema #{info["schema"]}, #{info["entities"]} entities"
+
+  puts "walls: #{m.count(types: ["IfcWall"])}"          # answered from the index
+
+  # elements: a lazy Enumerable of hashes
+  m.elements(types: %w[IfcWall IfcSlab], select: %w[id name storey]).each do |rec|
+    puts "#{rec["id"]} #{rec["name"]} #{rec["storey"]}"
+  end
+
+  # group by storey and count (any other operation by name: m.call("op", ...))
+  m.group(by: ["storey"], types: %w[IfcWall IfcSlab])["rows"].each do |row|
+    puts "#{row["keys"][0]}: #{row["count"]} elements"
+  end
+
+  # errors are Ifcnext::Error with a machine-readable code
+  begin
+    m.elements(where: ["bad filter"])
+  rescue Ifcnext::Error => e
+    puts "error: #{e.code}"
+  end
+end
+```
+
+### 実行する {#run-it}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+ruby example.rb C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+ruby example.rb ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+### 期待される出力 {#expected-output}
+
+サンプルモデル `crates/ifcnext-core/tests/data/wall_opening.ifc` の場合
+
+```text source="bindings/example_output.txt"
+schema IFC4, 69 entities
+walls: 1
+100 Wall 'A' Level 1
+300 Slab Level 1
+Level 1: 2 elements
+error: bad_request
+```
+
+## 3. クエリ {#3-queries}
+
+すべての言語で、[クエリガイド](querying.html)と同じクエリモデルを共有します。
+
+| 引数 | 意味 | 値の例 |
+|---|---|---|
+| `types` | 完全一致の IFC クラス。サブタイプは自分で列挙します（[理由](querying.html)） | `["IfcWall", "IfcSlab"]` |
+| `where` | フィルター。すべてに一致する必要があります（[構文](querying.html)） | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | 各レコードのフィールド（`id`、`type`、`name`、`storey`、`Pset.Prop`…） | `["id", "name", "storey"]` |
+| `limit` | N 件のレコードで停止 | `100` |
+
+型付きヘルパーのない操作は、[操作リファレンス](c-abi.html)にある操作名と引数を使い、汎用の call を通して呼び出します。例では `group` でこれを行っています。ライブラリに追加された新しい操作は、バインディングを更新しなくてもすぐに使えます。
+
+### プロパティ値：単位あり・単位なし {#units}
+
+プロパティと数量（quantity）の値はそのまま返ります：数値はファイル自身の単位、ほかにテキストと真偽値です。 `props` を選ぶと要素のすべてのプロパティセットを、`Pset.Property` で 1 つのフィールドを取得できます。数値を 単位付きで表示するには `m.units(fields)` を使います：単位を持つ各フィールドの単位を返します（プロパティに指定された単位、なければ その種類の値に対するプロジェクトの単位）。テキスト、真偽値、個数には単位がありません。フィールドを渡さないとプロジェクトの単位だけを返します。
+
+```ruby
+fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
+unit = m.units(fields)["fields"] # {"Qto_WallBaseQuantities.Length" => "mm"}: text has no unit
+m.elements(types: ["IfcWall"], select: ["name", *fields]).each do |w|
+  fields.each do |f|
+    puts "#{w["name"]} #{f} = #{w[f]}"                 # without unit
+    puts "#{w["name"]} #{f} = #{w[f]} #{unit[f]}".strip # with unit
+  end
+end
+
+puts "length unit: #{m.units["project"]["LENGTHUNIT"]}"
+```
+
+サンプルモデルでの出力：
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+値は換算されません：ミリメートル単位のモデルでは長さはミリメートルのままです。フィルターが値をどう比較するかは [値と単位](querying.html#units)を参照してください。
+
+## 4. 空間ツリー {#tree}
+
+`m.tree` はモデルの構造をツリーとして返します：プロジェクト、次に敷地、建物、階、スペース、そしてそれぞれに含まれる要素です。各ノードは `id`、`type`、`name`、 `guid`、`children` を持ちます。アプリのツリービューを埋めたり、モデルを階ごとにたどったりするのに使います。
+
+```ruby
+def show(node, depth = 0)
+  puts "#{"  " * depth}#{node["type"]} #{node["name"]}"
+  node["children"].each { |child| show(child, depth + 1) }
+end
+
+m.tree.each { |root| show(root) }
+```
+
+サンプルモデルでは次のように表示されます。
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. 干渉チェック {#clash}
+
+`m.clash(tests)` はモデル内の要素同士をチェックします。各テストには `kind` があります：`hard`（要素が重なる）、`clearance`（`tolerance` メートルより近い）、`duplicate`（同じ要素が 2 回ある）。`a` と `b` は、クエリと同じく `types` と `where` で両側の要素を選びます。`b` がなければ `a` 内のすべてのペアをチェックします。 `Ifcnext.clash(models, tests)` は複数のファイルをまとめてチェックします（例：意匠モデルと設備（MEP）モデル）。
+
+```ruby
+tests = [
+  { "name" => "beam in wall", "kind" => "hard", "a" => { "types" => ["IfcBeam"] }, "b" => { "types" => ["IfcWall"] } },
+  { "name" => "rail near wall", "kind" => "clearance", "tolerance" => 0.05,
+    "a" => { "types" => ["IfcMember"] }, "b" => { "types" => ["IfcWall"] } },
+]
+report = m.clash(tests)
+report["tests"].each do |t|
+  puts "#{t["test"]["name"]}: #{t["count"]} clashes"
+  t["clashes"].each { |c| puts "  #{c["a"]["name"]} x #{c["b"]["name"]}, distance #{c["distance"]} m" }
+end
+```
+
+サンプルモデル `crates/ifcnext-core/tests/data/clash.ifc` での出力：
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+距離はファイルの単位にかかわらずメートルです：負の値は要素が重なっている深さ、正の値は残っている隙間です。各干渉には両方の要素の `id`、`guid`、`type`、`storey` と、ズーム用の `point` と `box` も含まれます。テストのすべてのオプションは [clash リファレンス](cli.html#clash)にあります。
+
+## 6. ストリーミングと後始末 {#6-streaming-and-cleanup}
+
+`elements` は遅延評価の Enumerable です。`each`、`lazy.select`、`first(10)` はいずれも必要な分だけを読みます。`open` のブロック形式でモデルが閉じられます。
+
+モデルは一度開いて再利用してください。インデックスを保存しておけば、非常に大きなファイルでも数ミリ秒で開けます（[大規模モデル](large-models.html)を参照）。
+
+## 7. エラー {#7-errors}
+
+失敗すると `#code` を持つ `Ifcnext::Error` が発生します。リクエストのエラーはストリーム作成時に発生します。
+
+コードはすべての言語で共通です：`bad_request`、`io`、`ifc`、`unknown_op`、… [エラーリファレンス](errors.html)を参照してください。
+
+### ログとバグ報告 {#logging}
+
+ライブラリは直近 500 件のログレコードをメモリに保持し、プロセス全体に対してファイルや stderr にも書き出せます。モデルの内容や秘密情報は決してログに出しません。`IFCNEXT_LOG` と `IFCNEXT_LOG_FILE` 環境変数で、起動時に同じ設定ができます。診断レポート（バージョン、プラットフォーム、ログ設定、最近のレコード、最後のエラー）をバグ報告に添付してください。詳細は[ログと診断](logging.html)にあります。
+
+```ruby
+Ifcnext.set_log(level: "debug", file: "ifcnext.log")  # file: nil stops writing to a file
+Ifcnext.log_records(0).each { |r| puts "#{r["level"]} #{r["message"]}" }
+report = Ifcnext.diagnostics(recent: 200)             # attach this to bug reports
+puts JSON.pretty_generate(report)
+```
+
+`file` を省略すると現在のファイルが維持されます（`Ifcnext::KEEP`）。
+
+## 8. API リファレンス {#8-api-reference}
+
+| 呼び出し | 戻り値 | 備考 |
+|---|---|---|
+| `Ifcnext.open(path) { \|m\| }` | Model | ブロック付きなら、終了後にモデルを閉じます |
+| `m.info` | Hash |   |
+| `m.count(types:, where:)` | Integer |   |
+| `m.elements(types:, where:, select:, limit:)` | Hash の Enumerable | 遅延評価 |
+| `m.clash(tests, name: nil)` | Hash | 干渉チェック：`tests` は [ifcnext clash](cli.html#clash) と同じ |
+| `Ifcnext.clash(models, tests)` | Hash | 複数ファイルをまとめてチェック。`models` はパスまたは `{path, name}` |
+| `m.convert(output, **options)` | Hash | ファイルに変換：テーブル、P6 スケジュール、または 3D。形式は拡張子で決まる。オプションは [変換](convert.html) を参照 |
+| `m.convert_bytes(format, **options)` | \[String, Hash\] | メモリ上で変換（obj と duckdb 以外のすべての形式） |
+| `Ifcnext.convert(path, output, **options)` | Hash | ファイルを開いたままにせずに変換。`Ifcnext.convert_formats` で形式の一覧を取得 |
+| `m.validate(rules, **options)` | Hash | ルール（式、ルールオブジェクト、ルールセット、ルールテキスト、または IDS ファイル）でデータをチェック。オプションは [検証](validate.html) を参照 |
+| `m.evaluate(formula, types:, where:, limit:)` | Array | 各要素での式の値 |
+| `Ifcnext.validate(path, rules, **options)` | Hash | ファイルを開いたままにせずに検証。`Ifcnext.check_formula(formula)` で式をコンパイル |
+| `m.call(op, **args), m.stream(op, **args)` | Object, Enumerable | 任意の操作 |
+| `Ifcnext.call(op, **args)` | Object | `version` などの状態を持たない操作 |
+| `m.units(fields)` | Hash | [プロパティ値と単位](#units) |
+| `Ifcnext::Error` | StandardError | `#code`, `#detail` |
+| `m.tree` | Array\<Hash\> | [空間ツリー](#tree) |
+
+## 9. IFC ファイルを作成する {#writing}
+
+バインディングは IFC の書き込みもできます：建物の操作ごと（階、ドアと窓付きの壁、スラブ、スペース、柱、梁、ボックス、要素、開口、pset）にメソッドを持つ `Writer` と、1 回の呼び出しで済む `create(path, ops)` です。バインディングのスモークテストでは、ドアと窓付きの壁とスラブを書き出して読み戻します。Ruby のコードと操作言語は [IFC ファイルの作成](create-ifc.html)にあります。
+
+## ifcnext 自体を開発する場合 {#from-source}
+
+ここまではすべて公開パッケージを使っています。エンジンやバインディングを変更する場合や、ビルド済みライブラリのないプラットフォームを対象にする場合は、[ソースからビルド：Ruby](build-from-source.html#ruby)を参照してください。
+
+## 次のステップ {#next-steps}
+
+<Cards>
+<Card href="querying.html" title="要素のクエリ">フィルター、フィールド、グループ化の詳細。</Card>
+<Card href="create-ifc.html" title="IFC ファイルの作成">壁、ドア、窓、スラブ、部屋。</Card>
+<Card href="c-abi.html" title="操作">すべての操作とその引数。</Card>
+<Card href="bindings.html" title="すべての SDK">12 言語のバインディングの状況。</Card>
+</Cards>

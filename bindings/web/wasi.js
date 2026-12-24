@@ -103,13 +103,14 @@ async function newWorker() {
 /**
  * Start `n` helper workers able to run threads of `module` over the shared
  * `memory`. Returns the `thread-spawn` import for the main instance.
+ * `failures`: the name of a BroadcastChannel for the error of a thread that dies.
  */
-export async function startThreads(module, memory, n) {
+export async function startThreads(module, memory, n, failures) {
   const ctl = new Int32Array(new SharedArrayBuffer(n * SLOT * 4));
   const workers = await Promise.all(Array.from({ length: n }, () => newWorker()));
   await Promise.all(workers.map((w, slot) => new Promise((ready, fail) => {
     w.once((m) => (m === "ready" ? ready() : fail(new Error(`ifcnext thread: ${m}`))));
-    w.post({ module, memory, ctl, slot });
+    w.post({ module, memory, ctl, slot, failures });
   })));
   let nextTid = 1;
   const spawn = (arg) => {

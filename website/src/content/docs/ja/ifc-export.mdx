@@ -1,0 +1,106 @@
+---
+title: "あらゆるアプリから IFC を書き出す"
+badge: "ベータ"
+description: "ifcnext の IFC ライターと、Revit、ArchiCAD、Blender、SketchUp、Rhino、Tekla、そしてあらゆる glTF/OBJ ソース向けのエクスポーター。"
+updated: "2026-12-08"
+source: "88d4c0f9e42f"
+---
+
+<p class="lead">ifcnext は独自のストリーミング IFC ライターを備えています。エクスポーターはホストアプリケーションの API からジオメトリとデータを取り出し、ライターに渡します。ライターは C ABI 経由で呼び出せるため、C#（Revit、Tekla）、Python（ArchiCAD、Blender、Rhino）、Ruby（SketchUp）など、どの言語からでも使えます。</p>
+
+<Callout type="warn">
+
+**状況** ライターライブラリ（`crates/ifcnext-write`）、その ABI 操作、すべての SDK のライター、 `ifcnext write` / `ifcnext create` コマンドは利用可能でテスト済みです。ホスト向けエクスポーターはまだ開発中で、何が使えるかは下の状況表に正確に示しています。建物をゼロからモデリングする場合（壁、ドア、窓、スラブ、部屋）は[IFC ファイルの作成](create-ifc.html)を参照してください。
+
+</Callout>
+
+## なぜ独自のエクスポーターを作るのか {#why-write-our-own-exporter}
+
+- **すべてのホストに 1 つのライター。** 各アプリケーションは、その API が知っているもの（階、要素、メッシュや押し出し、タイプ、材料、プロパティ）を渡すだけです。IFC としての正しさは 1 か所で担保されます。
+- **予測可能な出力。** どのツールから来ても、同じ入力からは同じ IFC4（または IFC2X3）の構造が得られます。すべてのファイルは ifcnext で読み戻して確認されます。
+- **一定のメモリ使用量。** エンティティは追加されるとすぐに書き出されます。ライターが保持するのは、最後に書き出すリレーションのための id（要素あたり 8 バイト）だけです。
+- **IFC 書き出し機能のないホスト。** glTF または OBJ と JSON のメタデータファイルを出力できるツールなら、どれでも IFC を作れます。
+
+## アーキテクチャ {#architecture}
+
+```text
+ Revit (C#) ──┐
+ Tekla (C#) ──┤
+ ArchiCAD (Py)┤   JSON ops + binary meshes   ┌───────────────────────┐
+ Blender (Py)─┼──────────────────────────────▶  ifcnext C ABI         │
+ Rhino (Py) ──┤   writer.new / storey /      │  → crates/ifcnext-write│──▶ model.ifc
+ SketchUp(Rb)─┤   element / mesh / pset /    └───────────────────────┘        │
+ glTF/OBJ ────┘   finish                                                     ▼
+ (ifcnext write)                                         ifcnext validate / elements (round trip)
+```
+
+## ライターが出力するもの {#what-the-writer-produces}
+
+<table>
+<tr><th>部分</th><th>IFC4</th><th>IFC2X3</th></tr>
+<tr><td>ヘッダーと単位</td><td colspan="2">FILE_DESCRIPTION / FILE_NAME / FILE_SCHEMA。SI 単位：設定可能な長さの単位（たとえばメートルやミリメートル）、平方メートルと立方メートル、ラジアン、キログラム</td></tr>
+<tr><td>空間構造</td><td colspan="2">IfcProject → IfcSite → IfcBuilding → IfcBuildingStorey と、包含のリレーション</td></tr>
+<tr><td>要素</td><td colspan="2">任意の IfcProduct クラス（IfcWall、IfcDoor、IfcBuildingElementProxy、…）。IFC の圧縮 base64 形式の GlobalId、ローカル配置、名前、タグ付き</td></tr>
+<tr><td>メッシュジオメトリ</td><td>`IfcTriangulatedFaceSet`</td><td>`IfcFacetedBrep` / `IfcShellBasedSurfaceModel`</td></tr>
+<tr><td>パラメトリックジオメトリ</td><td colspan="2">プロファイルからの `IfcExtrudedAreaSolid`</td></tr>
+<tr><td>タイプ、材料</td><td colspan="2">`IfcRelDefinesByType` 付きのタイプオブジェクト、`IfcRelAssociatesMaterial` 付きの材料</td></tr>
+<tr><td>プロパティ、数量</td><td colspan="2">`IfcRelDefinesByProperties` 付きの `IfcPropertySet` と `IfcElementQuantity`</td></tr>
+</table>
+
+## Rust からライターを使う {#using-the-writer-from-rust}
+
+```rust
+use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.6"
+
+let mut w = Writer::create("out.ifc", Options::default())?;
+let l1 = w.add_storey(&StoreyDef { name: "Level 1".into(), elevation: 0.0, ..Default::default() })?;
+let body = w.add_extrusion(&Extrusion::rectangle(4.0, 0.2, 3.0))?;   // 4 m × 0.2 m × 3 m
+w.add_element(&ElementDef {
+    class: "IfcWall".into(),
+    name: Some("W1".into()),
+    storey: Some(l1),
+    items: vec![body],
+    ..Default::default()
+})?;
+w.finish()?;   // writes the relationships and closes the file
+```
+
+## ABI の操作 {#the-abi-operations}
+
+ほかの言語からは、ライターは `ifcnext_new` で作るオブジェクトです。メッシュはバイナリ入力として渡されるため、大きなジオメトリが JSON を通ることはありません。
+
+| 操作 | リクエスト | 目的 |
+|---|---|---|
+| `writer.new` | `{"op":"writer.new","path","schema":"IFC4"\|"IFC2X3","project"?,"site"?,"building"?}` | ファイルとその空間ルートを作成 |
+| `storey` | `{"op":"storey","name","elevation"}` | 階を追加し、その id を返す |
+| `mesh` | `{"op":"mesh","vertices":n,"triangles":m}` + バイナリ `f64 xyz…, u32 ijk…` | 三角形メッシュを追加し、ジオメトリ id を返す |
+| `element` | `{"op":"element","class","name","storey","items":[…],"placement"?,"type"?,"material"?}` | プロダクトを追加 |
+| `pset` | `{"op":"pset","element","name","properties":{…}}` | プロパティまたは数量を付加 |
+| `finish` | `{"op":"finish"}` | リレーションを書き出し、ファイルを閉じ、概要を返す |
+
+正確なフィールドは、操作がリリースされた時点で `docs/ABI.md` に記載され、`{"op":"version"}` でも返されます。それまでは、上の形は設計であり、契約ではありません。
+
+## ホストアプリケーション {#host-applications}
+
+| ホスト | 言語 / API | 方式 | 状況 |
+|---|---|---|---|
+| ライターライブラリ | Rust | `crates/ifcnext-write` | <span class="badge ok">実装済み</span>、往復テスト済み |
+| glTF/OBJ 経由で任意のツール | CLI | `ifcnext write model.glb meta.json out.ifc` | <span class="badge wip">開発中</span> |
+| Autodesk Revit | C# アドイン、Revit API | 要素のジオメトリ（`GeometryElement` → 三角形分割した面）、レベル、カテゴリー → IFC クラス、パラメーター → pset | <span class="badge wip">開発中</span>。実際の Revit セッションで検証済み（ロールバックのみ） |
+| Graphisoft ArchiCAD | Python、ArchiCAD JSON API | 要素、階、プロパティは API から、ジオメトリは glTF/OBJ 書き出しとメタデータで | <span class="badge wip">開発中</span> |
+| Blender | Python アドオン | メッシュオブジェクトとコレクション → 要素と階、カスタムプロパティ → pset | <span class="badge wip">開発中</span> |
+| SketchUp | Ruby 拡張機能 | グループとコンポーネント → 要素、タグ → 階 | <span class="badge wip">開発中</span> |
+| Rhino | Python / RhinoCommon | メッシュ化した Brep、レイヤー → 階またはクラス、ユーザーテキスト → pset | <span class="badge wip">開発中</span> |
+| Tekla Structures | C#、Tekla Open API | パーツ → ソリッドジオメトリとプロファイルを持つ部材 | <span class="badge wip">開発中</span> |
+
+各エクスポーターは `exporters/<host>/` に置かれ、そのアプリケーション向けのインストール手順と、テスト済みかどうかがはっきり記載されます。
+
+## 検証 {#verification}
+
+ライターが出力するすべての IFC ファイルは、ifcnext のリーダーで読み戻されます。
+
+- `ifcnext validate` が問題（構文、重複した id、宙に浮いた参照）を報告しないこと。
+- 要素の件数、名前、階、プロパティ値が書き込んだ内容と一致すること（`ifcnext elements`）。
+- すべての要素のジオメトリがテッセレーションできること（`ifcnext convert`、失敗 0）。
+
+これらのチェックは `crates/ifcnext-write/tests/roundtrip.rs` で実行されます。

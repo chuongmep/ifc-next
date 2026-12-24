@@ -1,0 +1,14 @@
+# Cloudflare Pages: headers for every response (https://developers.cloudflare.com/pages/configuration/headers/)
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+# hashed by Astro: cache for a year
+/_astro/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# the browser engine behind <View3D>: a day, then revalidate
+/engine/*
+  Cache-Control: public, max-age=86400, must-revalidate

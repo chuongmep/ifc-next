@@ -52,6 +52,10 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 tokio = { version = "1", features = ["io-util", "net", "rt-multi-thread", "sync", "time"] }
 tower-service = "0.3"
 
+# the width of the terminal (tokio brings it already)
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 # a scratch HTTP server for the unit tests of remote models (`serve` is on axum)
 tiny_http = "0.12"

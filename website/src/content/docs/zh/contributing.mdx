@@ -1,0 +1,117 @@
+---
+title: "参与贡献"
+description: "如何构建、测试并为 ifcnext 做贡献：开发环境、质量标准、代码位置，以及如何更新本文档。"
+updated: "2026-12-08"
+source: "6324c26a8c09"
+---
+
+<p class="lead">欢迎各种贡献：附带示例文件的问题报告、几何修复、绑定、导出器和文档。本页介绍如何参与代码开发，以及一项改动在合并前需要满足什么条件。</p>
+
+## 开发环境 {#development-setup}
+
+```sh
+$ cargo build --workspace
+$ cargo test --workspace                       # unit, integration, CLI and C ABI tests
+$ cargo clippy --workspace --all-targets -- -D warnings
+```
+
+其他实用命令：
+
+```sh
+$ cargo run --release --example gen -- bench.ifc 20000      # synthetic model (~54 MB)
+$ cargo run --release --example audit -- real.ifc           # geometry audit of a real file
+$ powershell -File bindings/test_all.ps1                     # all language bindings
+$ node site/tools/check.mjs                                  # docs: links, examples, search index
+```
+
+## 质量标准 {#the-quality-bar}
+
+我们的原则是**“拿出证据，而不是空口声明”**。每项改动都要附带证据：
+
+- **缺陷修复**要附带一个测试：修复前失败，修复后通过。对于几何问题，在 `crates/ifcnext-core/tests/` 下添加一个最小的 IFC 测试文件，并对体积、包围盒或封闭性做断言，而不只是“不 panic”。
+- **性能改动**要附带 `bench/measure.ps1` 或 `bench/scale.ps1` 的前后对比数据，并证明输出没有变化（例如转换后文件的 SHA-256 哈希一致）。
+- **新的 CLI 选项**会自动出现在 `ifcnext describe` 中。请在 `crates/ifcnext-cli/tests/cli.rs` 中添加 CLI 测试，并在本网站上为该选项编写文档。
+- **新的 ABI 操作**添加在 `crates/ifcnext-ops/src/ops/` 中，列入 `docs/ABI.md`，并由 ABI 往返测试覆盖。8 个 C 函数保持稳定（参见[兼容性](c-abi.html#compatibility)）。模型操作是 `MODEL_OPS` 中的一行：所有前端都读取这张表，并有测试要求它在 HTTP 文档中有对应的一行。
+- **绑定**必须在真实工具链上通过 `bindings/test_all.ps1`（报告 PASS），才能称为“已测试”。
+- Clippy 在 `-D warnings` 下无警告。
+
+## 代码位置 {#where-things-live}
+
+| 要修改…… | 编辑 |
+|---|---|
+| 解析、索引、保存的索引格式 | `crates/ifcnext-core/src/step.rs`, `model/` |
+| 构件记录、筛选、分组 | `crates/ifcnext-core/src/query/` |
+| 某种表示类型的几何 | `crates/ifcnext-core/src/geom/`（`solid.rs`、`profile.rs`、`curve.rs`、`csg.rs`） |
+| 三角化与网格修复 | `crates/ifcnext-core/src/tess.rs`, `mesh.rs` |
+| 输出格式：网格；其他所有格式 | `crates/ifcnext-core/src/export.rs`; `crates/ifcnext-convert/src/` |
+| 创建、编辑、碰撞、转换、检查 | `crates/ifcnext-write/src/`, `crates/ifcnext-edit/src/`, `crates/ifcnext-clash/src/`, `crates/ifcnext-convert/src/`, `crates/ifcnext-validate/src/` |
+| CLI 命令及其选项 | `crates/ifcnext-cli/src/cli.rs`, `cmd/` |
+| CLI 的错误约定 | `crates/ifcnext-cli/src/error.rs` |
+| 一个 HTTP 端点 | `crates/ifcnext-cli/src/http/routes/`, `openapi.rs` |
+| 一个 MCP 工具 | `crates/ifcnext-cli/src/mcp.rs` |
+| 所提供的文件夹：模型、上传、已打开的模型 | `crates/ifcnext-cli/src/workspace/` |
+| 一个操作（C ABI、SDK、HTTP、MCP） | `crates/ifcnext-ops/src/ops/` |
+| 某个语言绑定 | `bindings/<language>/` |
+| 某个应用导出器 | `exporters/<host>/` |
+| 本网站 | `site/`（见下文） |
+
+## 提交改动 {#sending-a-change}
+
+<Steps>
+
+1. Fork 仓库，并从 `dev` 创建分支：`git switch -c my-fix origin/dev`。
+2. 提交时签署（`git commit -s`，参见[许可](#licensing-of-contributions)）。
+3. 向 `dev`（而不是 `main`）发起 pull request。CI 会在 Windows、Linux 和 macOS 上测试它。
+
+</Steps>
+
+`dev` 是日常开发的分支。`main` 是用户拿到的版本：文档网站和每次发布都来自它， `dev` 准备好发布时再合并进去。
+
+## 报告问题 {#reporting-a-bug}
+
+<Steps>
+
+1. 用 `-f json` 运行出错的命令，保留完整输出和退出码。
+2. 对于几何问题，运行 `cargo run --release --example audit -- file.ifc` 并记下受影响的 id（`convert` 加 `-vv` 也会列出它们）。
+3. 尽可能缩减文件：`ifcnext query file.ifc '#id'` 会显示相关的实体。
+4. 附上 ifcnext 版本（`ifcnext --version`）、操作系统，以及导出该文件的应用程序。
+
+</Steps>
+
+## 编写文档 {#working-on-the-docs}
+
+本网站是纯 HTML，只有一个样式表和一个脚本。没有构建步骤，可以直接从磁盘打开，或部署在 GitHub Pages 等任意静态托管上。
+
+| 文件 | 用途 |
+|---|---|
+| `site/index.html` | 首页 |
+| `site/docs/*.html` | 每个页面一个文件；只包含页面的 `<main>` 内容 |
+| `site/assets/app.js` | 侧边栏（`NAV` 列表）、顶栏、目录、搜索、标签页、复制按钮、深色模式 |
+| `site/assets/style.css` | 所有样式，包括浅色和深色 |
+| `site/assets/search-index.js` | 自动生成的搜索索引；请勿编辑 |
+| `site/tools/check.mjs` | 检查链接、锚点和导航，运行示例，重建搜索索引 |
+
+要添加页面，复制一个已有页面，修改 `data-page`、`<title>` 和内容，将其加入 `app.js` 中的 `NAV`，然后运行检查。给终端示例加上 `data-verify`，其输出就会与真实程序的输出进行比较。对于会变化的部分（例如耗时），写作 `…`：
+
+```html
+<pre data-lang="sh" data-verify><code>$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+…</code></pre>
+```
+
+```sh
+$ cargo build --release
+$ node site/tools/check.mjs
+# … pages, … in sidebar, … search entries, … examples run
+# OK
+```
+
+## 生成文件与复制文件 {#generated-and-copied-files}
+
+- `THIRD-PARTY-LICENSES.txt` 列出编译进可执行文件的 Rust crate 的许可证。它由 `python packaging/third_party.py` 生成，过期时 CI 会失败：修改 `Cargo.lock` 后，运行它并提交结果。
+- `bindings/go/ifcnext.h`、`bindings/go/COPYING*` 和 `crates/ifcnext-core/COPYING*` 是 `crates/ifcnext-ffi/include/ifcnext.h` 和根目录 `COPYING*` 的副本，由打包单元测试保证内容一致。请编辑原文件，然后再复制。
+- SDK 页面（`sdk-*.html`）由 `node site/tools/gen-sdk.mjs` 生成，搜索索引由 `node site/tools/check.mjs` 生成。
+
+## 贡献的许可 {#licensing-of-contributions}
+
+ifcnext 采用 LGPL-3.0-or-later 许可，贡献也以相同许可接受（inbound = outbound）。每个提交都必须签署（`git commit -s` 会添加 `Signed-off-by: Your Name <you@example.com>`），以证明你同意 [Developer Certificate of Origin](https://developercertificate.org/)：改动由你编写，或你有权以该许可提交它。安全问题请私下报告，不要提交 issue：参见仓库根目录的 `SECURITY.md`。

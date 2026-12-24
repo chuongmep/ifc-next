@@ -1,29 +1,28 @@
 //! `ifcnext query`: raw entities by `#id` or by type name / glob.
 
 use super::{found, Ctx};
-use crate::cli::Format;
+use crate::cli::{Format, Shown};
 use crate::error::CommandResult;
 use crate::output::{Out, RecordSink};
-use ifcnext::query;
+use crate::table::{self, Table};
+use ifcnext::{query, Entity, Model};
 use ifcnext_ops::ops::model as model_ops;
 use std::path::Path;
 
 pub fn run(cx: &Ctx, file: &Path, sel: &[String], json: bool) -> CommandResult {
     let (m, _) = cx.load(file)?;
     let fmt = if json && cx.fmt == Format::Text { Format::Ndjson } else { cx.fmt };
+    if fmt == Format::Text {
+        let types: Vec<String> = sel.iter().filter(|s| s.strip_prefix('#').unwrap_or(s).parse::<u64>().is_err()).cloned().collect();
+        crate::tips::for_types(&m, &types);
+    }
     let mut out = Out::new(fmt);
+    if cx.shown == Some(Shown::Table) && !json {
+        return entity_table(out, &m, sel);
+    }
     let mut sink = RecordSink::new(&mut out, vec!["id".into(), "type".into(), "step".into()])?;
-    let types: Vec<&str> = m.type_counts().into_iter().map(|x| x.0).collect();
     for s in sel {
-        let id = s.strip_prefix('#').unwrap_or(s).parse::<u64>().ok();
-        let ents: Vec<ifcnext::Entity> = match id {
-            Some(id) => m.get(id).into_iter().collect(),
-            None => {
-                let p = s.to_ascii_uppercase();
-                types.iter().filter(|t| query::wildcard(t, &p)).flat_map(|t| m.by_type(t)).collect()
-            }
-        };
-        for e in ents {
+        for e in selected(&m, s) {
             // an entity whose arguments do not parse is an error, not "args":[]
             if fmt != Format::Text {
                 e.args()?;
@@ -36,4 +35,28 @@ pub fn run(cx: &Ctx, file: &Path, sel: &[String], json: bool) -> CommandResult {
         }
     }
     Ok(found(sink.finish()?))
+}
+
+/// The entities `selector` names: a `#id`, or a type name or glob.
+fn selected<'m>(m: &'m Model, selector: &str) -> Vec<Entity<'m>> {
+    if let Ok(id) = selector.strip_prefix('#').unwrap_or(selector).parse() {
+        return m.get(id).into_iter().collect();
+    }
+    let pattern = selector.to_ascii_uppercase();
+    let types: Vec<&str> = m.type_counts().into_iter().map(|t| t.0).filter(|t| query::wildcard(t, &pattern)).collect();
+    types.into_iter().flat_map(|t| m.by_type(t)).collect()
+}
+
+/// The first of the entities as a table, and how many there are.
+fn entity_table(mut out: Out, m: &Model, selectors: &[String]) -> CommandResult {
+    let all: Vec<Entity> = selectors.iter().flat_map(|s| selected(m, s)).collect();
+    let row = |e: &Entity| {
+        let step = e.to_step();
+        let arguments = step.find('(').map_or("", |at| step[at..].trim_end_matches(';'));
+        vec![e.id().to_string(), e.type_name().to_string(), arguments.to_string()]
+    };
+    let columns = ["id", "type", "arguments"].map(str::to_string).to_vec();
+    let table = Table { columns, rows: all.iter().take(table::ROWS).map(row).collect(), total: all.len(), more: "All: -f text" };
+    table.print(&mut out.w)?;
+    Ok(found(all.len()))
 }

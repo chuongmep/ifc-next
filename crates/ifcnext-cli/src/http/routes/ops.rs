@@ -89,8 +89,8 @@ pub(super) async fn run(app: &App, session: Session, call: Call, headers: &Heade
             return session.stream(&op, &args).map(ReplyContent::Stream).map(Step::Done);
         }
         let v = session.call(&op, &args).map_err(explain_write_error)?;
-        // a new file is a new resource, like an upload
-        Ok(Step::Done(ReplyContent::Json(if op == "create" { StatusCode::CREATED } else { StatusCode::OK }, v)))
+        // a new file is a new resource, like an upload (a dry run makes none)
+        Ok(Step::Done(ReplyContent::Json(if op == "create" && v["dry_run"] != true { StatusCode::CREATED } else { StatusCode::OK }, v)))
     });
     let made = match first.await? {
         Step::Done(made) => made,

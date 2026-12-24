@@ -1,0 +1,139 @@
+---
+title: "Mô hình lớn (100+ GB)"
+description: "Cách ifcnext xử lý file IFC hàng chục, hàng trăm gigabyte: ánh xạ bộ nhớ, chỉ mục đã lưu, ước lượng bộ nhớ và giới hạn."
+updated: "2026-12-11"
+source: "030b36cbda0c"
+---
+
+<p class="lead">ifcnext được xây dựng để kích thước file không còn là vấn đề. File không bao giờ được nạp vào RAM. Việc lập chỉ mục chạy một lần và có thể lưu lại. Truy vấn chỉ chạm tới những byte cần thiết. Trang này giải thích cách hoạt động, chi phí và các giới hạn.</p>
+
+## Quy trình hai bước {#the-two-step-workflow}
+
+<Steps>
+
+1. **Lệnh đầu tiên lập chỉ mục.** Nó quét file song song và, với file từ 8 MB, lưu chỉ mục vào [cache](#cache). `ifcnext index model.ifc` chỉ làm đúng việc đó. Với file 35.8 GB có 550 triệu entity, việc này mất 70 s với khoảng 1.1 GB bộ nhớ riêng.
+2. **Truy vấn bao nhiêu lần tùy ý.** Mọi lệnh và mọi lời gọi ABI `open` đều tìm chỉ mục đã lưu và ánh xạ nó vào bộ nhớ. Khi đó mở file 35.8 GB chỉ mất **0.07 s**. Đếm 12.5 triệu bức tường mất **0.09 s**.
+
+</Steps>
+
+```sh
+$ ifcnext info tower.ifc                      # "index  saved (...)"
+$ ifcnext -f json elements tower.ifc -t IfcWall --count
+$ ifcnext -f csv elements tower.ifc -t IfcDoor -s guid,name,storey > doors.csv
+```
+
+Không có chỉ mục đã lưu, mọi lệnh đều quét file trước. Dùng `--no-index` để buộc quét, ví dụ để đo thời gian quét hoặc để bỏ qua một chỉ mục bạn không tin tưởng.
+
+## Khả năng mở rộng đo được {#measured-scaling}
+
+Các mô hình tổng hợp với kích thước tăng dần, cùng một máy, bản build release (chi tiết tại [benchmark](benchmarks.html)):
+
+| Bước | 1.0 GB<br />16 M entity | 10.4 GB<br />163 M entity | 35.8 GB<br />550 M entity |
+|---|--:|--:|--:|
+| Lần quét đầu (`info`, chưa có chỉ mục đã lưu) | 0.52 s / 312 MB | 10.5 s / 1108 MB | 77.2 s / 1157 MB |
+| `index` (quét + lưu) | 0.70 s | 23.7 s | 69.7 s |
+| Mở với chỉ mục đã lưu (`info`) | 0.07 s | 0.07 s | 0.07 s |
+| Đếm tường | — | 0.10 s | 0.09 s |
+| Nhóm mọi đối tượng theo kiểu | — | 0.07 s | 0.07 s |
+| `validate` (giải mã mọi entity) | 0.82 s / 6 MB | 10.9 s / 28 MB | 56.0 s / 88 MB |
+
+Thời gian là thời gian thực (wall clock). Số liệu bộ nhớ là bộ nhớ riêng đỉnh: phần tiến trình tự sở hữu, không tính các trang file mà hệ điều hành cache và có thể thu hồi. File 35.8 GB không vừa page cache của máy test 64 GB cùng với mọi thứ khác, nên các lần quét trên nó đọc từ SSD.
+
+## Ước lượng bộ nhớ {#memory-sizing}
+
+| Tình huống | Bộ nhớ riêng cần có |
+|---|---|
+| Mở với chỉ mục đã lưu | Gần như không có. Chỉ mục cũng được ánh xạ vào bộ nhớ và được hệ điều hành phân trang. |
+| Dựng chỉ mục (lần quét đầu) | Khoảng 7–12 byte mỗi entity. Với khoảng 60–70 byte mỗi entity ở file thông thường, tức là 10–20% kích thước file. |
+| `validate` | Vài chục MB, không phụ thuộc kích thước |
+| Truy vấn phần tử | Tỷ lệ với những gì truy vấn cần. Bảng thuộc tính và quan hệ chỉ được dựng cho các trường được dùng. Kết quả được stream theo lô 65,536. |
+| `convert` | Lô 4,096 product. Placement được tính cho toàn bộ mô hình trước (xem giới hạn). |
+
+Quy tắc kinh nghiệm: để *dựng* chỉ mục cho file 500 GB (khoảng 8 tỷ entity) bạn cần khoảng 60–90 GB RAM một lần. Sau đó, mở file gần như không tốn bộ nhớ. Hãy dựng chỉ mục trên máy lớn và gửi kèm chỉ mục cùng mô hình (`ifcnext index model.ifc -o model.ifc.ifcx`) nếu người dùng của bạn có máy nhỏ hơn. Chỉ mục còn hợp lệ chừng nào file IFC giữ nguyên kích thước và thời gian sửa đổi.
+
+## File chỉ mục {#the-index-file}
+
+| Đặc tính | Giá trị |
+|---|---|
+| Vị trí | [Cache](#cache). Chỉ mục nằm cạnh file, `<file>.ifcx`, cũng được dùng; `ifcnext index FILE -o PATH` để chọn |
+| Kích thước | Khoảng 12 byte mỗi entity. 6.6 GB cho 550 M entity (18% của file 35.8 GB). |
+| Định dạng | Magic `IFCNXIDX`, phiên bản định dạng, độ dài và thời gian sửa đổi của file IFC, các section căn chỉnh 8 byte |
+| Tính hợp lệ | Tự động bị bỏ qua khi kích thước hoặc thời gian sửa đổi của file IFC thay đổi |
+| Ghi | Nguyên tử: ghi ra file tạm rồi đổi tên, nên crash không bao giờ để lại chỉ mục ghi dở |
+| Tính di động | Little-endian; hợp lệ trên mọi nền tảng 64-bit little-endian (x86-64, ARM64) |
+
+## Cache {#cache}
+
+Chỉ mục đã lưu, bảng các đối tượng cùng thuộc tính của chúng, và các mô hình mà server giải nén, nằm trong một thư mục riêng của bạn: `%LOCALAPPDATA%\ifcnext\cache` trên Windows, `~/.cache/ifcnext` ở hệ điều hành khác. Tất cả đều tạo lại được, nên ifcnext tự dọn mỗi khi thêm một thứ, và nhiều nhất mỗi giờ một lần khi dùng một thứ:
+
+- Chứa tối đa 10 GB, một phần mười dung lượng trống, hoặc `IFCNEXT_CACHE_MAX_MB`.
+- Luôn chừa trống 2% ổ đĩa (5 GB với ổ lớn). Ổ càng đầy thì cache càng nhỏ, có thể về 0.
+- Xoá trước những gì lỗi thời hoặc không dùng trong 90 ngày, rồi tới thứ lâu không dùng nhất.
+
+ifcnext chỉ dọn khi đang chạy. Để xem hoặc giải phóng dung lượng ngay:
+
+```sh
+$ ifcnext doctor --cache          # what it holds, and its limit
+$ ifcnext doctor --clean          # remove what is of no use, --dry-run to look first
+$ ifcnext doctor --clean-all      # empty it
+```
+
+| Biến | Ý nghĩa |
+|---|---|
+| `IFCNEXT_CACHE_DIR` | Thư mục khác. Hãy chọn nơi chỉ những người bạn tin tưởng mới ghi được |
+| `IFCNEXT_CACHE_MAX_MB` | Mức chứa tối đa; `0`: theo dung lượng ổ đĩa cho phép |
+| `IFCNEXT_INDEX` | `off`: không lưu chỉ mục và bảng vào cache, cũng không đọc từ cache |
+
+### Bảng cho truy vấn {#tables}
+
+Lệnh `elements`, `count` hoặc `group` đầu tiên trên một file từ 8 MB trở lên cũng lưu một bảng các đối tượng: mỗi đối tượng một dòng, kèm thuộc tính, tầng, kiểu và vật liệu. Các lệnh sau trả lời từ bảng này và cho cùng kết quả. Lệnh đầu tiên không phải chờ bảng: bảng được tạo sau khi đã trả lời, bởi một tiến trình riêng (trong server hoặc chương trình của bạn thì trên một thread riêng), và khi chưa có bảng thì truy vấn đọc từ mô hình. Chương trình kết thúc ngay sau một câu hỏi thì không để lại bảng; `ifcnext index` tạo bảng từ trước. Việc này cần bộ nhớ khoảng gấp đôi kích thước file, nên file trên 2 GB không có bảng.
+
+### Khi file thay đổi {#changed}
+
+Những gì đã lưu thuộc về đúng một phiên bản của một file. Chúng không được dùng khi kích thước, thời điểm sửa đổi, các đoạn nội dung được lấy mẫu, hoặc những gì ổ đĩa tự ghi nhận khác đi: file thay đổi lần cuối khi nào, và đó là file nào. Vì vậy một file mới lưu cùng tên, cùng thư mục sẽ được đọc lại, kể cả khi kích thước và ngày giờ giống hệt. File thay đổi trong lúc đang đọc thì không được lưu.
+
+Ổ đĩa không có các ghi nhận đó (FAT, một số ổ mạng) chỉ còn kích thước, thời gian và mẫu. Muốn chắc chắn ở đó, hãy chạy `ifcnext doctor --clean-all`, hoặc đọc không qua cache: `ifcnext --no-index ...`.
+
+Trình xem web làm tương tự trong trình duyệt. Mỗi lần mở một URL, nó hỏi lại phiên bản (ETag hoặc ngày). File từ ổ đĩa được hiện ngay, rồi so toàn bộ với những gì đã lưu; nếu khác thì chuyển đổi lại. **Cài đặt › Mô hình lưu trong trình duyệt** cho biết dung lượng đang dùng và cho phép dọn.
+
+## Giới hạn {#limits}
+
+| Giới hạn | Giá trị | Lý do |
+|---|---|---|
+| Kích thước file | 1 TiB | Offset được lưu trong 40 bit |
+| Số tên kiểu entity khác nhau | 16 triệu | Id kiểu được lưu trong 24 bit |
+| Entity | Không có giới hạn thực tế | Vị trí theo từng kiểu chuyển sang 64-bit khi vượt 4 tỷ |
+| Số tam giác mỗi product | 2<sup>24</sup> (khoảng 16.8 triệu) | Áp dụng cả cho mỗi mapped representation và mỗi solid. Ngăn mapped item lồng nhau nhân mesh lên vô hạn. Vượt mức này product sẽ lỗi, và các lần dùng sau của cùng mapped representation lỗi ngay lập tức |
+| Số điểm đường cong và profile mỗi representation item | 2<sup>22</sup> (khoảng 4.2 triệu) | Ngăn đường cong và profile tổ hợp lồng nhau tăng lên vô hạn. Vượt mức này item bị bỏ kèm cảnh báo; phần còn lại của product được giữ |
+| Số cảnh báo mỗi product | 1,000 | Cộng một dòng cho biết phần còn lại đã bị bỏ |
+| File lớn nhất đã đo | 35.8 GB | Do dung lượng đĩa của máy test. Các kích thước lớn hơn được ước tính từ mức tăng tuyến tính ở trên. |
+
+<Callout type="warn">
+
+**Hình học chưa hoàn toàn out-of-core** `convert` stream các product, nhưng trước đó nó tính mọi placement trong mô hình. Vì vậy bộ nhớ của nó tăng theo số placement. Điều này ổn với các mô hình 1–10 GB chúng tôi đã đo. Với mô hình lớn hơn, hãy chuyển đổi từng phần bằng `--include` (ví dụ, mỗi lần một bộ môn). Việc này nằm trong [lộ trình](roadmap.html).
+
+</Callout>
+
+## Trong trình duyệt {#in-the-browser}
+
+Bản build WebAssembly cũng mở được mô hình lớn trong trình duyệt, trong giới hạn 4 GB bộ nhớ của WebAssembly (khoảng 1.5 GB IFC có hình học). Trình xem (viewer) trong `examples/web-viewer` chuyển đổi mô hình một lần, trong một worker dùng mọi nhân khi trang được cô lập cross-origin, thành các tile khoảng 300,000 tam giác (theo cấu trúc trước, rồi theo vị trí, mỗi representation `IfcMappedItem` lặp lại chỉ gửi một lần kèm một ma trận cho mỗi lần dùng). Các tile và một manifest được lưu vào hệ thống file riêng của trình duyệt: mở lại mô hình chỉ đọc các tile đang trong tầm nhìn, không tải lại IFC (khóa cache lấy từ một request `HEAD`), và một lần chuyển đổi bị ngắt sẽ tiếp tục từ chỗ đã dừng. Một URL được chuyển đổi ngay trong lúc tải về. Trang vẽ các tile gần nhất trước trong một ngân sách thời gian GPU mỗi frame, ngừng vẽ khi hình đã hoàn chỉnh, không giữ bản sao hình học nào trong JavaScript, giữ bộ nhớ GPU dưới một ngân sách bằng cách bỏ các tile lâu không dùng nhất, và chọn phần tử trên GPU. Thuộc tính được đọc trong một worker sẽ dừng sau 10 phút không dùng, nhờ đó trả lại bộ nhớ của nó (cỡ kích thước file IFC).
+
+| Mô hình 1.08 GB, Chrome, 20 nhân (CPU bị giảm xung do nhiệt) | Tile đầu tiên trên màn hình | Tải xong hoàn toàn |
+|---|---|---|
+| Mở lần đầu (tải và chuyển đổi 1 GB qua HTTP cục bộ) | 13.6-14.1 s | 32-36 s |
+| Mở lại, từ cache | 0.09-0.3 s | 1.4-2.7 s |
+
+Trong các lần chạy này CPU bị giảm xung: cùng engine đó mất thời gian gấp ba so với trên máy mát chạy Node, nên lần mở đầu thực tế chỉ khoảng một phần ba con số này. Main thread chưa bao giờ bị chặn quá 48 ms.
+
+Chọn một phần tử mất 12-32 ms. Mô hình trên khoảng 1.5 GB IFC cần tạo tile trước, bên ngoài trình duyệt; hiện chưa có các mức chi tiết (LOD) đơn giản hóa.
+
+Để giới hạn bộ nhớ mà một file được kéo thả hoặc một URL có thể chiếm, hãy mở nó với `maxBytes` (với gzip, là kích thước sau giải nén); mô hình lớn hơn sẽ lỗi `too_large` (xem [Trong trình duyệt](cloud-storage.html#in-the-browser)). Cài đặt và API: `bindings/web/README.md`. Để xem module đã làm gì, hoặc để đính kèm báo cáo khi báo lỗi, dùng `followLog()` và `diagnostics()` (xem [Ghi log](logging.html#in-the-browser)).
+
+## Thực hành tốt {#best-practices}
+
+- **Lập chỉ mục ngay khi nhận file.** Trong pipeline, hãy chạy `ifcnext index` ngay khi mô hình đến; nếu `IFCNEXT_CACHE_DIR` là một thư mục dùng chung thì mọi người đều dùng được.
+- **Ưu tiên ndjson hoặc csv cho kết quả lớn.** Chúng được stream. `json` phải giữ toàn bộ mảng.
+- **Chọn trường.** `-s guid,name,storey` rẻ hơn nhiều so với bản ghi đầy đủ kèm mọi bộ thuộc tính.
+- **Dùng SSD cục bộ.** Lần quét đầu đọc toàn bộ file tuần tự. Ổ mạng chia sẻ khiến nó bị nghẽn I/O.
+- **Thread.** `-j N` giới hạn số worker thread, ví dụ trên build agent dùng chung. Mặc định dùng mọi nhân.
+- **Kiểm tra hợp lệ trong CI.** `ifcnext validate` chỉ cần vài chục MB bộ nhớ với mọi kích thước và thoát với mã 1 khi có vấn đề.

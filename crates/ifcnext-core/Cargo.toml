@@ -19,5 +19,9 @@ memmap2 = "0.9"
 # the logging facade only: the application picks the logger (env_logger, tracing-log, ...)
 log = "0.4"
 
+# free space of the disk the index cache is on (memmap2 brings it already)
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [lints]
 workspace = true

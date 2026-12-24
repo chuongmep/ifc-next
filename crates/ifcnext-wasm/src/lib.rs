@@ -265,6 +265,7 @@ impl Doc {
     /// Start streaming geometry chunks (see [`MeshStream::begin`]); replaces a running stream.
     pub fn stream_begin(&mut self, opts: &Json) -> Result<Json, OpError> {
         self.stream = None;
+        alloc::reserve_ahead();
         // SAFETY: the model is boxed, never replaced or mutated while the Doc
         // lives, and `stream` is dropped before `obj` (field order) and here
         // before any new stream: the reference never outlives the model
@@ -308,6 +309,19 @@ impl Doc {
     }
     pub fn model(&self) -> &Model {
         &self.obj.model
+    }
+    /// The model without its geometry: `u32 json_len | {"info", "left_out"} |
+    /// the IFC file` (see [`Model::without_geometry`]). `info` is the reply of
+    /// the `info` operation for the whole model, `left_out` the types missing.
+    pub fn light(&self) -> Vec<u8> {
+        let m = &self.obj.model;
+        let json = json!({"info": ifcnext_ops::ops::model::info(m, &json!({})), "left_out": m.geometry_types()}).to_string().into_bytes();
+        let ifc = m.without_geometry();
+        let mut buf = Vec::with_capacity(4 + json.len() + ifc.len());
+        buf.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        buf.extend_from_slice(&json);
+        buf.extend_from_slice(&ifc);
+        buf
     }
     /// `{entity, properties, units}`: `units` names the unit of each property
     /// value that has one, by set and name (`{"Qto_WallBaseQuantities": {"Length": "mm"}}`).
@@ -658,6 +672,11 @@ mod exports {
             Ok((_, req)) => with_doc(h, "convert", |d| d.convert(&req)),
             Err(e) => fail(e),
         }
+    }
+    /// The model without its geometry; the buffer of [`Doc::light`].
+    #[no_mangle]
+    pub extern "C" fn ifc_light(h: u32) -> u32 {
+        with_doc(h, "light", |d| Ok(d.light()))
     }
     /// Clash tests between open models: `{"models": [{"handle", "name"}, ..],
     /// "tests": [..]}` (one model: `ifc_call` with `{"op": "clash"}`); JSON reply.

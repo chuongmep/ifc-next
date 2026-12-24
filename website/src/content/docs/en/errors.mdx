@@ -1,0 +1,78 @@
+---
+title: "Errors & exit codes"
+description: "Error codes, JSON error shape and exit codes of the ifcnext CLI and C ABI."
+updated: "2026-12-08"
+---
+
+<p class="lead">ifcnext reports failures in the same shape everywhere, so scripts and agents can handle them without parsing prose.</p>
+
+## CLI exit codes
+
+| Code | Meaning | Typical causes | What to do |
+|---|---|---|---|
+| `0` | Success | — | — |
+| `1` | Nothing found, or validation problems | `elements` or `query` matched nothing; `validate` found problems | Not a crash. Treat it as "empty" or "invalid model". |
+| `2` | Bad input | Missing or unreadable file, unknown option, malformed filter, unreadable IFC header | Fix the call or the file. The message says what is wrong. |
+| `3` | Internal error | A bug in ifcnext | Please report it with the command and, if possible, the file. |
+
+## CLI error shape
+
+With `-f json`, `ndjson` or `csv`, errors are printed to **stderr** as one JSON line. stdout then contains only data, or nothing:
+
+```sh verify
+$ ifcnext -f json info no/such/file.ifc
+{"error":{"code":"io","message":"no/such/file.ifc: …"}}
+```
+
+```sh verify
+$ ifcnext -f json info crates/ifcnext-core/tests/data/geometry.ifc/not-a-dir.ifc
+{"error":{"code":"io","message":"…"}}
+$ echo "hello" > notifc.ifc && ifcnext -f json info notifc.ifc
+{"error":{"code":"ifc","message":"not a STEP file: missing ISO-10303-21 signature"}}
+```
+
+In `text` format, the same message is printed for people as `error: …`.
+
+<Callout type="warn">
+
+**One exception: argument syntax** Unknown options and missing arguments are rejected by the argument parser before ifcnext runs. They are always printed as text, with usage help, and exit with code 2, even with `-f json`. Agents can avoid them by building calls from `ifcnext describe`.
+
+</Callout>
+
+| Code | Meaning |
+|---|---|
+| `bad_input` | Invalid arguments or filter syntax |
+| `io` | The file cannot be opened, read or written |
+| `ifc` | The file is not a usable IFC/STEP file |
+| `internal` | Unexpected failure (exit code 3) |
+
+## C ABI status and error codes
+
+| Status | Constant | Meaning |
+|---|---|---|
+| `0` | `IFCNEXT_OK` | Success; `out_json` holds the result |
+| `1` | `IFCNEXT_END` | `ifcnext_next` only: the stream is exhausted |
+| `-1` | `IFCNEXT_ERROR` | `out_json` holds `{"error":{"code","message"}}` |
+| `-2` | `IFCNEXT_PANIC` | Internal error caught at the boundary; code `panic` |
+
+| ABI error code | Meaning |
+|---|---|
+| `bad_request` | Not valid JSON, missing `op`, wrong argument type, malformed filter |
+| `unknown_op` | The operation does not exist for this object. Check `{"op":"version"}`. |
+| `not_implemented` | The operation is planned but not available in this build |
+| `ifc` | Problem in the IFC data |
+| `io` | File system problem |
+| `too_large` | The model is larger than the `max_bytes` the request gave (for gzip, once unpacked) |
+| `panic` | Internal error, with status `-2` |
+
+To see what led to an error, turn the log on (`-vv`, or `IFCNEXT_LOG=debug`) or read the last records with `ifcnext doctor` or the `diagnostics` operation: see [Logging & bug reports](logging.html).
+
+## Common messages
+
+| Message | Fix |
+|---|---|
+| `filter "…": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?` | Add an operator, and quote the filter in your shell: `-w "storey=Level 1"` |
+| Output is empty and the exit code is 1 | Nothing matched. Check type names with `ifcnext info FILE --top 0` and property names with one full record (`-l 1`). |
+| A saved index is not used | The IFC file changed since (size, time or contents), `--no-index` or `IFCNEXT_INDEX=off` was given, or the disk is nearly full. The file is scanned instead: the answers are the same. `ifcnext doctor --cache` shows what is saved. |
+| `convert` reports `failed` \> 0 | Some products had unusable geometry. Run with `-vv` to see which ones and why, or `ifcnext doctor --geometry FILE` for a list of failures. The rest of the model is still written. |
+| `geometry exceeds the limit of 16777216 triangles` | The product (or a mapped representation it uses) would make more than 2<sup>24</sup> triangles, usually because nested mapped items multiply it. The product is skipped; see [limits](large-models.html#limits). |
