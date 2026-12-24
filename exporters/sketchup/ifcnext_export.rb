@@ -69,9 +69,16 @@ module IfcNext
       call("mesh", { vertices: positions.size / 3, triangles: indices.size / 3, color: color }, bin)["item"]
     end
 
+    # complete the file and release the writer
     def close
       return unless @h
       @summary ||= call("finish")
+      abort
+    end
+
+    # release the writer; without a finish before, nothing is written to the path
+    def abort
+      return unless @h
       Native.ifcnext_close(@h)
       @h = nil
     end
@@ -183,7 +190,7 @@ module IfcNext
       w.close
       UI.messagebox("IFC export: #{count} elements, #{w.summary['triangles']} triangles")
     rescue => e
-      w&.close rescue nil
+      w&.abort # never publish a partial file
       UI.messagebox("IFC export failed: #{e.message}")
     end
   end

@@ -102,6 +102,9 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
+- Host exporters (Blender, Rhino, ArchiCAD, SketchUp, Revit, Tekla): an export that failed half way
+  replaced the file of the last good export with a partial one. The file now stays as it was. In C#,
+  `IfcNextWriter.Dispose()` only releases the writer; `Call("finish", null)` completes the file.
 - Converting to a table of properties (CSV, JSON, XLSX, ...) could stop forever, now and then: a thread
   that looked for the units of the properties could end up waiting for itself.
 - Elements added to an IFC4X3 file were laid out as in IFC4: `IfcCartesianPointList3D` lacked its
