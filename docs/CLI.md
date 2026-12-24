@@ -45,7 +45,7 @@ session tokens or presigned signatures.
 | Command | What it does |
 |---|---|
 | `info FILE` | header, schema, units, entity and type counts, index status; with `-f json` the `info` operation's record (`schema`, `entities`, `bytes`, `duplicates`, `type_count`, `types`) plus `file`, `schemas` (all names in the header), `header`, `units`, `index`, `open_seconds` |
-| `validate FILE` | syntax errors, duplicate ids, dangling references; with `--rules` / `--rule` the data against rules, see [validate](#validate) |
+| `validate FILE` | syntax errors, duplicate ids, dangling references; with `--schema` the IFC schema; with `--rules` / `--rule` the data against rules, see [validate](#validate) |
 | `index FILE [-o PATH]` | rarely needed (the first commands on a file do it by themselves; not in `--help`): build and save the index and the table for queries in the cache, or only the index at `PATH` (`FILE.ifcx` next to the file is used too) |
 | `query FILE SEL...` | raw STEP entities by `#id`, type, or glob (`Ifc*Type`); in machine formats an entity whose arguments do not parse is an error (`ifc`, exit 2) |
 | `elements FILE` (alias `select`) | objects as flat records with filters, projection, grouping |
@@ -133,6 +133,7 @@ ifcnext validate FILE --rules RULES.json [--rules ..]  # rule sets (JSON, an IDS
 ifcnext validate --rules RULES [--rules ..]            # no model: check rule files, list their rules (exit 2 on a mistake, with its row and column)
 ifcnext validate FILE --rule "IfcDoor: exists([Identity Data].[Mark])" [--rule ..]
                  [--only ID,..] [--severity error|warning|info] [--no-values] [--max N]
+ifcnext validate FILE --schema                         # the IFC schema: attributes, types, WHERE rules (also with --rules)
 ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER] [--max N]
 ifcnext validate --check FORMULA
 ```
@@ -145,6 +146,11 @@ ifcnext validate --check FORMULA
 - Exit code 1 when a rule of severity `error` did not pass (warnings and info do not count), 2 for
   a rule that does not compile: the message shows the line and column with a caret, before the
   model is read.
+- `--schema` checks the file against IFC2X3 TC1, IFC4 ADD2 TC1 or IFC4X3 ADD2, whichever its header
+  names. For IFC2X3 the WHERE rules, inverse attributes and list sizes are not checked; the report
+  lists the first two as `N/A`. The report has one line for each group that holds (`schema.entities`, `schema.attributes`,
+  `schema.inverses`, `schema.unique`, `schema.where`) and one for each rule that does not, by its name
+  in the standard (`IFCWALL.CorrectPredefinedType`). Exit code 2 for a file of another schema.
 - `--eval` prints a formula's value on each element, to try a formula before writing a rule;
   `--check` compiles a formula without a model and lists the fields it reads.
 - Sample rule sets: `crates/ifcnext-validate/rules/`.

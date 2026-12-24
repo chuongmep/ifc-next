@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="695ceb506ac7">
+<meta name="ifcnext-source" content="b0e44511e945">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>架构 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 的构建方式：crate、解析、索引、查询、几何内核、导出器和 C ABI，以及关键设计决策。">
@@ -99,7 +99,7 @@
 <h2 id="key-decisions">关键决策</h2>
 <div class="table-wrap"><table>
 <tr><th>决策</th><th>原因</th><th>代价</th></tr>
-<tr><td>与 schema 无关、基于位置的访问</td><td>无需代码生成；任何 IFC2X3/IFC4/IFC4X3 文件都能用；可执行文件小</td><td>没有逐实体的编译期类型，也不做 EXPRESS 规则校验</td></tr>
+<tr><td>与 schema 无关、基于位置的访问</td><td>无需代码生成；任何 IFC2X3/IFC4/IFC4X3 文件都能用；可执行文件小</td><td>没有逐实体的编译期类型</td></tr>
 <tr><td>内存映射而非读取</td><td>文件大小受磁盘限制，而不是内存</td><td>首次扫描的性能取决于操作系统页缓存和磁盘速度</td></tr>
 <tr><td>偏移量 + 类型打包在一个 <code>u64</code> 中</td><td>每个实体约 12 字节索引</td><td>文件大小上限 1 TiB，类型名上限 16 M</td></tr>
 <tr><td>在冻结的 ABI 上使用 JSON 操作</td><td>绑定只需写一次；新增功能永远不会破坏它们</td><td>每次调用有 JSON 编码开销；批量数据使用二进制旁路缓冲区</td></tr>

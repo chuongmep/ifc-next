@@ -3,10 +3,10 @@ title: "IFC ファイルの作成"
 badge: "new"
 description: "壁、ドア、窓、スラブ、スペース、柱、梁、家具を含む新しい IFC モデルを、任意の言語、CLI、または AI エージェント（MCP）から書き出します。"
 updated: "2026-12-08"
-source: "5fde6c1ec0f8"
+source: "9a8c836312a0"
 ---
 
-<p class="lead">建築家と同じ感覚で建物を記述すると（ドアと窓のある壁、床スラブ、部屋、柱、梁、家具）、ifcnext が有効な IFC4 または IFC2X3 ファイルを書き出します。開口は壁を切り欠く本物の `IfcOpeningElement` で、ドアと窓がそこを埋めます。基本数量（`Qto_*`、開口控除後）と `Pset_WallCommon` も自動で設定されます。</p>
+<p class="lead">建築家と同じ感覚で建物を記述すると（ドアと窓のある壁、床スラブ、部屋、柱、梁、家具）、ifcnext が有効な IFC4、IFC4X3 または IFC2X3 ファイルを書き出します。開口は壁を切り欠く本物の `IfcOpeningElement` で、ドアと窓がそこを埋めます。基本数量（`Qto_*`、開口控除後）と `Pset_WallCommon` も自動で設定されます。</p>
 
 同じ小さな操作言語がどこでも使えます。
 
@@ -335,7 +335,7 @@ ifcnext が設定する基本数量（`Qto_WallBaseQuantities.Length`、面積�
 | `opening` | `host`（要素 ID）、ジオメトリ | `fill`：要素 ID または要素リクエスト |
 | `pset` | `element`、`name`、`properties` または `quantities` |   |
 
-すべての要素操作は、ほかに `name`、`description`、`tag`、 `material` と `type`（名前または ID）、`color`、`psets` （`{"Pset_WallCommon": {"FireRating": "REI60"}}`）、`quantities`、そして `key` を受け取ります。 これはユーザー側の安定した ID（Revit の UniqueId やデータベースのキーなど）で、エクスポートのたびに同じ GlobalId を生成します。 指定した値は計算値より優先されます。各操作のリクエストと応答の全容は `docs/ABI.md`（Writer）にあります。
+すべての要素操作は、ほかに `name`、`description`、`tag`、 `material` と `type`（名前または ID）、`color`、`psets` （`{"Pset_WallCommon": {"FireRating": "REI60"}}`）、`quantities`、`attributes`（そのクラスだけが持つ属性。`IfcReinforcingBar` なら `{"NominalDiameter": 0.016}`）、そして `key` を受け取ります。 これはユーザー側の安定した ID（Revit の UniqueId やデータベースのキーなど）で、エクスポートのたびに同じ GlobalId を生成します。 指定した値は計算値より優先されます。各操作のリクエストと応答の全容は `docs/ABI.md`（Writer）にあります。
 
 ### ドア、窓、開口 {#openings}
 

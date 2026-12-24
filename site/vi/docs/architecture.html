@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="695ceb506ac7">
+<meta name="ifcnext-source" content="b0e44511e945">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kiến trúc · Tài liệu ifcnext</title>
 <meta name="description" content="ifcnext được xây dựng thế nào: các crate, phân tích file, chỉ mục, truy vấn, geometry kernel, exporter và C ABI, cùng các quyết định thiết kế chính.">
@@ -115,7 +115,7 @@ router về mọi method và đường dẫn trong đó.</p>
 <h2 id="key-decisions">Các quyết định chính</h2>
 <div class="table-wrap"><table>
 <tr><th>Quyết định</th><th>Lý do</th><th>Đánh đổi</th></tr>
-<tr><td>Truy cập theo vị trí, không phụ thuộc schema</td><td>Không cần sinh code; mọi file IFC2X3/IFC4/IFC4X3 đều chạy; binary nhỏ</td><td>Không có kiểu compile-time cho từng entity, và không kiểm tra hợp lệ theo luật EXPRESS</td></tr>
+<tr><td>Truy cập theo vị trí, không phụ thuộc schema</td><td>Không cần sinh code; mọi file IFC2X3/IFC4/IFC4X3 đều chạy; binary nhỏ</td><td>Không có kiểu compile-time cho từng entity</td></tr>
 <tr><td>Memory mapping thay vì đọc file</td><td>Kích thước file bị giới hạn bởi ổ đĩa, không phải RAM</td><td>Hiệu năng ở lượt quét đầu phụ thuộc vào page cache của hệ điều hành và tốc độ ổ đĩa</td></tr>
 <tr><td>Offset + kiểu gói trong một <code>u64</code></td><td>Khoảng 12 byte chỉ mục cho mỗi entity</td><td>Giới hạn kích thước file 1 TiB, 16 M tên kiểu</td></tr>
 <tr><td>Thao tác JSON trên một ABI cố định</td><td>Binding chỉ viết một lần; thêm tính năng không bao giờ làm hỏng chúng</td><td>Chi phí mã hóa JSON mỗi lời gọi; dữ liệu khối lớn dùng buffer nhị phân phụ</td></tr>

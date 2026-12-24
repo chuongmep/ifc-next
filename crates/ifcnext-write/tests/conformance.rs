@@ -9,15 +9,6 @@ use ifcnext_write::schema::tables::{Attr, Kind, Tables};
 use ifcnext_write::*;
 use serde_json::json;
 
-/// Whether an entity of type `ty` may stand where the schema says `target`
-/// (an entity, or a select that has it as a member, at any depth).
-fn accepts(t: &Tables, target: &str, ty: &str) -> bool {
-    match t.type_def(target) {
-        Some(select) if select.kind == Kind::Select => select.items.iter().any(|item| accepts(t, item, ty)),
-        _ => target == ty || t.is_a(ty, target),
-    }
-}
-
 /// What is wrong with `v` as a value of kind `kind` and type `ty`.
 fn value_problem(m: &Model, t: &Tables, v: &Value, kind: Kind, ty: Option<&str>) -> Option<String> {
     let wrong = || Some(format!("{v:?} is not a {kind:?} {ty:?}"));
@@ -28,12 +19,12 @@ fn value_problem(m: &Model, t: &Tables, v: &Value, kind: Kind, ty: Option<&str>)
         (Kind::Enumeration, Value::Enum(e)) if t.enumeration(ty?)?.contains(&std::str::from_utf8(e).unwrap()) => None,
         (Kind::Entity | Kind::Select, Value::Ref(id)) => {
             let target = m.type_of(*id).unwrap_or("(missing)");
-            if accepts(t, ty?, target) { None } else { Some(format!("#{id} is a {target}, not a {ty:?}")) }
+            if t.accepts(ty?, target) { None } else { Some(format!("#{id} is a {target}, not a {ty:?}")) }
         }
         (Kind::Select, Value::Typed(name, inner)) => {
             let name = std::str::from_utf8(name).unwrap();
             let Some(def) = t.type_def(name) else { return Some(format!("no type {name}")) };
-            if !accepts(t, ty?, name) {
+            if !t.accepts(ty?, name) {
                 return Some(format!("{name} is not a member of {ty:?}"));
             }
             value_problem(m, t, inner, def.kind, Some(name))

@@ -3,7 +3,7 @@ title: "从任意应用导出 IFC"
 badge: "beta"
 description: "ifcnext IFC 写入器，以及面向 Revit、ArchiCAD、Blender、SketchUp、Rhino、Tekla 和任意 glTF/OBJ 来源的导出器。"
 updated: "2026-12-08"
-source: "88d4c0f9e42f"
+source: "f40dcbb6c279"
 ---
 
 <p class="lead">ifcnext 自带流式 IFC 写入器。导出器从宿主应用的 API 获取几何和数据，再交给写入器。写入器通过 C ABI 调用，因此可以从 C#（Revit、Tekla）、Python（ArchiCAD、Blender、Rhino）、Ruby（SketchUp）或任何其他语言调用。</p>
@@ -37,7 +37,7 @@ source: "88d4c0f9e42f"
 ## 写入器生成的内容 {#what-the-writer-produces}
 
 <table>
-<tr><th>部分</th><th>IFC4</th><th>IFC2X3</th></tr>
+<tr><th>部分</th><th>IFC4, IFC4X3</th><th>IFC2X3</th></tr>
 <tr><td>文件头和单位</td><td colspan="2">FILE_DESCRIPTION / FILE_NAME / FILE_SCHEMA；SI 单位：可配置的长度单位（例如米或毫米）、平方米和立方米、弧度、千克</td></tr>
 <tr><td>空间结构</td><td colspan="2">IfcProject → IfcSite → IfcBuilding → IfcBuildingStorey，以及包含关系</td></tr>
 <tr><td>构件</td><td colspan="2">任意 IfcProduct 类（IfcWall、IfcDoor、IfcBuildingElementProxy…），带 IFC 压缩 base64 形式的 GlobalId、局部定位、名称和标记</td></tr>
@@ -71,7 +71,7 @@ w.finish()?;   // writes the relationships and closes the file
 
 | 操作 | 请求 | 用途 |
 |---|---|---|
-| `writer.new` | `{"op":"writer.new","path","schema":"IFC4"\|"IFC2X3","project"?,"site"?,"building"?}` | 创建文件及其空间根节点 |
+| `writer.new` | `{"op":"writer.new","path","schema":"IFC4"\|"IFC2X3"\|"IFC4X3","project"?,"site"?,"building"?}` | 创建文件及其空间根节点 |
 | `storey` | `{"op":"storey","name","elevation"}` | 添加楼层；返回其 id |
 | `mesh` | `{"op":"mesh","vertices":n,"triangles":m}` + 二进制 `f64 xyz…, u32 ijk…` | 添加三角网格；返回几何 id |
 | `element` | `{"op":"element","class","name","storey","items":[…],"placement"?,"type"?,"material"?}` | 添加一个产品 |
