@@ -202,6 +202,8 @@ pub const MAX_PUT: u64 = 5000 << 20;
 /// Seconds to connect, and between two reads of a response.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const READ_TIMEOUT: Duration = Duration::from_secs(120);
+/// Waits before a busy store is asked again (requests without a body only).
+const BUSY_WAITS: [Duration; 2] = [Duration::from_millis(200), Duration::from_millis(600)];
 /// Redirects of an `https://` location followed at most.
 const MAX_REDIRECTS: usize = 4;
 /// The longest listing page or error body read.
@@ -404,6 +406,7 @@ impl Remote {
     fn request(&self, method: &str, loc: &Location, query: &[(&str, String)], body: Option<&Body>) -> OpResult<Response> {
         let mut region = None;
         let mut retried = false;
+        let mut waits = BUSY_WAITS.iter();
         let mut redirects: Vec<url::Url> = Vec::new();
         let store = !matches!(loc, Location::Http(_));
         loop {
@@ -437,6 +440,13 @@ impl Remote {
             }
             if code < if store { 300 } else { 400 } {
                 return Ok(r);
+            }
+            // a store that is busy for a moment (S3: 503 SlowDown) asks to be asked again
+            if store && body.is_none() && matches!(code, 429 | 500 | 502 | 503 | 504) {
+                if let Some(&wait) = waits.next() {
+                    std::thread::sleep(wait);
+                    continue;
+                }
             }
             // S3 tells the bucket's region when it was asked in another one
             let moved = header(&r, "x-amz-bucket-region").map(str::to_string);
@@ -978,6 +988,30 @@ pub(crate) fn test_listing(keys: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A store that answers 503 for a moment is asked again; one that keeps
+    /// doing so, or says no (403), is an error.
+    #[test]
+    fn a_busy_store_is_asked_again() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let seen = Arc::new(AtomicUsize::new(0));
+        let count = seen.clone();
+        let vars = test_bucket(move |_, url| {
+            let n = count.fetch_add(1, SeqCst);
+            match url {
+                u if u.contains("busy") && n < 2 => (503, String::new()),
+                u if u.contains("down") => (503, String::new()),
+                u if u.contains("closed") => (403, String::new()),
+                _ => (200, "x".into()),
+            }
+        });
+        let client = Remote::from_vars(|k| vars.get(k).cloned()).unwrap();
+        for (key, answers, requests) in [("busy", true, 3), ("down", false, 3), ("closed", false, 1)] {
+            seen.store(0, SeqCst);
+            let r = client.open(&Location::parse(&format!("s3://bkt/{key}")).unwrap());
+            assert_eq!((r.is_ok(), seen.load(SeqCst)), (answers, requests), "{key}");
+        }
+    }
 
     #[test]
     fn locations() {

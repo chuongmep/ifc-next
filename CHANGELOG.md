@@ -131,6 +131,9 @@ when the minor version goes up, and each one is listed here.
   now tells them apart.
 - Web viewer: a URL whose file changed could show the version before, from the browser's cache of it, or when it
   changed between two requests; so could bytes that differ only in the middle.
+- Server on a bucket: when the store answered an error (`503 SlowDown`) for the record of a model, the
+  model was missing from the list, and the next upload to its path became version 1, hidden behind the
+  older file later. A busy store is now asked again, up to twice, and after that the request fails.
 - Validation read a property that has its own `Unit` as if it were in the project's unit: 3 m in a
   model in millimetres was 3 mm, and failed or passed wrongly. Rules, check tables and IDS checks now
   convert it first. In rules `[Set.Property]` is then in the project's unit. Rust:
