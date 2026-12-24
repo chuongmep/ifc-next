@@ -936,6 +936,8 @@ open class ElementFields(
     var psets: Map<String, Map<String, Any?>>? = null,
     /** Quantity sets: set name → quantity name → value (type from the name, or `mapOf("type" to "volume", "value" to 2.4)`). */
     var quantities: Map<String, Map<String, Any?>>? = null,
+    /** Attributes only this class has, by name, e.g. `mapOf("NominalDiameter" to 0.016)`. */
+    var attributes: Map<String, Any?>? = null,
 ) : RequestFields() {
     override fun putFields(m: MutableMap<String, Any?>) {
         m.opt("name", name)
@@ -957,6 +959,7 @@ open class ElementFields(
         m.opt("overall_width", overallWidth)
         m.opt("psets", psets)
         m.opt("quantities", quantities)
+        m.opt("attributes", attributes)
     }
 }
 

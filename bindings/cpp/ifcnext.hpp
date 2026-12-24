@@ -1605,6 +1605,8 @@ struct ElementFields {
     std::optional<double> overall_height;
     /// OverallWidth (doors, windows).
     std::optional<double> overall_width;
+    /// Attributes only this class has, by name, e.g. {{"NominalDiameter", 0.016}}.
+    std::optional<std::map<std::string, Json>> attributes;
     /// Property sets: set name -> property name -> value, e.g. {{"Pset_WallCommon", {{"FireRating", "REI60"}}}}.
     std::optional<std::map<std::string, std::map<std::string, Json>>> psets;
     /// Quantity sets: set name -> quantity name -> value (type from the name, or {"type":"volume","value":2.4}).
@@ -1638,6 +1640,7 @@ struct ElementFields {
         detail::put(o, "extrusions", extrusions);
         detail::put(o, "overall_height", overall_height);
         detail::put(o, "overall_width", overall_width);
+        detail::put(o, "attributes", attributes);
         detail::put(o, "psets", psets);
         detail::put(o, "quantities", quantities);
     }

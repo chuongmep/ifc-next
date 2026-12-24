@@ -3956,6 +3956,11 @@ public final class Ifcnext {
             return set("overall_width", v);
         }
 
+        /** Attributes only this class has, by name (NominalDiameter, SteelGrade). */
+        public T attributes(Map<String, ?> v) {
+            return set("attributes", v);
+        }
+
         /** Property sets: set name to property name to value. */
         public T psets(Map<String, ? extends Map<String, ?>> v) {
             return set("psets", v);

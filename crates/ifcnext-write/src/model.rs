@@ -1,7 +1,7 @@
 //! What callers hand the writer: options, geometry, property and quantity
 //! sets, storeys, types, elements and openings, and what it reports back.
 
-use crate::schema::tables::{self, Kind};
+use crate::schema::tables::{self, Attr, Kind};
 use crate::{step, LengthUnit, Placement, Result, Schema};
 
 /// STEP instance id of a written entity.
@@ -172,6 +172,52 @@ impl PropValue {
             PropValue::Typed(_, v) => v.kind_name(),
         }
     }
+    /// The value as the STEP parameter of the attribute `attr` of an entity.
+    pub(crate) fn to_attribute(&self, attr: &Attr, schema: Schema) -> Result<String> {
+        let name = attr.name;
+        // {"type": "IfcAreaMeasure", "value": 1} for a plain attribute: the type must be its own
+        let plain = match self {
+            PropValue::Typed(ty, _) if attr.kind == Kind::Select => {
+                if !crate::schema::is_member(schema.tables(), attr.ty.unwrap_or(""), &crate::schema::full_name(ty)) {
+                    bail!("attribute {name} cannot be an {ty}");
+                }
+                return self.to_step_in(schema);
+            }
+            PropValue::Typed(ty, value) if attr.ty == Some(crate::schema::full_name(ty).as_str()) => value,
+            PropValue::Typed(ty, _) => bail!("attribute {name} cannot be an {ty}"),
+            _ => self,
+        };
+        let expected = match (attr.kind, plain) {
+            (Kind::Text, PropValue::Label(s) | PropValue::Text(s)) => return Ok(step::string(s)),
+            (Kind::Boolean | Kind::Logical, PropValue::Bool(_)) => return Ok(plain.raw(false)),
+            (Kind::Integer, PropValue::Integer(i)) => return Ok(i.to_string()),
+            (Kind::Real, PropValue::Integer(_) | PropValue::Real(_)) => {
+                let number = if let PropValue::Real(r) = plain { *r } else { 1.0 };
+                if !number.is_finite() {
+                    bail!("attribute {name} is not finite");
+                }
+                if attr.ty.is_some_and(|ty| ty.starts_with("IFCPOSITIVE")) && matches!(plain, PropValue::Integer(..=0) | PropValue::Real(..=0.0)) {
+                    bail!("attribute {name} must be greater than zero");
+                }
+                return Ok(plain.raw(false));
+            }
+            (Kind::Enumeration, PropValue::Label(s)) => {
+                let value = crate::schema::enum_value(attr.ty.unwrap_or(""), s, schema);
+                return match value {
+                    Ok(value) => Ok(step::enumeration(&value)),
+                    Err(values) => bail!("{s:?} is not a value of {name} (values: {})", values.join(", ")),
+                };
+            }
+            (Kind::Text, _) => "a string",
+            (Kind::Boolean | Kind::Logical, _) => "true or false",
+            (Kind::Integer, _) => "a whole number",
+            (Kind::Real, _) => "a number",
+            (Kind::Enumeration, _) => "one of the names of its enumeration",
+            (Kind::Select, _) => "a value with its type, such as {\"type\": \"IfcLengthMeasure\", \"value\": 1}",
+            (Kind::Entity | Kind::Aggregate | Kind::Binary, _) => bail!("attribute {name} is a reference or a list: only plain values can be given"),
+        };
+        bail!("attribute {name} needs {expected}")
+    }
     /// The value as a STEP parameter of an IFC4 file, e.g. `IFCLABEL('x')`.
     pub fn to_step(&self) -> Result<String> {
         self.to_step_in(Schema::Ifc4)
@@ -322,6 +368,9 @@ pub struct TypeDef {
     pub predefined_type: Option<String>,
     /// Tag.
     pub tag: Option<String>,
+    /// Attributes only this class has, by name (`NominalDiameter`, `SteelGrade`,
+    /// `OperationType`): plain values and enumeration values.
+    pub attributes: Vec<(String, PropValue)>,
     /// GlobalId (22-character IFC form or UUID); generated when absent.
     pub guid: Option<String>,
     /// Stable key from which the GlobalId is derived when `guid` is absent.
@@ -370,6 +419,10 @@ pub struct ElementDef {
     pub overall_height: Option<f64>,
     /// Door / window OverallWidth, in the project length unit.
     pub overall_width: Option<f64>,
+    /// Attributes only this class has, by name (`NominalDiameter`, `SteelGrade`,
+    /// `OperationType`): plain values and enumeration values. IFC2X3 needs some
+    /// for bars, meshes and tendons ([`schema::needs_attributes`](crate::schema::needs_attributes)).
+    pub attributes: Vec<(String, PropValue)>,
     /// Property sets attached to the element.
     pub psets: Vec<PropertySet>,
     /// Quantity sets attached to the element.

@@ -101,12 +101,14 @@ fn every_element_class_is_valid() {
         let classes = schema::classes(schema);
         for class in &classes {
             let item = w.add_mesh(&Mesh { positions: &positions, indices: &indices, color: Some([1.0, 0.5, 0.0, 0.5]) }).unwrap();
-            let def = schema::resolve(class, schema).0;
+            let demanding = schema::needs_attributes(class, schema);
+            let def = demanding.unwrap_or_else(|| schema::resolve(class, schema).0);
+            let attributes: Vec<_> = def.missing(std::iter::empty()).into_iter().map(|name| (name.to_string(), PropValue::Real(0.01))).collect();
             let values = def.slots.iter().find_map(|s| if let schema::Slot::Pt(ty) = s { schema.tables().enumeration(ty) } else { None });
             let ty = w.add_type(&TypeDef { class: class.to_string(), name: Some("T".into()), ..Default::default() }).unwrap();
-            w.add_element(&ElementDef { class: class.to_string(), storey: Some(storey), items: vec![item], type_id: Some(ty), ..Default::default() }).unwrap();
+            w.add_element(&ElementDef { class: class.to_string(), storey: Some(storey), items: vec![item], type_id: Some(ty), attributes: attributes.clone(), ..Default::default() }).unwrap();
             for value in values.unwrap_or_default() {
-                w.add_element(&ElementDef { class: class.to_string(), predefined_type: Some(value.to_string()), ..Default::default() }).unwrap();
+                w.add_element(&ElementDef { class: class.to_string(), predefined_type: Some(value.to_string()), attributes: attributes.clone(), ..Default::default() }).unwrap();
             }
         }
         w.finish().unwrap();
@@ -168,4 +170,48 @@ fn what_the_schema_does_not_have_is_named() {
     let (s, warnings) = write(Schema::Ifc4, "IfcWall", Some("Curved"));
     assert!(s.contains("'Curved',#") && s.contains(",.USERDEFINED.);"), "{s}");
     assert!(warnings[0].contains("SOLIDWALL"), "{warnings:?}");
+}
+
+/// The attributes only one class has, given by name.
+#[test]
+fn attributes_by_name() {
+    let element = |schema: Schema, op: serde_json::Value| {
+        let mut op = op;
+        op["op"] = json!("element");
+        let mut buf = Vec::new();
+        let r = json::build(&mut buf, &json!({"schema": schema.name(), "ops": [op]}));
+        r.map(|r| (String::from_utf8(buf).unwrap(), r["summary"]["warnings"].to_string())).map_err(|e| e.to_string())
+    };
+    let bar = json!({"class": "IfcReinforcingBar", "name": "B", "predefined_type": "main",
+                     "attributes": {"NominalDiameter": 0.016, "crosssectionarea": 0.000201, "SteelGrade": "B500B", "BarSurface": "textured"}});
+    for schema in SCHEMAS {
+        let (s, warnings) = element(schema, bar.clone()).unwrap();
+        assert!(s.contains("=IFCREINFORCINGBAR(") && s.contains("'B500B',0.016,0.000201,$,.MAIN.,.TEXTURED.);"), "{} {s}", schema.name());
+        assert_eq!(warnings, "[]");
+    }
+    // without the mandatory ones: a proxy, and what to give
+    let (s, warnings) = element(Schema::Ifc2x3, json!({"class": "IfcTendon", "attributes": {"NominalDiameter": 0.015}})).unwrap();
+    assert!(s.contains("=IFCBUILDINGELEMENTPROXY(") && s.contains("'IfcTendon'"), "{s}");
+    assert!(warnings.contains("IfcTendon needs the attributes CrossSectionArea in IFC2X3"), "{warnings}");
+    assert!(warnings.contains("has no NominalDiameter"), "{warnings}");
+    // an attribute another schema has is left out, an unknown one is refused
+    let door = |name: &str, value: serde_json::Value| json!({"class": "IfcDoor", "attributes": {name: value}});
+    let (s, _) = element(Schema::Ifc4, door("OperationType", json!("single_swing_left"))).unwrap();
+    assert!(s.contains(".SINGLE_SWING_LEFT.,$);"), "{s}");
+    let (_, warnings) = element(Schema::Ifc2x3, door("OperationType", json!("single_swing_left"))).unwrap();
+    assert!(warnings.contains("IFCDOOR has no OperationType in IFC2X3"), "{warnings}");
+    for (request, message) in [
+        (door("Colour", json!("red")), "no element has the attribute \"Colour\""),
+        (door("OperationType", json!("sideways")), "\"sideways\" is not a value of OperationType"),
+        (door("OverallWidth", json!(1)), "is given by overall_width"),
+        (json!({"class": "IfcReinforcingBar", "attributes": {"NominalDiameter": 0}}), "must be greater than zero"),
+        (json!({"class": "IfcReinforcingBar", "attributes": {"NominalDiameter": "16"}}), "needs a number"),
+        (json!({"class": "IfcSpace", "attributes": {"ElevationWithFlooring": 1}}), "a space takes no attributes"),
+        (json!({"class": "IfcDoor", "attributes": [1]}), "attributes must be an object"),
+    ] {
+        let e = element(Schema::Ifc4, request).unwrap_err();
+        assert!(e.contains(message), "{e}");
+    }
+    let e = element(Schema::Ifc2x3, json!({"class": "IfcStair", "attributes": {"ShapeType": "SPIRAL_STAIR"}})).unwrap_err();
+    assert!(e.contains("is given by predefined_type"), "{e}");
 }

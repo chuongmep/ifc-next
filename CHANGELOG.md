@@ -18,6 +18,10 @@ when the minor version goes up, and each one is listed here.
   `IfcRail`, `IfcKerb`, `IfcSignal`, ...).
 - The writer knows every element class: 125 in IFC4 and 44 in IFC2X3, where it knew 30 names. Ducts,
   pipes, valves, pumps, reinforcement, assemblies, ... were written as `IfcBuildingElementProxy`.
+- `attributes` on elements and types (writer, `create`, every binding): the attributes only one class
+  has, by name, such as `NominalDiameter`, `SteelGrade` or `OperationType`, checked against the schema.
+  With them IFC2X3 `IfcReinforcingBar`, `IfcReinforcingMesh` and `IfcTendon`, whose diameters and
+  areas are mandatory, are written as themselves instead of as proxies.
 - `set_attribute` takes every attribute of every entity by name (`NumberOfRisers`, `IsMilestone`,
   `LayerThickness`, ...), not only about 30 common ones.
 - `ifcnext elements` shows a table in a terminal: aligned columns that fit its width, the first 20 rows (`-l`

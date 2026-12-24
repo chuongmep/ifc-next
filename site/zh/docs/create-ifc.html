@@ -301,7 +301,8 @@ $summary = $w-&gt;finish();</code></pre>
 </table></div>
 <p>每个构件操作还接受 <code>name</code>、<code>description</code>、<code>tag</code>、
 <code>material</code> 和 <code>type</code>（按名称或 id）、<code>color</code>、<code>psets</code>
-（<code>{"Pset_WallCommon": {"FireRating": "REI60"}}</code>）、<code>quantities</code>，以及 <code>key</code>——你自己的稳定
+（<code>{"Pset_WallCommon": {"FireRating": "REI60"}}</code>）、<code>quantities</code>、
+<code>attributes</code>（该类独有的属性，例如 <code>IfcReinforcingBar</code> 的 <code>{"NominalDiameter": 0.016}</code>），以及 <code>key</code>——你自己的稳定
 id（如 Revit UniqueId 或数据库键），每次导出都会得到相同的 GlobalId。你给出的值优先于计算值。
 每个操作的完整请求和响应见 <code>docs/ABI.md</code>（Writer 部分）。</p>
 

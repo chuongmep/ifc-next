@@ -854,6 +854,8 @@ class ElementFields(TypedDict, total=False):
     """OverallHeight (doors, windows)."""
     overall_width: float
     """OverallWidth (doors, windows)."""
+    attributes: Dict[str, Any]
+    """Attributes only this class has, by name, e.g. {"NominalDiameter": 0.016, "SteelGrade": "B500B"}."""
     psets: Dict[str, Dict[str, Any]]
     """Property sets: set name -> property name -> value, e.g. {"Pset_WallCommon": {"FireRating": "REI60"}}."""
     quantities: Dict[str, Dict[str, Any]]

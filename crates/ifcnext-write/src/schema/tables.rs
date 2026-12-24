@@ -52,7 +52,7 @@ impl Kind {
 }
 
 /// One explicit attribute.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Attr {
     /// Its name, as the schema writes it.
     pub name: &'static str,
