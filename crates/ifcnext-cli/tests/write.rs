@@ -305,3 +305,39 @@ fn hostile_gltf_is_refused() {
     assert!(!err.contains("only a relative path"), "{err}");
     assert!(code == Some(0) || code == Some(2), "{err}");
 }
+
+#[test]
+fn mirrored_nodes_keep_their_outside() {
+    let mut scene: Value = serde_json::from_str(&gltf()).unwrap();
+    scene["scenes"] = json!([{"nodes": [0, 1, 2]}]);
+    scene["nodes"] = json!([
+        {"name": "Mirrored", "mesh": 0, "scale": [-1, 1, 1]},
+        {"name": "Mirrored twice", "mesh": 0, "scale": [-1, 1, -2]},
+        {"name": "Group", "scale": [1, -3, 1], "children": [3]},
+        {"name": "Mirrored by its group", "mesh": 0}
+    ]);
+    let src = tmp("mirrored.gltf");
+    std::fs::write(&src, scene.to_string()).unwrap();
+    let (out, obj) = (tmp("mirrored.ifc"), tmp("mirrored.obj"));
+    ok(&["write", p(&src), p(&out)]);
+    assert!(run(&["convert", p(&out), p(&obj)]).status.success());
+
+    // the signed volume is positive when the faces look out
+    let (mut points, mut volumes) = (vec![], vec![]);
+    for line in std::fs::read_to_string(&obj).unwrap().lines() {
+        let mut words = line.split_whitespace();
+        match words.next() {
+            Some("g") => volumes.push(0.0),
+            Some("v") => points.push(words.map(|w| w.parse::<f64>().unwrap()).collect::<Vec<_>>()),
+            Some("f") => {
+                let c: Vec<&Vec<f64>> = words.map(|w| &points[w.split('/').next().unwrap().parse::<usize>().unwrap() - 1]).collect();
+                let (a, b, c) = (c[0], c[1], c[2]);
+                let det = a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
+                *volumes.last_mut().unwrap() += det / 6.0;
+            }
+            _ => {}
+        }
+    }
+    volumes.sort_by(f64::total_cmp);
+    assert_eq!(volumes.iter().map(|v| v.round()).collect::<Vec<_>>(), [1.0, 2.0, 3.0], "{volumes:?}");
+}
