@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
 
 fn data(name: &str) -> PathBuf {
@@ -167,7 +167,7 @@ fn no_folders_created_outside_the_root() {
     std::fs::create_dir_all(&root).unwrap();
     std::fs::create_dir_all(&outside).unwrap();
     #[cfg(windows)]
-    let ok = Command::new("cmd").args(["/c", "mklink", "/J"]).arg(root.join("j")).arg(&outside).stdout(Stdio::null()).status().unwrap().success();
+    let ok = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(root.join("j")).arg(&outside).stdout(Stdio::null()).status().unwrap().success();
     #[cfg(unix)]
     let ok = std::os::unix::fs::symlink(&outside, root.join("j")).is_ok();
     if !ok {
