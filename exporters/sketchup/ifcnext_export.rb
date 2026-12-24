@@ -101,8 +101,14 @@ module IfcNext
       "IfcBuildingElementProxy"
     end
 
+    # whether a transformation mirrors: faces put through it come out inside out
+    def self.mirrors?(tf)
+      (tf.xaxis * tf.yaxis) % tf.zaxis < 0
+    end
+
     # faces of an entity collection, world transform applied, in mm
     def self.collect(entities, tf, parts, mats, default_mat = nil)
+      mirrored = mirrors?(tf)
       entities.each do |e|
         case e
         when Sketchup::Face
@@ -117,6 +123,7 @@ module IfcNext
           end
           pm.polygons.each do |poly|
             ids = poly.map { |i| i.abs - 1 + base }
+            ids.reverse! if mirrored
             (2...ids.size).each { |k| part[:idx].push(ids[0], ids[k - 1], ids[k]) }
           end
         when Sketchup::Group, Sketchup::ComponentInstance

@@ -136,10 +136,13 @@ namespace IfcNext.Revit
         {
             var map = new int[m.Vertices.Count];
             for (int i = 0; i < map.Length; i++) map[i] = p.Vertex(tf.OfPoint(m.Vertices[i]));
+            // a mirrored family instance would come out with its faces inside out
+            bool mirrored = tf.HasReflection;
             for (int ti = 0; ti < m.NumTriangles; ti++)
             {
                 var tri = m.get_Triangle(ti);
-                p.Triangle(map[tri.get_Index(0)], map[tri.get_Index(1)], map[tri.get_Index(2)]);
+                int a = map[tri.get_Index(0)], b = map[tri.get_Index(1)], c = map[tri.get_Index(2)];
+                if (mirrored) p.Triangle(a, c, b); else p.Triangle(a, b, c);
             }
         }
     }

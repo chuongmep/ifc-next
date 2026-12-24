@@ -127,6 +127,8 @@ when the minor version goes up, and each one is listed here.
   (`IfcWall` does not select `IfcWallStandardCase`); the description says so now.
 - Profiles whose holes overlap, touch each other or cross the outline gave open solids with a wrong
   volume. They are now cut exactly.
+- Mirrored objects came out inside out in `ifcnext write` (glTF nodes with a negative scale) and in
+  the Blender, SketchUp and Revit exporters. Their faces now look outward.
 - A full circle or ellipse had a gap at its start when a surface was swept from it, in a centre line
   profile, and as a part of a composite or surface curve. A closed centre line profile missed the
   outer corner there.
