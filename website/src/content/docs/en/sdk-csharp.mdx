@@ -1,0 +1,246 @@
+---
+title: "C# / .NET SDK guide"
+description: "Use ifcnext from C# / .NET: install, load the library, query elements, stream, handle errors. Complete example with expected output."
+updated: "2026-12-11"
+---
+
+<p class="lead">Install with `dotnet add package Ifcnext`. One package for Windows, Linux and macOS that works from C#, F# and VB, including Revit, Navisworks and Tekla add-ins on .NET 8.</p>
+
+## 1. Install
+
+```sh
+dotnet add package Ifcnext
+```
+
+The package holds the `Ifcnext` assembly and the native library for Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64 (`runtimes/<rid>/native/`); .NET copies the right one to your output. .NET 8+, no unsafe code in your project.
+
+Requirements: .NET 8+.
+
+## 2. Complete example
+
+The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey and shows how an error arrives. The sections after it explain each part.
+
+```csharp source="bindings/dotnet/Example/Program.cs"
+// ifcnext from C#: the example used in the docs (site/docs/sdk-csharp.html).
+// usage: dotnet run --project bindings/dotnet/Example -- <model.ifc>   (IFCNEXT_LIB=<library>)
+using System;
+using Ifcnext;
+
+using var m = Model.Open(args[0]);                 // disposed (closed) at the end
+
+var info = m.Info();                               // ModelInfo: Schema, Entities, Types, ... (.Json for the raw reply)
+Console.WriteLine($"schema {info.Schema}, {info.Entities} entities");
+
+Console.WriteLine($"walls: {m.Count(types: ["IfcWall"])}");   // answered from the index
+
+// elements: a lazy sequence of ElementRecord (Id, Guid, Type, Name, Storey, Props, ...)
+foreach (var rec in m.Elements(types: ["IfcWall", "IfcSlab"], select: ["id", "name", "storey"]))
+    Console.WriteLine($"{rec.Id} {rec.Name} {rec.Storey}");
+
+// group by storey and count
+foreach (var row in m.Group(by: ["storey"], types: ["IfcWall", "IfcSlab"]).Rows)
+    Console.WriteLine($"{row.Keys[0]}: {row.Count} elements");
+
+// errors are IfcException with a machine-readable code
+try { m.Elements(where: ["bad filter"]); }
+catch (IfcException e) { Console.WriteLine($"error: {e.Code}"); }
+```
+
+### Run it
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+dotnet run -- C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+dotnet run -- ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+### Expected output
+
+For the sample model `crates/ifcnext-core/tests/data/wall_opening.ifc`
+
+```text source="bindings/example_output.txt"
+schema IFC4, 69 entities
+walls: 1
+100 Wall 'A' Level 1
+300 Slab Level 1
+Level 1: 2 elements
+error: bad_request
+```
+
+## 3. Queries
+
+All languages share the query model of the [querying guide](querying.html):
+
+| Argument | Meaning | Example value |
+|---|---|---|
+| `types` | Exact IFC classes; list subtypes yourself ([why](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `where` | Filters, all must match ([syntax](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | Fields of each record (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
+| `limit` | Stop after N records | `100` |
+
+Operations without a typed helper go through the generic call with the operation name and its arguments as in the [operation reference](c-abi.html). The example does this for `group`. New operations added to the library work right away, without updating the binding.
+
+### Property values, with and without units {#units}
+
+Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select `props` for every property set of an element, or one field as `Pset.Property`. To show a number with its unit, ask `m.Units(fields)`: it gives the unit of each field that has one (the unit named on the property, else the project's unit for that kind of value). Text, booleans and counts have no unit. Without fields it gives only the project's units.
+
+```csharp
+string[] fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"];
+var unit = m.Units(fields).Fields; // {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+foreach (var w in m.Elements(types: ["IfcWall"], select: ["name", .. fields]))
+{
+    foreach (var f in fields)
+    {
+        Console.WriteLine($"{w.Name} {f} = {w[f]}");                                           // without unit
+        Console.WriteLine($"{w.Name} {f} = {w[f]} {unit.GetValueOrDefault(f, "")}".TrimEnd()); // with unit
+    }
+}
+
+Console.WriteLine($"length unit: {m.Units().Project["LENGTHUNIT"]}");
+```
+
+For the sample model it prints:
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+Values are not converted: a length in a model in millimetres is in millimetres. See [Values and units](querying.html#units) for how filters compare values.
+
+## 4. Spatial tree {#tree}
+
+`m.Tree()` returns the model's structure as a tree: the project, then site, building, storeys and spaces, then the elements in each. Every node has an `id`, its `type`, `name` and `guid`, and its `children`. Use it to fill a tree view in an app or to walk a model storey by storey.
+
+```csharp
+void Show(TreeNode node, int depth = 0)
+{
+    Console.WriteLine($"{new string(' ', depth * 2)}{node.Type} {node.Name}");
+    foreach (var child in node.Children) Show(child, depth + 1);
+}
+
+foreach (var root in m.Tree()) Show(root);
+```
+
+For the sample model it prints:
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. Clash detection {#clash}
+
+`m.Clash(tests)` checks the elements of a model against each other. Each test has a `kind`: `hard` (elements overlap), `clearance` (closer than `tolerance` metres) or `duplicate` (the same element twice). Its `a` and `b` pick the two sides with `types` and `where`, as in queries; without `b`, every pair within `a` is checked. `Ifc.Clash(models, tests)` checks several files together, for example architecture against MEP.
+
+```csharp
+var tests = new object[]
+{
+    new { name = "beam in wall", kind = "hard", a = new { types = new[] { "IfcBeam" } }, b = new { types = new[] { "IfcWall" } } },
+    new { name = "rail near wall", kind = "clearance", tolerance = 0.05,
+          a = new { types = new[] { "IfcMember" } }, b = new { types = new[] { "IfcWall" } } },
+};
+var report = m.Clash(tests);
+foreach (var t in report.Tests)
+{
+    Console.WriteLine($"{t.Test.GetProperty("name").GetString()}: {t.Count} clashes");
+    foreach (var c in t.Clashes)
+        Console.WriteLine(FormattableString.Invariant($"  {c.A.Name} x {c.B.Name}, distance {c.Distance} m"));
+}
+```
+
+For the sample model `crates/ifcnext-core/tests/data/clash.ifc` it prints:
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+Distances are in metres whatever the file's units: negative is how deep the elements overlap, positive the gap left. Each clash also has both elements' `id`, `guid`, `type` and `storey`, and a `point` and `box` to zoom to. Every test option is in the [clash reference](cli.html#clash).
+
+## 6. Streaming and cleanup
+
+`Elements()` is lazy; leaving a `foreach` disposes the enumerator and closes the native stream. `using` closes the model.
+
+Open a model once and reuse it: with a saved index opening takes milliseconds even for very large files (see [large models](large-models.html)).
+
+## 7. Errors
+
+Failures throw `IfcException` with `.Code`; request errors throw when the stream is created.
+
+Codes are the same in every language: `bad_request`, `io`, `ifc`, `unknown_op`, … See the [error reference](errors.html).
+
+### Logging and bug reports {#logging}
+
+The library keeps its last 500 log records in memory and can also write them to a file or to stderr, for the whole process; it never logs model contents or secrets. The `IFCNEXT_LOG` and `IFCNEXT_LOG_FILE` environment variables set the same at start-up. The diagnostics report (version, platform, log settings, recent records, last error) is what to attach to a bug report. Details on [Logging and diagnostics](logging.html).
+
+```csharp
+Ifc.SetLog(level: "debug", file: "ifcnext.log");   // null keeps a value
+foreach (var r in Ifc.LogRecords(0)) Console.WriteLine($"{r.Level} {r.Message}");
+Ifc.StopLogFile();
+var report = Ifc.Diagnostics(200);                 // attach this to bug reports
+Console.WriteLine(report.Json.GetRawText());
+```
+
+## 8. API reference
+
+| Call | Returns | Notes |
+|---|---|---|
+| `Model.Open(path)` | Model | `IDisposable`: `using var m = …` |
+| `m.Info()` | JsonElement |   |
+| `m.Count(types:, where:)` | long |   |
+| `m.Get(params long[] ids)` | JsonElement |   |
+| `m.Elements(types:, where:, select:, limit:)` | IEnumerable\<JsonElement\> | Lazy |
+| `m.Entities(type)` | IEnumerable\<JsonElement\> | Raw entities |
+| `m.Clash(tests, name: null)` | ClashReport | Clash detection: `tests` as in [ifcnext clash](cli.html#clash) |
+| `Ifc.Clash(models, tests)` | ClashReport | Several files checked together; `models` are paths or `{path, name}` |
+| `m.Convert(output, options: null)` | ConvertReport | Convert to a file: tables, a P6 schedule or 3D, the format from the extension; options as in [Convert](convert.html) |
+| `m.ConvertBytes(format, options: null)` | ConvertedBytes(Data, Report) | Convert in memory (every format but obj and duckdb) |
+| `Ifc.Convert(path, output, options: null)` | ConvertReport | Convert a file without keeping it open; `Ifc.ConvertFormats()` lists the formats |
+| `m.Validate(rules, options: null)` | ValidationReport | Check the data against rules (formulas, rule objects, a rule set, rule text or an IDS file); options as in [Validate](validate.html) |
+| `m.Evaluate(formula, types, where, limit)` | IReadOnlyList\<EvaluatedValue\> | A formula's value on each element |
+| `Ifc.Validate(path, rules, options: null)` | ValidationReport | Validate a file without keeping it open; `Ifc.CheckFormula(formula)` compiles a formula |
+| `m.Call(op, args), m.Stream(op, args)` | JsonElement, IEnumerable | `args` is any object, e.g. an anonymous type |
+| `Ifc.Call(op, args), Ifc.Version()` | JsonElement | Stateless operations |
+| `IfcException` | exception | `.Code`, `.Detail` |
+| `m.Units(fields)` | UnitsResult | [Property values and units](#units) |
+| `m.Tree()` | IReadOnlyList\<TreeNode\> | [Spatial tree](#tree) |
+
+## 9. Create IFC files {#writing}
+
+The binding also writes IFC: a `Writer` with one method per building operation (storey, wall with doors and windows, slab, space, column, beam, box, element, opening, pset) and a one-call `create(path, ops)`. The smoke test of the binding writes a wall with a door and a window plus a slab and reads it back. The C# / .NET code and the operation language are on [Create IFC files](create-ifc.html).
+
+## Working on ifcnext itself? {#from-source}
+
+Everything above uses the published packages. To change the engine or the binding, or to target a platform without a prebuilt library, see [Build from source: C# / .NET](build-from-source.html#csharp).
+
+## Next steps
+
+<Cards>
+<Card href="querying.html" title="Querying elements">Filters, fields and grouping in detail.</Card>
+<Card href="create-ifc.html" title="Create IFC files">Walls, doors, windows, slabs and rooms.</Card>
+<Card href="c-abi.html" title="Operations">Every operation and its arguments.</Card>
+<Card href="bindings.html" title="All SDKs">Status of the 12 language bindings.</Card>
+</Cards>

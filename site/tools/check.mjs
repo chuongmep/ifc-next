@@ -62,6 +62,8 @@ for (const [p, src] of Object.entries(html)) {
     const target = file ? relative(site, resolve(join(site, dirname(p)), file)).replace(/\\/g, "/") : p;
     // demo/ is assembled at deploy time by build-demo.sh, after this check
     if (/^demo(\/|$)/.test(target)) continue;
+    // only site/ is published: a file elsewhere in the repository exists here and is a 404 online
+    if (target.startsWith("../")) { fail(p, `link leaves site/ ${url}: use its GitHub address`); continue; }
     if (file && !existsSync(join(site, target))) { fail(p, `broken link ${url}`); continue; }
     if (anchor && ids[target] && !ids[target].has(anchor)) fail(p, `missing anchor ${url}`);
   }

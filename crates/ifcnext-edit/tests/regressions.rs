@@ -710,3 +710,65 @@ fn quantities_keep_or_change_their_type() {
     let t = set("GrossFootprintArea", json!(1)).unwrap();
     assert!(line(&t, 57).contains("IFCQUANTITYAREA(") && line(&t, 47).ends_with(",#56,#57));"), "{t}");
 }
+
+/// `n` walls with a property set each, and the ids and GlobalIds of the walls.
+fn many_walls(name: &str, n: usize) -> (PathBuf, Vec<(u64, String)>) {
+    let path = tmp(name);
+    let mut ed = Editor::from_bytes(&path, BASE.as_bytes().to_vec()).unwrap();
+    for i in 0..n {
+        let wall = json!({"storey": "L1", "name": format!("W{i}"), "start": [i, 0], "end": [i, 5], "height": 3, "thickness": 0.2});
+        ed.call("wall", &wall, &[]).unwrap();
+    }
+    ed.save(Some(&path)).unwrap();
+    let m = Model::open(&path).unwrap();
+    let walls = m.by_type("IFCWALL").filter(|e| e.id() != 36).map(|e| (e.id(), e.args().unwrap()[0].as_str().unwrap().into_owned())).collect();
+    (path, walls)
+}
+
+/// How many entities the edited file has; nothing in it may point at one that is gone.
+fn checked_len(ed: &mut Editor) -> usize {
+    let m = Model::from_bytes(ed.to_bytes().unwrap()).unwrap();
+    for e in m.iter() {
+        for r in e.args().unwrap().iter().flat_map(Value::as_refs) {
+            assert!(m.contains(r), "#{} points at #{r}, which is gone", e.id());
+        }
+    }
+    m.len()
+}
+
+#[test]
+fn deleting_one_by_one_is_deleting_at_once() {
+    let (path, walls) = many_walls("one_by_one.ifc", 40);
+    assert_eq!(walls.len(), 40);
+    let (mut each, mut all) = (Editor::open(&path).unwrap(), Editor::open(&path).unwrap());
+    for (k, (id, guid)) in walls.iter().enumerate().take(30) {
+        // edits in between, and one that fails, keep what the deletes look up right
+        each.call("set_property", &json!({"element": guid, "pset": "P", "name": "A", "value": k}), &[]).unwrap();
+        assert!(each.call("delete_element", &json!({"ids": [id, 999_999]}), &[]).is_err());
+        let gone = each.call("delete_element", &json!({"id": guid}), &[]).unwrap();
+        assert_eq!(gone["deleted"], json!([id]));
+        assert!(each.find_guid(guid).is_none());
+    }
+    all.delete(&walls[..30].iter().map(|w| w.0).collect::<Vec<_>>()).unwrap();
+    assert_eq!(checked_len(&mut each), checked_len(&mut all));
+    for (id, guid) in &walls[30..] {
+        assert_eq!(each.find_guid(guid), Some(*id));
+    }
+}
+
+#[test]
+fn new_elements_between_edits_know_the_file_as_it_is() {
+    let (path, walls) = many_walls("between.ifc", 5);
+    let mut ed = Editor::open(&path).unwrap();
+    let wall = |storey: &str| json!({"storey": storey, "start": [0, 0], "end": [0, 5], "height": 3, "thickness": 0.2});
+    ed.call("wall", &wall("L1"), &[]).unwrap();
+    // the storey under its new name only, a deleted wall no longer
+    ed.call("set_attribute", &json!({"id": 28, "attribute": "Name", "value": "Ground"}), &[]).unwrap();
+    ed.call("wall", &wall("Ground"), &[]).unwrap();
+    ed.call("delete_element", &json!({"id": walls[0].0}), &[]).unwrap();
+    assert!(ed.call("wall", &wall("L1"), &[]).is_err());
+    let on = |id: u64| json!({"element": id, "name": "P", "properties": {"A": 1}});
+    assert!(ed.call("pset", &on(walls[0].0), &[]).is_err());
+    ed.call("pset", &on(walls[1].0), &[]).unwrap();
+    checked_len(&mut ed);
+}

@@ -181,7 +181,7 @@ ifcnext::Model m = loader.finish();</code></pre>
 usually unpack it before you see it; a <code>.ifc.gz</code> file served as is is unpacked by the engine.</p>
 
 <h2>In the browser</h2>
-<p>The <a href="../../examples/web-viewer/">web viewer</a> and <code>bindings/web</code> read a model from a
+<p>The <a href="https://github.com/chuongmep/ifc-next/tree/main/examples/web-viewer">web viewer</a> and <code>bindings/web</code> read a model from a
 URL or a dropped file, plain or gzip. Gzip is told by the first bytes, so a signed S3 or Azure Blob URL without
 <code>.gz</code> at the end works too. The browser's <code>DecompressionStream</code> unpacks it while it downloads,
 straight into WebAssembly memory, and the cache in the browser keeps it packed. The model is indexed as it

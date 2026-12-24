@@ -1,0 +1,35 @@
+---
+title: "Mở mô hình trong trình duyệt"
+description: "Xem mô hình IFC ở dạng 3D mà không cần cài gì: xoay mô hình, chọn một phần tử và đọc thuộc tính của nó, rồi mở file của chính bạn."
+updated: "2026-12-22"
+source: "80b1fc15d4c1"
+---
+
+<p class="lead">Khung 3D bên dưới là engine ifcnext đang chạy trong trình duyệt của bạn. Không cần cài gì, không có gì bị tải lên mạng.</p>
+
+<View3D src="/samples/apartment.ifc" height="520" tools open caption="apartment.ifc, một căn hộ IFC4 nhỏ" />
+
+<Steps>
+
+1. **Chờ khung 3D phía trên tải xong.** Nó mở một căn hộ mẫu nhỏ. Nếu bạn thấy **Load 3D view**, hãy bấm vào đó. Bạn sẽ thấy mô hình và một thanh công cụ ở cạnh dưới.
+2. **Kéo bằng chuột trái.** Mô hình xoay theo. Trên điện thoại hoặc máy tính bảng, kéo bằng một ngón tay.
+3. **Lăn con lăn chuột.** Khung nhìn phóng to về phía con trỏ. Trên màn hình cảm ứng, chụm hoặc mở hai ngón tay.
+4. **Kéo bằng chuột phải.** Khung nhìn di chuyển sang ngang. Trên màn hình cảm ứng, kéo bằng hai ngón tay.
+5. **Bấm vào một bức tường.** Bức tường được tô sáng, và bảng **Properties** (thuộc tính) mở ra. Bảng này hiện tên tường, lớp IFC của nó và mỗi bộ thuộc tính (property set) một mục. Thanh bên dưới khung nhìn cũng hiện lớp và tên.
+6. **Nhấn <kbd>Esc</kbd>.** Lựa chọn bị bỏ.
+7. **Bấm Fit the model** (vừa khung mô hình), biểu tượng hình vuông trên thanh bên dưới khung nhìn. Toàn bộ mô hình lại vừa trong khung nhìn.
+8. **Bấm Open your .ifc** trên thanh bên dưới khung nhìn, rồi chọn một file `.ifc` trên máy của bạn. Bạn cũng có thể kéo file thả vào khung nhìn. Mô hình của bạn thay cho căn hộ. File được đọc ngay trong trình duyệt và không rời khỏi máy của bạn.
+
+</Steps>
+
+<p class="done"><b>Xong:</b> bạn đã mở một mô hình 3D, đọc thuộc tính của một phần tử và mở file của chính bạn.</p>
+
+## Nên biết {#good-to-know}
+
+- File lớn cần nhiều thời gian hơn. Mô hình hiện ra trước, rồi đầy dần. Bạn có thể xoay nó trong lúc tải.
+- File `.ifc` và `.ifc.gz` mở được. Hãy giải nén file `.ifczip` trước.
+- Thanh công cụ còn nhiều thứ khác: cấu trúc mô hình, các loại phần tử, bảng dữ liệu, mặt cắt và phần cài đặt. [Dùng trình xem](web-viewer.html#using) giải thích từng thứ.
+
+<Cards>
+<Card href="install-cli.html" title="Tiếp theo: cài công cụ dòng lệnh">Đếm, liệt kê và xuất các phần tử của bất kỳ mô hình nào.</Card>
+</Cards>

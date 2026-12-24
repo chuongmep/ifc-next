@@ -1,0 +1,158 @@
+---
+title: "AI agents & automation"
+description: "Use ifcnext as a reliable tool for AI agents, scripts and CI: self-description, typed errors, stable exit codes and streaming output."
+updated: "2026-12-08"
+---
+
+<p class="lead">ifcnext was designed to be called by programs, including LLM agents. It can describe itself, it never mixes data with chatter, it reports errors in a fixed shape, and it uses stable exit codes. An agent can learn it from one call and use it without guessing.</p>
+
+<Callout>
+
+**Using an MCP client?** Claude Desktop, Claude Code, VS Code and other MCP clients can connect to `ifcnext mcp` directly. The tools are ready-made, so you don't need the function-calling wrapper below. See [MCP server](mcp.html).
+
+</Callout>
+
+## The contract
+
+| Guarantee | Detail |
+|---|---|
+| Self-description | `ifcnext describe` prints every command, argument, default, record field, filter operator, format and exit code as JSON. It is generated from the argument parser, so it cannot drift from the binary. |
+| Data on stdout only | In `json`, `ndjson` and `csv`, stdout contains only the result. Progress and summaries go to stderr. |
+| Typed errors | On stderr: `{"error":{"code":"…","message":"…"}}` with codes `bad_input`, `io`, `ifc`, `internal` |
+| Exit codes | `0` success · `1` nothing found / validation problems · `2` bad input · `3` internal error |
+| Bounded output | ndjson and csv stream in batches. Use `-l N` or `\| head` to cap the size of a tool result. |
+| Read-only | No command modifies the IFC file. Only the index of a large file is saved, in ifcnext's own cache. |
+
+## Discover the interface
+
+```sh verify
+$ ifcnext describe | head -n 5
+{
+  "commands": [
+    {
+      "about": "Show what is in a file: schema, units, elements",
+      "aliases": [],
+```
+
+Top-level keys: `name`, `version`, `commands` (each with `name`, `about`, `aliases` and `args`), `global_args`, `record_fields`, `property_fields`, `filter_syntax` (operators and examples), `formats`, `errors`, `exit_codes` and `large_files`. Each argument lists `long`, `short`, `help`, `default`, `values` (the allowed choices), `required`, `repeatable` and `positional`.
+
+<Callout>
+
+**Tip for agent builders** Put the output of `ifcnext describe` into the system prompt or the tool description. It is about 15 KB, so the agent knows every option without trial and error.
+
+</Callout>
+
+## A tool definition for function calling
+
+Most agent frameworks need a JSON Schema for each tool. A good pattern is to expose one tool per question type rather than a raw shell. This is an example for `elements`:
+
+```text title="tool: ifc_elements"
+{
+  "name": "ifc_elements",
+  "description": "Query objects in an IFC (BIM) model. Returns NDJSON records. Fields: id, type, guid, name, description, object_type, tag, storey, container, type_name, material, and any property as Pset.Property. Filters: FIELD=VALUE (* wildcard), !=, ~ (contains), >, >=, <, <=, FIELD? (present), !FIELD? (missing).",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "file":     { "type": "string", "description": "Path to the .ifc file" },
+      "types":    { "type": "array", "items": { "type": "string" }, "description": "Entity types or globs, e.g. IfcDoor, IfcWall*" },
+      "where":    { "type": "array", "items": { "type": "string" }, "description": "Filters, all must match" },
+      "select":   { "type": "array", "items": { "type": "string" }, "description": "Fields to return" },
+      "group_by": { "type": "array", "items": { "type": "string" } },
+      "sum":      { "type": "array", "items": { "type": "string" } },
+      "count":    { "type": "boolean" },
+      "limit":    { "type": "integer", "default": 200 }
+    },
+    "required": ["file"]
+  }
+}
+```
+
+The tool handler turns the input into an argument list and runs the binary. Pass the arguments as a list, never as one shell string, so filters with `<`, `>` or `!` are not interpreted by a shell:
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import json, subprocess
+
+def ifc_elements(file, types=(), where=(), select=(), group_by=(), sum=(), count=False, limit=200):
+    args = ["ifcnext", "-f", "ndjson", "elements", file]
+    for t in types:    args += ["-t", t]
+    for w in where:    args += ["-w", w]
+    if select:         args += ["-s", ",".join(select)]
+    if group_by:       args += ["-g", ",".join(group_by)]
+    if sum:            args += ["--sum", ",".join(sum)]
+    if count:          args += ["--count"]
+    elif limit:        args += ["-l", str(limit)]
+    p = subprocess.run(args, capture_output=True, text=True)
+    if p.returncode == 1:                       # nothing matched: not an error
+        return []
+    if p.returncode != 0:                       # typed error from stderr
+        raise RuntimeError(json.loads(p.stderr)["error"])
+    return [json.loads(line) for line in p.stdout.splitlines() if line]
+```
+
+</Tab>
+<Tab label="TypeScript">
+
+```typescript
+import { spawnSync } from "node:child_process";
+
+export function ifcElements(file: string, o: { types?: string[]; where?: string[]; select?: string[]; limit?: number } = {}) {
+  const args = ["-f", "ndjson", "elements", file];
+  for (const t of o.types ?? []) args.push("-t", t);
+  for (const w of o.where ?? []) args.push("-w", w);
+  if (o.select?.length) args.push("-s", o.select.join(","));
+  args.push("-l", String(o.limit ?? 200));
+  const p = spawnSync("ifcnext", args, { encoding: "utf8" });
+  if (p.status === 1) return [];
+  if (p.status !== 0) throw new Error(JSON.parse(p.stderr).error.message);
+  return p.stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+}
+```
+
+</Tab>
+</Tabs>
+
+Inside an application, call the [C ABI](c-abi.html) or a [language binding](bindings.html) instead. They accept the same arguments as JSON and need no process start-up.
+
+## Recommended agent strategy
+
+<Steps>
+
+1. **Orient.** Run `ifcnext -f json info FILE --top 0`. It returns the schema, units and the count of every entity type. Then the agent knows, for example, whether walls are `IfcWall` or `IfcWallStandardCase`.
+2. **Count before listing.** Use `--count` or `-g type` first. Both come from the index and are instant. List records only when the count is small enough for the context window.
+3. **Select fields.** Ask for `-s id,guid,name,storey,…` instead of full records, which include every property set.
+4. **Discover property names.** Get one full record (`-t IfcDoor -l 1`) to see which property sets exist in this model. Then filter on them.
+5. **Aggregate in the tool, not in the model.** Use `-g` and `--sum` rather than reading thousands of rows into the context.
+6. **Treat exit code 1 as "no results".** It is not a failure.
+
+</Steps>
+
+## Errors an agent should expect
+
+```sh verify
+$ ifcnext -f json elements missing.ifc
+{"error":{"code":"io","message":"missing.ifc: …"}}
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "storey Level 1"
+{"error":{"code":"bad_input","message":"filter \"storey Level 1\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}}
+```
+
+The message text is written so that an agent can correct its own call, for example by adding the missing operator. The complete list is in [Errors & exit codes](errors.html).
+
+## CI and batch pipelines
+
+```sh title="Validate every model in a folder (bash)"
+status=0
+for f in models/*.ifc; do
+  ifcnext -f json validate "$f" > "reports/$(basename "$f").json" || status=1
+done
+exit $status
+```
+
+```powershell title="Export door schedules (PowerShell)"
+Get-ChildItem models\*.ifc | ForEach-Object {
+  ifcnext -f csv elements $_.FullName -t IfcDoor -s guid,name,storey,type_name,Pset_DoorCommon.FireRating |
+    Set-Content "schedules\$($_.BaseName)-doors.csv" -Encoding utf8
+}
+```

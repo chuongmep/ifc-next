@@ -29,7 +29,7 @@ Filters (`where`) are FIELD OP VALUE, e.g. `storey=Level 1`, `name~door`, \
 Storey and container come from the model's containment relationships, not from geometry: an element the model does not place on a storey has none and matches no storey filter. \
 So when a count or group filters or groups by storey / container, its reply carries `spatial` (candidates, unassigned) and `warnings`: \
 report a count together with its unassigned remainder and the warnings, and do not present it as complete while `unassigned` or `host_mismatch` (doors, windows, ... on another storey than the wall whose opening they fill) is above 0. \
-Any ifc_info, ifc_count or ifc_group reply can carry `warnings`, for example when the file is cut off (no END-ISO-10303-21; trailer): pass them on with the answer. When ifc_create is listed, it builds new IFC files (walls with doors and windows, slabs, spaces, columns, beams, furniture) from a list of operations; query the result with the other tools. When ifc_convert is listed, it writes a model as CSV, Excel, SQLite, Parquet, DuckDB, Primavera P6 XER, OBJ, STL, glTF/GLB or USD into the served folder. When ifc_edit is listed, it changes an existing model (attributes, properties, quantities, deleting elements, adding elements to its storeys) and saves the result as a new version of the model (or of `output`); every model has an id (in ifc_list_models), and a model can be named by its path (its latest version) or its id (one version); find ids and GlobalIds with ifc_elements first. ifc_clash finds clashes in one model or between several (hard overlaps, clearance, duplicates); narrow each test with `a` / `b` selections (types, where, models) and read `count` for the totals. ifc_validate checks data against rules (formulas over attributes, properties and relations, with regex): try a formula on a few elements with ifc_evaluate first, and read each rule's counts and failures.";
+Any ifc_info, ifc_count or ifc_group reply can carry `warnings`, for example when the file is cut off (no END-ISO-10303-21; trailer): pass them on with the answer. When ifc_create is listed, it builds new IFC files (walls with doors and windows, slabs, spaces, columns, beams, furniture) from a list of operations; query the result with the other tools. When ifc_convert is listed, it writes a model as CSV, Excel, SQLite, Parquet, DuckDB, Primavera P6 XER, OBJ, STL, glTF/GLB or USD into the served folder. When ifc_edit is listed, it changes an existing model (attributes, properties, quantities, deleting elements, adding elements to its storeys) and saves the result as a new version of the model (or of `output`); every model has an id (in ifc_list_models), and a model can be named by its path (its latest version) or its id (one version); find ids and GlobalIds with ifc_elements first. The tools that write take dry_run=true: use it first, show the user what would change, and write only when they agree; a server without --allow-write only does dry runs. ifc_clash finds clashes in one model or between several (hard overlaps, clearance, duplicates); narrow each test with `a` / `b` selections (types, where, models) and read `count` for the totals. ifc_validate checks data against rules (formulas over attributes, properties and relations, with regex): try a formula on a few elements with ifc_evaluate first, and read each rule's counts and failures.";
 
 /// What ifc_convert does (the tool description).
 const CONVERT_HELP: &str = "Convert a model in the served folder to another format, written to `output` (relative to the served folder; the extension gives the format). Tables: .csv .tsv .json .ndjson .xlsx (Excel) .sqlite .parquet .duckdb hold the tables `elements` (one row per object: id, type, guid, name, storey, type_name, material, ...; with `wide` also one column per Pset.Property), `properties` (one row per property value: element_id, pset, name, value, number, unit), `tree` (spatial structure) and `model` (schema, units, project). Schedule: .xer (Primavera P6) from the model's IfcTasks, or with activities=\"elements\" one activity per element. 3D: .obj .stl .glb .gltf .usda. `types` and `where` choose the objects, as in ifc_elements. The reply lists the files, the rows of each table (or products and triangles) and any warnings. Existing files are kept unless overwrite=true.";
@@ -46,9 +46,36 @@ const VALIDATE_HELP: &str = "Check a model's data against rules. `rules` is a li
 /// How to write `ops` for ifc_create (the tool description).
 const CREATE_HELP: &str = "Create a new IFC file in the served folder from a list of operations, run in order. Lengths are in `units` (default m); heights (base, elevation, sill, z of beam/box) are relative to the storey; operations go to the last storey unless `storey` names another. Every element op also accepts name, description, tag, material (name), type (name), color (\"#RRGGBB[AA]\"), psets {Pset:{Prop:value}}, quantities, attributes {Name:value} (of that class only, e.g. NominalDiameter of IfcReinforcingBar), key (stable GlobalId). Base quantities (Qto_*) and Pset_WallCommon are filled in automatically. Ops: {op:\"storey\",name,elevation} | {op:\"material\",name,color} | {op:\"type\",class:\"IfcWallType\",name,material,psets} | {op:\"wall\",start:[x,y],end:[x,y],thickness,height,base?,external?,load_bearing?,extend_start?,extend_end?,openings:[{offset (from start to the near edge),width,height,sill? (0 = door, else window),kind? door|window|opening,name?,fill? false|{element fields}}]} | {op:\"slab\",rect:[x0,y0,x1,y1] or outline:[[x,y],...],thickness,elevation? (top),holes?,class? (IfcSlab, IfcRoof, IfcCovering)} | {op:\"space\",rect or outline,height,name (number),long_name} | {op:\"column\",at:[x,y],width,depth? or diameter,height,rotation? (deg)} | {op:\"beam\",start:[x,y,z],end:[x,y,z],width,height,justify? center|top|bottom} | {op:\"box\",class (IfcFurniture, IfcSanitaryTerminal, ...),min:[x,y,z],max:[x,y,z]} | {op:\"element\",class,extrusions:[{profile:{type:rectangle,x,y}|{type:circle,radius}|{type:polygon,points,holes?},depth,position?:{origin,x_axis,z_axis}}],...} (world coordinates). Example: [{op:storey,name:\"Level 1\",elevation:0},{op:wall,start:[0,0],end:[6,0],thickness:0.2,height:3,external:true,openings:[{offset:1,width:0.9,height:2.1},{offset:3,width:1.5,height:1.2,sill:0.9}]},{op:slab,rect:[0,0,6,4],thickness:0.2}]";
 
-/// The tools; with `writable` those that write files too.
+/// Before the description of a tool that writes, on a server that does not.
+const DRY_ONLY: &str = "DRY RUN ONLY: this server writes nothing. The call is checked and carried out in memory, and the reply says what would change; show that to the user. To save it, the user has to start the server with --allow-write (`ifcnext mcp --allow-write`). ";
+/// …and on one that does.
+const DRY_FIRST: &str = "Call it with dry_run=true first: the reply says what would change and nothing is written. Show that to the user, then call it again without dry_run. ";
+/// In the reply of a dry run.
+const NOT_WRITTEN: &str = "Nothing was written. This is what would change.";
+
+/// What the tools may do with files.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Writes {
+    /// The tools that write are not there.
+    No,
+    /// They say what they would do.
+    DryRun,
+    Yes,
+}
+
+impl Writes {
+    fn of(ws: &Session) -> Writes {
+        match (ws.is_writable(), ws.is_dry_run_only()) {
+            (true, _) => Writes::Yes,
+            (_, true) => Writes::DryRun,
+            _ => Writes::No,
+        }
+    }
+}
+
+/// The tools; those that write files as `writes` says.
 #[expect(clippy::too_many_lines, reason = "a list of tools, no logic")]
-pub fn tools(writable: bool) -> Json {
+pub fn tools(writes: Writes) -> Json {
     let model = json!({"type": "string", "description": "Model path (its latest version) or id (one version), as listed by ifc_list_models"});
     let types = json!({"type": "array", "items": {"type": "string"}, "description": "IFC classes or globs, case-insensitive (e.g. [\"IfcWall*\", \"IfcDoor\"]); a class does not select its subtypes (IfcWall* also matches IfcWallStandardCase). In IFC2X3 models an IFC4 class such as IfcDuctSegment also selects the IfcFlowSegment elements typed IfcDuctSegmentType. Omit for all elements."});
     let filters = json!({"type": "array", "items": {"type": "string"}, "description": "Filters, all must match: FIELD OP VALUE with = != ~ (contains) > >= < <=, or FIELD? / !FIELD? for presence. FIELD is a record field or Pset.Property."});
@@ -157,7 +184,8 @@ pub fn tools(writable: bool) -> Json {
             "annotations": {"readOnlyHint": true, "openWorldHint": false},
         },
     ]);
-    if writable {
+    if writes != Writes::No {
+        let first = list.as_array().map_or(0, Vec::len);
         let op = json!({"type": "object", "properties": {"op": {"type": "string"}}, "required": ["op"]});
         list.as_array_mut().expect("array").push(json!({
             "name": "ifc_create",
@@ -215,6 +243,14 @@ pub fn tools(writable: bool) -> Json {
             // overwrite=true replaces files; without it a second call fails on the file the first wrote
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
         }));
+        for t in list.as_array_mut().into_iter().flatten().skip(first) {
+            let help = if writes == Writes::Yes { DRY_FIRST } else { DRY_ONLY };
+            t["description"] = json!(format!("{help}{}", t["description"].as_str().unwrap_or_default()));
+            t["inputSchema"]["properties"]["dry_run"] = json!({"type": "boolean", "description": if writes == Writes::Yes { "Say what would change, write nothing (default false)" } else { "Always true on this server" }});
+            if writes == Writes::DryRun {
+                t["annotations"] = json!({"readOnlyHint": true, "openWorldHint": false});
+            }
+        }
     }
     list
 }
@@ -258,23 +294,40 @@ fn call_tool(ws: &Session, name: &str, args: &Map<String, Json>) -> Result<Json,
             ws.call("evaluate", &r)
         }
         "ifc_validate_check" => ws.call("validate_check", &req("validate_check")),
-        "ifc_create" if ws.is_writable() => {
+        "ifc_create" if Writes::of(ws) != Writes::No => {
             let r = ws.call("create", &req("create")).map_err(explain_write_error)?;
             // the per-op replies are ids an agent does not need; keep the answer small
-            Ok(json!({"model": r["model"], "summary": r["summary"], "ops": r["results"].as_array().map(Vec::len)}))
+            let mut out = json!({"model": r["model"], "summary": r["summary"], "ops": r["results"].as_array().map(Vec::len)});
+            note_dry_run(&r, &mut out);
+            Ok(out)
         }
-        "ifc_edit" if ws.is_writable() => {
+        "ifc_edit" if Writes::of(ws) != Writes::No => {
             let r = ws.call("edit", &req("edit")).map_err(explain_write_error)?;
+            if r["dry_run"] == true {
+                let mut out = json!({"model": r["model"], "would_save": r["would_save"], "changes": r["changes"], "changes_total": r["changes_total"], "results": r["results"]});
+                note_dry_run(&r, &mut out);
+                return Ok(out);
+            }
             Ok(json!({"model": r["model"], "saved": r["saved"], "results": r["results"]}))
         }
-        "ifc_convert" if ws.is_writable() => {
+        "ifc_convert" if Writes::of(ws) != Writes::No => {
             if args.get("output").and_then(Json::as_str).is_none() {
                 return Err(OpError::new(ErrorCode::BadRequest, "missing \"output\": the file to write, relative to the served folder"));
             }
-            ws.call("convert", &req("convert"))
+            let mut out = ws.call("convert", &req("convert"))?;
+            note_dry_run(&out.clone(), &mut out);
+            Ok(out)
         }
         "ifc_elements" => list_elements(ws, req("elements")),
         _ => Err(OpError::new(ErrorCode::UnknownTool, format!("unknown tool {name:?}"))),
+    }
+}
+
+/// Say in the reply `out` that `r` was a dry run, if it was.
+fn note_dry_run(r: &Json, out: &mut Json) {
+    if r["dry_run"] == true {
+        out["dry_run"] = json!(true);
+        out["note"] = json!(NOT_WRITTEN);
     }
 }
 
@@ -338,7 +391,7 @@ pub fn handle(ws: &Session, msg: &Json) -> Option<Json> {
             }))
         }
         "ping" => reply(&id, json!({})),
-        "tools/list" => reply(&id, json!({"tools": tools(ws.is_writable())})),
+        "tools/list" => reply(&id, json!({"tools": tools(Writes::of(ws))})),
         "tools/call" => {
             let Some(name) = params.get("name").and_then(Json::as_str) else {
                 return Some(rpc_error(&id, -32602, "tools/call needs a tool name"));

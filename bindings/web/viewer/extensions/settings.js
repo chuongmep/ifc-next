@@ -62,6 +62,19 @@ export class SettingsExtension extends PanelExtension {
     if (has("ghost")) v.setGhost(s.ghost);
     if (has("stats") && !all) s.stats ? v.loadExtension("ifc.stats").catch(() => {}) : v.unloadExtension("ifc.stats");
   }
+  /** What the browser keeps of the models opened here, and buttons to clean it. */
+  _storage() {
+    const engine = this.viewer.engine, label = el("span.ifc-label", { text: "…" });
+    const size = (n) => (n < 2 ** 30 ? `${(n / 2 ** 20).toFixed(n < 10 * 2 ** 20 ? 1 : 0)} MB` : `${(n / 2 ** 30).toFixed(1)} GB`);
+    const show = () => engine.cacheInfo().then((c) => (label.textContent = this.t("settings.storageUsed", { used: size(c.bytes), limit: size(c.limit), models: c.models.length }))).catch(() => (label.textContent = ""));
+    const button = (key, run) => el("button.ifc-btn.small.outline", { type: "button", "data-key": key, on: { click: (e) => {
+      e.currentTarget.disabled = true;
+      run().catch(() => {}).then(show).then(() => (e.target.closest("button").disabled = false));
+    } } }, this.t(`settings.${key}`));
+    show();
+    return el("div.ifc-field", { style: { alignItems: "flex-start", flexDirection: "column", gap: "8px", padding: "6px 0" } }, label,
+      el("div", { style: { display: "flex", gap: "8px" } }, button("storageClean", () => engine.trimCache()), button("storageClear", () => engine.clearCache({ keepOpen: true }))));
+  }
   render() {
     if (!this.panel?.visible) return;
     const v = this.viewer, s = this.values, t = (k) => this.t(k);
@@ -96,6 +109,8 @@ export class SettingsExtension extends PanelExtension {
       el("div.ifc-field", {}, el("span.ifc-label", { text: t("settings.ghost") }), sw("ghost")),
       el("div.ifc-field", {}, el("span.ifc-label", { text: t("settings.units") }), sw("units")),
       registry.has("ifc.stats") && el("div.ifc-field", {}, el("span.ifc-label", { text: t("settings.stats") }), sw("stats")),
+      v.engine?.cache && v.engine.cacheInfo && el("div.ifc-section-title", { text: t("settings.storage") }),
+      v.engine?.cache && v.engine.cacheInfo && this._storage(),
       el("div", { style: { marginTop: "14px" } }, el("button.ifc-btn.small.outline", { type: "button", "data-key": "reset", on: { click: () => this.reset() } }, icon("reset"), t("settings.reset"))),
     );
   }

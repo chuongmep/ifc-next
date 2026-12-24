@@ -170,6 +170,11 @@ pub fn create_at(path: &Path, spec: &Json, overwrite: bool) -> OpResult<Json> {
     Ok(out)
 }
 
+/// What [`create_at`] would report for `spec`; nothing is written.
+pub fn preview(spec: &Json) -> OpResult<Json> {
+    json::build(std::io::sink(), spec).map_err(op_err)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

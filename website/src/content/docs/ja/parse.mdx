@@ -1,0 +1,235 @@
+---
+title: "解析：モデルを開いて調べる"
+description: "IFC モデルを開き、検証し、構造と単位を確認します。コマンドラインからも、Python、JavaScript、C# からも行えます。"
+updated: "2026-12-13"
+source: "38c58aaf9f6a"
+---
+
+<p class="lead">IFC ファイルで最初にすること：開いて中身を確認し、壊れていないかを検証し、数値がどの単位なのかを調べます。このページでは各手順をコマンドラインと Python、JavaScript、C# で示します。</p>
+
+すべての例でサンプルモデル `crates/ifcnext-core/tests/data/wall_opening.ifc` を使います。1 つの階に壁（開口付き）とスラブがあり、長さはミリメートルです。手元で試すには `curl -LO https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc` でダウンロードしてください。
+
+## 1. モデルを開いて中身を見る {#open}
+
+`ifcnext info` はファイルヘッダー、スキーマ、単位、タイプごとのエンティティ数を表示します。 `--top N` でタイプの一覧を絞れます。
+
+```sh verify
+$ ifcnext info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
+file          …wall_opening.ifc
+size          0.00 MB
+schema        IFC4
+description   ViewDefinition [ReferenceView]
+name          wall_opening.ifc
+timestamp     2026-01-01T00:00:00
+author        Tester
+organization  ifcnext
+application   ifcnext tests / ifcnext
+length unit   0.001 m
+angle unit    1 rad
+entities      69
+index         in memory (…)
+open time     …
+types         37
+           6  IFCLOCALPLACEMENT
+           5  IFCCARTESIANPOINT
+           4  IFCAXIS2PLACEMENT3D
+```
+
+読み方：ファイルは IFC4 で、37 タイプ・69 エンティティを含み、**長さの 1 単位は 0.001 m** なので、格納されている長さはすべてミリメートルです。スクリプト向けに同じ内容を JSON で得るには `-f json` を付けます。
+
+コードからは、モデルを一度開き、問い合わせの間は開いたままにします。開くのは高速で、閉じるとメモリが解放されます。
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import ifcnext
+
+with ifcnext.open("wall_opening.ifc") as m:      # closed at the end of the block
+    info = m.info()
+    print(info["schema"], info["entities"], "entities")
+    print(info["type_count"], "types")           # 37 types
+    print(info["types"]["IFCWALL"])              # entities per type: 1
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const ifcnext = require("@chuongmep/ifcnext");
+
+const m = ifcnext.open("wall_opening.ifc");
+try {
+  const info = m.info();
+  console.log(info.schema, info.entities, "entities");
+} finally {
+  m.close();
+}
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+using Ifcnext;
+
+using var m = Model.Open("wall_opening.ifc");   // disposed (closed) at the end
+var info = m.Info();
+Console.WriteLine($"{info.Schema} {info.Entities} entities");
+```
+
+</Tab>
+</Tabs>
+
+モデルは一時ファイルを使わずに、メモリやストリーム（ダウンロード、データベース、クラウドストレージ）から開くこともできます： `ifcnext.open_bytes(data)`、`ifcnext.open_stream(f)`。 [S3、Azure、HTTP から読む](cloud-storage.html)を参照してください。
+
+## 2. ファイルが壊れていないか検証する {#check}
+
+`ifcnext validate` はすべてのエンティティを読み、構文エラー、重複した id、存在しないエンティティへの参照を報告します。ファイルに問題がなければ終了コード 0、問題があれば 1 で終了するため、スクリプトや CI ジョブに組み込めます。
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc
+69 entities checked, 0 problem(s)
+```
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
+duplicate id #1
+#2: dangling reference #99
+#3: syntax error at offset 8 in `((0.,0.)`
+3 entities checked, 3 problem(s)
+```
+
+## 3. 構造を見る {#structure}
+
+`ifcnext tree` は空間構造を表示します：プロジェクト、敷地、建物、階、スペース、そしてそこに配置された要素です。モデルの構成を確認するいちばん手早い方法です。
+
+```sh verify
+$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+  IFCSITE #30 "Site"
+    IFCBUILDING #40 "Building"
+      IFCBUILDINGSTOREY #50 "Level 1"
+        IFCWALL #100 "Wall 'A'"
+        IFCSLAB #300 "Slab"
+```
+
+コードでは、`tree()` が同じ内容を `id`、`type`、`name`、 `guid`、`children` を持つノードとして返します。そのままツリービューに使えます。
+
+<Tabs>
+<Tab label="Python">
+
+```python
+def show(node, depth=0):
+    print("  " * depth + node["type"], node["name"])
+    for child in node["children"]:
+        show(child, depth + 1)
+
+for root in m.tree():
+    show(root)
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+function show(node, depth = 0) {
+  console.log("  ".repeat(depth) + node.type, node.name);
+  for (const child of node.children) show(child, depth + 1);
+}
+for (const root of m.tree()) show(root);
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+void Show(TreeNode node, int depth = 0)
+{
+    Console.WriteLine($"{new string(' ', depth * 2)}{node.Type} {node.Name}");
+    foreach (var child in node.Children) Show(child, depth + 1);
+}
+foreach (var root in m.Tree()) Show(root);
+```
+
+</Tab>
+</Tabs>
+
+## 4. 1 つの要素を見る {#one-element}
+
+すべてのエンティティには番号、つまり STEP id（`#100`）があります。`ifcnext query` は生のエンティティを、 `ifcnext props` はそのプロパティセットと数量を表示します。
+
+```sh verify
+$ ifcnext query crates/ifcnext-core/tests/data/wall_opening.ifc '#100'
+#100=IFCWALL('0aS3BCk291UvhgP2a6eflL',$,'Wall ''A''',$,$,#101,#110,$,.STANDARD.);
+$ ifcnext props crates/ifcnext-core/tests/data/wall_opening.ifc --id 100
+[
+{"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","properties":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}
+]
+```
+
+壁の長さは 4000 です。4000 の単位は？ それが次の手順です。
+
+## 5. 単位を調べる {#units}
+
+IFC ファイルはただの数値を格納します。単位はプロジェクト全体に対して一度だけ宣言され（ここではミリメートル、メートルやフィートも多い）、ときには個々のプロパティに宣言されます。ifcnext は気づかないうちに丸めや変換が起きないよう、数値を**格納されたとおりに**返し、単位は別に教えてくれます。
+
+| データ | 単位 |
+|---|---|
+| プロパティと数量（`Qto_WallBaseQuantities.Length`、面積、体積） | 格納されたまま：プロジェクトの単位、またはプロパティに指定された単位。`units()` で確認します。 |
+| `convert` によるジオメトリ（GLB、OBJ、STL）と干渉の結果 | ファイルの単位にかかわらず常にメートル |
+| 書き出し・編集するファイル | ファイル作成時に選んだ単位（`units="mm"`）、既定はメートル |
+
+`units()` はプロジェクトの単位と、問い合わせた各プロパティの単位を返します。計測値でないプロパティ（テキスト、真偽値、個数）には単位がないため、結果に含まれません。
+
+<Tabs>
+<Tab label="Python">
+
+```python
+u = m.units(["Qto_WallBaseQuantities.Length", "Pset_WallCommon.IsExternal"])
+print(u["project"])   # {'LENGTHUNIT': 'mm', 'PLANEANGLEUNIT': 'rad'}
+print(u["fields"])    # {'Qto_WallBaseQuantities.Length': 'mm'}
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const u = m.call("units", { fields: ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.IsExternal"] });
+console.log(u.project);  // { LENGTHUNIT: 'mm', PLANEANGLEUNIT: 'rad' }
+console.log(u.fields);   // { 'Qto_WallBaseQuantities.Length': 'mm' }
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+var u = m.Call("units", new { fields = new[] { "Qto_WallBaseQuantities.Length", "Pset_WallCommon.IsExternal" } });
+Console.WriteLine(u.GetProperty("project"));   // {"LENGTHUNIT":"mm","PLANEANGLEUNIT":"rad"}
+Console.WriteLine(u.GetProperty("fields"));    // {"Qto_WallBaseQuantities.Length":"mm"}
+```
+
+</Tab>
+</Tabs>
+
+単位付き・単位なしの値の使い方は、実際のクエリとともに [クエリ：値と単位](querying.html#units)で説明しています。
+
+## 6. 大きなファイル：一度だけインデックスを作る {#big-files}
+
+モデルは開くときにスキャンされます。8 MB 以上のファイルを最初に開くと、インデックスが自動で保存され、以降は数ミリ秒で開けます。
+
+```sh
+$ ifcnext info tower.ifc        # saves the index in the cache
+$ ifcnext info tower.ifc        # opens instantly from now on
+```
+
+SDK は保存されたインデックスを自動的に使います。[大規模モデル](large-models.html)を参照してください。
+
+## 次へ {#next}
+
+<Cards>
+<Card href="querying.html" title="クエリ">要素のフィルター、選択、グループ化、合計を、単位付きでも単位なしでも。</Card>
+<Card href="geometry.html" title="ジオメトリ">メッシュを GLB、OBJ、STL に書き出します。</Card>
+<Card href="create-ifc.html" title="書き込み">新しい IFC ファイルを作成し、既存のファイルを編集します。</Card>
+<Card href="python-data.html" title="Python でのデータ分析">pandas、Polars、DuckDB、Excel、グラフ。</Card>
+</Cards>

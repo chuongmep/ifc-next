@@ -1,0 +1,356 @@
+---
+title: "校验：用规则检查数据"
+description: "用 ifcnext 按规则检查 IFC 模型数据：基于特性、属性和关系的公式，正则表达式，聚合，严重级别和消息，可通过命令行、SDK、HTTP、MCP 或浏览器完成。"
+updated: "2026-12-13"
+source: "8ac02dfbd0c0"
+---
+
+<p class="lead">`ifcnext validate` 按**规则**检查模型的数据。规则是一个基于构件的特性、属性和关系的公式， 可以使用正则表达式；引擎在一次并行遍历中运行整个规则集，并为每条规则列出不通过的构件及其读取到的值。 同样的规则在每个 SDK 中都可运行，也可以通过 HTTP、通过 MCP 提供给 AI 智能体，或在浏览器中运行。</p>
+
+## 快速上手 {#quick-start}
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc --rule "IfcWall: [Pset_WallCommon.FireRating] =~ '^REI\d+$'" --rule "IfcWall, IfcSlab: [Tag] is not null"
+PASS error   R01  IfcWall: [Pset_WallCommon.FireRating] =~ '^REI\d+$'  (1/1 passed)
+FAIL error   R02  IfcWall, IfcSlab: [Tag] is not null  (0/2 passed)
+       #100 IFCWALL "Wall 'A'": the check is false — [Tag] = null
+       #300 IFCSLAB "Slab": the check is false — [Tag] = null
+       note: no element in scope has a value for [Tag]
+2 rules: 1 passed, 1 failed (2 issues), 0 not checked, over 2 elements in … ms
+```
+
+当严重级别为 `error` 的规则不通过时，退出码为 1，因此可以在 CI 中检查模型。较大的规则集 放在文件中，每行一个公式，或使用 JSON：
+
+```sh
+ifcnext validate model.ifc --rules rules.json
+ifcnext -f csv validate model.ifc --rules rules.json > issues.csv
+```
+
+## 规则 {#rules}
+
+规则集是一个带 `rules` 的 JSON 对象（也可以只是列表）。一条规则可以是字符串 `"TYPES: FORMULA"`，也可以是一个对象：
+
+```json
+{
+  "schema_version": 1,
+  "name": "Door data",
+  "rules": [
+    "IfcDoor, IfcWindow: exists([Identity Data].[Mark])",
+    {
+      "id": "DOOR-02",
+      "name": "A door is rated at least as high as its wall",
+      "severity": "error",
+      "types": ["IfcDoor"],
+      "where": ["storey=Level 1"],
+      "if": "exists([Host].[Pset_WallCommon.FireRating])",
+      "check": "rank([Pset_DoorCommon.FireRating], 'EI30,EI60,EI90') >= rank([Host].[Pset_WallCommon.FireRating], 'EI30,EI60,EI90')",
+      "message": "{[Name]} is {[Pset_DoorCommon.FireRating]} in a {[Host].[Pset_WallCommon.FireRating]} wall"
+    },
+    {"types": "IfcDoor", "check": "is_unique([Tag])", "severity": "warning"},
+    {"scope": "model", "check": "count(elements('IfcSpace')) > 0", "message": "the model has no spaces"}
+  ]
+}
+```
+
+| 键 | 含义 |
+|---|---|
+| `check` | 必须为真的公式。必填。 |
+| `types` | 规则适用的实体类型（支持 `*` 通配，不区分大小写）。默认：所有构件。 |
+| `where` | [过滤条件](querying.html)（`storey=Level 1`、`Pset_WallCommon.IsExternal=true`），全部都要满足。 |
+| `if` | 一个公式：规则只在它为真时适用（防火墙中的门等）。 |
+| `severity` | `error`（默认）、`warning` 或 `info`。只有 error 会使运行失败。 |
+| `message` | 不通过时的文本，可包含 `{formula}` 部分：`"{[Name]} has no mark"`。`{{` 表示一个花括号。 |
+| `scope` | `model`：规则对整个模型只运行一次（没有 types、where 或 if）。 |
+| `id`、`name`、`description`、`tags` | 显示在报告中。id 默认为 `R01`、`R02`…… |
+| `enabled` | `false` 表示不使用该规则。 |
+
+拼错的键、函数、函数位置上的字段名或正则表达式，都会连同规则、行号和列号报告出来，并在错误处下方标出插入符。 规则集的所有问题会在读取模型之前一次性列出：
+
+```sh verify
+$ ifcnext validate --check "lenn([Name]) > 2"
+error: unknown function "lenn" (did you mean "len"?)
+  lenn([Name]) > 2
+  ^^^^
+```
+
+值类型不对的键（`"scope": ["model"]`）也是错误，在一条规则中同时给出同一个键的两个名称也是错误：`check` 与 `formula`、`if` 与 `when`、`severity` 与 `level`。
+
+## 不用公式的检查 {#checks}
+
+规则也可以像电子表格那样，写成带名称的条件：写成一张表，每行一个条件 （CSV、制表符分隔，或在使用小数逗号的区域设置中 Excel 保存的 `;` 分隔），或写成 JSON 对象。 每个条件都会变成一个公式，因此报告和速度都相同。
+
+```text
+Rule ID,Rule name,Severity,Logic,Property,Predicate,Value,Unit,Tolerance
+CK-01,Doors are wide enough,error,WHERE,Class,equals,IfcDoor,,
+,,,CHECK,OverallWidth,at least,813,mm,
+CK-02,Door width + height is 2000 mm,warning,WHERE,Class,equals,IfcDoor,,
+,,,CHECK,[OverallWidth] + [OverallHeight],equals,2000,mm,1
+CK-06,External walls have a U-value,warning,WHERE,Class,like,IfcWall*,,
+,,,AND,Pset_WallCommon.IsExternal,equals,true,,
+,,,CHECK,Pset_WallCommon.ThermalTransmittance,exists,,,
+```
+
+```sh
+ifcnext validate model.ifc --rules checks.csv
+```
+
+同一个表格也可以保留在 Excel 工作簿中：`--rules checks.xlsx` 会读取第一行是列名的每个工作表 （其他工作表，例如说明页，会被忽略）。CSV 文件可以是 Excel 保存的 UTF-8、UTF-16 或 Windows-1252 编码。
+
+第一个 `CHECK` 之前的 `WHERE` 和 `AND` 行用于选择构件（`Class` 行 给出类型）；`CHECK` 行以及其后的 `AND` 行都必须成立。规则 id 为空的行 接续上方的规则。列包括 Rule ID、Rule name、Description、Severity、Logic、Property、Predicate、Value、 Unit、Tolerance、Message、Tags 和 Enabled；顺序无关紧要。
+
+| Predicate | 值 |
+|---|---|
+| `exists`、`not exists` | 无 |
+| `equals`、`not equals` | 数字、文本或 true/false（文本比较不区分大小写）；`30 min` 也匹配内容为该文本的标签 |
+| `greater than`、`at least`、`less than`、`at most` | 数字，可带单位 |
+| `between` | `2000..2400` |
+| `in list`、`not in list` | `A; B; C` |
+| `contains`、`not contains`、`starts with`、`ends with` | 文本，不区分大小写 |
+| `matches` | 匹配整个值的正则表达式，按原样书写（`D-\d{3}`） |
+| `like` | 通配符 `*` 和 `?`（`D-*`） |
+| `equals property` | 另一个属性（`@host.Pset_WallCommon.FireRating`） |
+| `unique` | 无：该规则的其他构件中没有相同的值 |
+| `formula` | 一个公式，用于其他所有情况 |
+
+属性可以是特性（`OverallWidth`）、`Set.Property`（`Identity Data.Mark`）、相关构件的属性 （`@host.Name`、`@storey.Name`、`@type.Pset_DoorCommon.FireRating`；经过 `@materials.Name` 这样的列表时，只需一项匹配），或一个公式（`[OverallWidth] + [OverallHeight]`）。带单位时， 模型的值会先换算，因此 `813 mm` 也适用于以英尺为单位的模型；值也可以带自己的单位 （`813 mm`）。不通过时会说明要求是什么、构件的实际值是多少，例如 `OverallWidth must be at least 813 mm (is 723.9 mm)`，除非给出了 message。
+
+在 JSON 中，`check` 和 `if` 接受相同的条件，可以是一个对象或一个列表：
+
+```json
+{"id": "CK-01", "types": "IfcDoor",
+ "if": {"property": "Pset_DoorCommon.IsExternal", "op": "equals", "value": true},
+ "check": [{"property": "OverallWidth", "op": "at least", "value": 813, "unit": "mm"},
+           {"property": "Pset_DoorCommon.FireRating", "op": "exists"}]}
+```
+
+### 规则文件中的错误 {#mistakes}
+
+规则文件在运行之前会被检查；所有错误会一次性报告，并给出行和列（工作簿中还有工作表，JSON 中是条件）以及修改方法。 没有模型时，`ifcnext validate --rules FILE` 只检查文件：列出读到的规则或错误，有错误时退出码为 2。
+
+```text
+$ ifcnext validate --rules mistakes.csv
+rule M-01, row 4, Predicate: unknown predicate "at leest" (did you mean "at least"?): use exists, ...
+rule M-02, row 6, Value: at least needs a number, not "wide"
+rule M-03, row 8, Unit: unknown unit "milimeter" (did you mean "mm"?)
+rule M-04, row 11, Property: the formula does not compile: 1:1: unknown function "lenn" (did you mean "len"?)
+  lenn([Name]) + 1
+  ^^^^
+```
+
+文件正确但某个名称在模型中没有匹配时，报告会加一条说明，例如 `note: the model has no IFCDOR (did you mean "IFCDOOR"?)`。
+
+## 公式 {#formulas}
+
+### 字段和属性 {#fields-and-properties}
+
+| 写法 | 读取 |
+|---|---|
+| `[Name]` `[Tag]` `[GlobalId]` `[Class]` `[Description]` `[ObjectType]` | 特性（`[Class]` 是实体类型，如 `IFCDOOR`） |
+| `[OverallWidth]` `[Elevation]` `[LongName]` `[FlowDirection]` | 门、窗、楼层、空间、端口等的命名特性 |
+| `[#8]`、`attr(8)` | STEP 记录的第 8 个特性 |
+| `ids_facet('{"facet":"property",...}')` | 构件是否通过一个 IDS facet（按 [IDS 导入器](#ids)的写法） |
+| `[Pset_WallCommon.FireRating]`、`[Pset_WallCommon].[FireRating]` | 属性集中的一个属性（也会从构件的类型中读取） |
+| `[Identity Data].[Mark]` | 带空格的名称，与 Revit 的写法一致 |
+| `[Mark]` | 任意属性集中同名的属性 |
+| `prop('Dims.v2', 'Width')` | 名称中带点的属性集 |
+
+名称先做精确匹配，再做不区分大小写的匹配。规则范围内没有任何构件具有的字段会列在报告的 `fields_without_value` 中，这通常是属性名拼错了。
+
+### 关系 {#relations}
+
+关系给出相关的构件（或构件列表）；关系后面的字段读取该构件： `[Host].[Name]`、`[Type].[Identity Data].[Type Mark]`、`[Storey].[Elevation]`。 写法 `[Type][Type Mark]` 同样可用。
+
+| 关系 | 给出 |
+|---|---|
+| `[Type]`、`[Occurrences]` | 类型对象；类型的实例 |
+| `[Host]`、`[Openings]`、`[Fillings]` | 门或窗所在的墙；墙上的洞口；洞口中的门和窗 |
+| `[Storey]`、`[Building]`、`[Site]`、`[Project]`、`[Container]`、`[Contains]` | 空间结构 |
+| `[Space]`、`[Spaces]`、`[Boundaries]` | 空间及其边界构件 |
+| `[Parent]`、`[Parts]`、`[Nested]` | 聚合与嵌套 |
+| `[System]`、`[Systems]`、`[Zones]`、`[Groups]`、`[Members]` | 构件所在的组；组的成员 |
+| `[Ports]`、`[ConnectedTo]` | 分配端口；通过端口连接的构件 |
+| `[Materials]`、`[Material]` | 材料（层、型材、组分），构件本身没有时取自其类型 |
+| `[Classifications]`、`[Classification]` | 分类引用，带 `[Identification]`、`[Name]`、`[Source]` |
+
+构件与文本比较时按其名称比较：`[Storey] == 'Level 1'`、`'Concrete' in [Materials]`。
+
+### 运算符 {#operators}
+
+| 运算符 |   |
+|---|---|
+| `+ - * / % ^`、`&` | 算术；`&` 连接文本 |
+| `== != < <= > >=`（也可写作 `= <> ≤ ≥ ≠`） | 数字按数字比较（即使一侧是 `'10'` 这样的文本），文本按文本比较 |
+| `=~ !~` | 正则表达式匹配（区分大小写；用 `(?i)` 忽略大小写） |
+| `and or xor not implies` | 逻辑运算（也可用 `&& \|\| !`） |
+| `x in ('a', 'b')`、`x between 1 and 5` | 成员与范围 |
+| `x is null`、`x is empty`、`x is not null` | 缺失值（empty：null 或空白文本） |
+
+**缺失值。**不存在的属性为 `null`。与 null 比较的结果为 null，`and` / `or` 遵循三值逻辑（`null or true` 为真，`null and false` 为假），检查结果为 null 的构件报告为**缺失**，绝不算作通过。`exists(x)`、 `coalesce(x, y)` 和 `if(...)` 决定缺失值的含义。
+
+### 函数 {#functions}
+
+| 类别 | 函数 |
+|---|---|
+| 逻辑 | `if(c, a, b)` `ifs(c1, a, c2, b, else)` `switch(x, k1, a, k2, b, else)` `coalesce` `iferror` `exists` `is_null` `is_empty` `and` `or` `not` `xor` |
+| 文本 | `len` `upper` `lower` `trim` `contains` `starts_with` `ends_with` `substring` `left` `right` `mid` `replace` `split` `join` `concat` `index_of` `pad_left` `repeat` `same`（忽略大小写和空格） `format(x, decimals)` |
+| 正则表达式 | `matches(x, pattern, 'imsx')` `capture(x, pattern, group)` `captures` `regex_replace(x, pattern, '$1')` `regex_split` `regex_count` `regex_findall` `regex_escape` |
+| 数字 | `round(x, n)` `round_up` `round_down` `floor` `ceiling` `abs` `min` `max` `clamp` `approx(a, b, tolerance)` `sqrt` `pow` `log` `sin` `cos` `atan2` `degrees` `radians` |
+| 类型 | `num` `text` `bool`（Yes/No、True/False、1/0） `type_of` `is_number` `is_text` `is_guid` `is_date` `today()` |
+| 列表 | `count(list, test)` `any` `all` `none` `first` `last` `at` `filter` `map` `sum` `avg` `min_by` `max_by` `distinct` `sort` `list` |
+| 模型 | `is_a('IfcWall*')` `has_pset('Pset_*')` `psets()` `schema()` `unit('length')` `convert(x, 'm')` `elements('IfcSpace', test)` `bbox_size('z')` `location('z')` `rank(x, 'EI30,EI60,EI90')` |
+| 作用于规则的构件 | `count_of(x)` `is_unique(x)` `distinct_of` `sum_of` `min_of` `max_of` `avg_of` |
+
+列表函数的测试会读取每一项：`it` 表示该项，其字段可直接读取，因此 `count([Ports], count([ConnectedTo]) == 0)` 统计未连接的端口。`outer` 表示正在检查的构件： `all([Materials], [Name] != outer.[Name])`。函数名忽略大小写和 `_` （`IsUnique`、`is_unique` 和 `isunique` 是同一个函数）；SDK 中的 `checkFormula()` （不带公式）会列出所有函数。
+
+<b>作用于规则的构件。</b>`count_of(x)` 是规则范围（其 types 和 where）内 `x` 值相同的构件数量；`is_unique(x)` 即 `count_of(x) <= 1`。文本比较时 忽略大小写和首尾空格，缺失值的 `is_unique` 也是缺失（既不通过也不失败），`is_unique(x, true)` 则精确比较。GlobalId 始终精确比较，这是 IFC 的定义。
+
+**单位。**值使用模型的单位。`convert([OverallWidth], 'm')` 从项目的长度单位换算， `convert(x, 'ft', 'mm')` 在两个单位之间换算。
+
+## 实际规则 {#examples}
+
+`crates/ifcnext-validate/rules/` 中附带四个规则集；在 Revit 的 MEP 示例项目（376 000 个实体）上， 它们找出了 17 扇没有 Mark 的门、1 068 根不属于任何系统的风管和水管，以及 50 个带有未连接端口的管件。
+
+| 检查 | 公式 |
+|---|---|
+| 门和窗具有唯一的 Mark | `exists([Identity Data].[Mark]) and count_of([Class] & '\|' & [Identity Data].[Mark]) == 1` |
+| 名称符合某种模式 | `[Name] =~ '^(EXT\|INT)-[A-Z]{2}-\d{3}$'` |
+| 构件位于某个楼层 | `exists([Storey]) or exists([Parent])` |
+| 门的防火等级不低于所在墙 | `rank(capture([Pset_DoorCommon.FireRating], '(\d+)'), '30,60,90,120') >= rank(capture([Host].[Pset_WallCommon.FireRating], '(\d+)'), '30,60,90,120')` |
+| 风管属于某个系统，且没有未连接的端口 | `exists([System]) and count([Ports], count([ConnectedTo]) == 0) == 0` |
+| 墙具有材料和分类 | `count([Materials]) > 0 and count([Classifications]) > 0` |
+| 外门保温 | `[Pset_DoorCommon.IsExternal] implies [Pset_DoorCommon.ThermalTransmittance] <= 1.8` |
+| 空间编号不重复 | `exists([LongName]) and is_unique([Name])` |
+| 门宽至少 0.9 m | `convert([OverallWidth], 'm') >= 0.9` |
+| 模型以毫米为单位（模型规则） | `unit('length') == 'mm'` |
+
+## 命令行 {#cli}
+
+```sh
+ifcnext validate FILE --rules RULES.json [--rules ..]   # rule sets: JSON, IDS, a CSV check table, or one formula per line (- is stdin)
+ifcnext validate FILE --rule "IfcDoor: exists([Tag])"   # rules on the command line (repeatable)
+                 [--only ID,..] [--severity error|warning|info] [--no-values] [--max N]
+ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER]   # a formula's value on each element
+ifcnext validate --check FORMULA                         # compile only
+ifcnext validate FILE                                    # syntax, duplicate ids, dangling references
+```
+
+在编写规则之前，可以用 `--eval` 试一试公式：
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc --eval "[Name] & ' / ' & [Storey]" -t IfcWall,IfcSlab
+#100 IFCWALL "Wall 'A'": Wall 'A' / Level 1
+#300 IFCSLAB "Slab": Slab / Level 1
+```
+
+每条规则的行以其状态开头：`PASS`、`FAIL`、`ERR`（公式在某个构件上出错， 例如把文本与数字相加）、`NONE`（范围内没有构件）或 `N/A`（没有构件满足其 `if`）。`-f json` 输出报告，`-f csv` 每个不通过项一行 （`rule,severity,id,guid,type,name,result,message`，可放心在电子表格中打开），`-f ndjson` 每行一个 不通过项。退出码：没有 error 规则不通过时为 0，有则为 1，规则无法编译时为 2。
+
+## 报告 {#report}
+
+```json
+{
+  "name": "Door data", "schema": "IFC4", "ok": false, "elements": 124, "ms": 12.4,
+  "summary": {"rules": 4, "rules_passed": 3, "rules_failed": 1, "issues": 17, "empty": 0, "not_applicable": 0, "error": {..}, "warning": {..}, "info": {..}},
+  "rules": [{
+    "id": "R01", "name": "IfcDoor, IfcWindow: exists([Identity Data].[Mark])", "severity": "error", "status": "failed",
+    "scope": 124, "applicable": 124, "passed": 107, "failed": 17, "missing": 0, "errors": 0, "truncated": false,
+    "failures": [{"id": 209843, "guid": "…", "type": "IFCDOOR", "name": "…", "result": "fail", "message": "the check is false",
+                  "values": {"[Identity Data].[Mark]": null}}],
+    "fields_without_value": []
+  }]
+}
+```
+
+`result` 为 `fail`（检查为假）、`missing`（未读取到值）或 `error`。 `max_failures` 限制列出的不通过项数量；所有不通过项都会被计数。
+
+## 在 SDK 中 {#sdks}
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import ifcnext
+
+m = ifcnext.open("model.ifc")
+r = m.validate([
+    "IfcDoor, IfcWindow: exists([Identity Data].[Mark])",
+    {"types": "IfcDoor", "if": "exists([Host])", "check": "[Host].[Pset_WallCommon.FireRating] is null or exists([Pset_DoorCommon.FireRating])",
+     "message": "{[Name]} in {[Host].[Name]} has no fire rating"},
+], max_failures=20)
+for rule in r["rules"]:
+    print(rule["status"], rule["name"], rule["failed"])
+
+print(m.evaluate("[Host].[Name]", types=["IfcDoor"], limit=5))
+print(ifcnext.check_formula("lenn([Name])")["problem"]["message"])
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const ifcnext = require("@chuongmep/ifcnext");
+
+const m = ifcnext.open("model.ifc");
+const r = m.validate(["IfcDoor: exists([Identity Data].[Mark])", { types: "IfcDoor", check: "is_unique([Tag])", severity: "warning" }]);
+console.log(r.ok, r.rules.map((x) => `${x.status} ${x.name}`));
+console.log(m.evaluate("[Storey]", { types: ["IfcDoor"], limit: 3 }));
+```
+
+</Tab>
+<Tab label="Rust">
+
+```rust
+use ifcnext::validate::{validate, Options, RuleSet};
+
+let m = ifcnext::Model::open("model.ifc")?;
+let rules = RuleSet::parse(r#"["IfcDoor: exists([Identity Data].[Mark])", {"types": "IfcDoor", "check": "is_unique([Tag])"}]"#)?;
+let report = validate(&m, &rules, &Options { max_failures: Some(20), ..Options::default() });
+println!("{}", report.to_text(5));
+std::process::exit(if report.ok() { 0 } else { 1 });
+```
+
+</Tab>
+</Tabs>
+
+每种语言都有 `validate`、`evaluate` 和 `checkFormula`（见 [SDK 指南](bindings.html)）；报告在各处都是相同的 JSON。
+
+### 通过 HTTP 和 MCP {#over-http-and-mcp}
+
+`ifcnext serve` 响应 `POST /api/v1/validate`，参数为 `{"model", "rules"}`（或 `"rules_file"`，即 所服务文件夹中的规则集），以及 `POST /api/v1/evaluate` 和 `POST /api/v1/validate_check` （见 [HTTP API](http-api.html)）。AI 智能体可以使用工具 `ifc_validate`、`ifc_evaluate` 和 `ifc_validate_check`（见 [MCP 服务器](mcp.html)），因此助手可以编写规则，先在几个构件上试用， 再在整个模型上运行。
+
+### 在浏览器中 {#in-the-browser}
+
+[Web 包](web-viewer.html)用 WebAssembly 完成校验，无需服务器：
+
+```js
+const report = model.validate(["IfcDoor: exists([Tag])"]);
+const ids = report.rules.flatMap((r) => r.failures.map((f) => f.id));   // e.g. to colour them in the viewer
+```
+
+## 速度 {#speed}
+
+规则只编译一次：名称被解析为字段、属性和关系，常量正则表达式在整个运行中只构建一次。引擎只读取规则需要的内容 （只有规则读取属性时才读属性，关系图只包含用到的关系），并并行检查构件。在 Revit 的 MEP 示例（376 000 个实体、 13 700 个构件）上，打开模型后八条 Revit 导出规则约 0.2 秒即可运行完毕。
+
+以下限制可防止规则集耗尽内存：规则 10,000 条，公式生成的文本 1 MiB，列表 64 MiB，单个正则表达式 8 MiB，一个规则集的全部正则表达式约 1 GiB，工作簿 2,000,000 个单元格和 256 MiB 文本。超出限制时结果为错误。
+
+## IDS 文件
+
+buildingSMART 的 [Information Delivery Specification](https://technical.buildingsmart.org/projects/information-delivery-specification-ids/)（IDS 1.0，`.ids`）也是一种规则集：把它传给 `--rules`，或在 SDK 中作为规则 文本传入。每个 specification 成为一条规则：其 applicability 给出类型和 `if`，其 requirements 给出 `check`。每个 facet 由公式函数 `ids_facet()` 按 IDS 1.0 规则检查： 在 buildingSMART IDS 测试套件的 333 个用例上，全部 333 个得到预期结果。文件省略 `minOccurs` 时其值为 1： 必须有构件匹配（`minOccurs="1"`）或不得有构件匹配（`maxOccurs="0"`）的 specification 还会得到一条模型规则 `ID-applies`。
+
+```sh
+ifcnext validate model.ifc --rules crates/ifcnext-validate/rules/basic.ids
+```
+
+| Facet | 读取 |
+|---|---|
+| entity | 确切的类（不含子类型；名称按 IDS 写法大写），以及 predefined type：构件自身的，为 `USERDEFINED` 时取 `ObjectType`，否则取类型对象的。`IFCAIRTERMINAL` 等 IFC2X3 类映射到对应的实例类和类型。 |
+| attribute | 按名称（或名称模式）读取特性，绝不读取属性。空字符串和空列表不通过；derived 和 inverse 特性无法检查。 |
+| property | 构件、其类型（构件自身的优先）、材料的属性集，predefined property set 和工程量。名称匹配的每个属性都必须通过；`dataType` 必须与值的类型一致。 |
+| classification | 分类体系（根 `IfcClassification`）和每个引用的编码；同一体系中构件的引用取代类型的引用。材料的引用也计入。 |
+| material | 材料、材料层、型材和组分的名称与类别，以及它们所在集合的名称 |
+| partOf | 聚合、包含（也包括构件所属整体的包含）、组和系统、开洞与填充、嵌套；间接父级也计入 |
+
+值可以是单一值或约束：枚举、模式（按 XSD 定义匹配整个值）、边界和长度。IDS 的值使用 SI 单位（米、平方米、弧度等）： 先换算模型的值，数值在相对 10<sup>-6</sup> 加 10<sup>-6</sup> 的范围内比较。基数 `required`、 `optional` 和 `prohibited` 适用于所有 facet。文件中的错误（小写或拼错的类名、不是正则表达式的模式、 不是数字的边界）会在读取模型之前连同 specification 和提示一起报告。
+
+## 电子表格风格的名称 {#spreadsheet-names}
+
+电子表格和 BIM 工具校验器风格的公式可以原样使用：`[Param]`、`[A].[B]` 链、 `IF`、`AND`、`OR`、`NOT`、`Regex(text, pattern)` 和 `IsMatch`（忽略大小写）、 `IsNullOrEmpty`、`CountOf`、`IsUnique`。规则还支持类型、过滤条件、`if`、严重级别和消息， 每个不通过项都会列出它读取到的值。

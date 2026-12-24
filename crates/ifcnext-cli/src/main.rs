@@ -11,7 +11,7 @@
 //! [`http`], [`mcp`] and [`workspace`] serve a folder, [`write`] reads glTF/OBJ.
 
 use clap::Parser;
-use cli::{Cli, Cmd, Format};
+use cli::{Cli, Cmd, Format, Shown};
 use cmd::Ctx;
 use error::Fail;
 use serde_json::json;
@@ -25,6 +25,7 @@ mod error;
 mod files;
 mod hex;
 mod http;
+mod later;
 mod login;
 mod mcp;
 mod output;
@@ -32,6 +33,8 @@ mod records;
 mod registry;
 mod remote;
 mod secrets;
+mod table;
+mod tips;
 mod workspace;
 mod write;
 
@@ -62,19 +65,31 @@ fn setup_logging(cli: &Cli) -> Result<(), Fail> {
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = Cli::try_parse().unwrap_or_else(|e| {
+        let args: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
+        if let Some(tip) = tips::for_no_command(&args).filter(|_| e.kind() == clap::error::ErrorKind::InvalidSubcommand) {
+            eprintln!("error: {tip}");
+            std::process::exit(2);
+        }
+        e.exit()
+    });
     if let Some(n) = cli.threads {
         let _ = rayon::ThreadPoolBuilder::new().num_threads(n.max(1)).build_global();
     }
-    let cx = Ctx { fmt: cli.format, no_index: cli.no_index };
+    let cx = Ctx { fmt: cli.format.map_or(Format::Text, Shown::format), shown: cli.format, no_index: cli.no_index };
     if let Err(f) = setup_logging(&cli) {
         return fail(cx.fmt, f);
     }
     let threads = cli.threads;
+    match &cli.cmd {
+        Cmd::Serve(_) | Cmd::Mcp(_) | Cmd::MakeTable { .. } | Cmd::Index { .. } => cmd::serve::limit_table_memory(),
+        _ => ifcnext::cache::leave_tables(),
+    }
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match cli.cmd {
         Cmd::Info { file, top } => cmd::info::run(&cx, &file, top),
         Cmd::Validate(a) => cmd::validate::run(&cx, a),
         Cmd::Index { file, output } => cmd::index::run(&cx, &file, output),
+        Cmd::MakeTable { file } => Ok(later::make_table(&file)),
         Cmd::Query { file, selectors, json } => cmd::query::run(&cx, &file, &selectors, json),
         Cmd::Elements(a) => cmd::elements::run(&cx, a),
         Cmd::Tree { file } => cmd::tree::run(&cx, &file),
@@ -89,24 +104,31 @@ fn main() -> ExitCode {
         Cmd::Keys(c) => cmd::keys::keys(c),
         Cmd::Projects(c) => cmd::keys::projects(c),
         Cmd::Describe => cmd::describe::run(),
-        Cmd::Doctor { file, geometry, json } => cmd::doctor::run(&cx, file.as_deref(), geometry, json),
+        Cmd::Upgrade { version, check, force } => cmd::upgrade::run(&cx, version.as_deref(), check, force),
+        Cmd::Doctor { json, cache, .. } if cache.cache || cache.clean || cache.clean_all || cache.dry_run => cmd::doctor_cache::run(&cx, &cache, json),
+        Cmd::Doctor { file, geometry, json, .. } => cmd::doctor::run(&cx, file.as_deref(), geometry, json),
     }));
     let r = r.unwrap_or_else(|p| {
         let msg = ifcnext_ops::panic_message(p.as_ref());
         ifcnext_ops::log::panicked("the command", &msg);
         Err(Fail::internal(msg))
     });
-    match r {
+    let code = match r {
         Ok(c) => c,
         Err(f) if f.is_broken_pipe() => ExitCode::SUCCESS,
         Err(f) => fail(cx.fmt, f),
-    }
+    };
+    later::make_left_tables();
+    code
 }
 
 /// Report a failure on stderr (text, or JSON in the machine formats).
 fn fail(fmt: Format, f: Fail) -> ExitCode {
     if fmt == Format::Text {
         eprintln!("error: {}", f.message);
+        if let Some(tip) = tips::for_error(&f.message) {
+            eprintln!("tip: {tip}");
+        }
     } else {
         eprintln!("{}", json!({"error": {"code": f.code.as_str(), "message": f.message}}));
     }

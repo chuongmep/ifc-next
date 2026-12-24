@@ -9,28 +9,36 @@
 //!   per-type lists. Argument ranges are re-derived lazily from the offset.
 //! - Indexing streams over the file in parallel batches, so peak memory is
 //!   the index plus one batch, not a copy of the file.
-//! - The index can be saved next to the file (`.ifcx`) and memory-mapped on
-//!   the next open: re-opening a huge file is then instant and the index
-//!   itself is paged by the OS as well.
+//! - The index of a large file is saved in the user's cache
+//!   ([`crate::cache`]) and memory-mapped on the next open: re-opening a huge
+//!   file is then instant and the index itself is paged by the OS as well.
 //!
 //! Limits: files up to 1 TiB (40-bit offsets), 16M distinct type names.
 
 mod entity;
 mod index;
 mod indexer;
+mod light;
 mod open;
 mod saved;
+mod stamp;
 mod table;
 
 pub use entity::Entity;
 pub use indexer::Indexer;
 pub use open::OpenOptions;
 pub use saved::index_path_for;
+pub(crate) use saved::{pad8, read_source, state_of, unique_tmp_path, write_words, SectionReader, SourceState, Sum};
+pub(crate) use stamp::{version_of, Stamp};
+pub(crate) use table::Store;
 
+use crate::cache::Cache;
+use crate::query::facts::FactsCell;
 use crate::step::{Header, Value};
+use std::path::PathBuf;
 use crate::{bail, FxMap, Result};
 use rayon::prelude::*;
-use table::{Buf, Positions, Store, Table, EMPTY};
+use table::{pack, unpack, Buf, Positions, Table, EMPTY};
 
 /// A parsed IFC/STEP file. Entities are indexed eagerly (in parallel) and
 /// their arguments decoded on demand.
@@ -51,9 +59,30 @@ pub struct Model {
     /// [`Model::duplicate_ids`].
     #[doc(hidden)]
     pub duplicates: Vec<u64>,
+    /// The file it was opened from, when what is made from it is worth keeping.
+    origin: Option<Origin>,
+    facts: FactsCell,
+}
+
+/// Which version of which file a model is of, and the cache for it.
+#[derive(Clone)]
+pub(crate) struct Origin {
+    pub(crate) path: PathBuf,
+    pub(crate) stamp: Stamp,
+    pub(crate) cache: Cache,
 }
 
 impl Model {
+    pub(crate) fn origin(&self) -> Option<&Origin> {
+        self.origin.as_ref()
+    }
+    #[cfg(test)]
+    pub(crate) fn set_origin(&mut self, origin: Origin) {
+        self.origin = Some(origin);
+    }
+    pub(crate) fn facts_cell(&self) -> &FactsCell {
+        &self.facts
+    }
     /// Main schema identifier, upper case (e.g. `IFC4`, `IFC2X3`, `IFC4X3`).
     pub fn schema(&self) -> String {
         self.header.schemas.first().map(|s| s.to_ascii_uppercase()).unwrap_or_default()
@@ -114,11 +143,18 @@ impl Model {
     /// Look up an instance by its `#id`.
     #[inline]
     pub fn get(&self, id: u64) -> Option<Entity<'_>> {
-        self.table.find(id).map(|packed| Entity { m: self, id, packed })
+        self.table.find(id).and_then(|packed| self.entity(id, packed))
+    }
+    /// The entity of a table slot. A saved index is not read through when it is
+    /// mapped, so a slot that cannot be right is met here: it is no entity.
+    #[inline]
+    fn entity(&self, id: u64, packed: u64) -> Option<Entity<'_>> {
+        let (offset, ty) = unpack(packed);
+        (offset < self.buf.len() && (ty as usize) < self.type_names.len()).then_some(Entity { m: self, id, packed })
     }
     /// Whether `#id` exists.
     pub fn contains(&self, id: u64) -> bool {
-        self.table.find(id).is_some()
+        self.get(id).is_some()
     }
     /// Type name of an instance without decoding it.
     pub fn type_of(&self, id: u64) -> Option<&str> {
@@ -138,18 +174,19 @@ impl Model {
     }
     /// Parallel iterator over all instances.
     pub fn par_iter(&self) -> impl ParallelIterator<Item = Entity<'_>> + '_ {
-        (0..self.table.len()).into_par_iter().filter_map(move |i| self.table.at(i).map(|(id, packed)| Entity { m: self, id, packed }))
+        (0..self.table.len()).into_par_iter().filter_map(move |i| self.table.at(i).and_then(|(id, packed)| self.entity(id, packed)))
     }
 
     /// Instances of exactly the given type (case-insensitive, no subtypes).
     pub fn by_type<'a>(&'a self, name: &str) -> impl ExactSizeIterator<Item = Entity<'a>> + 'a {
-        let r = match self.type_ids.get(&name.to_ascii_uppercase()) {
-            Some(&t) => self.type_off[t as usize] as usize..self.type_off[t as usize + 1] as usize,
-            None => 0..0,
+        let (t, r) = match self.type_ids.get(&name.to_ascii_uppercase()) {
+            Some(&t) => (t, self.type_off[t as usize] as usize..self.type_off[t as usize + 1] as usize),
+            None => (0, 0..0),
         };
         r.map(move |i| {
-            let (id, packed) = self.table.at(self.pos.get(i)).expect("type index points at an entity");
-            Entity { m: self, id, packed }
+            // (a damaged saved index: an entity without arguments, see `entity`)
+            let slot = self.table.at(self.pos.get(i)).and_then(|(id, packed)| self.entity(id, packed));
+            slot.unwrap_or(Entity { m: self, id: 0, packed: pack(0, t) })
         })
     }
     /// Number of instances of exactly this type.
@@ -187,9 +224,9 @@ impl<'a> Iterator for Iter<'a> {
         while self.pos < self.m.table.len() {
             let i = self.pos;
             self.pos += 1;
-            if let Some((id, packed)) = self.m.table.at(i) {
-                self.left -= 1;
-                return Some(Entity { m: self.m, id, packed });
+            if let Some(e) = self.m.table.at(i).and_then(|(id, packed)| self.m.entity(id, packed)) {
+                self.left = self.left.saturating_sub(1);
+                return Some(e);
             }
         }
         None

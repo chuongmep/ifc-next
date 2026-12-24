@@ -118,7 +118,7 @@ that takes the file's bytes in order:
   with the same code and a message starting "loading the model failed: ..."; close the
   handle and open the data again.
 - The whole file is held in memory once (it is not memory-mapped), and a saved
-  index (`.ifcx`) is not used.
+  index is not used, nor one saved.
 
 The CLI exposes the same operations (`ifcnext ... --json`/NDJSON), so agents can
 use either the CLI or a binding with identical data shapes.

@@ -1,0 +1,258 @@
+---
+title: "JavaScript / TypeScript SDK guide"
+description: "Use ifcnext from JavaScript / TypeScript: install, load the library, query elements, stream, handle errors. Complete example with expected output."
+updated: "2026-12-11"
+---
+
+<p class="lead">Install with `npm install @chuongmep/ifcnext`. One package for Windows, Linux and macOS, with TypeScript types, on Node.js and Bun.</p>
+
+## 1. Install
+
+```sh
+npm install @chuongmep/ifcnext        # or: bun add @chuongmep/ifcnext
+```
+
+One package for every platform (Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64); its only dependency, koffi, ships prebuilt binaries. Node.js 18+ or Bun 1.1+, no compiler.
+
+```js
+const ifcnext = require("@chuongmep/ifcnext");
+// TypeScript / ESM: import * as ifcnext from "@chuongmep/ifcnext";
+```
+
+Requirements: Node.js 18+ or Bun 1.1+; no compiler.
+
+## 2. Complete example
+
+The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey and shows how an error arrives. The sections after it explain each part.
+
+```js source="bindings/node/example.js"
+// ifcnext from Node.js / Bun: the example used in the docs (site/docs/sdk-javascript.html).
+// usage: IFCNEXT_LIB=<path to ifcnext library> node example.js <model.ifc>
+"use strict";
+const ifcnext = require("@chuongmep/ifcnext"); // npm install @chuongmep/ifcnext
+
+const m = ifcnext.open(process.argv[2]);
+try {
+  const info = m.info();
+  console.log(`schema ${info.schema}, ${info.entities} entities`);
+
+  console.log("walls:", m.count({ types: ["IfcWall"] })); // answered from the index
+
+  // elements: a lazy iterator of plain objects; breaking out frees the native stream
+  for (const rec of m.elements({ types: ["IfcWall", "IfcSlab"], select: ["id", "name", "storey"] })) {
+    console.log(rec.id, rec.name, rec.storey);
+  }
+
+  // group by storey and count, like SQL GROUP BY
+  for (const row of m.group({ types: ["IfcWall", "IfcSlab"], by: ["storey"] }).rows) {
+    console.log(`${row.keys[0]}: ${row.count} elements`);
+  }
+
+  // errors are IfcError with a machine-readable code
+  try {
+    m.elements({ where: ["bad filter"] });
+  } catch (e) {
+    if (!(e instanceof ifcnext.IfcError)) throw e;
+    console.log("error:", e.code);
+  }
+} finally {
+  m.close();
+}
+```
+
+### Run it
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+node example.js C:\models\model.ifc      # or: bun example.js ...
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+node example.js ./model.ifc               # or: bun example.js ...
+```
+
+</Tab>
+</Tabs>
+
+The same file runs on Node.js and on Bun.
+
+### Expected output
+
+For the sample model `crates/ifcnext-core/tests/data/wall_opening.ifc`
+
+```text source="bindings/example_output.txt"
+schema IFC4, 69 entities
+walls: 1
+100 Wall 'A' Level 1
+300 Slab Level 1
+Level 1: 2 elements
+error: bad_request
+```
+
+## 3. Queries
+
+All languages share the query model of the [querying guide](querying.html):
+
+| Argument | Meaning | Example value |
+|---|---|---|
+| `types` | Exact IFC classes; list subtypes yourself ([why](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `where` | Filters, all must match ([syntax](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | Fields of each record (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
+| `limit` | Stop after N records | `100` |
+
+Operations without a typed helper go through the generic call with the operation name and its arguments as in the [operation reference](c-abi.html). The example does this for `group`. New operations added to the library work right away, without updating the binding.
+
+### Property values, with and without units {#units}
+
+Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select `props` for every property set of an element, or one field as `Pset.Property`. To show a number with its unit, ask `m.units(fields)`: it gives the unit of each field that has one (the unit named on the property, else the project's unit for that kind of value). Text, booleans and counts have no unit. Without fields it gives only the project's units.
+
+```js
+const fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"];
+const unit = m.units(fields).fields; // { "Qto_WallBaseQuantities.Length": "mm" }: text has no unit
+for (const w of m.elements({ types: ["IfcWall"], select: ["name", ...fields] })) {
+  for (const f of fields) {
+    console.log(w.name, f, "=", w[f]);                              // without unit
+    console.log(w.name, f, "=", `${w[f]} ${unit[f] ?? ""}`.trim()); // with unit
+  }
+}
+
+console.log("length unit:", m.units().project.LENGTHUNIT);
+```
+
+For the sample model it prints:
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+Values are not converted: a length in a model in millimetres is in millimetres. See [Values and units](querying.html#units) for how filters compare values.
+
+## 4. Spatial tree {#tree}
+
+`m.tree()` returns the model's structure as a tree: the project, then site, building, storeys and spaces, then the elements in each. Every node has an `id`, its `type`, `name` and `guid`, and its `children`. Use it to fill a tree view in an app or to walk a model storey by storey.
+
+```js
+function show(node, depth = 0) {
+  console.log("  ".repeat(depth) + node.type, node.name);
+  for (const child of node.children) show(child, depth + 1);
+}
+
+for (const root of m.tree()) show(root);
+```
+
+For the sample model it prints:
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. Clash detection {#clash}
+
+`m.clash(tests)` checks the elements of a model against each other. Each test has a `kind`: `hard` (elements overlap), `clearance` (closer than `tolerance` metres) or `duplicate` (the same element twice). Its `a` and `b` pick the two sides with `types` and `where`, as in queries; without `b`, every pair within `a` is checked. `ifcnext.clash(models, tests)` checks several files together, for example architecture against MEP.
+
+```js
+const tests = [
+  { name: "beam in wall", kind: "hard", a: { types: ["IfcBeam"] }, b: { types: ["IfcWall"] } },
+  { name: "rail near wall", kind: "clearance", tolerance: 0.05, a: { types: ["IfcMember"] }, b: { types: ["IfcWall"] } },
+];
+const report = m.clash(tests);
+for (const t of report.tests) {
+  console.log(`${t.test.name}: ${t.count} clashes`);
+  for (const c of t.clashes) console.log(`  ${c.a.name} x ${c.b.name}, distance ${c.distance} m`);
+}
+```
+
+For the sample model `crates/ifcnext-core/tests/data/clash.ifc` it prints:
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+Distances are in metres whatever the file's units: negative is how deep the elements overlap, positive the gap left. Each clash also has both elements' `id`, `guid`, `type` and `storey`, and a `point` and `box` to zoom to. Every test option is in the [clash reference](cli.html#clash).
+
+## 6. Streaming and cleanup
+
+`elements()` is a lazy iterator. `break`, `return` or an exception inside `for…of` closes the native stream. The model is not garbage-collected for you: close it in `finally`, as the example does.
+
+Open a model once and reuse it: with a saved index opening takes milliseconds even for very large files (see [large models](large-models.html)).
+
+## 7. Errors
+
+Failures throw `ifcnext.IfcError` with `.code`; request errors throw when the stream is created.
+
+Codes are the same in every language: `bad_request`, `io`, `ifc`, `unknown_op`, … See the [error reference](errors.html).
+
+### Logging and bug reports {#logging}
+
+The library keeps its last 500 log records in memory and can also write them to a file or to stderr, for the whole process; it never logs model contents or secrets. The `IFCNEXT_LOG` and `IFCNEXT_LOG_FILE` environment variables set the same at start-up. The diagnostics report (version, platform, log settings, recent records, last error) is what to attach to a bug report. Details on [Logging and diagnostics](logging.html).
+
+```js
+ifcnext.setLog({ level: "debug", file: "ifcnext.log" }); // file: null stops writing to a file
+for (const r of ifcnext.logRecords(0)) console.log(r.level, r.message);
+const report = ifcnext.diagnostics(200);                 // attach this to bug reports
+console.log(JSON.stringify(report, null, 2));
+```
+
+## 8. API reference
+
+| Call | Returns | Notes |
+|---|---|---|
+| `ifcnext.open(path)` | Model | Call `m.close()` when done |
+| `m.info()` | object |   |
+| `m.count({ types, where })` | number |   |
+| `m.get(ids)` | object\[\] |   |
+| `m.elements({ types, where, select, limit })` | iterator of objects | Use with `for…of` |
+| `m.entities(type)` | iterator | Raw entities |
+| `m.clash(tests, name?)` | ClashReport | Clash detection: `tests` as in [ifcnext clash](cli.html#clash) |
+| `ifcnext.clash(models, tests)` | ClashReport | Several files checked together; `models` are paths or `{path, name}` |
+| `m.convert(output, options?)` | ConvertReport | Convert to a file: tables, a P6 schedule or 3D, the format from the extension; options as in [Convert](convert.html) |
+| `m.convertBytes(format, options?)` | \{data: Buffer, report\} | Convert in memory (every format but obj and duckdb) |
+| `ifcnext.convert(path, output, options?)` | ConvertReport | Convert a file without keeping it open; `ifcnext.convertFormats()` lists the formats |
+| `m.validate(rules, options?)` | ValidationReport | Check the data against rules (formulas, rule objects, a rule set, rule text or an IDS file); options as in [Validate](validate.html) |
+| `m.evaluate(formula, {types, where, limit}?)` | EvaluatedValue\[\] | A formula's value on each element |
+| `ifcnext.validate(path, rules, options?)` | ValidationReport | Validate a file without keeping it open; `ifcnext.checkFormula(formula?)` compiles a formula |
+| `m.call(op, args), m.stream(op, args)` | any, iterator | Any operation |
+| `ifcnext.call(op, args)` | any | Stateless operations such as `version` |
+| `ifcnext.IfcError` | Error subclass | `.code` |
+| `m.units(fields)` | UnitsResult | [Property values and units](#units) |
+| `m.tree()` | TreeNode\[\] | [Spatial tree](#tree) |
+
+## Servers
+
+Calls are synchronous and fast for indexed queries (milliseconds). For long scans in a web server, run them in a `worker_threads` worker so the event loop stays free.
+
+## 9. Create IFC files {#writing}
+
+The binding also writes IFC: a `Writer` with one method per building operation (storey, wall with doors and windows, slab, space, column, beam, box, element, opening, pset) and a one-call `create(path, ops)`. The smoke test of the binding writes a wall with a door and a window plus a slab and reads it back. The JavaScript / TypeScript code and the operation language are on [Create IFC files](create-ifc.html).
+
+## Working on ifcnext itself? {#from-source}
+
+Everything above uses the published packages. To change the engine or the binding, or to target a platform without a prebuilt library, see [Build from source: JavaScript / TypeScript](build-from-source.html#javascript).
+
+## Next steps
+
+<Cards>
+<Card href="querying.html" title="Querying elements">Filters, fields and grouping in detail.</Card>
+<Card href="create-ifc.html" title="Create IFC files">Walls, doors, windows, slabs and rooms.</Card>
+<Card href="c-abi.html" title="Operations">Every operation and its arguments.</Card>
+<Card href="bindings.html" title="All SDKs">Status of the 12 language bindings.</Card>
+</Cards>

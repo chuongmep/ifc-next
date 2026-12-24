@@ -9,8 +9,11 @@
 use crate::data::TableSink;
 use crate::output::Sink;
 use crate::table::{Cell, Column, Dataset};
-use crate::zip::{EntryWriter, ZipWriter};
+use crate::zip::{EntryWriter, Part, ZipWriter};
 use crate::{Error, Result, Table, TableReport};
+use ifcnext::query::Record;
+use rayon::prelude::*;
+use std::fmt::Write as _;
 use std::io::Write;
 
 /// Rows in a sheet, the header included.
@@ -38,6 +41,10 @@ pub(crate) struct Workbook<'a> {
     /// The sheet being written.
     cur: Option<EntryWriter>,
     header: Vec<Column>,
+    /// The letters of each column.
+    letters: Vec<String>,
+    /// [`MAX_ROWS`] (fewer in tests).
+    max_rows: u64,
     table: String,
     /// Rows of the current table, all its sheets together.
     table_rows: u64,
@@ -91,7 +98,7 @@ fn sheet_name(s: &str) -> String {
 
 impl<'a> Workbook<'a> {
     pub fn new(out: &'a mut Sink) -> Workbook<'a> {
-        Workbook { zip: Some(ZipWriter::new(out)), sheets: Vec::new(), cur: None, header: Vec::new(), table: String::new(), table_rows: 0, table_first_sheet: 0, cut_cells: 0, warnings: Vec::new(), buf: String::new() }
+        Workbook { zip: Some(ZipWriter::new(out)), sheets: Vec::new(), cur: None, header: Vec::new(), letters: Vec::new(), max_rows: MAX_ROWS, table: String::new(), table_rows: 0, table_first_sheet: 0, cut_cells: 0, warnings: Vec::new(), buf: String::new() }
     }
 
     fn zip(&mut self) -> &mut ZipWriter<&'a mut Sink> {
@@ -130,12 +137,90 @@ impl<'a> Workbook<'a> {
     }
 }
 
+/// Row `r` of a sheet, added to `s`; returns how many cells were cut.
+fn row_xml(s: &mut String, letters: &[String], r: u64, cells: &[Cell]) -> u64 {
+    let mut cut = 0;
+    // (writing to a String does not fail)
+    let _ = write!(s, r#"<row r="{r}">"#);
+    for (at, c) in letters.iter().zip(cells) {
+        let _ = match c {
+            Cell::Null => Ok(()),
+            Cell::Int(v) => write!(s, r#"<c r="{at}{r}"><v>{v}</v></c>"#),
+            Cell::Real(v) if v.is_finite() => write!(s, r#"<c r="{at}{r}"><v>{}</v></c>"#, crate::table::real(*v)),
+            Cell::Real(_) => Ok(()),
+            Cell::Bool(b) => write!(s, r#"<c r="{at}{r}" t="b"><v>{}</v></c>"#, *b as u8),
+            Cell::Text(t) => {
+                let _ = write!(s, r#"<c r="{at}{r}" t="inlineStr"><is><t xml:space="preserve">"#);
+                let end = if t.len() > MAX_CELL_CHARS { t.char_indices().nth(MAX_CELL_CHARS).map(|c| c.0) } else { None };
+                cut += end.is_some() as u64;
+                xml_text(&t[..end.unwrap_or(t.len())], s);
+                s.push_str("</t></is></c>");
+                Ok(())
+            }
+        };
+    }
+    s.push_str("</row>");
+    cut
+}
+
+/// Rows of one sheet, compressed.
+struct Rows {
+    /// Counted from 0 over all sheets of the table.
+    first: u64,
+    rows: u64,
+    cut_cells: u64,
+    part: Part,
+}
+
+impl Workbook<'_> {
+    /// Go on with the next sheet when the current one is full.
+    fn make_room(&mut self) -> Result<()> {
+        if self.sheets.last().is_some_and(|s| s.rows + 1 >= self.max_rows) {
+            self.close_sheet()?;
+            let full = self.sheets.last().map(|s| s.name.clone()).unwrap_or_default();
+            self.open_sheet()?;
+            let next = self.sheets.last().map(|s| s.name.clone()).unwrap_or_default();
+            self.warnings.push(format!("{full} is full ({} rows): {} continues on {next}", self.max_rows - 1, self.table));
+        }
+        Ok(())
+    }
+}
+
+/// The rows of `table` that `records` have, the first being `first` of the
+/// table: one [`Rows`], or more where a sheet of `per_sheet` rows ends.
+fn render(ds: &Dataset, table: Table, records: &[Record], letters: &[String], first: u64, per_sheet: u64) -> std::io::Result<Vec<Rows>> {
+    let mut done: Vec<std::io::Result<Rows>> = Vec::new();
+    let mut xml = String::with_capacity(1 << 17);
+    let (mut first, mut at, mut cut_cells) = (first, first, 0);
+    let mut end = |xml: &mut String, at: u64, cut_cells: &mut u64| {
+        if at > first {
+            let (rows, cut_cells) = (at - first, std::mem::take(cut_cells));
+            done.push(Part::new(xml.as_bytes()).map(|part| Rows { first, rows, cut_cells, part }));
+            xml.clear();
+            first = at;
+        }
+    };
+    for r in records {
+        ds.rows_of(table, r, &mut |cells| {
+            if at % per_sheet == 0 {
+                end(&mut xml, at, &mut cut_cells);
+            }
+            // the header is row 1
+            cut_cells += row_xml(&mut xml, letters, at % per_sheet + 2, cells);
+            at += 1;
+        });
+    }
+    end(&mut xml, at, &mut cut_cells);
+    done.into_iter().collect()
+}
+
 impl TableSink for Workbook<'_> {
     fn begin_table(&mut self, table: Table, columns: &[Column], _ds: &Dataset) -> Result<()> {
         if columns.len() > MAX_COLUMNS {
             return Err(Error::limit(format!("{} has {} columns, more than an Excel sheet holds ({MAX_COLUMNS}): turn the wide layout off", table.name(), columns.len())));
         }
         self.header = columns.to_vec();
+        self.letters = (0..columns.len()).map(col_name).collect();
         self.table = table.name().to_string();
         self.table_rows = 0;
         self.table_first_sheet = self.sheets.len();
@@ -143,45 +228,47 @@ impl TableSink for Workbook<'_> {
     }
 
     fn row(&mut self, cells: &[Cell]) -> Result<()> {
-        if self.sheets.last().is_some_and(|s| s.rows + 1 >= MAX_ROWS) {
-            self.close_sheet()?;
-            let full = self.sheets.last().map(|s| s.name.clone()).unwrap_or_default();
-            self.open_sheet()?;
-            let next = self.sheets.last().map(|s| s.name.clone()).unwrap_or_default();
-            self.warnings.push(format!("{full} is full ({} rows): {} continues on {next}", MAX_ROWS - 1, self.table));
-        }
-        let r = self.sheets.last().map(|s| s.rows + 2).unwrap_or(2);
-        let mut s = std::mem::take(&mut self.buf);
-        s.clear();
-        s.push_str(&format!(r#"<row r="{r}">"#));
-        for (i, c) in cells.iter().enumerate() {
-            let at = format!("{}{r}", col_name(i));
-            match c {
-                Cell::Null => {}
-                Cell::Int(v) => s.push_str(&format!(r#"<c r="{at}"><v>{v}</v></c>"#)),
-                Cell::Real(v) if v.is_finite() => s.push_str(&format!(r#"<c r="{at}"><v>{}</v></c>"#, crate::table::real(*v))),
-                Cell::Real(_) => {}
-                Cell::Bool(b) => s.push_str(&format!(r#"<c r="{at}" t="b"><v>{}</v></c>"#, *b as u8)),
-                Cell::Text(t) => {
-                    s.push_str(&format!(r#"<c r="{at}" t="inlineStr"><is><t xml:space="preserve">"#));
-                    if t.chars().count() > MAX_CELL_CHARS {
-                        self.cut_cells += 1;
-                        let cut: String = t.chars().take(MAX_CELL_CHARS).collect();
-                        xml_text(&cut, &mut s);
-                    } else {
-                        xml_text(t, &mut s);
-                    }
-                    s.push_str("</t></is></c>");
-                }
-            }
-        }
-        s.push_str("</row>");
-        self.cur.as_mut().expect("a sheet is open").write_all(s.as_bytes())?;
-        self.buf = s;
+        self.make_room()?;
+        let r = self.sheets.last().map_or(2, |s| s.rows + 2);
+        self.buf.clear();
+        self.cut_cells += row_xml(&mut self.buf, &self.letters, r, cells);
+        self.cur.as_mut().expect("a sheet is open").write_all(self.buf.as_bytes())?;
         if let Some(sh) = self.sheets.last_mut() {
             sh.rows += 1;
         }
         self.table_rows += 1;
+        Ok(())
+    }
+
+    fn takes_batches(&self) -> bool {
+        true
+    }
+
+    fn batch(&mut self, ds: &Dataset, table: Table, records: &[Record]) -> Result<()> {
+        // where the rows of each stretch begin
+        let mut next = self.table_rows;
+        let stretches: Vec<(&[Record], u64)> = records
+            .chunks(ds.stretch())
+            .map(|s| {
+                let first = next;
+                next += s.iter().map(|r| ds.count_of(table, r)).sum::<u64>();
+                (s, first)
+            })
+            .collect();
+        let (letters, per_sheet) = (&self.letters, self.max_rows - 1);
+        let done: Vec<std::io::Result<Vec<Rows>>> = stretches.par_iter().map(|&(s, first)| render(ds, table, s, letters, first, per_sheet)).collect();
+        for stretch in done {
+            for rows in stretch? {
+                debug_assert_eq!(rows.first, self.table_rows);
+                self.make_room()?;
+                self.cur.as_mut().expect("a sheet is open").append(rows.part)?;
+                if let Some(sh) = self.sheets.last_mut() {
+                    sh.rows += rows.rows;
+                }
+                self.table_rows += rows.rows;
+                self.cut_cells += rows.cut_cells;
+            }
+        }
         Ok(())
     }
 
@@ -237,6 +324,59 @@ impl TableSink for Workbook<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Rendered in parallel, a workbook is the one that comes row by row: also
+    /// where a table goes on to the next sheet in the middle of an element.
+    #[test]
+    fn batches_and_rows_write_the_same() {
+        let mut d = String::from("#1=IFCPROJECT('0aS3BCk291UvhgP2a6eflL',$,'P',$,$,$,$,$,$);\n");
+        for k in 0..700u64 {
+            let i = 100 + 20 * k;
+            let name = match k % 4 {
+                0 => "$".to_string(),
+                1 => format!("'{}'", "long ".repeat(7000)),
+                _ => format!("'W <{k}> & _x0041_'"),
+            };
+            d += &format!("#{i}=IFCWALL('{k:022}',$,{name},$,$,$,$,$,$);\n");
+            // from none to four properties; one name twice in a set
+            let props: Vec<String> = (0..k % 5).map(|p| format!("#{}", i + 1 + p)).collect();
+            for p in 0..k % 5 {
+                let value = ["IFCREAL(0.5)", "IFCBOOLEAN(.T.)", "$", "IFCLENGTHMEASURE(2.)"][((k + p) % 4) as usize];
+                d += &format!("#{}=IFCPROPERTYSINGLEVALUE('P{}',$,{value},$);\n", i + 1 + p, p % 3);
+            }
+            if !props.is_empty() {
+                d += &format!("#{}=IFCPROPERTYSET('1{k:021}',$,'Set {}',$,({}));\n#{}=IFCRELDEFINESBYPROPERTIES('2{k:021}',$,$,$,(#{i}),#{});\n", i + 10, k % 3, props.join(","), i + 11, i + 10);
+            }
+        }
+        let file = format!("ISO-10303-21;\nHEADER;FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n{d}ENDSEC;\nEND-ISO-10303-21;\n");
+        let m = ifcnext::Model::from_bytes(file.into_bytes()).unwrap();
+        let tables = [Table::Elements, Table::Properties];
+        let ds = Dataset::new(&m, &crate::Options::default(), true, &tables).unwrap();
+        for max_rows in [2, 7, 100, 257, 701, 702, MAX_ROWS] {
+            let write = |in_batches: bool| {
+                let mut sink = Sink::Mem(Default::default(), 1 << 30);
+                let mut w = Workbook::new(&mut sink);
+                w.max_rows = max_rows;
+                let mut reports = vec![];
+                for t in tables {
+                    w.begin_table(t, &ds.columns(t), &ds).unwrap();
+                    if in_batches {
+                        ds.batches(|records| w.batch(&ds, t, records)).unwrap();
+                    } else {
+                        ds.rows(t, |cells| w.row(cells)).unwrap();
+                    }
+                    reports.extend(w.end_table().unwrap().into_iter().map(|r| (r.name, r.rows, r.columns)));
+                }
+                let warnings = Box::new(w).finish_file().unwrap();
+                let Sink::Mem(bytes, _) = sink else { unreachable!() };
+                (crate::zip::tests::read(bytes.get_ref()), reports, warnings)
+            };
+            let (batches, rows) = (write(true), write(false));
+            assert!(batches == rows, "{max_rows} rows a sheet: {:?} {:?}", batches.1, rows.1);
+            assert_eq!(rows.1.iter().filter(|r| r.0.starts_with("elements")).map(|r| r.1).sum::<u64>(), 701, "the project too");
+            assert!(rows.2.iter().any(|w| w.contains("175 cells were longer")), "{:?}", rows.2.last());
+        }
+    }
 
     #[test]
     fn column_names() {

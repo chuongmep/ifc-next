@@ -1,0 +1,284 @@
+---
+title: "Convert: tables, schedules, 3D"
+description: "Convert IFC models to CSV, Excel, SQLite, Parquet, DuckDB, JSON, Primavera P6 XER, GLB, glTF, OBJ, STL and USD with ifcnext, from the CLI, the SDKs, HTTP, MCP or the browser."
+updated: "2026-12-13"
+---
+
+<p class="lead">`ifcnext convert` writes an IFC model in another format: **tables** for spreadsheets and databases, a **Primavera P6 schedule**, or **3D** for viewers and game engines. The format comes from the output's extension. The same conversion is available in every SDK, over HTTP, to AI agents through MCP, and in the browser.</p>
+
+<table>
+<tr><th>Kind</th><th>Format</th><th>Extensions</th><th>Use it for</th></tr>
+<tr><td rowspan="6">Tables</td><td>CSV, TSV</td><td>`.csv` `.tsv`</td><td>Any spreadsheet or script</td></tr>
+<tr><td>JSON, NDJSON</td><td>`.json` `.ndjson`</td><td>Web apps, `jq`, log pipelines</td></tr>
+<tr><td>Excel</td><td>`.xlsx`</td><td>Quantity take-off and schedules for people, one sheet per table</td></tr>
+<tr><td>SQLite</td><td>`.sqlite` `.db`</td><td>SQL over a model, from any language</td></tr>
+<tr><td>Parquet</td><td>`.parquet`</td><td>pandas, Polars, Spark, DuckDB, data lakes</td></tr>
+<tr><td>DuckDB</td><td>`.duckdb`</td><td>Fast analytics (needs the `duckdb` program)</td></tr>
+<tr><td>Schedule</td><td>Primavera P6</td><td>`.xer`</td><td>Importing the model's work schedule into P6</td></tr>
+<tr><td rowspan="4">3D</td><td>GLB, glTF</td><td>`.glb` `.gltf`</td><td>Web viewers, three.js, Blender, game engines</td></tr>
+<tr><td>OBJ + MTL</td><td>`.obj`</td><td>Universal mesh import</td></tr>
+<tr><td>STL</td><td>`.stl`</td><td>3D printing and mesh tools</td></tr>
+<tr><td>USD</td><td>`.usda`</td><td>NVIDIA Omniverse, Apple Reality Composer, USD pipelines</td></tr>
+</table>
+
+Every table format holds the same tables (see [The tables](#tables)), and `ifcnext convert --formats` lists the formats.
+
+## Quick start
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.xlsx
+elements: 7 rows, 14 columns
+properties: 3 rows, 6 columns
+tree: 6 rows, 6 columns
+model: 15 rows, 2 columns
+… bytes in wall.xlsx | parse …
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc walls.csv -t IfcWall -s id,name,Pset_WallCommon.FireRating
+elements: 1 rows, 3 columns
+… bytes in walls.csv | parse …
+```
+
+```text
+id,name,Pset_WallCommon.FireRating
+100,Wall 'A',REI60
+```
+
+An existing output is replaced. With `-n` (`--no-clobber`) it is kept and the command exits with 2. The file appears only when it is complete: it is written next to its target and renamed into place, so a failed conversion never leaves a half-written file. The files of one output (OBJ and its `.mtl`, glTF and its `.bin`) are replaced together or not at all, and the output is never the input or another IFC file. `-t` (types, `*` globs) and `-w` ([filters](querying.html)) choose the objects in every format.
+
+## The tables {#tables}
+
+Every table format holds the same four tables with the same columns, so a script written for the CSV works on the Parquet file and a query written for SQLite works in DuckDB.
+
+| Table | One row per | Columns |
+|---|---|---|
+| `elements` | object with a GlobalId (not a relationship or property definition) | `id`, `type`, `guid`, `name`, `description`, `object_type`, `tag`, `storey`, `container`, `type_name`, `material`; in the wide layout one more column per property, such as `Pset_WallCommon.FireRating` |
+| `properties` | property or quantity value | `element_id`, `pset`, `name`, `value` (text), `number` (when numeric), `unit` |
+| `tree` | node of the spatial structure | `id`, `parent_id`, `depth`, `type`, `name`, `guid` |
+| `model` | fact about the file | `key`, `value`: the source, schema, entity count, header, project and units |
+
+| Format | Tables written | Layout of `elements` |
+|---|---|---|
+| CSV, TSV, JSON, NDJSON, Parquet | `elements` (one table per file) | wide |
+| Excel | all four, one sheet each | wide |
+| SQLite, DuckDB | all four | narrow: the values are in `properties` |
+
+- `--tables properties,model` picks the tables. A one-table format takes a single table: `--tables properties` gives a CSV of property values.
+- `--wide` / `--narrow` change the layout, `-s` (`--select`) picks the columns of `elements` and their order, and `--no-properties` leaves property values out.
+- Values keep their type: numbers stay numbers in SQLite, Parquet, Excel and JSON. Quantities are in the file's own units, which are listed in the `unit` column and the `model` table.
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc model.sqlite
+elements: 7 rows, 11 columns
+properties: 3 rows, 6 columns
+tree: 6 rows, 6 columns
+model: 15 rows, 2 columns
+… bytes in model.sqlite | parse …
+```
+
+```sql
+-- sqlite3 model.sqlite
+SELECT e.storey, count(*), sum(p.number) AS length
+FROM elements e JOIN properties p ON p.element_id = e.id
+WHERE e.type = 'IFCWALL' AND p.name = 'Length'
+GROUP BY e.storey;
+```
+
+### Format notes
+
+| Format | Details |
+|---|---|
+| CSV, TSV | RFC 4180 quoting, CRLF line ends, UTF-8 without a byte order mark |
+| Excel | The header row is bold, frozen and filtered. A table longer than Excel's 1,048,576 rows continues on another sheet (`elements 2`), and text longer than a cell holds is cut. Both are reported as warnings. |
+| SQLite | `elements.id` is the `INTEGER PRIMARY KEY`, so looking up an element by id is fast. Add other indexes with `CREATE INDEX` when a query needs them. |
+| Parquet | Typed columns (`STRING`, `INT64`, `DOUBLE`, `BOOLEAN`), gzip pages; the units of the property columns are in the file's metadata (`ifcnext.units`) |
+| DuckDB | DuckDB's file format is not documented, so the tables are written as Parquet and the `duckdb` program loads them. It is found from `--duckdb`, then `IFCNEXT_DUCKDB`, then the `PATH`; if it is missing the command exits with 3. DuckDB also reads Parquet in place: `SELECT * FROM 'walls.parquet'`. |
+
+All writers are part of ifcnext, with no SQLite, Arrow or Excel library underneath, which is why the browser can convert too.
+
+## Schedules: Primavera P6 XER {#schedules}
+
+`.xer` writes the model's 4D work schedule as the `PROJECT`, `CALENDAR`, `PROJWBS`, `TASK` and `TASKPRED` tables of a P6 import file:
+
+- The project is the root of the WBS, and each work schedule (`IfcWorkSchedule`, `IfcWorkPlan`) is a WBS node under it.
+- A task with nested tasks is a WBS node. A task without them is an activity, or a milestone.
+- Dates, durations and progress come from `IfcTaskTime` (IFC4) or `IfcScheduleTimeControl` (IFC2X3), and the relationships with their lags come from `IfcRelSequence` (FS, SS, FF, SF).
+- Durations are in work hours on a 5-day, 8-hour calendar (08:00 to 12:00 and 13:00 to 17:00), as P6 counts them, and the time of day counts: 8 hours from 13:00 end at 12:00 the next day. Elapsed durations run on the wall clock.
+- What P6 refuses is cleaned, with a warning: a repeated activity code gets a suffix (`-2`), and a task linked to itself, a repeated link and a link that closes a loop are left out.
+
+A model without tasks has no schedule to write. `--activities elements` instead makes one activity per element, grouped by building and storey, as a starting point for a 4D plan:
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc plan.xer
+error: the model has no work schedule (no IfcTask): XER needs activities. Pass --activities elements for one activity per element, grouped by building and storey
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc plan.xer --activities elements
+CALENDAR: 1 rows, 13 columns
+PROJECT: 1 rows, 70 columns
+PROJWBS: 2 rows, 26 columns
+TASK: 2 rows, 60 columns
+TASKPRED: 0 rows, 11 columns
+… bytes in plan.xer | parse …
+```
+
+## 3D
+
+The products are meshed in parallel and streamed to the file, so models of any size convert in bounded memory. The defaults match IfcOpenShell's `IfcConvert`: `IfcOpeningElement` and `IfcSpace` are left out, and openings are cut from walls and slabs.
+
+| Format | Structure | Back to the element |
+|---|---|---|
+| GLB, glTF | One node per product, instanced meshes for repeated items, materials from the IFC styles. A `.gltf` has a `.bin` next to it, or the buffer inside with `--embed`. | Node name = GlobalId; `extras`: `id`, `type`, `name` |
+| OBJ + MTL | One group per product | Group name = GlobalId |
+| STL | One binary triangle soup | none |
+| USD | One `Xform` per product under `/Model`, a `Mesh` per colour | `ifc:globalId`, `ifc:class`, `ifc:name`, `ifc:id` |
+
+Coordinates are in metres in every format. GLB and glTF are Y-up, as glTF requires, and OBJ, STL and USD are Z-up, as IFC is. `--y-up` / `--z-up` change the axis, and `--center` moves a georeferenced model to the origin. All geometry options and the coverage of IFC geometry are on [Geometry](geometry.html).
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
+19 products, 7060 triangles, 0 failed, 0 warnings
+… bytes in model.usda | parse …
+```
+
+## Options
+
+| CLI | JSON field | Default | Effect |
+|---|---|---|---|
+| `--to F` | `format` | the output's extension | The format: `csv`, `tsv`, `json`, `ndjson`, `xlsx`, `sqlite`, `parquet`, `duckdb`, `xer`, `obj`, `stl`, `glb`, `gltf`, `usd` |
+| `-n` | `overwrite` | CLI: replace; JSON: `false` | Keep or replace an existing output |
+| `-t T,…` | `types` | every object | IFC classes, case-insensitive, `*` globs |
+| `-w F` | `where` | none | [Filters](querying.html), all of which must match |
+| `--tables T,…` | `tables` | per format | `elements`, `properties`, `tree`, `model` |
+| `--wide` / `--narrow` | `wide` | per format | One column per property in `elements` |
+| `-s C,…` | `select` | built-in columns (+ properties) | The columns of `elements`, in order |
+| `--no-properties` | `properties` | `true` | Include property and quantity values |
+| `--activities` | `activities` | `tasks` | XER: the model's tasks, or one activity per element |
+| `--exclude T,…` | `exclude` | `IfcOpeningElement,IfcSpace` | 3D: classes to leave out |
+| `--no-openings` | `openings` | `true` | 3D: cut openings from their hosts |
+| `--segments N` | `segments` | 24 | 3D: fewest segments per full circle; large radii get more, to stay within 1 mm |
+| `--y-up` / `--z-up` | `y_up` | Y-up for glTF and GLB | 3D: the up axis |
+| `--center` | `center` | off | 3D: move the model's centre to the origin |
+| `--glb-split-mb N` | `split_mb` | 1536 | GLB: start a new `.partN.glb` past this size (a GLB is limited to 4 GiB) |
+| `--embed` | `embed` | off | glTF: the buffer inside the `.gltf` |
+| `--duckdb P` | (CLI and SDKs only) | `IFCNEXT_DUCKDB`, `duckdb` | DuckDB: the program |
+
+Options that do not apply to the format are ignored. A bad option fails before the model is read.
+
+## From a program {#from-code}
+
+Every SDK has `convert` (to a file) and a bytes variant that returns the file in memory, plus a static `convert` that opens the IFC file for one call. The options are the JSON fields above. A conversion to a file returns a report:
+
+```sh verify
+$ ifcnext -f json convert crates/ifcnext-core/tests/data/wall_opening.ifc walls.glb -t IfcWall
+…
+{
+  "bytes": …,
+  "files": [
+    "walls.glb"
+  ],
+  "format": "glb",
+  "geometry": {
+    "errors": [],
+    "failed": 0,
+    "products": 1,
+    "triangles": 32,
+    "warnings": 0
+  },
+  "parse_seconds": …,
+  "seconds": …,
+  "tables": [],
+  "warnings": []
+}
+```
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import ifcnext
+
+m = ifcnext.open("model.ifc")
+report = m.convert("walls.xlsx", types=["IfcWall"])
+print([(t["name"], t["rows"]) for t in report["tables"]])
+
+data, report = m.convert_bytes("parquet", tables=["properties"])   # bytes, nothing on disk
+ifcnext.convert("model.ifc", "model.glb", center=True)             # without keeping it open
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const ifcnext = require("@chuongmep/ifcnext");
+
+const m = ifcnext.open("model.ifc");
+const report = m.convert("walls.xlsx", { types: ["IfcWall"] });
+console.log(report.tables.map((t) => `${t.name}: ${t.rows}`));
+
+const { data } = m.convertBytes("parquet", { tables: ["properties"] });  // a Buffer
+ifcnext.convert("model.ifc", "model.glb", { center: true });
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+using Ifcnext;
+
+using var m = Model.Open("model.ifc");
+var report = m.Convert("walls.xlsx", new ConvertOptions { Types = ["IfcWall"] });
+foreach (var t in report.Tables) Console.WriteLine($"{t.Name}: {t.Rows}");
+
+var (data, _) = m.ConvertBytes("parquet", new ConvertOptions { Tables = ["properties"] });
+Ifc.Convert("model.ifc", "model.glb", new ConvertOptions { Center = true });
+```
+
+</Tab>
+<Tab label="Rust">
+
+```rust
+use ifcnext::convert::{convert_bytes, convert_file, Format, Options};
+
+let m = ifcnext::Model::open("model.ifc")?;
+let report = convert_file(&m, "walls.xlsx".as_ref(), &Options { types: vec!["IfcWall".into()], ..Options::default() })?;
+let (data, _) = convert_bytes(&m, &Options { format: Some(Format::Parquet), ..Options::default() })?;
+```
+
+</Tab>
+</Tabs>
+
+The method names in each language are on the [SDK guides](bindings.html). The bytes variant handles every format that is a single file, which is all of them except OBJ (two files) and DuckDB. In memory a GLB is never split, and a glTF embeds its buffer.
+
+### Over HTTP and MCP
+
+`ifcnext serve` answers `GET /api/v1/convert?model=…&format=…` with the converted file as a download, and with `--allow-write`, `POST /api/v1/convert` with an `output` path writes it into the served folder (see [HTTP API](http-api.html#convert)). AI agents get the `ifc_convert` tool when writes are allowed (see [MCP server](mcp.html)).
+
+### In the browser
+
+The [web package](web-viewer.html) converts in WebAssembly, with no server: `model.convert(format, options)` returns `{data, report}`, ready to download.
+
+```js
+const { data } = model.convert("xlsx", { types: ["IfcWall"] });
+const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([data])), download: "walls.xlsx" });
+a.click();
+```
+
+## Errors
+
+| Error | When | CLI exit | HTTP |
+|---|---|---|---|
+| `bad_request` | Unknown format or extension, a bad option, or a model the format cannot hold (an XER without tasks) | 2 | 400 |
+| `exists` | The output exists and overwriting is off | 2 | 409 |
+| `io` | Reading or writing failed | 2 | 500 |
+| `too_large` | A format limit, such as an Excel workbook over 4 GiB | 2 | 413 |
+| `internal` | The `duckdb` program is missing or failed | 3 | 500 |
+
+## Compared with IfcConvert
+
+IfcOpenShell's [IfcConvert](https://docs.ifcopenshell.org/ifcconvert/usage.html) writes OBJ, DAE, GLB, STEP, IGES, XML, JSON, SVG floor plans, TTL and IFC. ifcnext covers what data and planning teams most often need from a model, and leaves CAD exchange to IfcConvert:
+
+|   | ifcnext | IfcConvert |
+|---|---|---|
+| Tables (CSV, Excel, SQLite, Parquet, DuckDB, JSON) | yes | no |
+| Primavera P6 schedule | yes | no |
+| OBJ, glTF / GLB | yes | yes |
+| STL, USD | yes | no |
+| DAE, STEP, IGES, SVG, TTL | no | yes |
+| Runs in a browser | yes | no |

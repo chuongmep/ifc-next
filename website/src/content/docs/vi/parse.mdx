@@ -1,0 +1,235 @@
+---
+title: "Parse: mở và xem một mô hình"
+description: "Mở một mô hình IFC, kiểm tra nó, xem cấu trúc và đơn vị, từ dòng lệnh hoặc từ Python, JavaScript và C#."
+updated: "2026-12-13"
+source: "38c58aaf9f6a"
+---
+
+<p class="lead">Việc đầu tiên cần làm với một file IFC: mở nó, xem bên trong có gì, kiểm tra xem nó có lành lặn không, và tìm hiểu các con số trong đó dùng đơn vị nào. Trang này trình bày từng bước trên dòng lệnh và trong Python, JavaScript và C#.</p>
+
+Mọi ví dụ đều dùng mô hình mẫu `crates/ifcnext-core/tests/data/wall_opening.ifc`: một tầng có một bức tường (có lỗ mở) và một sàn, chiều dài tính bằng milimét. Tải về bằng `curl -LO https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc` để làm theo.
+
+## 1. Mở một mô hình và xem bên trong có gì {#open}
+
+`ifcnext info` in ra header của file, schema, các đơn vị và số lượng entity của từng kiểu. `--top N` giới hạn danh sách kiểu.
+
+```sh verify
+$ ifcnext info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
+file          …wall_opening.ifc
+size          0.00 MB
+schema        IFC4
+description   ViewDefinition [ReferenceView]
+name          wall_opening.ifc
+timestamp     2026-01-01T00:00:00
+author        Tester
+organization  ifcnext
+application   ifcnext tests / ifcnext
+length unit   0.001 m
+angle unit    1 rad
+entities      69
+index         in memory (…)
+open time     …
+types         37
+           6  IFCLOCALPLACEMENT
+           5  IFCCARTESIANPOINT
+           4  IFCAXIS2PLACEMENT3D
+```
+
+Đọc như sau: file là IFC4, có 69 entity thuộc 37 kiểu, và **một đơn vị chiều dài là 0.001 m**, nên mọi chiều dài lưu trong đó đều tính bằng milimét. Thêm `-f json` để nhận cùng nội dung dưới dạng JSON cho script.
+
+Trong code, hãy mở mô hình một lần và giữ nó mở trong lúc đặt câu hỏi. Mở rất nhanh, còn đóng sẽ giải phóng bộ nhớ:
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import ifcnext
+
+with ifcnext.open("wall_opening.ifc") as m:      # closed at the end of the block
+    info = m.info()
+    print(info["schema"], info["entities"], "entities")
+    print(info["type_count"], "types")           # 37 types
+    print(info["types"]["IFCWALL"])              # entities per type: 1
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const ifcnext = require("@chuongmep/ifcnext");
+
+const m = ifcnext.open("wall_opening.ifc");
+try {
+  const info = m.info();
+  console.log(info.schema, info.entities, "entities");
+} finally {
+  m.close();
+}
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+using Ifcnext;
+
+using var m = Model.Open("wall_opening.ifc");   // disposed (closed) at the end
+var info = m.Info();
+Console.WriteLine($"{info.Schema} {info.Entities} entities");
+```
+
+</Tab>
+</Tabs>
+
+Mô hình cũng có thể đến từ bộ nhớ hoặc từ một stream (bản tải về, cơ sở dữ liệu, cloud storage) mà không cần file tạm: `ifcnext.open_bytes(data)`, `ifcnext.open_stream(f)`. Xem [Đọc từ S3, Azure, HTTP](cloud-storage.html).
+
+## 2. Kiểm tra file có lành lặn không {#check}
+
+`ifcnext validate` đọc mọi entity và báo lỗi cú pháp, id trùng lặp và tham chiếu tới entity không tồn tại. Lệnh thoát với mã 0 khi file sạch và 1 khi tìm thấy vấn đề, nên dùng được trong script hoặc CI job.
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc
+69 entities checked, 0 problem(s)
+```
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
+duplicate id #1
+#2: dangling reference #99
+#3: syntax error at offset 8 in `((0.,0.)`
+3 entities checked, 3 problem(s)
+```
+
+## 3. Xem cấu trúc {#structure}
+
+`ifcnext tree` in ra cấu trúc không gian: project, site, building, các tầng, các không gian và các phần tử đặt trong đó. Đây là cách nhanh nhất để xem một mô hình được tổ chức thế nào.
+
+```sh verify
+$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+  IFCSITE #30 "Site"
+    IFCBUILDING #40 "Building"
+      IFCBUILDINGSTOREY #50 "Level 1"
+        IFCWALL #100 "Wall 'A'"
+        IFCSLAB #300 "Slab"
+```
+
+Trong code, `tree()` trả về cùng nội dung dưới dạng các node có `id`, `type`, `name`, `guid` và `children`, sẵn sàng cho một tree view:
+
+<Tabs>
+<Tab label="Python">
+
+```python
+def show(node, depth=0):
+    print("  " * depth + node["type"], node["name"])
+    for child in node["children"]:
+        show(child, depth + 1)
+
+for root in m.tree():
+    show(root)
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+function show(node, depth = 0) {
+  console.log("  ".repeat(depth) + node.type, node.name);
+  for (const child of node.children) show(child, depth + 1);
+}
+for (const root of m.tree()) show(root);
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+void Show(TreeNode node, int depth = 0)
+{
+    Console.WriteLine($"{new string(' ', depth * 2)}{node.Type} {node.Name}");
+    foreach (var child in node.Children) Show(child, depth + 1);
+}
+foreach (var root in m.Tree()) Show(root);
+```
+
+</Tab>
+</Tabs>
+
+## 4. Xem một phần tử {#one-element}
+
+Mỗi entity có một số hiệu, là STEP id của nó (`#100`). `ifcnext query` in ra entity thô, còn `ifcnext props` in ra các bộ thuộc tính và khối lượng của nó:
+
+```sh verify
+$ ifcnext query crates/ifcnext-core/tests/data/wall_opening.ifc '#100'
+#100=IFCWALL('0aS3BCk291UvhgP2a6eflL',$,'Wall ''A''',$,$,#101,#110,$,.STANDARD.);
+$ ifcnext props crates/ifcnext-core/tests/data/wall_opening.ifc --id 100
+[
+{"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","properties":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}
+]
+```
+
+Bức tường dài 4000. 4000 gì? Đó là bước tiếp theo.
+
+## 5. Tìm hiểu đơn vị {#units}
+
+File IFC lưu các con số thuần. Đơn vị được khai báo một lần cho cả project (ở đây là milimét, thường là mét hoặc feet), và đôi khi trên riêng một thuộc tính. ifcnext trả về các con số **đúng như được lưu**, để không có gì bị làm tròn hay quy đổi ngầm, và cho bạn biết đơn vị riêng:
+
+| Dữ liệu | Đơn vị |
+|---|---|
+| Thuộc tính và khối lượng (`Qto_WallBaseQuantities.Length`, diện tích, thể tích) | Như được lưu: đơn vị của project, hoặc đơn vị ghi trên thuộc tính. Hỏi `units()`. |
+| Hình học từ `convert` (GLB, OBJ, STL) và kết quả va chạm | Luôn là mét, bất kể file dùng đơn vị gì |
+| File bạn ghi hoặc sửa | Đơn vị bạn chọn khi tạo file (`units="mm"`), mặc định là mét |
+
+`units()` cho biết các đơn vị của project, và đơn vị của từng thuộc tính bạn hỏi. Các thuộc tính không phải số đo (văn bản, true/false, số đếm) không có đơn vị và bị bỏ qua:
+
+<Tabs>
+<Tab label="Python">
+
+```python
+u = m.units(["Qto_WallBaseQuantities.Length", "Pset_WallCommon.IsExternal"])
+print(u["project"])   # {'LENGTHUNIT': 'mm', 'PLANEANGLEUNIT': 'rad'}
+print(u["fields"])    # {'Qto_WallBaseQuantities.Length': 'mm'}
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const u = m.call("units", { fields: ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.IsExternal"] });
+console.log(u.project);  // { LENGTHUNIT: 'mm', PLANEANGLEUNIT: 'rad' }
+console.log(u.fields);   // { 'Qto_WallBaseQuantities.Length': 'mm' }
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+var u = m.Call("units", new { fields = new[] { "Qto_WallBaseQuantities.Length", "Pset_WallCommon.IsExternal" } });
+Console.WriteLine(u.GetProperty("project"));   // {"LENGTHUNIT":"mm","PLANEANGLEUNIT":"rad"}
+Console.WriteLine(u.GetProperty("fields"));    // {"Qto_WallBaseQuantities.Length":"mm"}
+```
+
+</Tab>
+</Tabs>
+
+Cách dùng giá trị có và không có đơn vị được minh họa bằng các truy vấn thực tế trong [Truy vấn: giá trị và đơn vị](querying.html#units).
+
+## 6. File lớn: tạo chỉ mục một lần {#big-files}
+
+Mô hình được quét khi mở. Lần đầu mở một file từ 8 MB trở lên, chỉ mục được tự động lưu lại; mọi lần mở sau đó chỉ mất vài mili giây:
+
+```sh
+$ ifcnext info tower.ifc        # saves the index in the cache
+$ ifcnext info tower.ifc        # opens instantly from now on
+```
+
+Các SDK tự động dùng chỉ mục đã lưu. Xem [Mô hình lớn](large-models.html).
+
+## Tiếp theo {#next}
+
+<Cards>
+<Card href="querying.html" title="Truy vấn">Lọc, chọn, nhóm và tính tổng các phần tử, có hoặc không có đơn vị.</Card>
+<Card href="geometry.html" title="Hình học">Xuất lưới (mesh) ra GLB, OBJ hoặc STL.</Card>
+<Card href="create-ifc.html" title="Ghi">Tạo file IFC mới và sửa file có sẵn.</Card>
+<Card href="python-data.html" title="Phân tích dữ liệu bằng Python">pandas, Polars, DuckDB, Excel và biểu đồ.</Card>
+</Cards>

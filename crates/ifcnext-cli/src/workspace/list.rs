@@ -157,10 +157,8 @@ impl Session {
                     }
                 } else if ft.is_file() && is_model(&p) {
                     let rel = client_path(&p.strip_prefix(self.root.folder()).unwrap_or(&p).to_string_lossy());
-                    let mut ix = p.clone().into_os_string();
-                    ix.push(".ifcx");
                     let bytes = e.metadata().map(|m| m.len()).unwrap_or(0);
-                    plain.push((rel, bytes, Path::new(&ix).is_file()));
+                    plain.push((rel, bytes, ifcnext::cache::saved_index(&p).is_some()));
                 }
             }
         }

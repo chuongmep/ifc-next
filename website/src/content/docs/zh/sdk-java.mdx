@@ -1,0 +1,278 @@
+---
+title: "Java SDK 指南"
+badge: "草稿"
+description: "在 Java 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
+updated: "2026-12-11"
+source: "33250d084d9d"
+---
+
+<p class="lead">在 Java 22+ 中使用 ifcnext：只有一个类，原生部分无需编译。结果是 JSON 文本，交给你已在用的 JSON 库即可。</p>
+
+<Callout type="warn">
+
+**新 SDK** Java SDK 刚推出，使用得比其他 SDK 少。如果遇到问题，请 [提交 issue](https://github.com/chuongmep/ifc-next/issues/new/choose)。
+
+</Callout>
+
+## 1. 安装 {#1-install}
+
+```xml
+<dependency>
+  <groupId>io.github.chuongmep</groupId>
+  <artifactId>ifcnext</artifactId>
+  <version>0.6.0</version>
+</dependency>
+```
+
+```kotlin
+implementation("io.github.chuongmep:ifcnext:0.6.0")   // Gradle
+```
+
+一个 jar 包含适用于 Windows x64 和 ARM64、Linux x64 和 ARM64（glibc 2.17+）、macOS x64 和 ARM64 的原生库，首次使用时解压到临时文件。需要 Java 22+（ Foreign Function & Memory API）；运行时加上 `--enable-native-access=ALL-UNNAMED`。
+
+<Callout type="warn">
+
+**尚未发布到 Maven Central** 在此之前，请从 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 下载文件（每次发布都会附上），并按如下方式安装：
+
+```sh
+mvn install:install-file -Dfile=ifcnext-0.6.0.jar -DpomFile=ifcnext-0.6.0.pom
+# Gradle without Maven: implementation(files("libs/ifcnext-0.6.0.jar"))
+```
+
+</Callout>
+
+环境要求：JDK 22+。
+
+## 2. 完整示例 {#2-complete-example}
+
+示例打开一个模型，打印其 schema，统计墙的数量，流式读取墙和楼板的记录，按楼层分组， 并演示错误是如何返回的。后面的章节逐一解释各个部分。
+
+```java source="bindings/java/src/Example.java"
+// ifcnext from Java (JDK 22+): the example used in the docs (site/docs/sdk-java.html).
+// javac -d out src/dev/ifcnext/Ifcnext.java src/Example.java
+// java --enable-native-access=ALL-UNNAMED -cp out Example <model.ifc>      (IFCNEXT_LIB=<library>)
+import dev.ifcnext.Ifcnext;
+import dev.ifcnext.Ifcnext.IfcException;
+
+import java.util.List;
+
+public class Example {
+    public static void main(String[] args) {
+        try (Ifcnext.Model m = Ifcnext.open(args[0])) {         // closed at the end
+            // typed helpers; every reply also keeps its JSON text (json(), toString())
+            System.out.println("walls: " + m.count(List.of("IfcWall"), null));
+
+            // a lazy stream of typed records: rec.id(), rec.name(), rec.storey(); printed as JSON
+            // (closing it frees the native stream early)
+            try (var recs = m.elements(List.of("IfcWall", "IfcSlab"), null, List.of("id", "name", "storey"))) {
+                for (Ifcnext.ElementRecord rec : recs) System.out.println(rec);
+            }
+
+            // group by storey: rows() of keys(), count(), sums(); any other operation by JSON request with m.call(...)
+            System.out.println(m.group(List.of("storey"), List.of("IfcWall", "IfcSlab")));
+
+            // errors are IfcException with a machine-readable code
+            try {
+                m.elements(null, List.of("bad filter"), null);
+            } catch (IfcException e) {
+                System.out.println("error: " + e.code);
+            }
+        }
+    }
+}
+```
+
+### 运行 {#run-it}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+javac -cp ifcnext-0.6.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.6.0.jar;." Example C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+javac -cp ifcnext-0.6.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.6.0.jar:. Example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+### 预期输出 {#expected-output}
+
+使用示例模型 `crates/ifcnext-core/tests/data/wall_opening.ifc` 时的输出。回复以 JSON 文本打印（可用 Jackson、Gson 或 org.json 解析）。
+
+```text source="bindings/java/example.out"
+walls: 1
+{"id":100,"name":"Wall 'A'","storey":"Level 1"}
+{"id":300,"name":"Slab","storey":"Level 1"}
+{"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}
+error: bad_request
+```
+
+## 3. 查询 {#3-queries}
+
+所有语言共用[查询指南](querying.html)中的查询模型：
+
+| 参数 | 含义 | 示例值 |
+|---|---|---|
+| `types` | 精确的 IFC 类；子类型需自行列出（[原因](querying.html)） | `["IfcWall", "IfcSlab"]` |
+| `where` | 筛选条件，须全部满足（[语法](querying.html)） | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | 每条记录的字段（`id`、`type`、`name`、`storey`、`Pset.Prop`…） | `["id", "name", "storey"]` |
+| `limit` | 读取 N 条记录后停止 | `100` |
+
+没有类型化辅助方法的操作，通过通用调用传入操作名和参数，参数格式见 [操作参考](c-abi.html)。示例中的 `group` 就是这样调用的。库中新增的操作 可以直接使用，无需更新绑定。
+
+### 属性值：带单位与不带单位 {#units}
+
+属性（property）和工程量（quantity）的值按原样返回：数字采用文件自身的单位，另有文本和布尔值。选择 `props` 可获得构件的所有属性集，也可以用 `Pset.Property` 选择单个字段。要把数字和 单位一起显示，调用 `m.units(fields)`：它返回每个有单位的字段的单位（优先使用属性上声明的单位，否则使用项目中 该类数值的单位）。文本、布尔值和计数没有单位。不传字段时只返回项目的单位。
+
+```java
+List<String> fields = List.of("Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating");
+Map<String, String> unit = m.units(fields).fields(); // {Qto_WallBaseQuantities.Length=mm}: text has no unit
+List<String> select = new ArrayList<>(List.of("name"));
+select.addAll(fields);
+for (Ifcnext.ElementRecord w : m.elements(List.of("IfcWall"), null, select)) {
+    for (String f : fields) {
+        System.out.println(w.name() + " " + f + " = " + w.get(f));                                         // without unit
+        System.out.println((w.name() + " " + f + " = " + w.get(f) + " " + unit.getOrDefault(f, "")).strip()); // with unit
+    }
+}
+
+System.out.println("length unit: " + m.units().project().get("LENGTHUNIT"));
+```
+
+对示例模型，输出为：
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+数值不会被换算：以毫米为单位的模型中，长度仍是毫米。过滤器如何比较数值，见 [数值与单位](querying.html#units)。
+
+## 4. 空间树 {#tree}
+
+`m.tree()` 以树的形式返回模型结构：项目，其下是场地、 建筑、楼层和空间，再往下是各自包含的构件。每个节点都有 `id`、`type`、`name` 和 `guid`，以及 `children`。可用它填充应用中的树视图，或逐层遍历模型。
+
+```java
+static void show(Ifcnext.TreeNode node, int depth) {
+    System.out.println("  ".repeat(depth) + node.type() + " " + node.name());
+    for (Ifcnext.TreeNode child : node.children()) show(child, depth + 1);
+}
+
+for (Ifcnext.TreeNode root : m.tree()) show(root, 0);
+```
+
+对示例模型的输出：
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. 碰撞检测 {#clash}
+
+`m.clash(tests)` 对一个模型中的元素进行相互检查。每个测试有一个 `kind`：`hard`（元素重叠）、`clearance`（距离小于 `tolerance` 米）或 `duplicate`（同一元素出现两次）。`a` 和 `b` 用 `types` 和 `where` 选择两侧的元素，与查询相同；没有 `b` 时，检查 `a` 内的每一对元素。 `Ifcnext.clash(models, tests)` 可同时检查多个文件，例如建筑模型对机电（MEP）模型。
+
+```java
+List<Map<String, Object>> tests = List.of(
+    Map.of("name", "beam in wall", "kind", "hard",
+           "a", Map.of("types", List.of("IfcBeam")), "b", Map.of("types", List.of("IfcWall"))),
+    Map.of("name", "rail near wall", "kind", "clearance", "tolerance", 0.05,
+           "a", Map.of("types", List.of("IfcMember")), "b", Map.of("types", List.of("IfcWall"))));
+Ifcnext.ClashReport report = m.clash(tests);
+for (Ifcnext.ClashTestResult t : report.tests()) {
+    System.out.println(t.test().get("name") + ": " + t.count() + " clashes");
+    for (Ifcnext.Clash c : t.clashes())
+        System.out.println("  " + c.a().name() + " x " + c.b().name() + ", distance " + c.distance() + " m");
+}
+```
+
+对示例模型 `crates/ifcnext-core/tests/data/clash.ifc`，输出为：
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+距离以米为单位，与文件的单位无关：负数表示元素重叠的深度，正数表示剩余的间隙。每个碰撞还包含两个元素的 `id`、`guid`、`type` 和 `storey`，以及用于缩放定位的 `point` 和 `box`。所有测试选项见 [clash 参考](cli.html#clash)。
+
+## 6. 流式读取与资源释放 {#6-streaming-and-cleanup}
+
+`Records` 是惰性的。读到流末尾时会自动关闭；要提前关闭，请用 try-with-resources。对模型使用 try-with-resources 即可关闭模型。
+
+模型只需打开一次并重复使用：有保存好的索引时，即使是非常大的文件， 打开也只需几毫秒（见[大型模型](large-models.html)）。
+
+## 7. 错误 {#7-errors}
+
+失败时抛出带 `code` 字段的 `IfcException`（非受检异常）；请求错误在创建流时即抛出。
+
+错误码在所有语言中都相同：`bad_request`、`io`、`ifc`、`unknown_op`……详见 [错误参考](errors.html)。
+
+### 日志与问题报告 {#logging}
+
+库会在内存中保留最近 500 条日志记录，也可以把日志写入文件或 stderr，作用于 整个进程；它从不记录模型内容或机密信息。`IFCNEXT_LOG` 和 `IFCNEXT_LOG_FILE` 环境变量可在启动时完成相同的设置。提交问题报告时请附上诊断报告（版本、平台、日志设置、最近的 记录、最后一个错误）。详见[日志与诊断](logging.html)。
+
+```java
+Ifcnext.setLog("debug", "ifcnext.log", null);       // null keeps a value
+for (Ifcnext.LogRecord r : Ifcnext.logRecords(0)) System.out.println(r.level() + " " + r.message());
+Ifcnext.stopLogFile();
+System.out.println(Ifcnext.diagnostics(200).json()); // attach this to bug reports
+```
+
+## 8. API 参考 {#8-api-reference}
+
+| 调用 | 返回 | 说明 |
+|---|---|---|
+| `Ifcnext.open(path)` | Ifcnext.Model | `AutoCloseable` |
+| `m.info()` | String (JSON) |   |
+| `m.count(types, where)` | long | 传 `null` 表示省略某个列表 |
+| `m.get(long... ids)` | String (JSON) |   |
+| `m.elements(types, where, select[, limit])` | Records | `Iterable<String>` + `AutoCloseable` |
+| `m.clash(tests), m.clash(tests, name)` | ClashReport | 碰撞检测：`tests` 与 [ifcnext clash](cli.html#clash) 相同 |
+| `Ifcnext.clash(models, tests)` | ClashReport | 多个文件一起检测；`models` 为路径或 `{path, name}` |
+| `m.convert(output), m.convert(output, options)` | ConvertReport | 转换为文件：表格、P6 进度计划或 3D，格式由扩展名决定；选项与 [转换](convert.html) 相同 |
+| `m.convertBytes(format, options)` | ConvertedBytes | 在内存中转换（除 obj 和 duckdb 外的所有格式） |
+| `Ifcnext.convert(path, output, options)` | ConvertReport | 转换文件而不保持其打开；`Ifcnext.convertFormats()` 列出支持的格式 |
+| `m.validate(rules, options)` | ValidationReport | 按规则检查数据（公式、规则对象、规则集、规则文本或 IDS 文件）；选项与 [校验](validate.html) 相同 |
+| `m.evaluate(formula, types, where, limit)` | List\<FormulaValue\> | 公式在每个构件上的值 |
+| `Ifcnext.validate(path, rules, options)` | ValidationReport | 校验文件而不保持其打开；`Ifcnext.checkFormula(formula)` 编译公式 |
+| `m.call(requestJson), m.stream(requestJson)` | String, Records | 任意操作 |
+| `Ifcnext.version(), Ifcnext.call(requestJson)` | String | 无状态操作 |
+| `m.units(fields)` | Ifcnext.UnitsResult | [属性值与单位](#units) |
+| `Ifcnext.IfcException` | RuntimeException | `.code` 字段 |
+| `m.tree()` | List\<Ifcnext.TreeNode\> | [空间树](#tree) |
+
+## 9. 创建 IFC 文件 {#writing}
+
+绑定也能写出 IFC：`Writer` 为每种建造操作提供一个方法（楼层、带门窗的墙、 楼板、空间、柱、梁、盒体、构件、洞口、pset），另有一步完成的 `create(path, ops)`。绑定的冒烟 测试会写出一面带 一扇门和一扇窗的墙以及一块楼板，再读回来。Java 代码和操作语言见 [创建 IFC 文件](create-ifc.html)。
+
+## 要开发 ifcnext 本身？ {#from-source}
+
+以上内容都使用已发布的包。如需修改引擎或绑定，或要支持没有 预编译库的平台，请参阅[从源码构建：Java](build-from-source.html#java)。
+
+## 下一步 {#next-steps}
+
+<Cards>
+<Card href="querying.html" title="查询构件">筛选、字段和分组详解。</Card>
+<Card href="create-ifc.html" title="创建 IFC 文件">墙、门、窗、楼板和房间。</Card>
+<Card href="c-abi.html" title="操作">所有操作及其参数。</Card>
+<Card href="bindings.html" title="全部 SDK">12 种语言绑定的状态。</Card>
+</Cards>
