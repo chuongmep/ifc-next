@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="f32f1cffda88">
+<meta name="ifcnext-source" content="02e5f6c8cf7f">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HTTP API · ifcnext 文档</title>
 <meta name="description" content="ifcnext REST API：所有操作共用一种 URL 模式，bearer token 授权，NDJSON 流式传输，上传、创建与编辑，以及稳定的错误码。">
@@ -269,7 +269,7 @@ ifcnext keys revoke --root /srv/ifc 3f9c2a7d41e08b56</code></pre>
 <p>每个 API 密钥每分钟可发送 <code>--rate-limit</code> 个请求（<code>IFCNEXT_RATE_LIMIT</code>，
 <code>ifcnext.toml</code> 中的 <code>rate_limit</code>；默认 1000），或该密钥自己的 <code>rate_limit</code>。
 在没有 token 的服务器上不带密钥的请求，以及错误的 token 或密钥，都按客户端地址计数，上限为
-<code>--rate-limit-anonymous</code>（<code>IFCNEXT_RATE_LIMIT_ANONYMOUS</code>、<code>rate_limit_anonymous</code>；默认 100），这使得猜测密钥变得很慢；在没有 token 的服务器上，来自本机的客户端（<code>localhost</code> 上的查看器或脚本）不计数。<code>0</code> 表示关闭限制。服务器自身的 token 不计数。位于同一台机器上的反向代理之后时，地址取代理最后添加到 <code>X-Forwarded-For</code> 中的那个。</p>
+<code>--rate-limit-anonymous</code>（<code>IFCNEXT_RATE_LIMIT_ANONYMOUS</code>、<code>rate_limit_anonymous</code>；默认 100），这使得猜测密钥变得很慢；在没有 token 的服务器上，来自本机的客户端（<code>localhost</code> 上的查看器或脚本）不计数。<code>0</code> 表示关闭限制。服务器自身的 token 不计数。位于同一台机器上的反向代理之后时，地址取代理最后添加到 <code>X-Forwarded-For</code> 中的那个。如果代理位于另一台机器或另一个容器中，请用 <code>--trusted-proxies</code>（<code>IFCNEXT_TRUSTED_PROXIES</code>、<code>trusted_proxies</code>）指明它；否则它后面的所有客户端共用一个限制，包括登录尝试次数。<code>compose.yaml</code> 中的 Caddy 已经指明。</p>
 <p>每个计数的响应都会告知调用者当前的状态（<a href="https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/">RateLimit 响应头</a>），超出限制后服务器返回 <code>429</code>：</p>
 <pre data-lang="sh"><code>HTTP/1.1 429 Too Many Requests
 RateLimit-Limit: 1000
@@ -497,6 +497,7 @@ Console.WriteLine(await res.Content.ReadFromJsonAsync&lt;JsonElement&gt;());</co
 <tr><td><code>--max-connections N</code> / <code>IFCNEXT_MAX_CONNECTIONS</code></td><td><code>512</code></td><td>同时服务的连接数；超出后，新连接会收到 <code>503</code> 并被关闭</td></tr>
 <tr><td><code>--rate-limit N</code> / <code>IFCNEXT_RATE_LIMIT</code></td><td><code>1000</code></td><td>每个 API 密钥每分钟的请求数（<a href="#rate-limits">速率限制</a>）；<code>0</code>：不限制。服务器的 token 不受限制</td></tr>
 <tr><td><code>--rate-limit-anonymous N</code> / <code>IFCNEXT_RATE_LIMIT_ANONYMOUS</code></td><td><code>100</code></td><td>没有密钥时每个地址每分钟的请求数，也用于错误的凭据；<code>0</code>：不限制</td></tr>
+<tr><td><code>--trusted-proxies LIST</code> / <code>IFCNEXT_TRUSTED_PROXIES</code></td><td>无</td><td>反向代理的地址或网络，以逗号分隔（<code>10.0.0.5,172.30.80.0/24</code>），由其 <code>X-Forwarded-For</code> 指明客户端。本机上的代理始终受信任</td></tr>
 <tr><td><code>--max-models N</code> / <code>IFCNEXT_MAX_MODELS</code></td><td><code>16</code></td><td>保持打开的模型数；最久未使用的最先关闭</td></tr>
 <tr><td><code>--no-mcp</code></td><td>关闭</td><td>不提供 <code>/mcp</code></td></tr>
 <tr><td><code>-j N</code></td><td>全部核心</td><td>同时处理模型的请求数。慢速客户端不会阻塞其他客户端</td></tr>

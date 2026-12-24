@@ -18,6 +18,9 @@ when the minor version goes up, and each one is listed here.
   products share (`IfcRepresentationMap`) once and places it with node transforms, instead of a
   copy per product. The RME MEP sample shrinks from 15.6 MB to 7.8 MB, a model of 20,000 rooms
   from 118 MB to 61 MB. The default (0) is unchanged.
+- `serve --trusted-proxies` (`IFCNEXT_TRUSTED_PROXIES`, `trusted_proxies` in `ifcnext.toml`): the
+  addresses or networks of reverse proxies on other machines or containers whose `X-Forwarded-For`
+  names the client.
 
 ### Changed
 
@@ -45,6 +48,9 @@ when the minor version goes up, and each one is listed here.
   profile, and as a part of a composite or surface curve. A closed centre line profile missed the
   outer corner there.
 - An edge whose curve is longer than the edge follows only the part between its two vertices.
+- Behind the Caddy of `compose.yaml` all clients were counted as one address: ten wrong passwords a
+  minute from anyone kept the admin from logging in. Caddy now has a fixed address in a network of
+  its own (`IFCNEXT_CADDY_IP`, `IFCNEXT_SUBNET`) that the server trusts to name the client.
 - A face set that lists a triangle twice is a closed solid again, so openings can cut it.
 - The volume of a mesh far from the origin lost its digits: a 10 cm cube at map coordinates
   (500 km east, 5000 km north) measured 0.073 m³ instead of 0.001 m³. This also changed the

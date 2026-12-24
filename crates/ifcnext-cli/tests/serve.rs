@@ -1435,6 +1435,32 @@ fn admin_login() {
 }
 
 /// The value of a response header (case-insensitive name).
+/// Clients behind a proxy have a limit each: one that guesses passwords does
+/// not keep the admin out. (The connections of the test come from this machine,
+/// as those of a proxy here; 10.0.0.9 is one in front of it.)
+#[test]
+fn login_attempts_are_counted_per_client_behind_a_proxy() {
+    let dir = tmp_root("proxied_login");
+    let s = common::launch(
+        Command::new(env!("CARGO_BIN_EXE_ifcnext"))
+            .args(["serve", "--bind", LOCAL, "--trusted-proxies", "10.0.0.0/24", "--root"])
+            .arg(&dir)
+            .env_remove("IFCNEXT_TOKEN")
+            .env("IFCNEXT_ADMIN_USER", "admin")
+            .env("IFCNEXT_ADMIN_PASSWORD", "a long admin password"),
+    );
+    let login = |forwarded: &str, password: &str| {
+        let body = json!({"username": "admin", "password": password}).to_string();
+        http(&s.addr, "POST", "/api/v1/auth/login", &[("Content-Type", "application/json"), ("X-Forwarded-For", forwarded)], body.as_bytes()).0
+    };
+    // the client is 203.0.113.7, whatever it writes in the header itself
+    let codes: Vec<u16> = (0..11).map(|i| login(&format!("1.1.1.{i}, 203.0.113.7, 10.0.0.9"), "guess guess guess")).collect();
+    assert_eq!(codes, [401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 429]);
+    assert_eq!(login("198.51.100.4, 10.0.0.9", "a long admin password"), 200);
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn head_value<'a>(head: &'a str, name: &str) -> Option<&'a str> {
     head.lines().find_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case(name)).map(|(_, v)| v.trim()))
 }

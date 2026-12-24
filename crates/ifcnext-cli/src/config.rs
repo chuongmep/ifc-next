@@ -28,6 +28,7 @@
 
 use crate::cli::ServeArgs;
 use crate::error::Fail;
+use crate::http::TrustedProxies;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -98,6 +99,8 @@ settings! {
     /// Requests per minute per client address without a key, and for wrong
     /// credentials (0: no limit).
     rate_limit_anonymous: u32,
+    /// Proxies, besides those on this machine, whose `X-Forwarded-For` names the client.
+    trusted_proxies: TrustedProxies,
     /// The memory its open models may take (0: no limit); `None`: a share of
     /// what the server may use (see `serve`).
     memory_mb: Option<u64>,
@@ -122,6 +125,7 @@ impl Settings {
             max_connections: a.max_connections,
             rate_limit: a.rate_limit,
             rate_limit_anonymous: a.rate_limit_anonymous,
+            trusted_proxies: a.trusted_proxies.clone(),
             memory_mb: None,
             cache_dir: a.cache_dir.clone().unwrap_or_else(default_cache_dir),
             cache_max_mb: a.cache_max_mb,
@@ -138,7 +142,7 @@ impl Settings {
     /// The default limits, nothing allowed.
     #[cfg(test)]
     pub fn for_tests() -> Settings {
-        Settings { no_auth: false, cors: Vec::new(), uploads: false, writes: false, mcp: true, max_upload_mb: 1024, max_model_mb: 4096, max_models: 16, max_connections: 512, rate_limit: 1000, rate_limit_anonymous: 100, memory_mb: None, cache_dir: PathBuf::new(), cache_max_mb: 10240 }
+        Settings { no_auth: false, cors: Vec::new(), uploads: false, writes: false, mcp: true, max_upload_mb: 1024, max_model_mb: 4096, max_models: 16, max_connections: 512, rate_limit: 1000, rate_limit_anonymous: 100, trusted_proxies: TrustedProxies::default(), memory_mb: None, cache_dir: PathBuf::new(), cache_max_mb: 10240 }
     }
 }
 
@@ -313,6 +317,15 @@ mod tests {
         assert_eq!((a.memory_mb, b.memory_mb), (None, Some(100)), "[defaults] memory_mb is the whole server's");
         assert_eq!(a.cache_dir, PathBuf::from("/tmp/c"), "the flag's, as it is");
         assert!(b.cache_dir.starts_with(std::env::temp_dir()) && b.cache_dir.ends_with("c"), "relative to the file");
+    }
+
+    #[test]
+    fn trusted_proxies_are_addresses_or_networks() {
+        let environments = load_str("[defaults]\ntrusted_proxies = [\"10.0.0.0/24\"]\n[env.a]\nstore = \"m\"\n[env.b]\nstore = \"m\"\ntrusted_proxies = []\n", &[]).unwrap();
+        assert_eq!(environments[0].settings.trusted_proxies, "10.0.0.0/24".parse().unwrap());
+        assert_eq!(environments[1].settings.trusted_proxies, TrustedProxies::default());
+        let e = load_str("[env.a]\nstore = \"m\"\ntrusted_proxies = [\"caddy\"]\n", &[]).err().unwrap();
+        assert!(e.contains("caddy") && e.contains("a network"), "{e}");
     }
 
     #[test]
