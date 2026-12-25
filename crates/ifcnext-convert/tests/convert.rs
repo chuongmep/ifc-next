@@ -493,6 +493,24 @@ ENDSEC;\nEND-ISO-10303-21;\n";
     assert!(r.warnings.iter().any(|w| w.starts_with("1 activities had a code")), "{:?}", r.warnings);
 }
 
+/// Overlapping work has two links, SS and FF: P6 takes one of each type between
+/// two activities. The second was left out; only a repeat of a type is.
+#[test]
+fn xer_keeps_one_link_of_each_type() {
+    let m = ifc(concat!(
+        "#31=IFCTASK('0000000000000000000031',$,'Trench',$,$,'A',$,$,$,.F.,$,$,.CONSTRUCTION.);\n",
+        "#32=IFCTASK('0000000000000000000032',$,'Pipe',$,$,'B',$,$,$,.F.,$,$,.CONSTRUCTION.);\n",
+        "#60=IFCRELSEQUENCE('0000000000000000000060',$,$,$,#31,#32,$,.START_START.,$);\n",
+        "#61=IFCRELSEQUENCE('0000000000000000000061',$,$,$,#31,#32,$,.FINISH_FINISH.,$);\n",
+        "#62=IFCRELSEQUENCE('0000000000000000000062',$,$,$,#31,#32,$,.START_START.,$);\n",
+    ));
+    let (b, r) = convert_bytes(&m, &Options { format: Some(Format::Xer), ..opts() }).unwrap();
+    let t = xer(&String::from_utf8(b).unwrap());
+    let links: Vec<_> = t["TASKPRED"].iter().map(|x| (x["pred_task_id"].as_str(), x["task_id"].as_str(), x["pred_type"].as_str())).collect();
+    assert_eq!(links, [("1", "2", "PR_SS"), ("1", "2", "PR_FF")]);
+    assert!(r.warnings.iter().any(|w| w.starts_with("1 task relationships")), "{:?}", r.warnings);
+}
+
 /// A ratio lag is a share of the predecessor's duration; WBS short names are unique.
 #[test]
 fn xer_ratio_lags_and_unique_wbs() {

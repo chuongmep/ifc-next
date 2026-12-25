@@ -101,6 +101,16 @@ do {
     } catch let e as IfcError {
         check(e.code == "bad_request" && e.message.contains("ops[0] (wall)"), "create error \(e)")
     }
+    // NaN is not JSON: an error, not the end of the app
+    for bad in [Double.nan, Double.infinity] {
+        do {
+            _ = try Ifcnext.create(path: tmp.appendingPathComponent("ifcnext_smoke_create_nan_swift.ifc").path,
+                                   ops: [["op": "wall", "start": [0, 0], "end": [bad, 0], "thickness": 0.2, "height": 3]])
+            check(false, "\(bad) accepted")
+        } catch let e as IfcError {
+            check(e.code == "bad_request" && e.message.hasPrefix("create: "), "\(bad) error \(e)")
+        }
+    }
     print("PASS swift writer: \(nElements) elements, \(nOpenings) openings")
 
     // editor: create -> edit (property, rename, delete, add wall) -> save elsewhere -> reopen
