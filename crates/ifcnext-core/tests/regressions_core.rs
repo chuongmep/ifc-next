@@ -419,3 +419,27 @@ fn an_infinite_property_equals_no_number() {
     assert_eq!(ids(&m, &["S.Big<=5"]), [0u64; 0]);
     assert_eq!(ids(&m, &["S.Big>5"]), [10]);
 }
+
+/// An f64 holds integers up to 2^53: longer ones (codes, counters) keep their digits.
+#[test]
+fn long_integers_keep_their_digits() {
+    let m = model(
+        "#10=IFCWALL('4aS3BCk291UvhgP2a6eflL',$,'W1',$,$,$,$,$,$);
+#20=IFCPROPERTYSINGLEVALUE('Code',$,IFCINTEGER(9007199254740993),$);
+#21=IFCPROPERTYSINGLEVALUE('Low',$,IFCINTEGER(-9223372036854775807),$);
+#22=IFCPROPERTYSINGLEVALUE('Even',$,IFCINTEGER(9007199254740992),$);
+#30=IFCPROPERTYSET('1aS3BCk291UvhgP2a6eflL',$,'S',$,(#20,#21,#22));
+#40=IFCRELDEFINESBYPROPERTIES('5aS3BCk291UvhgP2a6eflL',$,$,$,(#10),#30);",
+    );
+    let mut json = String::new();
+    let q = Query { types: vec!["IfcWall".into()], select: Some(vec!["S.Code".into(), "S.Low".into(), "S.Even".into()]), ..Query::default() };
+    q.run(&m, |r| {
+        json = r.to_json(q.select.as_deref());
+        true
+    })
+    .unwrap();
+    assert_eq!(json, r#"{"S.Code":9007199254740993,"S.Low":-9223372036854775807,"S.Even":9007199254740992}"#);
+    assert_eq!(ids(&m, &["S.Code=9007199254740993"]), [10]);
+    assert_eq!(ids(&m, &["S.Code=9007199254740992"]), [0u64; 0]);
+    assert_eq!(ids(&m, &["S.Code>9007199254740992"]), [10]);
+}
