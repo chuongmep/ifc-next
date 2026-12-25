@@ -21,6 +21,25 @@ when the minor version goes up, and each one is listed here.
   faces, also where rounding left a crack in the wall. A body with a tiny crack can be subtracted too.
 - No more sheets without a thickness where a body is cut a few hundredths of a millimetre beside a face.
 - The walls of large cylinders in advanced breps no longer cave in (up to half of the volume was missing).
+- `set_property` keeps the kind of a property (enumerated, list, bounded), its unit and its description, and
+  takes lists and `{"lower", "upper", "set_point"}`. A value that does not fit the kind is refused.
+- Table and reference values, and the attributes of the predefined sets (`IfcDoorLiningProperties`,
+  `IfcWindowPanelProperties`, ...), are read as properties. An unknown `IfcLogical` reads as `"UNKNOWN"`, not null.
+- An element without a colour and a material takes the colour of the material of its type.
+- IDS: a classification reference also stands for the references it is a part of.
+- `validate` refuses IDS files that no model could meet (an empty name, an attribute the class does not have, a
+  value of the wrong type, ...) with exit code 2. It reported every element as failed.
+- Schedules for Primavera P6 (`.xer`) keep the work calendars of the model: working hours, holidays, and dates
+  and durations counted on them. Every task was on the standard calendar.
+- `ifcnext validate FILE` reports GlobalIds that are missing, not valid or used twice, and gives exit code 1 for
+  them. Only `--schema` did.
+- An outline that crosses itself (a bow tie) gives a closed body of all its parts. It gave an open one.
+- A product whose body is only points and curves is no longer counted as a failure.
+- `IfcTrapeziumProfileDef` is centred on its bounding box, not on its bottom line.
+- A face on a surface of revolution whose profile is a line that is not closed, as Revit writes it, is curved.
+  It was drawn flat.
+- An opening of several bodies is cut with those that are closed, and a warning counts the others. One open
+  body made all of them be skipped.
 
 ## [0.7.0] - 2026-12-25
 
