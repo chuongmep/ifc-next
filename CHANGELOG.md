@@ -124,6 +124,8 @@ when the minor version goes up, and each one is listed here.
   thread could use memory another one had just added before the engine had told it of the new size, and died;
   the others waited for it for ever. A thread that dies for any other reason now ends the call with an error
   (`load({ failures })`) instead of a wait without end.
+- Rhino exporter: block instances were missing from the IFC file. Each is one element now, named after
+  the block, with all its geometry (nested and mirrored blocks too).
 - Tekla exporter: storeys above the second grid level were too high, because the Z coordinates of a
   grid were added up. They are heights, and the origin of the grid now counts too.
 - A file replaced by another of the same name, size and date could be read with the index saved of the one
@@ -151,6 +153,9 @@ when the minor version goes up, and each one is listed here.
   of the IDS: 5 kW did not pass `at least 4000 W`. Every measure is now converted from the project's
   unit, as the file defines it: prefixes, conversion based units, derived units and °C. Rust:
   `units::si_scale` and `Units::si_scale`.
+- .NET: in an app published as a single file, the native library was looked up in the current
+  directory, so a file planted there was loaded. It is looked up next to the app now, and
+  `runtimes/<rid>/native/` next to the app is found.
 - Profiles whose holes overlap, touch each other or cross the outline gave open solids with a wrong
   volume. They are now cut exactly.
 - Mirrored objects came out inside out in `ifcnext write` (glTF nodes with a negative scale) and in

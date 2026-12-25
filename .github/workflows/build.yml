@@ -148,7 +148,7 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with: { dotnet-version: "8.0.x" }
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
-        with: { distribution: temurin, java-version: "${{ env.JAVA_VERSION }}" }
+        with: { distribution: temurin, java-version: "${{ env.JAVA_VERSION }}", verify-signature: true }
       - uses: ./.github/actions/kotlin
         with: { version: "${{ env.KOTLIN_VERSION }}" }
       - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
