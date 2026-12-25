@@ -819,12 +819,15 @@ impl Kernel<'_> {
         // what is taken away from a solid that is itself taken away is put back
         let outer = cx.subtracted;
         cx.subtracted ^= op == BooleanOp::Difference;
+        // whether the second operand has faces that are open, on its own
+        let open = std::mem::take(&mut cx.open_operand);
         let second = self.second_operand(second_id, &first, depth, cx);
+        cx.open_operand |= open;
         cx.subtracted = outer;
         let problem = match second {
             // an open cutter cannot be classified
-            Ok(m) if op == BooleanOp::Difference && !m.is_solid(tol::crack(tol::item_weld_eps(self.eps))) => format!("#{id}: operand #{second_id} is not a closed solid; not subtracted"),
-            Ok(m) => return Ok((boolean(&first, &m, op), PostProcess::Repair)),
+            Ok((_, false)) if op == BooleanOp::Difference => format!("#{id}: operand #{second_id} is not a closed solid; not subtracted"),
+            Ok((m, _)) => return Ok((boolean(&first, &m, op), PostProcess::Repair)),
             // what both operands share is not known without one of them
             Err(e) if op == BooleanOp::Intersection => return Err(e),
             Err(e) => format!("#{id}: operand #{second_id} left out: {e}"),
@@ -838,8 +841,9 @@ impl Kernel<'_> {
         Ok((first, PostProcess::Repair))
     }
 
-    /// Second operand `id` of a boolean, ready to be combined with `first`.
-    fn second_operand(&self, id: u64, first: &Mesh, depth: usize, cx: &mut ItemContext) -> Result<Mesh> {
+    /// Second operand `id` of a boolean, ready to be combined with `first`,
+    /// and whether it is a solid.
+    fn second_operand(&self, id: u64, first: &Mesh, depth: usize, cx: &mut ItemContext) -> Result<(Mesh, bool)> {
         let (mut m, post) = if self.model.type_of(id).is_some_and(|t| t.contains("HALFSPACE")) {
             match first.bbox() {
                 Some(bb) => self.half_space(id, bb, cx)?,
@@ -854,7 +858,9 @@ impl Kernel<'_> {
             m.weld(tol::item_weld_eps(self.eps));
         }
         snap_to_faces(&mut m, first, tol::snap(tol::item_weld_eps(self.eps)));
-        Ok(m)
+        // a boolean of solids is one too, also where rounding left a hole in its skin
+        let solid = (post == PostProcess::Repair && !cx.open_operand) || m.is_solid(tol::crack(tol::item_weld_eps(self.eps)));
+        Ok((m, solid))
     }
 
     /// IfcFacetedBrep / IfcAdvancedBrep, with or without voids.

@@ -325,6 +325,45 @@ fn issue_456_opening_partly_open() {
     assert_eq!(warnings, ["opening #106: 1 of its 3 pieces are not closed solids; skipped"]);
 }
 
+/// A box minus (a long beam minus the half space at its end). The beam is
+/// turned by a fraction of a degree and the cut leaves a crack in its skin.
+/// It is a solid all the same; it was not subtracted, with a warning.
+#[test]
+fn issue_995_boolean_minus_a_rough_boolean() {
+    let (m, warnings) = product("995_boolean_minus_rough_boolean", 60).unwrap();
+    // the web of the beam, 19 mm thick, goes through the box
+    close(m.volume(), 1.0 * 0.4 * 0.2 - 0.019 * 0.4 * 0.2, 1e-5, "volume");
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+/// The beam in the picture of the issue: a larger beam cuts it at one end.
+/// The top flange stops 200 mm before the web, the web has a round corner
+/// there, and the bottom flange keeps its length.
+#[test]
+fn issue_995_beam_cut_by_a_beam() {
+    // with the default number of segments, as the file is drawn
+    let model = load("995_beam_cut_by_beam");
+    let k = Kernel::new(&model, Settings::default());
+    let mut m = k.shape(60).unwrap().unwrap().world_mesh(k.length_unit);
+    m.weld(1e-6);
+    let round = 1.0 - PI / 4.0; // of r x r, what a fillet of radius r fills
+    let fillets = 2.0 * round * 13.0 * 13.0;
+    // sections above and below the underside of the larger beam's top flange
+    let top = 300.0 * 18.0 + 11.0 * 16.0 + fillets;
+    let rest = 300.0 * 18.0 + 11.0 * 388.0 + fillets;
+    let holes = 2.0 * 40.0 * (11.0 * 20.0 + fillets);
+    let volume = top * 1000.0 + rest * 1190.5 - round * 18.0 * 18.0 * 11.0 - holes;
+    close(m.volume(), volume * 1e-9, 1e-3, "volume");
+    // where the flanges end, seen from the start of the beam
+    let start = m.bbox().unwrap().0;
+    let end = |z: f64| {
+        let at = |p: &&ifcnext_core::math::V3| (p.z - start.z - z).abs() < 1e-4;
+        m.pos.iter().filter(at).map(|p| p.x - start.x).fold(0.0, f64::max)
+    };
+    close(end(0.44), 1.0, 1e-4, "top flange");
+    close(end(0.0), 1.1905, 1e-4, "bottom flange");
+}
+
 /// A box of six faces, each with a colour, cut by an opening: it stays one
 /// solid, and is drawn in its colours. What the opening bares has none.
 #[test]

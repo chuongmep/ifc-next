@@ -462,6 +462,34 @@ impl Mesh {
             !loose || (b - a).cross(c - a).len() > eps * longest
         });
     }
+    /// Remove pairs of triangles on the same three vertices, one the reverse of
+    /// the other: a flap without a thickness, which shows as a line. A mesh
+    /// that is nothing else is a sheet with two sides, and stays.
+    pub(crate) fn drop_flaps(&mut self) {
+        // the vertices from the smallest on, and whether the other two are swapped
+        let key = |t: &[u32; 3]| {
+            let mut t = *t;
+            let least = (0..3).min_by_key(|&i| t[i]).unwrap_or(0);
+            t.rotate_left(least);
+            (t[0], t[1].min(t[2]), t[1].max(t[2]), t[1] > t[2])
+        };
+        let mut count: crate::FxMap<_, u32> = crate::FxMap::default();
+        for t in &self.tri {
+            *count.entry(key(t)).or_default() += 1;
+        }
+        // of each kind, as many go as there are of its reverse
+        let mut extra: crate::FxMap<_, u32> = count.iter().filter_map(|(&(a, b, c, r), &n)| count.get(&(a, b, c, !r)).map(|&m| ((a, b, c, r), n.min(m)))).collect();
+        if extra.is_empty() || extra.values().sum::<u32>() as usize == self.tri.len() {
+            return;
+        }
+        self.tri.retain(|t| match extra.get_mut(&key(t)) {
+            Some(n) if *n > 0 => {
+                *n -= 1;
+                false
+            }
+            _ => true,
+        });
+    }
     /// The parts of a welded mesh that share no vertex, in the order of their first triangle.
     pub(crate) fn pieces(&self) -> Vec<Mesh> {
         // each vertex leads to another of its piece, the first one to itself
@@ -690,6 +718,24 @@ mod tests {
         assert_eq!(m.tri[12], [11, 12, 13]);
     }
 
+    #[test]
+    fn flaps_are_dropped() {
+        let cube = Mesh::cuboid(V3::ZERO, v3(1., 1., 1.));
+        let mut m = cube.clone();
+        // a flap that hangs on an edge of the cube, wound from different vertices
+        let far = m.add_vertex(v3(2., 2., 0.));
+        m.tri.insert(3, [0, 1, far]);
+        m.tri.push([far, 1, 0]);
+        // one side of a flap alone stays, and so does a triangle that is there twice
+        let other = m.add_vertex(v3(3., 3., 0.));
+        m.tri.extend([[0, 1, other], [1, other, 0]]);
+        m.drop_flaps();
+        assert_eq!(m.tri[..12], cube.tri[..]);
+        assert_eq!(m.tri[12..], [[0, 1, other], [1, other, 0]]);
+        let mut sheet = Mesh { tri: vec![[0, 1, 2], [1, 0, 2]], ..cube };
+        sheet.drop_flaps();
+        assert_eq!(sheet.tri.len(), 2);
+    }
     #[test]
     fn cuboid_properties() {
         let m = Mesh::cuboid(V3::ZERO, v3(2., 3., 4.));

@@ -399,7 +399,8 @@ pub fn trim(a: &Mesh, b: &Mesh) -> Mesh {
 }
 
 /// Make a boolean result watertight: merge rounding-level duplicates, split
-/// edges at T-junctions and drop the needles that hang on nothing.
+/// edges at T-junctions and drop the needles that hang on nothing and the
+/// flaps without a thickness.
 pub fn repair(m: &mut Mesh) {
     let Some((lo, hi)) = m.bbox() else { return };
     let diag = (hi - lo).len();
@@ -407,6 +408,7 @@ pub fn repair(m: &mut Mesh) {
     m.weld(tiny);
     m.fix_t_junctions(tiny);
     m.drop_loose_needles(tol::needle(diag));
+    m.drop_flaps();
 }
 
 #[cfg(test)]
