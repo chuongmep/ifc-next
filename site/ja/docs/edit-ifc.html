@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="24a418909061">
+<meta name="ifcnext-source" content="3d9fb3754712">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IFC ファイルの編集 · ifcnext ドキュメント</title>
 <meta name="description" content="既存の IFC ファイルの属性、プロパティ、数量を変更し、要素を削除・追加します。ファイルをメモリに読み込まず、どの言語からも、CLI からも、AI エージェント（MCP）からも行えます。">
@@ -39,7 +39,7 @@
 <tr><td><code>set_attribute</code></td><td><code>id</code>、<code>attribute</code>（名前またはインデックス）と <code>value</code>、または <code>attributes</code> {name: value}</td><td>直接属性（<code>Name</code>、<code>Description</code>、<code>Tag</code>、<code>PredefinedType</code>、…）を設定します。文字列、数値、列挙値（<code>".SOLID."</code>）、参照（<code>"#12"</code>）、<code>null</code>（<code>$</code>）を受け付けます。</td></tr>
 <tr><td><code>set_property</code></td><td><code>element</code>、<code>pset</code>、<code>name</code> と <code>value</code>、または <code>properties</code> {name: value}</td><td>値を 1 つ更新するか、要素のセットに追加するか、セットを新規作成します。ほかの要素と共有されているセットは先にコピーされるため、ほかの要素の値は変わりません。<code>null</code> でプロパティを削除し、空になったセットは削除されます。</td></tr>
 <tr><td><code>set_quantity</code></td><td><code>element</code>、<code>qto</code>、<code>name</code> と <code>value</code>（<code>kind</code>：length、area、volume、count、weight、time）、または <code>quantities</code></td><td>数量セット（<code>IfcElementQuantity</code>）に対して同じことを行います。kind を省略すると既存の数量の種類が維持されるか、名前から推定されます（<code>…Area</code> → area）。</td></tr>
-<tr><td><code>delete_element</code>（<code>delete</code>）</td><td><code>id</code> または <code>ids</code></td><td>要素と、その要素だけに属するものを削除します：開口とそれを埋めるドアや窓、集約している部品、配置と形状、ほかで使われていないプロパティセット。それらを参照していたリレーションはすべて更新され、空になれば削除されます。</td></tr>
+<tr><td><code>delete_element</code>（<code>delete</code>）</td><td><code>id</code> または <code>ids</code></td><td>要素と、その要素だけに属するものを削除します：開口とそれを埋めるドアや窓、部品、付加されたフィーチャー、ポート、配置と形状、ほかで使われていないプロパティセット。それらを参照していたリレーションはすべて更新され、空になれば削除されます。削除した階や建物に含まれていたものは、その親に移ります。</td></tr>
 <tr><td><code>wall</code>, <code>slab</code>, <code>space</code>, <code>column</code>, <code>beam</code>, <code>box</code>, <code>element</code>, <code>pset</code>, …</td><td><a href="create-ifc.html">IFC ファイルの作成</a>と同じ。<code>storey</code> で既存の階を指定</td><td>新しい要素を追加します。座標は階の配置からの相対値なので、敷地の座標がどうであれ既存のモデルと揃います。既存の所有履歴、ジオメトリコンテキスト、階、材料、タイプが再利用されます。</td></tr>
 <tr><td><code>get</code>, <code>status</code></td><td><code>ids</code></td><td>エンティティを現在の状態（変更を反映した状態）で読み、変更された件数を数えます。</td></tr>
 <tr><td><code>save</code></td><td><code>path</code>?</td><td>ファイルを書き出します。パスを省略すると元のファイルをアトミックに置き換え（一時ファイルを書き込み、同期してからリネーム）、そのまま編集を続けられます。</td></tr>

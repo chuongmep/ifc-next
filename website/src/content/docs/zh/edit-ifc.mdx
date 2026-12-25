@@ -3,7 +3,7 @@ title: "编辑 IFC 文件"
 badge: "新"
 description: "在任意语言、CLI 或 AI 智能体（MCP）中修改已有 IFC 文件的特性、属性和工程量，删除构件并添加新构件，无需将文件载入内存。"
 updated: "2026-12-08"
-source: "f6656359561e"
+source: "40e103e02826"
 ---
 
 <p class="lead">打开已有的 IFC2X3、IFC4 或 IFC4X3 文件，修改特性（attribute）值、属性和工程量，删除构件，向其楼层添加新的墙、楼板或柱，然后保存到原文件或新文件。文件从不整体载入内存：你没有改动的每个实体都从原文件逐字节复制。</p>
@@ -25,7 +25,7 @@ source: "f6656359561e"
 | `set_attribute` | `id`、`attribute`（名称或索引）和 `value`，或 `attributes` \{name: value\} | 设置直接特性（`Name`、`Description`、`Tag`、`PredefinedType`…）。接受字符串、数字、枚举（`".SOLID."`）、引用（`"#12"`）和 `null`（`$`）。 |
 | `set_property` | `element`、`pset`、`name` 和 `value`，或 `properties` \{name: value\} | 更新单个值、将其加入构件的属性集，或新建属性集。与其他构件共享的属性集会先被复制，因此其他构件的值保持不变。`null` 删除属性，空的属性集会被删除。 |
 | `set_quantity` | `element`、`qto`、`name` 和 `value`（`kind`：length、area、volume、count、weight、time），或 `quantities` | 对工程量集（`IfcElementQuantity`）做同样的操作。未指定 kind 时，沿用已有工程量的类型，或根据名称推断（`…Area` → area）。 |
-| `delete_element`（`delete`） | `id` 或 `ids` | 删除构件及仅属于它们的内容：洞口及填充洞口的门窗、它们聚合的部件、定位和形状，以及没有其他构件使用的属性集。所有引用它们的关系都会更新，变空时则被删除。 |
+| `delete_element`（`delete`） | `id` 或 `ids` | 删除构件及仅属于它们的内容：洞口及填充洞口的门窗、它们的部件、附加的特征和端口、定位和形状，以及没有其他构件使用的属性集。所有引用它们的关系都会更新，变空时则被删除。被删除的楼层或建筑所包含的内容会移到其上级。 |
 | `wall`, `slab`, `space`, `column`, `beam`, `box`, `element`, `pset`, … | 与[创建 IFC 文件](create-ifc.html)中相同，`storey` 指定一个已有楼层 | 添加新构件。坐标相对于楼层的定位，因此无论场地坐标如何，都能与已有模型对齐。会复用已有的所有者历史、几何上下文、楼层、材料和类型。 |
 | `get`, `status` | `ids` | 读取实体的当前状态（包含你的修改），并统计变更情况。 |
 | `save` | `path`? | 写入文件。不指定路径时以原子方式替换原文件（先写入临时文件，同步后再重命名），之后可以继续编辑。 |
