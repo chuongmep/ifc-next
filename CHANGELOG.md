@@ -10,8 +10,17 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
+- Products of IFC2X3 files whose shape is an `IfcProductRepresentation` (AutoCAD Architecture 2010) are drawn,
+  and deleting one takes its shape along. They were left out without a warning.
+- Products without a valid GlobalId (`$`, or not 22 characters) are listed, queried, validated and drawn
+  like the others. When no product of their type had a valid one, they were left out without a warning.
+- A cut by a half space whose plane has its origin very far away keeps its precision. It gave bodies of
+  absurd size.
+- Swept disks (reinforcing bars, pipes) no longer have spikes where their centre line turns back.
+- Openings in walls that were cut before (by a roof, another wall) are cut out in full, with their inner
+  faces, also where rounding left a crack in the wall. A body with a tiny crack can be subtracted too.
+- No more sheets without a thickness where a body is cut a few hundredths of a millimetre beside a face.
 - The walls of large cylinders in advanced breps no longer cave in (up to half of the volume was missing).
-
 
 ## [0.7.0] - 2026-12-25
 
