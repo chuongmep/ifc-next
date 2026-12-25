@@ -11,6 +11,13 @@ when the minor version goes up, and each one is listed here.
 ### Added
 
 - A research article about the engine in `paper/`, with its experiments, raw measurements and known defects.
+- `.ifczip` files are read by every command, the server and the SDKs.
+- Face sets are drawn in the colours of their faces (`IfcIndexedColourMap`), also where openings cut them.
+- Records have the field `classification`: the codes of an element, or those of its type. Tables written by
+  `convert` have one more column after `material`.
+- Materials in GLB and glTF have the name and the roughness of their `IfcSurfaceStyle`. Two styles of one
+  colour are two materials.
+- A warning when a 3D file is written so far from the origin (16 km) that its 32-bit numbers distort shapes.
 
 ### Fixed
 
@@ -44,6 +51,13 @@ when the minor version goes up, and each one is listed here.
   It was drawn flat.
 - An opening of several bodies is cut with those that are closed, and a warning counts the others. One open
   body made all of them be skipped.
+- A boolean whose operand is itself a boolean with a crack from rounding is computed. The operand was skipped,
+  with a warning. No more flat flaps of two triangles on cut bodies.
+- Bodies in a representation context named `Plan` are drawn when the product has no other.
+- `IfcOpeningStandardCase` is left out of 3D files like other openings.
+- Integers above 2^53 keep all their digits in records and tables (`FieldValue::Int` in Rust).
+- Strings with an alphabet of their own (`\PB\` to `\PI\` before `\S\`) give the right letters.
+- `install.ps1` leaves variables such as `%USERPROFILE%` in the user PATH as they are.
 
 ## [0.7.0] - 2026-12-25
 
