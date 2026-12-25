@@ -10,8 +10,8 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
-- Openings in walls that were cut before (by a roof, another wall) are cut out in full, with their inner
-  faces, also where rounding left a crack in the wall. A body with a tiny crack can be subtracted too.
+- The walls of large cylinders in advanced breps no longer cave in (up to half of the volume was missing).
+
 
 ## [0.7.0] - 2026-12-25
 
