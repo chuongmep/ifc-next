@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="7dc93993130e">
+<meta name="ifcnext-source" content="e8ac06812bf4">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI エージェント向け MCP サーバー · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext の Model Context Protocol サーバーを使い、stdio または HTTP 経由で Claude などの AI エージェントに IFC モデルの読み取りアクセスを提供します。">
@@ -84,8 +84,8 @@ claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Au
 <tr><td><code>ifc_list_models</code></td><td>なし</td><td>モデルのパス、サイズ、保存済みインデックスの有無</td></tr>
 <tr><td><code>ifc_info</code></td><td><code>model</code></td><td>スキーマ、エンティティ数、IFC タイプごとの件数</td></tr>
 <tr><td><code>ifc_count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count": n}</code>。階または container のフィルターがあると <code>spatial</code> と <code>warnings</code> も返します：階がないため数えられない要素の数、壁と別の階にあるドアや窓、ファイルが途切れていそうかどうか（<a href="querying.html#storey-coverage">階ごとの件数</a>）</td></tr>
-<tr><td><code>ifc_group</code></td><td><code>model</code>, <code>by</code>, <code>types</code>, <code>where</code>, <code>sum</code></td><td>グループごとの件数と合計（例：階ごと、タイプごと）</td></tr>
-<tr><td><code>ifc_elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>最大 <code>limit</code> 件のレコード（既定 100、最大 5000）と <code>truncated</code> フラグ</td></tr>
+<tr><td><code>ifc_group</code></td><td><code>model</code>, <code>by</code>, <code>types</code>, <code>where</code>, <code>sum</code>, <code>limit</code></td><td>グループごとの件数と合計（例：階ごと、タイプごと）。最大 <code>limit</code> グループ（既定 100）で、それより多い場合は大きいものから返し、グループ数は <code>groups</code> に入ります</td></tr>
+<tr><td><code>ifc_elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code>, <code>offset</code></td><td>最大 <code>limit</code> 件のレコード（既定 100、最大 5000）の 1 ページと、一致する総数 <code>total</code>。<code>truncated</code> が true の間は <code>next_offset</code> で次のページを取得します。<code>select</code> がなければレコードはフィールドのみでプロパティを含まず、<code>"props"</code> ですべて追加されます</td></tr>
 <tr><td><code>ifc_clash</code></td><td><code>model</code> または <code>models</code>, <code>tests</code>, <code>limit</code></td><td>1 つのモデル内、または複数モデル間の干渉チェック（ハード、クリアランス、重複）。<a href="cli.html#clash">ifcnext clash</a> と同じで、すべての干渉を数え、テストごとに先頭の <code>limit</code> 件（既定 50）を両方の要素、距離、安定したキーとともに一覧します</td></tr>
 <tr><td><code>ifc_get</code></td><td><code>model</code>, <code>ids</code></td><td>参照をたどるための生の STEP エンティティ</td></tr>
 <tr><td><code>ifc_create</code></td><td><code>path</code>, <code>ops</code>, <code>units</code>, <code>schema</code>, <code>project</code>, <code>overwrite</code>, ...</td><td>新しい <code>.ifc</code>（ドアと窓付きの壁、スラブ、スペース、柱、梁、家具）を書き出し、その概要を返します。<a href="create-ifc.html">IFC ファイルの作成</a>を参照</td></tr>
@@ -102,7 +102,7 @@ ifcnext 0.6.0 MCP server on stdio, serving …
 {"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}</code></pre>
 <p>1 行目は stderr に出る起動ログで、stdout には JSON-RPC だけが流れます。同じメッセージは HTTP でも使えます。</p>
 <pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'
-{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"…","type":"text"}],"isError":false,"structuredContent":{"count":1,"records":[{"id":100,"name":"Wall 'A'"}],"truncated":true}}}</code></pre>
+{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"…","type":"text"}],"isError":false,"structuredContent":{"count":1,"next_offset":1,"records":[{"id":100,"name":"Wall 'A'"}],"total":2,"truncated":true}}}</code></pre>
 
 <h2 id="what-agents-can-answer">エージェントが答えられること</h2>
 <ul>

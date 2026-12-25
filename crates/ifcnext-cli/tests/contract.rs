@@ -152,7 +152,12 @@ fn mcp_answers_as_the_operations() {
         let call = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool, "arguments": with(&args, "model", json!(MODEL))}});
         let reply = rpc(&server.addr, call);
         assert_eq!(reply["result"]["isError"], false, "{op}: {reply}");
-        let got = reply["result"]["structuredContent"].clone();
+        let mut got = reply["result"]["structuredContent"].clone();
+        if op == "group" {
+            // what the tool adds, as it may leave groups out
+            let added = got.as_object_mut().unwrap();
+            assert_eq!((added.remove("groups"), added.remove("truncated")), (Some(json!(1)), Some(json!(false))));
+        }
         // lists come wrapped in an object: MCP results are objects
         let got = match op {
             "get" => got["entities"].clone(),

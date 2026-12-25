@@ -3,7 +3,7 @@ title: "AI エージェント向け MCP サーバー"
 badge: "新機能"
 description: "ifcnext の Model Context Protocol サーバーを使い、stdio または HTTP 経由で Claude などの AI エージェントに IFC モデルの読み取りアクセスを提供します。"
 updated: "2026-12-13"
-source: "9dc8289177f4"
+source: "14171974ee24"
 ---
 
 <p class="lead">ifcnext には [Model Context Protocol](https://modelcontextprotocol.io) サーバーが含まれています。Claude などの MCP クライアントは、IFC モデルの要素を直接一覧・集計・グループ化・読み取りできます。回答はインデックスから得られるため、エージェントはサンプルから推測するのではなく、1 GB のモデルでも数ミリ秒で正確な合計を得られます。</p>
@@ -92,8 +92,8 @@ HTTP：`Authorization: Bearer TOKEN` を付けて JSON-RPC メッセージを `h
 | `ifc_list_models` | なし | モデルのパス、サイズ、保存済みインデックスの有無 |
 | `ifc_info` | `model` | スキーマ、エンティティ数、IFC タイプごとの件数 |
 | `ifc_count` | `model`, `types`, `where` | `{"count": n}`。階または container のフィルターがあると `spatial` と `warnings` も返します：階がないため数えられない要素の数、壁と別の階にあるドアや窓、ファイルが途切れていそうかどうか（[階ごとの件数](querying.html#storey-coverage)） |
-| `ifc_group` | `model`, `by`, `types`, `where`, `sum` | グループごとの件数と合計（例：階ごと、タイプごと） |
-| `ifc_elements` | `model`, `types`, `where`, `select`, `limit` | 最大 `limit` 件のレコード（既定 100、最大 5000）と `truncated` フラグ |
+| `ifc_group` | `model`, `by`, `types`, `where`, `sum`, `limit` | グループごとの件数と合計（例：階ごと、タイプごと）。最大 `limit` グループ（既定 100）で、それより多い場合は大きいものから返し、グループ数は `groups` に入ります |
+| `ifc_elements` | `model`, `types`, `where`, `select`, `limit`, `offset` | 最大 `limit` 件のレコード（既定 100、最大 5000）の 1 ページと、一致する総数 `total`。`truncated` が true の間は `next_offset` で次のページを取得します。`select` がなければレコードはフィールドのみでプロパティを含まず、`"props"` ですべて追加されます |
 | `ifc_clash` | `model` または `models`, `tests`, `limit` | 1 つのモデル内、または複数モデル間の干渉チェック（ハード、クリアランス、重複）。[ifcnext clash](cli.html#clash) と同じで、すべての干渉を数え、テストごとに先頭の `limit` 件（既定 50）を両方の要素、距離、安定したキーとともに一覧します |
 | `ifc_get` | `model`, `ids` | 参照をたどるための生の STEP エンティティ |
 | `ifc_create` | `path`, `ops`, `units`, `schema`, `project`, `overwrite`, ... | 新しい `.ifc`（ドアと窓付きの壁、スラブ、スペース、柱、梁、家具）を書き出し、その概要を返します。[IFC ファイルの作成](create-ifc.html)を参照 |
@@ -117,7 +117,7 @@ ifcnext 0.6.0 MCP server on stdio, serving …
 
 ```sh verify
 $ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'
-{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"…","type":"text"}],"isError":false,"structuredContent":{"count":1,"records":[{"id":100,"name":"Wall 'A'"}],"truncated":true}}}
+{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"…","type":"text"}],"isError":false,"structuredContent":{"count":1,"next_offset":1,"records":[{"id":100,"name":"Wall 'A'"}],"total":2,"truncated":true}}}
 ```
 
 ## エージェントが答えられること {#what-agents-can-answer}

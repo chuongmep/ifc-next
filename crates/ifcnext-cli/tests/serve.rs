@@ -275,7 +275,7 @@ fn mcp_over_http() {
 
     let r = rpc(a, json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "ifc_elements", "arguments": {"model": "wall_opening.ifc", "types": ["IfcWall", "IfcSlab"], "select": ["id", "name"], "limit": 1}}}));
     assert_eq!(r["result"]["isError"], false);
-    assert_eq!(r["result"]["structuredContent"], json!({"count": 1, "truncated": true, "records": [{"id": 100, "name": "Wall 'A'"}]}));
+    assert_eq!(r["result"]["structuredContent"], json!({"count": 1, "total": 2, "truncated": true, "next_offset": 1, "records": [{"id": 100, "name": "Wall 'A'"}]}));
     let text: Value = serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(text, r["result"]["structuredContent"]);
 
@@ -326,6 +326,25 @@ fn mcp_over_stdio() {
     // arguments that do not fit the tool are the tool's error, which the agent can read and correct
     let r = ask(json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "ifc_count", "arguments": {"model": 7}}})).unwrap();
     assert_eq!(r["result"]["isError"], true, "{r}");
+    // pages: the last one says so, one after it is empty, and a limit that is none is an error
+    let mut elements = |args: Value| {
+        let mut arguments = json!({"model": "wall_opening.ifc", "types": ["IfcWall", "IfcSlab"]});
+        arguments.as_object_mut().unwrap().extend(args.as_object().unwrap().clone());
+        ask(json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "ifc_elements", "arguments": arguments}})).unwrap()["result"].clone()
+    };
+    let last = elements(json!({"select": ["id"], "limit": 1, "offset": 1}))["structuredContent"].clone();
+    assert_eq!((&last["total"], &last["truncated"], last.get("next_offset")), (&json!(2), &json!(false), None), "{last}");
+    assert_ne!(last["records"][0]["id"], 100);
+    assert_eq!(elements(json!({"select": ["id"], "offset": 9}))["structuredContent"], json!({"count": 0, "total": 2, "truncated": false, "records": []}));
+    assert_eq!(elements(json!({"limit": -5}))["isError"], true);
+    // the properties of a record only when asked for
+    let plain = elements(json!({}))["structuredContent"]["records"][0].clone();
+    assert!(plain["storey"] == "Level 1" && plain.as_object().unwrap().keys().all(|k| !k.contains('.') && k != "props"), "{plain}");
+    assert_eq!(elements(json!({"select": ["props"]}))["structuredContent"]["records"][0]["props"]["Pset_WallCommon"]["IsExternal"], true);
+    // more groups than asked for: how many there are
+    let r = ask(json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "ifc_group", "arguments": {"model": "wall_opening.ifc", "types": ["IfcWall", "IfcSlab"], "by": ["type"], "limit": 1}}})).unwrap();
+    let r = &r["result"]["structuredContent"];
+    assert_eq!((r["rows"].as_array().unwrap().len(), &r["groups"], &r["truncated"]), (1, &json!(2), &json!(true)), "{r}");
     // names the model does not have: the reply says so, also for a column
     let r = ask(json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "ifc_count", "arguments": {"model": "wall_opening.ifc", "types": ["Wall"]}}})).unwrap();
     assert_eq!(r["result"]["structuredContent"], json!({"count": 0, "warnings": ["the model has no Wall. Did you mean IFCWALL?"]}));

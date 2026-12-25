@@ -91,8 +91,8 @@ With `--allow-write` the tools take `dry_run: true` for the same report, and the
 | `ifc_list_models` | none | Model paths, sizes, and whether each has a saved index |
 | `ifc_info` | `model` | Schema, entity count, count per IFC type |
 | `ifc_count` | `model`, `types`, `where` | `{"count": n}`; with a storey or container filter also `spatial` and `warnings`: how many elements have no storey and so cannot be counted, which doors and windows are on another storey than their wall, and whether the file looks cut off ([counts by storey](querying.html#storey-coverage)) |
-| `ifc_group` | `model`, `by`, `types`, `where`, `sum` | Counts and sums per group (e.g. per storey, per type) |
-| `ifc_elements` | `model`, `types`, `where`, `select`, `limit` | Up to `limit` records (default 100, max 5000) and a `truncated` flag |
+| `ifc_group` | `model`, `by`, `types`, `where`, `sum`, `limit` | Counts and sums per group (e.g. per storey, per type): at most `limit` groups (default 100), the largest when there are more, and their number in `groups` |
+| `ifc_elements` | `model`, `types`, `where`, `select`, `limit`, `offset` | A page of at most `limit` records (default 100, max 5000), the `total` that match, and `next_offset` for the next page while `truncated` is true. Without `select` a record has its fields but not its properties; `"props"` adds them all |
 | `ifc_clash` | `model` or `models`, `tests`, `limit` | Clash detection (hard, clearance, duplicates) in one model or between several, as [ifcnext clash](cli.html#clash): every clash is counted, the first `limit` per test (default 50) are listed with both elements, the distance and a stable key |
 | `ifc_get` | `model`, `ids` | Raw STEP entities, for following references |
 | `ifc_create` | `path`, `ops`, `units`, `schema`, `project`, `overwrite`, ... | Writes a new `.ifc` (walls with doors and windows, slabs, spaces, columns, beams, furniture) and returns its summary; see [Create IFC files](create-ifc.html) |
@@ -116,7 +116,7 @@ The first line is the start-up log on stderr; stdout carries only JSON-RPC. The 
 
 ```sh verify
 $ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'
-{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"…","type":"text"}],"isError":false,"structuredContent":{"count":1,"records":[{"id":100,"name":"Wall 'A'"}],"truncated":true}}}
+{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"…","type":"text"}],"isError":false,"structuredContent":{"count":1,"next_offset":1,"records":[{"id":100,"name":"Wall 'A'"}],"total":2,"truncated":true}}}
 ```
 
 ## What agents can answer

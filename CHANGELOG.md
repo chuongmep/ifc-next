@@ -60,6 +60,12 @@ when the minor version goes up, and each one is listed here.
 
 ### Changed
 
+- MCP replies stay small. `ifc_elements` gives a page: `total` is the number of all records that match,
+  `offset` and `next_offset` get the next ones, and without `select` a record has its fields but not its
+  properties (`"props"` in `select` adds them). `ifc_group` returns at most `limit` groups (100 by default),
+  the largest first when it leaves some out, with their number in `groups`; grouping a 143 MB model by name
+  gave 5.4 million characters. A reply has about 60,000 characters of records at most, and a `limit` that is
+  not a positive number is an error instead of the default.
 - Predefined types are checked. The writer writes a value the schema does not have as `USERDEFINED`
   with the value in `ObjectType` (`ElementType` of a type) and a warning; `set_attribute` refuses it
   and lists the values. Both wrote it as given, which made the file invalid.
@@ -76,7 +82,7 @@ when the minor version goes up, and each one is listed here.
   show them. The contents are the same. Rust: `Query::run_batches`.
 - `ifcnext --help` fits one screen. Every command and option has one short line in plain words, and every
   command has examples; `--help` after a command tells the rest. Common mistakes (`-t Wall`, a field that does
-  not exist, a file without a command) get a tip on stderr, in text output only. `describe` has `details` and
+  not exist, a file without a command) get a tip on stderr. `describe` has `details` and
   `env` for each argument. `index` is no longer listed, as large files are indexed by themselves; it still works.
 - **Queries answer from a saved table.** After the first `elements`, `count` or `group` on a file of 8 MB to
   2 GB its objects and their properties are saved as a table in the cache; the next ones read that and give

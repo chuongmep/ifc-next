@@ -224,8 +224,8 @@ impl Operation {
             about = format!("Without `output` the reply is the file, in `format`; with it: {about}");
             arguments["required"] = json!(["model"]);
         }
-        if name == "clash" {
-            // each test has its own
+        if matches!(name, "clash" | "group") {
+            // each clash test has its own; groups all come
             arguments["properties"].as_object_mut().map(|p| p.remove("limit"));
         }
         Operation { name: name.into(), title: text("title"), about, arguments }

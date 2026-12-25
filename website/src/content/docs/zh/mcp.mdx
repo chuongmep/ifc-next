@@ -3,7 +3,7 @@ title: "面向 AI 智能体的 MCP 服务器"
 badge: "新"
 description: "通过 ifcnext 的 Model Context Protocol 服务器（stdio 或 HTTP），让 Claude 和其他 AI 智能体读取 IFC 模型。"
 updated: "2026-12-13"
-source: "9dc8289177f4"
+source: "14171974ee24"
 ---
 
 <p class="lead">ifcnext 内置一个 [Model Context Protocol](https://modelcontextprotocol.io) 服务器。Claude 和其他 MCP 客户端可以直接列出、统计、分组和读取 IFC 模型中的构件。答案来自索引，因此智能体能在几毫秒内从 1 GB 的模型中得到精确的总数，而不是根据样本去猜。</p>
@@ -92,8 +92,8 @@ HTTP：携带 `Authorization: Bearer TOKEN`，将 JSON-RPC 消息 POST 到 `http
 | `ifc_list_models` | 无 | 模型路径、大小，以及是否已保存索引 |
 | `ifc_info` | `model` | Schema、实体数量、各 IFC 类型的数量 |
 | `ifc_count` | `model`, `types`, `where` | `{"count": n}`；带楼层或 container 过滤器时还返回 `spatial` 和 `warnings`：有多少构件没有楼层因而无法计入、哪些门窗与其所在墙不在同一楼层，以及文件是否看起来被截断（[按楼层计数](querying.html#storey-coverage)） |
-| `ifc_group` | `model`, `by`, `types`, `where`, `sum` | 每组的数量与合计（例如按楼层、按类型） |
-| `ifc_elements` | `model`, `types`, `where`, `select`, `limit` | 最多 `limit` 条记录（默认 100，最多 5000）及 `truncated` 标志 |
+| `ifc_group` | `model`, `by`, `types`, `where`, `sum`, `limit` | 每组的数量与合计（例如按楼层、按类型）：最多 `limit` 组（默认 100），超出时返回最大的几组，总组数在 `groups` 中 |
+| `ifc_elements` | `model`, `types`, `where`, `select`, `limit`, `offset` | 一页最多 `limit` 条记录（默认 100，最多 5000），匹配总数 `total`，以及当 `truncated` 为 true 时用于下一页的 `next_offset`。不带 `select` 时记录只有字段而没有属性；`"props"` 会加入全部属性 |
 | `ifc_clash` | `model` 或 `models`, `tests`, `limit` | 在单个模型内或多个模型之间进行碰撞检测（硬碰撞、间隙、重复），与 [ifcnext clash](cli.html#clash) 相同：统计所有碰撞，每项测试列出前 `limit` 条（默认 50），包含两个构件、距离和一个稳定的键 |
 | `ifc_get` | `model`, `ids` | 原始 STEP 实体，用于追踪引用 |
 | `ifc_create` | `path`, `ops`, `units`, `schema`, `project`, `overwrite`, ... | 写入新的 `.ifc`（带门窗的墙、楼板、空间、柱、梁、家具）并返回摘要；参见[创建 IFC 文件](create-ifc.html) |
@@ -117,7 +117,7 @@ ifcnext 0.6.0 MCP server on stdio, serving …
 
 ```sh verify
 $ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'
-{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"…","type":"text"}],"isError":false,"structuredContent":{"count":1,"records":[{"id":100,"name":"Wall 'A'"}],"truncated":true}}}
+{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"…","type":"text"}],"isError":false,"structuredContent":{"count":1,"next_offset":1,"records":[{"id":100,"name":"Wall 'A'"}],"total":2,"truncated":true}}}
 ```
 
 ## 智能体能回答什么 {#what-agents-can-answer}
