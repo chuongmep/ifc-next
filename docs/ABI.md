@@ -229,8 +229,9 @@ functions and the aggregates `count_of`, `is_unique`, ...).
   instead: entities, attribute types, list sizes, inverse and unique constraints, WHERE rules. For
   IFC2X3 the WHERE rules and inverse attributes are not checked: `schema.where` and `schema.inverses` are
   `not_applicable`, with a hint, and list sizes are not looked at. The report has a rule for each group that holds (`schema.entities`, `schema.attributes`,
-  `schema.inverses`, `schema.unique`, `schema.where`) and one for each rule of the schema that does not,
-  such as `IFCWALL.CorrectPredefinedType`; `elements` counts every instance. A model of another
+  `schema.inverses`, `schema.unique`, `schema.where`, `schema.psets`) and one for each rule of the schema that does not,
+  such as `IFCWALL.CorrectPredefinedType`. A set called `Pset_...` or `Qto_...` that is not as
+  buildingSMART defines it is a `warning` (`Pset_WallCommon.FireRating`). `elements` counts every instance. A model of another
   schema is a `bad_request`.
 - `rules_file`: read the rules from a file (instead of `rules`): any of the text forms, or an Excel
   workbook (`.xlsx`) of check tables; CSV in UTF-8, UTF-16 or Windows-1252. Over HTTP the path is under
