@@ -2,7 +2,7 @@
 title: "C# / .NET SDK ガイド"
 description: "C# / .NET から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
 updated: "2026-12-11"
-source: "ef83c085c2bf"
+source: "81f853edf890"
 ---
 
 <p class="lead">`dotnet add package Ifcnext` でインストールします。Windows、Linux、macOS 共通の 1 つのパッケージで、C#、F#、VB から使えます。.NET 8 上の Revit、Navisworks、Tekla のアドインにも対応します。</p>
@@ -22,7 +22,7 @@ dotnet add package Ifcnext
 この例はモデルを開いてスキーマを表示し、壁を数え、壁とスラブのレコードをストリーミングし、階ごとにグループ化し、エラーがどのように届くかを示します。続くセクションで各部分を説明します。
 
 ```csharp source="bindings/dotnet/Example/Program.cs"
-// ifcnext from C#: the example used in the docs (site/docs/sdk-csharp.html).
+// ifcnext from C#: the example used in the docs (ifcnext.org/docs/sdk-csharp.html).
 // usage: dotnet run --project bindings/dotnet/Example -- <model.ifc>   (IFCNEXT_LIB=<library>)
 using System;
 using Ifcnext;

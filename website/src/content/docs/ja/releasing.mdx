@@ -3,7 +3,7 @@ title: "CI/CD とリリース"
 badge: "new"
 description: "ifcnext がコミットごとにどうテストされ、各言語のパッケージがどうビルド・公開され、ドキュメントがどう Cloudflare Pages に届くか。"
 updated: "2026-12-08"
-source: "3ee65d5a446a"
+source: "a940c197cead"
 ---
 
 <p class="lead">すべてのコミットは Rust と各言語でテストされます。どのパッケージも 6 つのプラットフォーム向けにビルドされ、 Windows、Linux、macOS のクリーンなプロジェクトにインストールして確認されます。リリースはタグ 1 つで行い、CI がすべてのレジストリに公開します。 あるレジストリが失敗してもほかはブロックされず、再実行時には公開済みのものはスキップされます。</p>
@@ -22,7 +22,7 @@ source: "3ee65d5a446a"
 | `.github/workflows/build.yml` | ci と release から呼び出し | 6 プラットフォーム向けのネイティブライブラリ、全パッケージ、`twine check`、Maven バンドルの検証、3 つの OS で全パッケージのクリーンインストールテスト。クロスコンパイルしたネイティブ（linux-arm64、win-arm64、osx-x64）は、それぞれのアーキテクチャのランナーでテスト |
 | `.github/workflows/release.yml` | タグ `vX.Y.Z`（semver。例：`v0.2.0`、`v0.2.0-rc.1`）、または手動でドライラン | タグがバージョンと一致することを確認。`build.yml`。`SHA256SUMS.txt` 付きの GitHub Release。レジストリごとに 1 ジョブ |
 | `.github/workflows/docker.yml` | `main` へのプッシュ、タグ `vX.Y.Z`。プルリクエストではビルドのみ | GitHub Container Registry に amd64 と arm64 のサーバーイメージ：`main` からは `edge`、タグからは `X.Y.Z`、`X.Y`、`latest` |
-| `.github/workflows/docs.yml` | `main`、`dev`、またはプルリクエストでの `site/`、`bindings/`、`crates/` の変更 | CLI をビルドし、サイト上のすべてのリンク、アンカー、例を確認（公開は後述の Cloudflare Pages が行います） |
+| `.github/workflows/website.yml` | `main`、`dev`、またはプルリクエストでの `website/`、`bindings/`、`crates/` の変更 | CLI をビルドし、サイト上のすべてのリンク、アンカー、例を確認（公開は後述の Cloudflare Pages が行います） |
 | `.github/dependabot.yml` | 毎週 | Actions、Cargo、npm、NuGet の更新プルリクエスト。CI がそれぞれをテストします。 |
 
 ## CI でのテスト {#tests-in-ci}
@@ -38,7 +38,7 @@ source: "3ee65d5a446a"
 | arm64 のネイティブ | `ubuntu-24.04-arm` と `windows-11-arm` 上で（macOS は Apple シリコンの `macos-15` でテストし、Intel Mac 用ネイティブはビルドのみで実行しません）：`cargo test --workspace`、Python、Node.js、.NET のスモークテスト、`test_packages.py --only python,node,nuget` |
 | パッケージングツール | `python -m unittest discover -s packaging/tests`：wheel の RECORD ハッシュ、アーカイブ構成、Maven バンドル、バージョンツール |
 | パッケージ | `packaging/test_packages.py`：各パッケージを空のプロジェクトにインストールし、例を実行して出力を比較 |
-| ドキュメント | `node site/tools/check.mjs`：リンク、アンカー、ナビゲーション、すべての例の実行 |
+| ドキュメント | `bun run check`：リンク、アンカー、ナビゲーション、すべての例の実行 |
 
 これらはすべて、同じコマンドでローカルでも実行できます。
 
@@ -105,7 +105,7 @@ GitHub Container Registry の新しいパッケージは、リポジトリの公
 
 ## Cloudflare Pages のドキュメント {#docs-site}
 
-`website/` のサイトは、ビルド後は静的です（Astro）。Cloudflare Pages は GitHub リポジトリに接続されていて、すべてのプッシュを自分で取得するので、公開に GitHub Actions の実行時間は不要で、プライベートリポジトリでも動作します。`site/` フォルダーには以前のサイトのページがあります。検査は続けていますが、公開はされません。
+`website/` のサイトは、ビルド後は静的です（Astro）。Cloudflare Pages は GitHub リポジトリに接続されていて、すべてのプッシュを自分で取得するので、公開に GitHub Actions の実行時間は不要で、プライベートリポジトリでも動作します。
 
 | プッシュ先 | 結果 |
 |---|---|
@@ -128,4 +128,4 @@ GitHub Container Registry の新しいパッケージは、リポジトリの公
 
 ## main の保護（推奨） {#protect-main-recommended}
 
-Settings \> Branches で `main` のルールを追加し、プルリクエストを必須にして、`ci` と `docs` のチェックの通過を必須にします。これで CI が Dependabot の更新を含むすべての変更を検査します。
+Settings \> Branches で `main` のルールを追加し、プルリクエストを必須にして、`ci` と `website` のチェックの通過を必須にします。これで CI が Dependabot の更新を含むすべての変更を検査します。

@@ -3,7 +3,7 @@ title: "Java SDK 指南"
 badge: "草稿"
 description: "在 Java 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "7bbf048a0c46"
+source: "dffead15021f"
 ---
 
 <p class="lead">在 Java 22+ 中使用 ifcnext：只有一个类，原生部分无需编译。结果是 JSON 文本，交给你已在用的 JSON 库即可。</p>
@@ -48,7 +48,7 @@ mvn install:install-file -Dfile=ifcnext-0.7.0.jar -DpomFile=ifcnext-0.7.0.pom
 示例打开一个模型，打印其 schema，统计墙的数量，流式读取墙和楼板的记录，按楼层分组， 并演示错误是如何返回的。后面的章节逐一解释各个部分。
 
 ```java source="bindings/java/src/Example.java"
-// ifcnext from Java (JDK 22+): the example used in the docs (site/docs/sdk-java.html).
+// ifcnext from Java (JDK 22+): the example used in the docs (ifcnext.org/docs/sdk-java.html).
 // javac -d out src/dev/ifcnext/Ifcnext.java src/Example.java
 // java --enable-native-access=ALL-UNNAMED -cp out Example <model.ifc>      (IFCNEXT_LIB=<library>)
 import dev.ifcnext.Ifcnext;

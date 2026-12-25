@@ -1,4 +1,4 @@
-// ifcnext from C#: the example used in the docs (site/docs/sdk-csharp.html).
+// ifcnext from C#: the example used in the docs (ifcnext.org/docs/sdk-csharp.html).
 // usage: dotnet run --project bindings/dotnet/Example -- <model.ifc>   (IFCNEXT_LIB=<library>)
 using System;
 using Ifcnext;

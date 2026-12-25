@@ -15,6 +15,7 @@ Cargo.toml [workspace.dependencies] and in crates/*/Cargo.toml.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -23,19 +24,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SEMVER = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$")
 CARGO_WS = re.compile(r'(\[workspace\.package\][^\[]*?\bversion\s*=\s*")([^"]+)(")', re.S)
-# Example outputs in the docs that print the version (site/tools/check.mjs runs them):
-# (file, pattern with the version as group 2)
+# The web package from a CDN and the one-script embed: (file, pattern with the version as group 2)
 DOC_VERSIONS = [
-    ("site/docs/installation.html", re.compile(r"(\nifcnext )(\d+\.\d+\.\d+)(</code>)")),
-    ("site/docs/mcp.html", re.compile(r"(\nifcnext )(\d+\.\d+\.\d+)( MCP server on stdio)")),
-    ("site/docs/mcp.html", re.compile(r'("title":"ifcnext IFC query server","version":")(\d+\.\d+\.\d+)(")')),
-    ("site/docs/installation.html", re.compile(r"(<code>IFCNEXT_VERSION=)(\d+\.\d+\.\d+)(</code>)")),
-    ("site/assets/app.js", re.compile(r"(ifcnext <small>v)(\d+\.\d+\.\d+)(</small>)")),
-    ("site/docs/self-hosting.html", re.compile(r"(tagged with the version \(such as <code>)(\d+\.\d+\.\d+)(</code>)")),
-    # the web package from a CDN: the sample viewer and the web viewer guide
     ("examples/web-viewer/index.html", re.compile(r"(@chuongmep/ifcnext-web@)(\d+\.\d+\.\d+)(/)")),
-    ("site/docs/web-viewer.html", re.compile(r"(@chuongmep/ifcnext-web@)(\d+\.\d+\.\d+)(/)")),
-    # the one-script embed: the version it pins the other files to
+    # the version it pins the other files to
     ("bindings/web/ifcnext-embed.js", re.compile(r'(var VERSION = ")(\d+\.\d+\.\d+)(")')),
 ]
 # The same with MAJOR.MINOR only: the short embed URL (@chuongmep/ifcnext-web@0.3), which takes
@@ -47,10 +39,6 @@ MINOR_VERSIONS = [
         "bindings/web/README.md",
         "examples/web-embed/index.html",
         "examples/web-embed/README.md",
-        "site/docs/web-viewer.html",
-        "site/vi/docs/web-viewer.html",
-        "site/zh/docs/web-viewer.html",
-        "site/ja/docs/web-viewer.html",
     )
 ]
 # `ifcnext-x = "0.5"` and `ifcnext = { version = "0.5"`: what the docs tell a Rust user to write
@@ -64,16 +52,45 @@ MINOR_VERSIONS += [
         "crates/ifcnext-core/README.md",
         "crates/ifcnext-edit/README.md",
         "crates/ifcnext-write/README.md",
-        "site/tools/gen-sdk.mjs",
-        *(f"site/{lang}docs/{page}.html" for lang in ("", "vi/", "zh/", "ja/") for page in ("create-ifc", "ifc-export", "sdk-rust")),
+        "website/tools/sdk-pages.mjs",
     )
 ]
+# The docs (website/): package and archive names, install commands and example outputs that carry the
+# version, wherever they are in a page. "Since 0.7.0" in prose is not one of them.
+DOCS = "website/src/content/docs"
+DOCS_FULL = re.compile(
+    r"""(\bifcnext(?:-[a-z]+)*[ @:-]|IFCNEXT_VERSION=|"ifcnext/ifcnext":\ "|<version>|bindings/go(?:/|@)v|--branch\ v
+    |"title":"ifcnext\ IFC\ query\ server","version":"|(?<=GitHub\ Container\ Registry)[^`\n]*`|标签为版本号（如\ `)(\d+\.\d+\.\d+)()""", re.X)
+DOCS_MINOR = re.compile(r'(@chuongmep/ifcnext-web@|\bifcnext[a-z-]* = (?:\{ version = )?")(\d+\.\d+)(")')
 
 
 def minor(version: str) -> str:
     return ".".join(version.split(".")[:2])
+
+
 # `ifcnext-x = { ..., path = "...", version = "X.Y.Z", ... }`: a workspace crate as a dependency
 INTERNAL_DEP = re.compile(r'^((ifcnext[\w-]*)\s*=\s*\{[^}\n]*\bpath\s*=\s*"[^"]*"[^}\n]*\bversion\s*=\s*")([^"]+)(")', re.M)
+
+
+def docs_hash(text: str) -> str:
+    """What a translation records of the English page it follows (mdxHash in website/tools/lib.mjs)."""
+    body = re.sub(r"\A---\n.*?\n---\n", "", text, count=1, flags=re.S)
+    return hashlib.sha1(body.strip().encode()).hexdigest()[:12]
+
+
+def set_docs_version(new: str, root: Path) -> list[str]:
+    """Write the version in the docs. A translation that was up to date with its English page stays so."""
+    changed = []
+    for page in sorted((root / DOCS / "en").glob("*.mdx")):
+        files = {p: p.read_text(encoding="utf-8") for p in sorted((root / DOCS).glob(f"*/{page.name}"))}
+        out = {p: DOCS_MINOR.sub(lambda m: m.group(1) + minor(new) + m.group(3), DOCS_FULL.sub(lambda m: m.group(1) + new, t)) for p, t in files.items()}
+        was, now = docs_hash(files[page]), docs_hash(out[page])
+        for p, text in out.items():
+            text = text.replace(f'source: "{was}"', f'source: "{now}"', 1)
+            if text != files[p]:
+                p.write_text(text, encoding="utf-8", newline="\n")
+                changed.append(p.relative_to(root).as_posix())
+    return changed
 
 
 def manifests(root: Path) -> list[Path]:
@@ -130,6 +147,11 @@ def read_all(root: Path = ROOT) -> dict[str, str]:
             seen = {m.group(2) for m in pat.finditer(p.read_text(encoding="utf-8"))}
             # compared as MAJOR.MINOR: stands for the full version when they agree
             found[f"{rel} (MAJOR.MINOR)"] = want if seen == {minor(want)} else ", ".join(sorted(seen)) or "missing"
+    for p in sorted((root / DOCS).glob("*/*.mdx")):
+        text = p.read_text(encoding="utf-8")
+        full = {m.group(2) for m in DOCS_FULL.finditer(text)} - {want}
+        short = {m.group(2) for m in DOCS_MINOR.finditer(text)} - {minor(want)}
+        found[p.relative_to(root).as_posix()] = ", ".join(sorted(full | short)) or want
     return found
 
 
@@ -197,7 +219,7 @@ def set_version(new: str, root: Path = ROOT) -> list[str]:
             if out != text:
                 p.write_text(out, encoding="utf-8", newline="\n")
                 changed.append(f"{rel} (MAJOR.MINOR)")
-    return changed
+    return changed + set_docs_version(new, root)
 
 
 def main() -> None:

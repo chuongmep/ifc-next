@@ -3,7 +3,7 @@ title: "Swift SDK ガイド"
 badge: "ドラフト"
 description: "Swift から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
 updated: "2026-12-11"
-source: "b5c5ede07f69"
+source: "9b6a345e30e6"
 ---
 
 <p class="lead">Swift から ifcnext を使います。エラーはスローされ、レコードはループで回せるシーケンスとして届きます。</p>
@@ -35,7 +35,7 @@ SwiftPM はリポジトリのサブフォルダーにあるパッケージを取
 この例はモデルを開き、スキーマを表示し、壁を数え、壁とスラブのレコードをストリーミングし、階ごとにグループ化し、 エラーがどのように返るかを示します。各部分は後続のセクションで説明します。
 
 ```swift source="bindings/swift/Sources/Example/main.swift"
-// ifcnext from Swift: the example used in the docs (site/docs/sdk-swift.html).
+// ifcnext from Swift: the example used in the docs (ifcnext.org/docs/sdk-swift.html).
 // swift run -Xlinker -L<dir with the library> Example <model.ifc>
 import Foundation
 import Ifcnext

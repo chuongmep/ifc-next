@@ -2,7 +2,7 @@
 title: "C SDK ガイド"
 description: "C から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーム、エラー処理。期待される出力付きの完全な例。"
 updated: "2026-12-11"
-source: "a8620e420a27"
+source: "ac2b38c60009"
 ---
 
 <p class="lead">C から ifcnext を使います。ヘッダーとライブラリの入ったアーカイブを 1 つダウンロードしてリンクし、JSON リクエストを送ります。</p>
@@ -42,7 +42,7 @@ cc -I include app.c -L lib -lifcnext -Wl,-rpath,'$ORIGIN/lib' -o app      # macO
 この例はモデルを開いてスキーマを表示し、壁を数え、壁とスラブのレコードをストリームで受け取り、階ごとにグループ化し、 エラーがどのように返るかを示します。続くセクションで各部分を説明します。
 
 ```c source="bindings/c/example.c"
-/* ifcnext from C: the example used in the docs (site/docs/sdk-c.html).
+/* ifcnext from C: the example used in the docs (ifcnext.org/docs/sdk-c.html).
  *
  * Build (MSVC): cl /I <repo>\crates\ifcnext-ffi\include example.c <repo>\target\release\ifcnext.dll.lib
  * Build (gcc):  cc -I <repo>/crates/ifcnext-ffi/include example.c -L <repo>/target/release -lifcnext

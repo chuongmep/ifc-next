@@ -2,7 +2,7 @@
 title: "Hướng dẫn C++ SDK"
 description: "Dùng ifcnext từ C++: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "8c54a2cfe032"
+source: "e0009837bda5"
 ---
 
 <p class="lead">Dùng ifcnext từ C++ chỉ với một header: mô hình tự đóng, bản ghi được duyệt bằng vòng range-for và lỗi là exception.</p>
@@ -36,7 +36,7 @@ Yêu cầu: C++17 compiler.
 Ví dụ mở một mô hình, in schema, đếm số tường, đọc dạng stream các bản ghi tường và sàn, nhóm chúng theo tầng và cho thấy lỗi được trả về thế nào. Các phần sau giải thích từng bước.
 
 ```cpp source="bindings/cpp/example.cpp"
-// ifcnext from C++17: the example used in the docs (site/docs/sdk-cpp.html).
+// ifcnext from C++17: the example used in the docs (ifcnext.org/docs/sdk-cpp.html).
 //
 // Build (MSVC): cl /EHsc /std:c++17 /I <repo>\crates\ifcnext-ffi\include /I <repo>\bindings\cpp example.cpp <repo>\target\release\ifcnext.dll.lib
 // Build (gcc):  c++ -std=c++17 -I <repo>/crates/ifcnext-ffi/include -I <repo>/bindings/cpp example.cpp -L <repo>/target/release -lifcnext

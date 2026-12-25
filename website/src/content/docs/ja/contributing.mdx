@@ -2,7 +2,7 @@
 title: "コントリビューション"
 description: "ifcnext のビルド、テスト、コントリビューションの方法：開発環境、品質基準、コードの場所、このドキュメントの更新方法。"
 updated: "2026-12-08"
-source: "6324c26a8c09"
+source: "9b2a89d73806"
 ---
 
 <p class="lead">コントリビューションを歓迎します：サンプルファイル付きのバグ報告、ジオメトリの修正、バインディング、エクスポーター、ドキュメント。このページでは、コードの扱い方と、変更がマージされるまでに必要なことを説明します。</p>
@@ -21,7 +21,7 @@ $ cargo clippy --workspace --all-targets -- -D warnings
 $ cargo run --release --example gen -- bench.ifc 20000      # synthetic model (~54 MB)
 $ cargo run --release --example audit -- real.ifc           # geometry audit of a real file
 $ powershell -File bindings/test_all.ps1                     # all language bindings
-$ node site/tools/check.mjs                                  # docs: links, examples, search index
+$ (cd website && bun run check)                              # docs: links, examples, translations
 ```
 
 ## 品質基準 {#the-quality-bar}
@@ -53,7 +53,7 @@ $ node site/tools/check.mjs                                  # docs: links, exam
 | 操作（C ABI、SDK、HTTP、MCP） | `crates/ifcnext-ops/src/ops/` |
 | 言語バインディング | `bindings/<language>/` |
 | アプリケーション向けエクスポーター | `exporters/<host>/` |
-| このウェブサイト | `site/`（下記を参照） |
+| このウェブサイト | `website/`（下記を参照） |
 
 ## 変更を送る {#sending-a-change}
 
@@ -80,37 +80,30 @@ $ node site/tools/check.mjs                                  # docs: links, exam
 
 ## ドキュメントを編集する {#working-on-the-docs}
 
-サイトは 1 つのスタイルシートと 1 つのスクリプトを使うプレーンな HTML です。ビルド手順はなく、ディスクからでも GitHub Pages のような静的ホストからでも動きます。
+サイトは [Astro](https://astro.build) でビルドします。各ページは 1 つの Markdown（MDX）ファイルで、どのページにも IFC ファイルのライブ 3D ビューを置けます。[ドキュメントの書き方](writing-docs.html) に、すべてのコンポーネントとページの追加方法があります。
 
 | ファイル | 目的 |
 |---|---|
-| `site/index.html` | トップページ |
-| `site/docs/*.html` | 1 ページ 1 ファイル。ページの `<main>` の内容だけを含む |
-| `site/assets/app.js` | サイドバー（`NAV` リスト）、トップバー、目次、検索、タブ、コピーボタン、ダークモード |
-| `site/assets/style.css` | ライト・ダーク両方のすべてのスタイル |
-| `site/assets/search-index.js` | 生成された検索インデックス。編集しないでください |
-| `site/tools/check.mjs` | リンク、アンカー、ナビゲーションをチェックし、例を実行し、検索インデックスを再構築する |
+| `website/src/content/docs/<lang>/*.mdx` | ページ。1 ページ 1 ファイルで、`index.mdx` がトップページ |
+| `website/src/data/nav.json` | サイドバーのグループと順序 |
+| `website/src/styles/global.css` | ライト・ダーク両方のただ 1 つのスタイルシート |
+| `website/tools/check.mjs` | リンク、アンカー、サイドバー、翻訳をチェックし、例を実行する |
+| `website/tools/sdk-pages.mjs` | 生成される SDK ページの文章 |
 
-ページを追加するには、既存のページをコピーして `data-page`、`<title>`、内容を変更し、 `app.js` の `NAV` に追加してから、チェックを実行します。ターミナルの例に `data-verify` を付けると、その出力が実際のバイナリと比較されます。実行時間のように変わる部分には `…` と書きます。
-
-```html
-<pre data-lang="sh" data-verify><code>$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
-IFCPROJECT #1 "Demo École"
-…</code></pre>
-```
+ターミナルの例に `verify` を付けると（` ```sh verify ` で始まるコードブロック）、その出力が実際のバイナリと比較されます。実行時間のように変わる部分には `…` と書きます。
 
 ```sh
-$ cargo build --release
-$ node site/tools/check.mjs
-# … pages, … in sidebar, … search entries, … examples run
-# OK
+$ cargo build --release -p ifcnext-cli
+$ cd website && bun install
+$ bun run dev      # http://localhost:4321, reloads as you save
+$ bun run check
 ```
 
 ## 生成・コピーされるファイル {#generated-and-copied-files}
 
 - `THIRD-PARTY-LICENSES.txt` は、バイナリに組み込まれる Rust クレートのライセンスの一覧です。 `python packaging/third_party.py` で生成され、古くなっていると CI が失敗します。 `Cargo.lock` を変更したら、これを実行して結果をコミットしてください。
 - `bindings/go/ifcnext.h`、`bindings/go/COPYING*`、`crates/ifcnext-core/COPYING*` は、 `crates/ifcnext-ffi/include/ifcnext.h` とルートの `COPYING*` のコピーで、パッケージングの単体テストによって同一に保たれています。元のファイルを編集してからコピーしてください。
-- SDK のページ（`sdk-*.html`）は `node site/tools/gen-sdk.mjs` から、検索インデックスは `node site/tools/check.mjs` から生成されます。
+- SDK のページ（`sdk-*.mdx`）と `build-from-source.mdx` は、`website/` で実行する `bun run gen-sdk` が生成します。ページではなく `website/tools/sdk-pages.mjs` を編集してください。
 
 ## コントリビューションのライセンス {#licensing-of-contributions}
 

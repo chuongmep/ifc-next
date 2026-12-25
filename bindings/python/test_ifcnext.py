@@ -100,7 +100,7 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(self.m.count(types=["IfcDoor"]), 0)
 
     def test_count_exact_types(self):
-        # types match exactly; supertypes are not expanded (site/docs/querying.html)
+        # types match exactly; supertypes are not expanded (ifcnext.org/docs/querying.html)
         self.assertEqual(self.m.count(types=["IfcElement"]), 0)
         self.assertEqual(self.m.count(types=["ifcwall"]), 1)  # case-insensitive
 

@@ -1,6 +1,0 @@
-# Cloudflare Pages redirects (https://developers.cloudflare.com/pages/configuration/redirects/)
-# Short install commands: `curl -fsSL https://ifcnext.org/install.sh | sh` and
-# `irm https://ifcnext.org/install.ps1 | iex`. The scripts live at the repository root, so a
-# redirect keeps one copy of each; curl -L and Invoke-RestMethod both follow it.
-/install.sh   https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.sh   302
-/install.ps1  https://raw.githubusercontent.com/chuongmep/ifc-next/main/install.ps1  302

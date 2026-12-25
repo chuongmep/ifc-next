@@ -35,6 +35,11 @@ jobs:
         run: cargo build --release -p ifcnext-cli
       - run: bun install --frozen-lockfile
         working-directory: website
+      - name: generated SDK pages are committed
+        run: |
+          bun run gen-sdk
+          git diff --exit-code -- src/content/docs || { echo "::error::the SDK pages are out of date: run bun run gen-sdk in website/ and commit"; exit 1; }
+        working-directory: website
       - name: links, anchors, sidebar, translations and examples
         run: bun run check
         working-directory: website

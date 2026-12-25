@@ -3,7 +3,7 @@ title: "Hướng dẫn Go SDK"
 badge: "bản nháp"
 description: "Dùng ifcnext từ Go: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "1ea647402b3e"
+source: "75abf7f68fce"
 ---
 
 <p class="lead">Dùng ifcnext từ Go qua `go get`: giá trị và lỗi được trả về theo cách quen thuộc của Go, còn các bản ghi được đọc lần lượt như các hàng của `database/sql`.</p>
@@ -35,7 +35,7 @@ Yêu cầu: Go 1.21+ và một trình biên dịch C cho cgo (gcc/clang; MinGW t
 Ví dụ mở một mô hình, in schema, đếm số tường, đọc dạng stream các bản ghi tường và sàn, nhóm chúng theo tầng và cho thấy lỗi được trả về thế nào. Các phần sau giải thích từng bước.
 
 ```go source="bindings/go/example/main.go"
-// ifcnext from Go: the example used in the docs (site/docs/sdk-go.html).
+// ifcnext from Go: the example used in the docs (ifcnext.org/docs/sdk-go.html).
 //
 //	CGO_LDFLAGS="-L<dir with the library> -lifcnext" go run ./example <model.ifc>
 package main

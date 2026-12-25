@@ -2,7 +2,7 @@
 title: "C++ SDK 指南"
 description: "在 C++ 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "8c54a2cfe032"
+source: "e0009837bda5"
 ---
 
 <p class="lead">只需一个头文件即可在 C++ 中使用 ifcnext：模型自动关闭，记录用范围 for 循环读取，错误以异常抛出。</p>
@@ -36,7 +36,7 @@ c++ -std=c++17 -I include app.cpp -L lib -lifcnext -Wl,-rpath,'$ORIGIN/lib' -o a
 示例打开一个模型，打印其 schema，统计墙的数量，流式读取墙和楼板的记录，按楼层分组， 并演示错误是如何返回的。后面的章节逐一解释各个部分。
 
 ```cpp source="bindings/cpp/example.cpp"
-// ifcnext from C++17: the example used in the docs (site/docs/sdk-cpp.html).
+// ifcnext from C++17: the example used in the docs (ifcnext.org/docs/sdk-cpp.html).
 //
 // Build (MSVC): cl /EHsc /std:c++17 /I <repo>\crates\ifcnext-ffi\include /I <repo>\bindings\cpp example.cpp <repo>\target\release\ifcnext.dll.lib
 // Build (gcc):  c++ -std=c++17 -I <repo>/crates/ifcnext-ffi/include -I <repo>/bindings/cpp example.cpp -L <repo>/target/release -lifcnext

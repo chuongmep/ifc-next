@@ -3,7 +3,7 @@ title: "Go SDK 指南"
 badge: "草稿"
 description: "在 Go 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "1ea647402b3e"
+source: "75abf7f68fce"
 ---
 
 <p class="lead">通过 `go get` 在 Go 中使用 ifcnext：按 Go 的惯常方式返回值和错误，记录像 `database/sql` 的行一样逐条读取。</p>
@@ -35,7 +35,7 @@ go get github.com/chuongmep/ifc-next/bindings/go@v0.7.0
 示例打开一个模型，打印其 schema，统计墙的数量，流式读取墙和楼板的记录，按楼层分组， 并演示错误是如何返回的。后面的章节逐一解释各个部分。
 
 ```go source="bindings/go/example/main.go"
-// ifcnext from Go: the example used in the docs (site/docs/sdk-go.html).
+// ifcnext from Go: the example used in the docs (ifcnext.org/docs/sdk-go.html).
 //
 //	CGO_LDFLAGS="-L<dir with the library> -lifcnext" go run ./example <model.ifc>
 package main

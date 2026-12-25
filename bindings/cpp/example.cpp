@@ -1,4 +1,4 @@
-// ifcnext from C++17: the example used in the docs (site/docs/sdk-cpp.html).
+// ifcnext from C++17: the example used in the docs (ifcnext.org/docs/sdk-cpp.html).
 //
 // Build (MSVC): cl /EHsc /std:c++17 /I <repo>\crates\ifcnext-ffi\include /I <repo>\bindings\cpp example.cpp <repo>\target\release\ifcnext.dll.lib
 // Build (gcc):  c++ -std=c++17 -I <repo>/crates/ifcnext-ffi/include -I <repo>/bindings/cpp example.cpp -L <repo>/target/release -lifcnext
