@@ -44,6 +44,52 @@ export function isGzip(bytes) {
   return bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
 }
 
+/** Whether bytes start a zip archive (`PK`, 3, 4), such as an .ifczip. */
+export function isZip(bytes) {
+  return bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4;
+}
+
+const badZip = (what) => new IfcError("ifc", what);
+
+/**
+ * The first .ifc in the zip archive `blob`, found through the table at the
+ * archive's end: its unpacked bytes as a stream, and their size as the table
+ * says. Archives over 4 GB (zip64) are not read: such a model does not fit in
+ * the memory of a WebAssembly module anyway.
+ */
+async function modelInZip(blob) {
+  const read = async (from, n) => new DataView(await blob.slice(from, from + n).arrayBuffer());
+  // the end record is 22 bytes long, and a comment of up to 64 KB may follow it
+  const from = Math.max(0, blob.size - 22 - 0xffff);
+  const tail = await read(from, blob.size - from);
+  let end = tail.byteLength - 22;
+  while (end >= 0 && tail.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) throw badZip("the zip archive is damaged or cut short");
+  const at = tail.getUint32(end + 16, true);
+  if (at === 0xffffffff) throw badZip("the zip archive is larger than 4 GB: unpack it first");
+  const table = await read(at, tail.getUint32(end + 12, true));
+  const others = [];
+  for (let i = 0; i + 46 <= table.byteLength && table.getUint32(i, true) === 0x02014b50; ) {
+    const u16 = (k) => table.getUint16(i + k, true), u32 = (k) => table.getUint32(i + k, true);
+    const name = utf8.decode(new Uint8Array(table.buffer, i + 46, Math.min(u16(28), table.byteLength - i - 46)));
+    // not what macOS keeps beside a file (__MACOSX/._house.ifc)
+    if (/(^|[\\/])(?!\._)[^\\/]*\.ifc$/i.test(name)) {
+      if (u16(8) & 1) throw badZip(`${name} in the zip archive is encrypted: unpack the archive with its password first`);
+      const method = u16(10), packed = u32(20);
+      if (method !== 0 && method !== 8) throw badZip(`${name} in the zip archive is packed with method ${method}, only deflate is read: pack the archive again`);
+      const head = await read(u32(42), 30);
+      if (head.byteLength < 30 || head.getUint32(0, true) !== 0x04034b50) throw badZip("the zip archive is damaged");
+      const start = u32(42) + 30 + head.getUint16(26, true) + head.getUint16(28, true);
+      const data = blob.slice(start, start + packed);
+      if (data.size !== packed) throw badZip("the zip archive is damaged or cut short");
+      return { stream: method === 8 ? data.stream().pipeThrough(new DecompressionStream("deflate-raw")) : data.stream(), size: u32(24) };
+    }
+    if (others.length < 5) others.push(name);
+    i += 46 + u16(28) + u16(30) + u16(32);
+  }
+  throw badZip(others.length ? `there is no .ifc file in the zip archive, only ${others.join(", ")}` : "the zip archive is empty");
+}
+
 /**
  * The unpacked size a gzip file records in its last 4 bytes (modulo 4 GB, and
  * only its last part's when it was made of several), read from a Blob, or
@@ -299,15 +345,19 @@ export class Ifcnext {
    * Open an .ifc Blob/File, read in pieces straight into module memory: no
    * second copy of the file in JavaScript. A gzip file (.ifc.gz) is unpacked on
    * the way; its unpacked size, kept in its last 4 bytes, reserves the memory.
+   * Of a zip archive (.ifczip) the first .ifc in it is opened.
    * `maxBytes`: as in openStream.
    */
   async openBlob(blob, { maxBytes = 0 } = {}) {
+    if (isZip(new Uint8Array(await blob.slice(0, 4).arrayBuffer()))) return this._openZip(blob, maxBytes);
     return this.openStream(blob.stream(), blob.size, null, { unpackedSize: () => gzipSize(blob, blob.size), maxBytes });
   }
   /**
    * Open an .ifc from a ReadableStream (e.g. a fetch body), copied into module
    * memory as it arrives. Gzip data is told by its first bytes, not by a name,
-   * and unpacked as it arrives (DecompressionStream).
+   * and unpacked as it arrives (DecompressionStream). A zip archive (.ifczip)
+   * is told the same way, and unpacked once all of it is here: what is in it
+   * is written at its end.
    *
    * - `size`: bytes the stream carries, if known (0: unknown); a stream that
    *   ends early or runs long is an error.
@@ -335,9 +385,9 @@ export class Ifcnext {
       return r;
     };
     try {
-      // the first two bytes tell plain from gzip (pieces may be smaller)
+      // the first bytes tell plain, gzip and zip apart (pieces may be smaller)
       let first = await next();
-      while (!first.done && first.value.length < 2) {
+      while (!first.done && first.value.length < 4) {
         const r = await next();
         if (r.done) break;
         const both = new Uint8Array(first.value.length + r.value.length);
@@ -346,6 +396,16 @@ export class Ifcnext {
         first = { done: false, value: both };
       }
       if (first.done) return this._open(...this._put(new Uint8Array(0)));
+      if (isZip(first.value)) {
+        const parts = [];
+        for (let r = first; !r.done; r = await next()) {
+          // (an archive larger than the model may be holds other things too: not kept for ever)
+          if (maxBytes > 0 && got > maxBytes) throw tooLarge(maxBytes);
+          parts.push(new Blob([r.value]));
+          onChunk?.(r.value, got);
+        }
+        return await this._openZip(new Blob(parts), maxBytes);
+      }
       if (!isGzip(first.value)) {
         const pieces = (async function* () {
           for (let r = first; !r.done; r = await next()) {
@@ -379,6 +439,20 @@ export class Ifcnext {
       });
       const [, data] = await Promise.all([feed, gather]);
       return this._open(...data);
+    } catch (e) {
+      input.cancel(e).catch(() => {});
+      throw e;
+    }
+  }
+  /** Open the first .ifc in a zip archive. */
+  async _openZip(blob, maxBytes) {
+    const { stream, size } = await modelInZip(blob);
+    const input = stream.getReader();
+    const pieces = (async function* () {
+      for (let r; !(r = await input.read()).done; ) yield r.value;
+    })();
+    try {
+      return this._open(...(await this._gather(pieces, size, maxBytes)));
     } catch (e) {
       input.cancel(e).catch(() => {});
       throw e;

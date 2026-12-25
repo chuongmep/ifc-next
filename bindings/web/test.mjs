@@ -384,6 +384,60 @@ test("openStream: cut short, too long, damaged gzip, not IFC: errors, nothing ke
   assert.equal(ifc.x.memory.buffer.byteLength, before);
 });
 
+/** A zip archive of `files` ([name, bytes, method = 8]), as programs write it: sizes in the table at the end only. */
+async function zipOf(files, { comment = "", flags = 8 } = {}) {
+  const le = (n, v) => Array.from({ length: n }, (_, i) => Math.floor(v / 256 ** i) & 255);
+  const parts = [], table = [];
+  let at = 0;
+  for (const [name, data, method = 8] of files) {
+    const n = new TextEncoder().encode(name);
+    const packed = method === 8 ? new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer()) : data;
+    const head = [...le(2, 20), ...le(2, flags), ...le(2, method), ...le(8, 0)];
+    parts.push(new Uint8Array([0x50, 0x4b, 3, 4, ...head, ...le(8, 0), ...le(2, n.length), ...le(2, 3), ...n, 1, 2, 3]), packed);
+    table.push(0x50, 0x4b, 1, 2, ...le(2, 20), ...head, ...le(4, packed.length), ...le(4, data.length), ...le(2, n.length), ...le(14, 0).slice(0, 12), ...le(4, at), ...n);
+    at += 30 + n.length + 3 + packed.length;
+  }
+  const c = new TextEncoder().encode(comment);
+  const end = [0x50, 0x4b, 5, 6, ...le(4, 0), ...le(2, files.length), ...le(2, files.length), ...le(4, table.length), ...le(4, at), ...le(2, c.length), ...c];
+  return new Uint8Array(await new Blob([...parts, new Uint8Array(table), new Uint8Array(end)]).arrayBuffer());
+}
+
+test("a zip archive (.ifczip): the first .ifc in it is opened, from a file or a stream", async () => {
+  const plain = bytes("wall_opening.ifc"), text = new TextEncoder().encode("hello");
+  const want = walls(ifc.open(plain));
+  const zip = await zipOf([["readme.txt", text], ["__MACOSX/._house.ifc", text], ["models/House.IFC", plain], ["b.ifc", text]], { comment: "made by a test" });
+  for (const [name, open] of [
+    ["blob", () => ifc.openBlob(new Blob([zip]))],
+    ["blob, not packed", async () => ifc.openBlob(new Blob([await zipOf([["a.ifc", plain, 0]])]))],
+    ["stream, size", () => ifc.openStream(piecesOf(zip, 1000), zip.length)],
+    ["stream, tiny pieces", () => ifc.openStream(piecesOf(zip, 3))],
+    ["maxBytes", () => ifc.openBlob(new Blob([zip]), { maxBytes: plain.length })],
+  ]) {
+    const m = await open();
+    assert.equal(walls(m), want, name);
+    m.close();
+  }
+  // onChunk may take the pieces away, and sees all of them
+  let seen = 0;
+  const m = await ifc.openStream(piecesOf(zip, 500), zip.length, (p, n) => {
+    seen = n;
+    structuredClone(p.buffer, { transfer: [p.buffer] });
+  });
+  assert.equal(seen, zip.length);
+  assert.equal(walls(m), want);
+  m.close();
+  const says = (re) => (e) => e instanceof IfcError && e.code === "ifc" && re.test(e.message);
+  const blob = async (...a) => ifc.openBlob(new Blob([await zipOf(...a)]));
+  await assert.rejects(blob([["a.txt", text]]), says(/no .ifc file .* only a.txt/));
+  await assert.rejects(blob([["a.ifc", plain]], { flags: 9 }), says(/a.ifc .* encrypted/));
+  await assert.rejects(blob([["a.ifc", plain, 12]]), says(/method 12/));
+  await assert.rejects(ifc.openBlob(new Blob([zip.slice(0, zip.length >> 1)])), says(/cut short/));
+  await assert.rejects(ifc.openStream(piecesOf(zip.slice(0, 40), 9)), says(/cut short/));
+  await assert.rejects(ifc.openBlob(new Blob([zip]), { maxBytes: plain.length - 1 }), (e) => e.code === "too_large");
+  const bomb = await zipOf([["a.ifc", new Uint8Array(64 << 20).fill(32)]]);
+  await assert.rejects(ifc.openStream(piecesOf(bomb, 1 << 16), 0, null, { maxBytes: 1 << 20 }), (e) => e.code === "too_large");
+});
+
 // ---------------------------------------------------------------- limits and failures
 
 const tooLarge = (e) => e instanceof IfcError && e.code === "too_large";

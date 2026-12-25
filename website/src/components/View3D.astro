@@ -27,7 +27,7 @@ const name = src.split("/").pop();
     {open && (
       <label class="view3d-open" title="Open your own .ifc file (it stays on your computer)">
         <Icon name="upload" size={15} /> <span>Open your .ifc</span>
-        <input type="file" accept=".ifc,.gz" hidden />
+        <input type="file" accept=".ifc,.gz,.ifczip" hidden />
       </label>
     )}
     <button type="button" class="view3d-fit" title="Fit the model" aria-label="Fit the model"><Icon name="fit" size={15} /></button>

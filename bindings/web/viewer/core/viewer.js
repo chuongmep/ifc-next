@@ -305,8 +305,8 @@ export class Viewer extends Emitter {
   // ------------------------------------------------------------ models
 
   /**
-   * Open a model: a File, Blob, ArrayBuffer, URL or URL string (.ifc or
-   * .ifc.gz). Shows the loading UI, frames the model as soon as its tiles are
+   * Open a model: a File, Blob, ArrayBuffer, URL or URL string (.ifc,
+   * .ifc.gz or .ifczip). Shows the loading UI, frames the model as soon as its tiles are
    * known and resolves when it is loaded. `name`: shown while loading.
    * Other options go to the engine (`types`, `exclude`, ...).
    */

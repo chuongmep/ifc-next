@@ -231,7 +231,7 @@ renderer.setAnimationLoop(() => {
   fitClipPlanes(camera, view.box(), renderer);   // near and far follow the camera
   view.render(renderer, scene, camera);
 });
-await engine.open(fileOrUrl, {                    // File, Blob, ArrayBuffer or URL; .ifc.gz is unpacked
+await engine.open(fileOrUrl, {                    // File, Blob, ArrayBuffer or URL; .ifc.gz and .ifczip are unpacked
   onManifest: (m) => view.setManifest(m),         // every tile's box and size, before any geometry
   onTile: (i, chunk, meta) => view.addTile(i, chunk, meta),
 });
@@ -283,7 +283,9 @@ How it stays fast at any size:
   `DecompressionStream` while it downloads, straight into module memory. The
   unpacked size, read from the file's last 4 bytes (one small `Range` request
   for a URL), reserves that memory once. The cache keeps the packed bytes, so a
-  gzip model also takes a tenth of the disk.
+  gzip model also takes a tenth of the disk. Of a zip archive (`.ifczip`) the
+  first `.ifc` is opened once the download is complete, since the list of what
+  it holds is at its end.
 - **Indexed on the way.** The module indexes the bytes as they arrive (every
   8 MB), so a 1 GB model is ready about 0.3 s after its last byte instead of
   5 to 6 s.
