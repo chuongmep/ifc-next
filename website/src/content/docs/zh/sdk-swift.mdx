@@ -3,7 +3,7 @@ title: "Swift SDK 指南"
 badge: "草稿"
 description: "在 Swift 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "31db291f9d98"
+source: "b5c5ede07f69"
 ---
 
 <p class="lead">在 Swift 中使用 ifcnext：错误以 throw 抛出，记录以可循环遍历的序列返回。</p>
@@ -247,8 +247,8 @@ print(try diagnostics(recent: 200))                 // attach this to bug report
 | `try validate(path:rules:options:)` | ValidationReport | 校验文件而不保持其打开；`checkFormula(_:)` 编译公式 |
 | `try m.call(op, args), try m.stream(op, args)` | Any?, Records | 任意操作 |
 | `try call(op, args)` | Any? | 无状态操作，例如 `version` |
-| `try m.units(fields)` | UnitsResult | [属性值与单位](#units) |
 | `IfcError` | Error | `.code`, `.message` |
+| `try m.units(fields)` | UnitsResult | [属性值与单位](#units) |
 | `try m.tree()` | \[TreeNode\] | [空间树](#tree) |
 
 ## 9. 创建 IFC 文件 {#writing}

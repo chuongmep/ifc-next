@@ -990,7 +990,7 @@ ${clashSection(l)}
 
 <h2>6. Streaming and cleanup</h2>
 <p>${l.stream}</p>
-<p>Open a model once and reuse it: with a saved index (${c("ifcnext index model.ifc")}) opening takes milliseconds even
+<p>Open a model once and reuse it: with a saved index opening takes milliseconds even
 for very large files (see <a href="large-models.html">large models</a>).</p>
 
 <h2>7. Errors</h2>

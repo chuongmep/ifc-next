@@ -2,7 +2,7 @@
 title: "Hướng dẫn Rust SDK"
 description: "Dùng ifcnext từ Rust: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "b7643aa32b74"
+source: "b06535c65446"
 ---
 
 <p class="lead">Mở mô hình IFC từ Rust, đếm và lọc phần tử, đọc thuộc tính và ghi file mới. Cài đặt bằng `cargo add ifcnext`.</p>
@@ -246,8 +246,8 @@ Chương trình Rust nhận các bản ghi log của thư viện qua crate `log`
 | `ifcnext::convert::convert_bytes(&m, &opts)` | Result\<(Vec\<u8\>, Report)\> | Chuyển đổi trong bộ nhớ (mọi định dạng trừ OBJ và DuckDB) |
 | `ifcnext::validate::validate(&m, &rules, &opts)` | Report | Kiểm tra dữ liệu theo một `RuleSet` (`RuleSet::parse` đọc JSON, văn bản quy tắc hoặc file IDS; feature `validate`, bật mặc định); tùy chọn giống như trong [Kiểm tra](validate.html) |
 | `ifcnext::validate::evaluate(&m, &formula, types, filters, limit)` | Vec\<Evaluation\> | Giá trị của một `Formula` trên từng phần tử |
-| `ifcnext::meta::field_units(&m, &units, &fields)` | Vec\<(String, String)\> | [Giá trị thuộc tính và đơn vị](#units) |
 | `Filter::parse(text)` | Result\<Filter\> | Cùng cú pháp lọc với `--where` của CLI |
+| `ifcnext::meta::field_units(&m, &units, &fields)` | Vec\<(String, String)\> | [Giá trị thuộc tính và đơn vị](#units) |
 | `m.tree()` | Vec\<meta::Node\> | [Cây không gian](#tree) |
 
 ## 9. Tạo file IFC {#writing}

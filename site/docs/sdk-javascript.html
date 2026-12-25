@@ -168,7 +168,7 @@ left. Each clash also has both elements' <code>id</code>, <code>guid</code>, <co
 
 <h2>6. Streaming and cleanup</h2>
 <p><code>elements()</code> is a lazy iterator. <code>break</code>, <code>return</code> or an exception inside <code>for…of</code> closes the native stream. The model is not garbage-collected for you: close it in <code>finally</code>, as the example does.</p>
-<p>Open a model once and reuse it: with a saved index (<code>ifcnext index model.ifc</code>) opening takes milliseconds even
+<p>Open a model once and reuse it: with a saved index opening takes milliseconds even
 for very large files (see <a href="large-models.html">large models</a>).</p>
 
 <h2>7. Errors</h2>

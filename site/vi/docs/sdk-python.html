@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="406e1d2db3a4">
+<meta name="ifcnext-source" content="ebd29319ef58">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn Python SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Python: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -160,7 +160,7 @@ rail near wall: 2 clashes
 
 <h2 id="6-streaming-and-cleanup">6. Stream và giải phóng tài nguyên</h2>
 <p><code>elements()</code> là lazy: bản ghi được tạo ra khi bạn lặp, nên bộ nhớ không tăng dù mô hình lớn đến đâu. Thoát vòng lặp sớm sẽ giải phóng stream native; <code>with</code> đóng mô hình.</p>
-<p>Mở mô hình một lần rồi dùng lại: khi có chỉ mục đã lưu (<code>ifcnext index model.ifc</code>), việc mở chỉ mất vài mili giây kể cả
+<p>Mở mô hình một lần rồi dùng lại: khi có chỉ mục đã lưu, việc mở chỉ mất vài mili giây kể cả
 với file rất lớn (xem <a href="large-models.html">mô hình lớn</a>).</p>
 
 <h2 id="7-errors">7. Lỗi</h2>
