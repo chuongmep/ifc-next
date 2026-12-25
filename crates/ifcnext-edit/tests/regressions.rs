@@ -863,14 +863,16 @@ fn contents_of_a_deleted_spatial_element_move_up() {
     assert!(storeys.is_empty() && walls.ends_with("(#36),#26);"), "{storeys} {walls}");
     // all but the project: storeys can be there, walls cannot, and are in no place then
     let mut ed = base();
-    ed.call("delete_element", &json!({"ids": [24, 26]}), &[]).unwrap();
-    assert!(relating(&mut ed).0.ends_with("#22,(#28));"));
-    ed.call("delete_element", &json!({"id": 28}), &[]).unwrap();
+    let d = ed.call("delete_element", &json!({"ids": [24, 26]}), &[]).unwrap();
+    assert!(relating(&mut ed).0.ends_with("#22,(#28));") && d.get("without_place").is_none(), "{d}");
+    let d = ed.call("delete_element", &json!({"id": 28}), &[]).unwrap();
+    assert_eq!(d["without_place"], json!([36]));
     let t = text(&mut ed);
     assert!(statement(&t, 53).is_empty() && !statement(&t, 36).is_empty());
     // the wall goes too: nothing is left to move
     let mut ed = base();
-    ed.call("delete_element", &json!({"ids": [28, 36]}), &[]).unwrap();
+    let d = ed.call("delete_element", &json!({"ids": [24, 26, 28, 36]}), &[]).unwrap();
+    assert!(d.get("without_place").is_none(), "{d}");
     assert_eq!(relating(&mut ed), (String::new(), String::new()));
     // elements are still added to the file
     let mut ed = base();
