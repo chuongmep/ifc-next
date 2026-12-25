@@ -1,6 +1,7 @@
 //! Openings: reads which products they void and cuts them out of the parts.
 
-use super::{boolean, boxcut, trim, ArgsExt, Kernel, BooleanOp, Part};
+use super::csg::snap_to_faces;
+use super::{boolean, boxcut, tol, trim, ArgsExt, Kernel, BooleanOp, Part};
 use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
 use crate::{FxMap, FxSet, Result};
@@ -384,7 +385,13 @@ fn subtract_cutters(w: &mut WorkPart, cutters: &[boxcut::Cutter], weld_eps: f64)
         }
     }
     for c in cutters {
-        let res = if solid { boolean(mesh, &c.mesh, BooleanOp::Difference) } else { trim(mesh, &c.mesh) };
+        let res = if solid {
+            let mut cutter = Mesh::clone(&c.mesh);
+            snap_to_faces(&mut cutter, mesh, tol::snap(weld_eps));
+            boolean(mesh, &cutter, BooleanOp::Difference)
+        } else {
+            trim(mesh, &c.mesh)
+        };
         if res != *mesh {
             *mesh = res;
             w.cut = true;

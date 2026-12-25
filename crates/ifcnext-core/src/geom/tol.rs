@@ -29,6 +29,13 @@ pub(crate) fn item_weld_eps(eps: f64) -> f64 {
     eps * 10.0
 }
 
+/// How far beside a face of the first operand of a boolean a face of the
+/// second is still meant to lie in it (`weld_eps`: the weld tolerance of the
+/// meshes, 0.01 mm): 0.05 mm.
+pub(crate) fn snap(weld_eps: f64) -> f64 {
+    weld_eps * 5.0
+}
+
 /// BSP plane-side tolerance of a boolean whose larger operand has bounding
 /// box diagonal `diag` (relative, with a floor for tiny operands).
 pub(crate) fn bsp_eps(diag: f64) -> f64 {

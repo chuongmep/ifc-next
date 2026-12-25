@@ -8,6 +8,10 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Fixed
+
+- No more sheets without a thickness where a body is cut a few hundredths of a millimetre beside a face.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added

@@ -2,6 +2,7 @@
 //! boundary representations, tessellated face sets and booleans.
 
 use super::surface::{Net, Surface};
+use super::csg::snap_to_faces;
 use super::{boolean, repair, tol, v3_from, zero_based, ArgsExt, ItemContext, Kernel, BooleanOp, Profile, Welded, TRIANGLES_MAX};
 use crate::math::{frame, unwrap_angle, unwrap_angles, v3, wrap_pi, Transform, V3};
 use crate::mesh::Mesh;
@@ -838,6 +839,7 @@ impl Kernel<'_> {
         } else {
             m.weld(tol::item_weld_eps(self.eps));
         }
+        snap_to_faces(&mut m, first, tol::snap(tol::item_weld_eps(self.eps)));
         Ok(m)
     }
 
