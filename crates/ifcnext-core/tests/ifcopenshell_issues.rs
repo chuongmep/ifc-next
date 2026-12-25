@@ -279,13 +279,11 @@ fn issue_9600_product_with_a_blank_guid() {
 
 /// A cylinder of radius 5 m and height 2 m.
 #[test]
-#[ignore = "known bug: the wall of a cylinder with many points caves in"]
 fn issue_9570_large_cylinder_brep() {
     solid("9570_large_cylinder_brep", 50.0 * PI, 70.0 * PI);
 }
 
 #[test]
-#[ignore = "known bug: the wall of a cylinder with many points caves in"]
 fn issue_7728_cylinder_brep_with_rational_bspline_edges() {
     solid("7728_rational_bspline_brep", 2.0 * PI, 6.0 * PI);
 }
