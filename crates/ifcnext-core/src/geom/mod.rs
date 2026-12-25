@@ -56,7 +56,7 @@ pub struct Settings {
     pub openings: bool,
     /// Only these entity types (upper or mixed case). Empty = all products.
     pub include: Vec<String>,
-    /// Skip these entity types.
+    /// Skip these entity types. `IfcOpeningElement` also stands for its subtype `IfcOpeningStandardCase`.
     pub exclude: Vec<String>,
     /// Weld vertices and drop degenerate triangles.
     pub weld: bool,
@@ -452,9 +452,11 @@ impl<'m> Kernel<'m> {
     pub fn products(&self) -> Vec<u64> {
         let up = |v: &Vec<String>| v.iter().map(|s| s.to_ascii_uppercase()).collect::<Vec<_>>();
         let (inc, exc) = (up(&self.settings.include), up(&self.settings.exclude));
+        // IfcOpeningStandardCase (IFC4) is an opening like any other
+        let left_out = |name: &str| exc.iter().any(|t| t == name || (t == "IFCOPENINGELEMENT" && name == "IFCOPENINGSTANDARDCASE"));
         let mut out = Vec::new();
         for (name, _) in self.model.type_counts() {
-            if (!inc.is_empty() && !inc.iter().any(|t| t == name)) || (exc.iter().any(|t| t == name) && !inc.iter().any(|t| t == name)) {
+            if (!inc.is_empty() && !inc.iter().any(|t| t == name)) || (left_out(name) && !inc.iter().any(|t| t == name)) {
                 continue;
             }
             // IfcProduct: (GlobalId, OwnerHistory, Name, Description, ObjectType, ObjectPlacement, Representation, ...)
