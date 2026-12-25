@@ -186,7 +186,10 @@ two = lambda x, lim: f"{np.floor(np.mean(x <= lim) * 1e4) / 100:.2f}"
 N["VolAgree"] = two(dv, 0.01)
 verdict = Counter(d["verdict"] for d in DIFF)
 assert sum(verdict.values()) == int((dv > 0.01).sum())
-N.update(DiffUnits=str(verdict["file units"]), DiffCgalNx=str(verdict["cgal agrees with ifcnext"]), DiffCgalIos={1: "one"}.get(verdict["cgal agrees with opencascade"], str(verdict["cgal agrees with opencascade"])), DiffNone=str(verdict["none agree"]))
+N.update(DiffUnits=str(verdict["file units"]), DiffCgalNx=str(verdict["cgal agrees with ifcnext"]), DiffStated={1: "one"}.get(verdict["stated volume agrees with ifcnext"], str(verdict["stated volume agrees with ifcnext"])), DiffCgalIos=str(verdict["cgal agrees with opencascade"]), DiffNone=str(verdict["none agree"]))
+assert not verdict["cgal agrees with opencascade"] and not verdict["none agree"]  # the text says so
+one_stated = next(d for d in DIFF if d["verdict"] == "stated volume agrees with ifcnext")
+N.update(StatedFile=f"{one_stated['stated_net_volume']:.3f}", StatedNx=f"{one_stated['ifcnext_m3']:.3f}", StatedIos=f"{one_stated['opencascade_m3']:.3f}")
 far = max((f for f in FILES if f["centered"]), key=lambda f: f["off_without_center"])
 N.update(FarOff=i(far["off_without_center"]), FarPairs=i(far["closed_pairs"]), Refused=str(sum(bool(f["error_ifcopenshell"]) for f in FILES)), NoneNx=str(sum(f["n_ifcnext"] == 0 < f["n_ifcopenshell"] for f in FILES)),
          OnlyNxRead=i(sum(sum(f["only_ifcnext"].values()) for f in FILES if not f["error_ifcopenshell"])), MoreClosed=i(((num("closed_ifcnext") == 1) & (num("closed_ifcopenshell") == 0)).sum()), LessClosed=i(((num("closed_ifcnext") == 0) & (num("closed_ifcopenshell") == 1)).sum()))

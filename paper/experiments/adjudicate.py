@@ -10,6 +10,7 @@ from pathlib import Path
 
 import ifcopenshell
 import ifcopenshell.geom as G
+import ifcopenshell.util.element as E
 import ifcopenshell.util.unit as U
 import numpy as np
 
@@ -37,7 +38,9 @@ for p in bad:
         say(p["id"], str(e)[:100])
     scale = U.calculate_unit_scale(f) ** 3
     same = lambda a, b: a is not None and abs(a - b) <= 0.01 * abs(b)
-    verdict = "file units" if same(w * scale, v) and not same(w, v) else "cgal agrees with ifcnext" if same(c, v) else "cgal agrees with opencascade" if same(c, w) else "none agree"
-    rows.append({"file": info["file"], "id": int(p["id"]), "type": p["type"], "ifcnext_m3": v, "opencascade_m3": w, "cgal_m3": c, "verdict": verdict})
+    # the volume that the authoring program wrote into the file, if any
+    stated = next((float(q["NetVolume"]) for q in E.get_psets(f.by_id(int(p["id"])), qtos_only=True).values() if q.get("NetVolume")), None)
+    verdict = "file units" if same(w * scale, v) and not same(w, v) else "cgal agrees with ifcnext" if same(c, v) else "stated volume agrees with ifcnext" if same(c, w) and same(stated, v) else "cgal agrees with opencascade" if same(c, w) else "none agree"
+    rows.append({"file": info["file"], "id": int(p["id"]), "type": p["type"], "ifcnext_m3": v, "opencascade_m3": w, "cgal_m3": c, "stated_net_volume": stated, "verdict": verdict})
     say(rows[-1])
 save("disagreements.json", rows)
