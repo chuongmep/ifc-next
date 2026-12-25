@@ -299,7 +299,6 @@ fn issue_452_set_of_curves() {
 
 /// The spec puts the middle of the bounding box at the origin.
 #[test]
-#[ignore = "known bug: the profile is centred on its bottom line"]
 fn sample_trapezium_is_centred_on_its_box() {
     let m = load("trapezium_offset");
     let (lo, hi) = Kernel::new(&m, settings()).shape(60).unwrap().unwrap().world_mesh(1.0).bbox().unwrap();
