@@ -131,7 +131,8 @@ when the minor version goes up, and each one is listed here.
   the argument `rules`, and the important advice comes first.
 - A type, field or property the model does not have is said so, with the name that was probably meant:
   `the model has no Wall. Did you mean IFCWALL?`. Such a request answered 0 or an empty column, which reads
-  like a fact about the building. In `warnings` of `count`, `group` and `convert` (every SDK, HTTP, MCP) and of
+  like a fact about the building. So is asking for `IfcWall` or `IfcBuildingElement` when the model only has
+  subtypes of it, such as `IfcWallStandardCase`. In `warnings` of `count`, `group` and `convert` (every SDK, HTTP, MCP) and of
   `ifc_elements`; the command line prints it on stderr with every `--format`, where only text had it.
 - MCP: an argument a tool does not have is refused, with the name that was probably meant. It was ignored, so
   `ifc_count` with `type` instead of `types` counted every element of the model. The tests of `ifc_clash` are
