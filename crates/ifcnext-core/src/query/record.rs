@@ -9,7 +9,7 @@ pub const FIELDS: &[&str] = &["id", "type", "guid", "name", "description", "obje
 /// A field value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FieldValue {
-    /// No value (`$`, `*` or an unknown logical).
+    /// No value (`$` or `*`).
     Null,
     /// Boolean (`.T.` / `.F.`).
     Bool(bool),
@@ -32,7 +32,7 @@ impl FieldValue {
             Value::Enum(_) => match v.as_bool() {
                 Some(b) => FieldValue::Bool(b),
                 None => match v.as_enum() {
-                    Some("UNKNOWN") | Some("U") => FieldValue::Null,
+                    Some("U") => FieldValue::Str("UNKNOWN".into()),
                     e => FieldValue::Str(e.unwrap_or_default().to_string()),
                 },
             },

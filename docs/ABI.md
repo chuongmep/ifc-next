@@ -88,7 +88,10 @@ Entity record: `{"id":12,"type":"IFCWALL","args":[...]}`. References are strings
 
 Property values (`properties`, `elements`, the JSON formats of `convert`): text, numbers and booleans as
 they are; lists as arrays; an `IfcPropertyBoundedValue` as `{"upper":3,"lower":1,"set_point":2}`, where a
-missing bound is null and `set_point` is there only when the property has one.
+missing bound is null and `set_point` is there only when the property has one; an `IfcPropertyTableValue` as
+`{"defining":[1,2],"defined":[3,4]}`; an `IfcPropertyReferenceValue` as the entity it names (`"#81"`); an
+unknown `IfcLogical` as `"UNKNOWN"`. The attributes of the predefined sets (`IfcDoorLiningProperties`,
+`IfcWindowPanelProperties`, ...) are listed as properties of a set of that name.
 
 `max_bytes` (`open`, `open.stream`, and the static `validate`, `clash` and `convert`): the largest model to accept, in bytes. For gzip it counts
 the unpacked data, so a small `.ifc.gz` that unpacks to gigabytes is refused as soon as that many

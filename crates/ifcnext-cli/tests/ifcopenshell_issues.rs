@@ -129,22 +129,21 @@ fn issue_9334_relations_that_run_in_a_circle() {
 }
 
 #[test]
-#[ignore = "known bug: IfcLogical UNKNOWN is shown as no value"]
 fn issue_10307_unknown_is_a_value() {
     assert_eq!(props("7921_property_kinds")["PX"]["LogU"], json!("UNKNOWN"));
 }
 
 #[test]
-#[ignore = "known bug: IfcPropertyTableValue and IfcPropertyReferenceValue are left out without a word"]
 fn property_kinds_that_are_left_out() {
     let p = props("2041_complex_quantity");
-    assert!(p["PX"].get("Tab").is_some() && p["PX"].get("Ref").is_some(), "{p}");
+    assert_eq!(p["PX"], json!({"Ref": "#81", "Tab": {"defining": [1], "defined": [3]}}));
 }
 
 #[test]
-#[ignore = "known bug: IfcDoorLiningProperties and its like are not shown"]
 fn issue_9583_lining_and_panel_properties() {
-    assert_eq!(props("9583_door_lining")["Lining"]["LiningDepth"], json!(0.05));
+    let p = props("9583_door_lining");
+    assert_eq!(p["Lining"], json!({"LiningDepth": 0.05, "LiningThickness": 0.02}));
+    assert_eq!(p["Panel"], json!({"PanelDepth": 0.04, "PanelOperation": "SWINGING", "PanelWidth": 1, "PanelPosition": "MIDDLE"}));
 }
 
 #[test]

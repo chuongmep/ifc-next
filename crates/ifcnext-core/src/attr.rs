@@ -102,6 +102,12 @@ pub(crate) const BOUNDED_UPPER: usize = 2;
 pub(crate) const BOUNDED_LOWER: usize = 3;
 /// `IfcPropertyBoundedValue.SetPointValue` (IFC4 on).
 pub(crate) const BOUNDED_SET_POINT: usize = 5;
+/// `IfcPropertyTableValue.DefinedValues`.
+pub(crate) const TABLE_DEFINED: usize = 3;
+/// `IfcPropertyReferenceValue.PropertyReference`.
+pub(crate) const PROP_REFERENCE: usize = 3;
+/// How many attributes `IfcRoot` has: those of its subtypes follow them.
+pub(crate) const ROOT_ATTRIBUTES: usize = 4;
 /// The value of an `IfcQuantity*` (after `Unit`).
 pub(crate) const QUANTITY_VALUE: usize = 3;
 
