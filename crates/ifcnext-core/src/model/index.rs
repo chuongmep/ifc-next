@@ -250,8 +250,10 @@ impl IndexState {
                     break;
                 }
             }
+            // on this thread: spread over the workers, it leaves them contending
+            // for one malloc arena (glibc), and all that follows is several times slower
             let good: Vec<Vec<(u64, u64)>> = good
-                .into_par_iter()
+                .into_iter()
                 .map(|(mut recs, remap)| {
                     for (_, p) in &mut recs {
                         let (off, t) = unpack(*p);
