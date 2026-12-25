@@ -14,7 +14,7 @@ website/
   src/scripts/                         the browser side: theme, drawer, tabs, copy, search, View3D
   src/styles/global.css                the one stylesheet (light and dark tokens at the top)
   public/                              files served as they are (_headers, _redirects, assets/)
-  tools/                               copy-engine, check, verify, i18n, gen-sdk, convert, build-pages.sh
+  tools/                               copy-engine, check, verify, i18n, gen-sdk (sdk-pages, convert, snippets/), build-pages.sh
 ```
 
 ## Develop
@@ -121,6 +121,7 @@ bun run check --no-run       # without running the examples
 sidebar (or the sidebar names a missing page), a ```` ```sh verify ```` block's output differs
 from what the real binary prints (`…` matches anything), a `source=` block differs from its file,
 or an up-to-date translation lost the English page's code, heading ids or links.
+`.github/workflows/website.yml` runs it, and builds the site, on every pull request.
 
 ## Translations
 
@@ -138,9 +139,6 @@ A page with no translation is shown in English at the translated address, with a
 ## Generated pages
 
 `sdk-*.mdx` and `build-from-source.mdx` (English) are generated from the bindings' example files
-and expected output: edit `site/tools/gen-sdk.mjs`, then `bun run gen-sdk`. It writes the HTML
-pages with the old generator and converts them with `tools/convert.mjs`.
-
-`tools/convert.mjs` is the converter that moved the old hand-written HTML site (`site/`) to MDX.
-After the switch, the MDX files are the source; `bun run convert` would overwrite them from
-`site/` and is kept only for the generated pages above (`--only`).
+and expected output: edit `tools/sdk-pages.mjs` (the text) or `tools/snippets/` (the code of the
+clash and units sections), then `bun run gen-sdk`. `tools/convert.mjs` turns the HTML of the
+generator into MDX. The workflow fails when the pages in the repository are not what it writes.

@@ -1,4 +1,4 @@
-//! ifcnext from Rust: the example used in the docs (site/docs/sdk-rust.html).
+//! ifcnext from Rust: the example used in the docs (ifcnext.org/docs/sdk-rust.html).
 //!
 //! Rust needs no binding. In Cargo.toml:  ifcnext = { path = "<repo>/crates/ifcnext" }
 //! Run: cargo run --manifest-path bindings/rust/Cargo.toml --bin example -- <model.ifc>

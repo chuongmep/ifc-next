@@ -169,4 +169,4 @@ generic proxies. On the sample apartment (`../web-embed/apartment.ifc`) they fin
 narrower than 813 mm, windows higher than 900 mm and doors without fire ratings.
 
 The rule language (functions, regular expressions, relations, aggregates) is described in
-[Validate](../../site/docs/validate.html); the IDS facets it reads, in the same page.
+[Validate](https://ifcnext.org/docs/validate.html); the IDS facets it reads, in the same page.

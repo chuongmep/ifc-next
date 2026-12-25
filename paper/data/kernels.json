@@ -1,0 +1,162 @@
+[
+ {
+  "model": "Schependomlaan.ifc",
+  "kernel": "opencascade",
+  "mb": 542.7,
+  "seconds": 9.937453733000439,
+  "products": 3569,
+  "triangles": 260373
+ },
+ {
+  "model": "Schependomlaan.ifc",
+  "kernel": "cgal",
+  "mb": 467.1,
+  "seconds": 9.895948791000137,
+  "products": 3569,
+  "triangles": 259343
+ },
+ {
+  "model": "Schependomlaan.ifc",
+  "kernel": "cgal-simple",
+  "mb": 403.9,
+  "seconds": 2.3159442589999344,
+  "products": 3561,
+  "triangles": 257943
+ },
+ {
+  "model": "Schependomlaan.ifc",
+  "kernel": "hybrid-cgal-simple-opencascade",
+  "mb": 405.8,
+  "seconds": 2.4612904400000843,
+  "products": 3569,
+  "triangles": 259903
+ },
+ {
+  "model": "Utilities.ifc",
+  "kernel": "opencascade",
+  "mb": 846.6,
+  "seconds": 7.670869237000261,
+  "products": 42,
+  "triangles": 158518
+ },
+ {
+  "model": "Utilities.ifc",
+  "kernel": "cgal",
+  "mb": 511.9,
+  "seconds": 5.864323833000071,
+  "products": 42,
+  "triangles": 158466
+ },
+ {
+  "model": "Utilities.ifc",
+  "kernel": "cgal-simple",
+  "mb": 329.1,
+  "seconds": 1.2559057329999632,
+  "products": 42,
+  "triangles": 158466
+ },
+ {
+  "model": "Utilities.ifc",
+  "kernel": "hybrid-cgal-simple-opencascade",
+  "mb": 333.8,
+  "seconds": 1.2508331199996974,
+  "products": 42,
+  "triangles": 158466
+ },
+ {
+  "model": "BasicHouse.ifc",
+  "kernel": "opencascade",
+  "mb": 4074.3,
+  "seconds": 52.715444257999934,
+  "products": 126,
+  "triangles": 621667
+ },
+ {
+  "model": "BasicHouse.ifc",
+  "kernel": "cgal",
+  "mb": 1906.3,
+  "seconds": 36.32057355999996,
+  "products": 126,
+  "triangles": 616711
+ },
+ {
+  "model": "BasicHouse.ifc",
+  "kernel": "cgal-simple",
+  "mb": 1209.3,
+  "seconds": 7.733743564999713,
+  "products": 122,
+  "triangles": 616111
+ },
+ {
+  "model": "BasicHouse.ifc",
+  "kernel": "hybrid-cgal-simple-opencascade",
+  "mb": 1340.9,
+  "seconds": 6.752228770999864,
+  "products": 126,
+  "triangles": 616811
+ },
+ {
+  "model": "AdvancedProject.ifc",
+  "kernel": "opencascade",
+  "mb": 1078.6,
+  "seconds": 101.41152292100014,
+  "products": 1767,
+  "triangles": 2200971
+ },
+ {
+  "model": "AdvancedProject.ifc",
+  "kernel": "cgal",
+  "mb": 1035.0,
+  "seconds": 86.04764157599993,
+  "products": 1767,
+  "triangles": 2187799
+ },
+ {
+  "model": "AdvancedProject.ifc",
+  "kernel": "cgal-simple",
+  "mb": 994.8,
+  "seconds": 8.432603202999871,
+  "products": 1694,
+  "triangles": 2178259
+ },
+ {
+  "model": "AdvancedProject.ifc",
+  "kernel": "hybrid-cgal-simple-opencascade",
+  "mb": 1013.7,
+  "seconds": 10.139745740999842,
+  "products": 1767,
+  "triangles": 2187403
+ },
+ {
+  "model": "syn20k.ifc",
+  "kernel": "opencascade",
+  "mb": 1022.7,
+  "seconds": 130.25776242799975,
+  "products": 80000,
+  "triangles": 4560000
+ },
+ {
+  "model": "syn20k.ifc",
+  "kernel": "cgal",
+  "mb": 989.5,
+  "seconds": 249.51135974399995,
+  "products": 80000,
+  "triangles": 3600000
+ },
+ {
+  "model": "syn20k.ifc",
+  "kernel": "cgal-simple",
+  "mb": 983.7,
+  "seconds": 17.925474774000122,
+  "products": 80000,
+  "triangles": 2640000
+ },
+ {
+  "model": "syn20k.ifc",
+  "kernel": "hybrid-cgal-simple-opencascade",
+  "mb": 1026.0,
+  "seconds": 87.70920484800035,
+  "products": 80000,
+  "triangles": 3600000
+ }
+]

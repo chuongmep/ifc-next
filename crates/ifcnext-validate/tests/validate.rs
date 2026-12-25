@@ -339,3 +339,12 @@ fn named_conditions_in_json() {
     let e = RuleSet::from_json(&json!([{"types": "IfcDoor", "check": {"property": "Tag", "op": "sorta"}}])).unwrap_err().to_string();
     assert!(e.contains("check") && e.contains("unknown predicate \"sorta\""), "{e}");
 }
+
+/// Long numbers that differ in the last digit only are not the same.
+#[test]
+fn long_integers_are_unique_to_the_last_digit() {
+    let data = common::DATA.replace("IFCLABEL('EI60')", "IFCINTEGER(9007199254740993)").replace("IFCLABEL('')", "IFCINTEGER(9007199254740992)");
+    let m = Model::from_bytes(common::step(&data).into_bytes()).unwrap();
+    let r = run_on(&m, json!(["IfcWall: [Pset_WallCommon].[FireRating] is null or is_unique([Pset_WallCommon].[FireRating])"]), &Options::default());
+    assert_eq!(r.rules[0].failed, 0, "{:?}", r.rules[0].failures);
+}

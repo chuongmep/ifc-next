@@ -1,20 +1,15 @@
-// The SDK guides (sdk-<lang>.mdx) and build-from-source.mdx are generated, as on the old site:
-// site/tools/gen-sdk.mjs writes them as HTML from the bindings (their example files and expected
-// output), then tools/convert.mjs turns those pages into MDX here. Edit site/tools/gen-sdk.mjs,
-// not the generated pages, then run:
+// Writes the generated pages: the SDK guides (sdk-<lang>.mdx) and build-from-source.mdx.
 //
 //   bun run gen-sdk        (from website/)
 //
-// Only the English pages are generated; translations are kept by hand (tools/check.mjs lists the
-// ones that fall behind).
-import { spawnSync } from "node:child_process";
-import { join, dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+// tools/sdk-pages.mjs makes them from the bindings (their example files and expected output): edit
+// that, not the pages. Only the English pages are generated; translations are kept by hand
+// (tools/check.mjs lists the ones that fall behind).
+import { writeFileSync } from "node:fs";
+import { toMdx } from "./convert.mjs";
+import { PAGES } from "./sdk-pages.mjs";
 
-const web = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const run = (args) => {
-  const r = spawnSync(process.execPath, args, { stdio: "inherit", cwd: web });
-  if (r.status !== 0) process.exit(r.status ?? 1);
-};
-run([join(web, "../site/tools/gen-sdk.mjs")]);
-run([join(web, "tools/convert.mjs"), "--only", "sdk-,build-from-source", "--lang", "en"]);
+for (const [name, html] of Object.entries(PAGES)) {
+  writeFileSync(new URL(`../src/content/docs/en/${name}.mdx`, import.meta.url), toMdx(html));
+}
+console.log(`${Object.keys(PAGES).length} pages written to src/content/docs/en`);

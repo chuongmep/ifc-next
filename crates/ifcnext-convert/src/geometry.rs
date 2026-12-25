@@ -26,14 +26,39 @@ pub(crate) const DEFAULT_SPLIT: usize = 1536 << 20;
 type Packing = (ExportOptions, bool);
 
 /// A product of a batch: its shape (`None`: no geometry) or why it failed,
-/// and for a GLB or glTF the shape packed (its parts are then dropped).
-type Item = (u64, std::result::Result<Option<Shape>, String>, Option<GlbNode>);
+/// for a GLB or glTF the shape packed (its parts are then dropped), and how
+/// far from the origin it is written, in metres (see [`reach`]).
+type Item = (u64, std::result::Result<Option<Shape>, String>, Option<GlbNode>, f64);
 type Batch = Vec<Item>;
+
+/// From here on (metres from the origin) the 32-bit numbers of the geometry
+/// formats are more than a millimetre apart.
+const FAR: f64 = 16_384.0;
+
+/// The largest coordinate a point of each part of `s` is written with. One
+/// point is enough: next to [`FAR`] a product is small.
+fn reach(o: &ExportOptions, s: &Shape) -> f64 {
+    let world = o.world(s);
+    let points = s.parts.iter().filter_map(|p| match &p.instance {
+        Some(i) => i.mesh.pos.first().map(|&q| i.transform.point(q)),
+        None => p.mesh.pos.first().copied(),
+    });
+    points.map(|q| world.point(q)).fold(0.0, |far, q| far.max(q.x.abs()).max(q.y.abs()).max(q.z.abs()))
+}
+
+/// What to tell when the model is written `reach` metres from the origin.
+fn far_warning(reach: f64, centred: bool) -> Option<String> {
+    // (f32: 23 binary digits behind the first)
+    let step = (reach.log2().floor() - 23.0).exp2();
+    let step = if step < 1.0 { format!("{:.0} mm", step * 1000.0) } else { format!("{step:.0} m") };
+    let what = format!("points are written up to {:.0} km from the origin, where the 32-bit numbers of this format are {step} apart: shapes come out distorted", reach / 1000.0);
+    (reach >= FAR && reach.is_finite()).then(|| if centred { what } else { format!("{what}. Move the model to the origin with \"center\" (--center)") })
+}
 
 /// Tessellate `ids` in parallel; a panic fails only its product. With `glb`,
 /// each shape is also packed for a GLB with these options, in the task that
 /// built it: the writer that adds the batch in order is then left little to do.
-fn shapes(k: &Kernel, ids: &[u64], glb: Option<&Packing>) -> Batch {
+fn shapes(k: &Kernel, ids: &[u64], opts: &ExportOptions, glb: Option<&Packing>) -> Batch {
     ids.par_iter()
         .map(|&id| {
             let mut r = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| k.shape(id))) {
@@ -45,6 +70,7 @@ fn shapes(k: &Kernel, ids: &[u64], glb: Option<&Packing>) -> Batch {
                     Err("internal error".into())
                 }
             };
+            let far = r.as_ref().ok().and_then(Option::as_ref).map_or(0.0, |s| reach(opts, s));
             let packed = match (&mut r, glb) {
                 (Ok(Some(s)), Some((o, share))) if s.triangle_count() > 0 => {
                     let n = if *share { GlbNode::with_instances(o, s) } else { GlbNode::new(o, s) };
@@ -54,7 +80,7 @@ fn shapes(k: &Kernel, ids: &[u64], glb: Option<&Packing>) -> Batch {
                 }
                 _ => None,
             };
-            (id, r, packed)
+            (id, r, packed, far)
         })
         .collect()
 }
@@ -237,10 +263,13 @@ fn glb_error(e: std::io::Error) -> Error {
 #[derive(Default)]
 struct Stats {
     report: GeometryReport,
+    /// The farthest a product is written from the origin, in metres.
+    reach: f64,
 }
 
 impl Stats {
-    fn add(&mut self, sink: &mut GeomSink, out: &mut Output, (id, r, packed): Item) -> Result<()> {
+    fn add(&mut self, sink: &mut GeomSink, out: &mut Output, (id, r, packed, far): Item) -> Result<()> {
+        self.reach = self.reach.max(far);
         match r {
             Ok(Some(s)) => {
                 let n = packed.as_ref().map_or_else(|| s.triangle_count(), GlbNode::triangles);
@@ -315,7 +344,7 @@ pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, re
         // a first pass for the bounding box only
         let mut bounds = Bounds::default();
         for chunk in ids.chunks(BATCH) {
-            for (_, r, _) in shapes(&k, chunk, None) {
+            for (_, r, ..) in shapes(&k, chunk, &opts, None) {
                 if let Ok(Some(s)) = r {
                     bounds.add(&s, k.length_unit);
                 }
@@ -330,16 +359,17 @@ pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, re
         glb.share_instances(share);
     }
     let mut stats = Stats::default();
-    pipeline(&k, &ids, &mut sink, out, &mut stats)?;
+    pipeline(&k, &ids, &opts, &mut sink, out, &mut stats)?;
     sink.finish(out)?;
     stats.report.failed.sort_by_key(|f| f.0);
+    report.warnings.extend(far_warning(stats.reach, o.center));
     report.geometry = Some(stats.report);
     Ok(())
 }
 
 /// Tessellate batch after batch; the previous batch is written meanwhile.
 #[cfg(not(target_arch = "wasm32"))]
-fn pipeline(k: &Kernel, ids: &[u64], sink: &mut GeomSink, out: &mut Output, stats: &mut Stats) -> Result<()> {
+fn pipeline(k: &Kernel, ids: &[u64], opts: &ExportOptions, sink: &mut GeomSink, out: &mut Output, stats: &mut Stats) -> Result<()> {
     // packed by the tasks that build the shapes, unless there is a single
     // thread: the writer's own thread then packs while the next batch is built
     let glb = if rayon::current_num_threads() > 1 { sink.glb_options() } else { None };
@@ -354,7 +384,7 @@ fn pipeline(k: &Kernel, ids: &[u64], sink: &mut GeomSink, out: &mut Output, stat
             Ok(())
         });
         for chunk in ids.chunks(BATCH) {
-            if tx.send(shapes(k, chunk, glb.as_ref())).is_err() {
+            if tx.send(shapes(k, chunk, opts, glb.as_ref())).is_err() {
                 break; // the writer failed; its error is returned below
             }
         }
@@ -365,10 +395,10 @@ fn pipeline(k: &Kernel, ids: &[u64], sink: &mut GeomSink, out: &mut Output, stat
 
 /// A browser has no threads to spare: tessellate and write in turn.
 #[cfg(target_arch = "wasm32")]
-fn pipeline(k: &Kernel, ids: &[u64], sink: &mut GeomSink, out: &mut Output, stats: &mut Stats) -> Result<()> {
+fn pipeline(k: &Kernel, ids: &[u64], opts: &ExportOptions, sink: &mut GeomSink, out: &mut Output, stats: &mut Stats) -> Result<()> {
     let glb = sink.glb_options();
     for chunk in ids.chunks(BATCH) {
-        for item in shapes(k, chunk, glb.as_ref()) {
+        for item in shapes(k, chunk, opts, glb.as_ref()) {
             stats.add(sink, out, item)?;
         }
     }
@@ -383,6 +413,16 @@ mod tests {
         use std::io;
         assert_eq!(super::glb_error(io::Error::other("too large")).kind, ErrorKind::Limit);
         assert_eq!(super::glb_error(io::ErrorKind::StorageFull.into()).kind, ErrorKind::Io);
+    }
+
+    #[test]
+    fn far_from_the_origin_is_told() {
+        use super::far_warning;
+        assert_eq!(far_warning(0.0, false), None);
+        assert_eq!(far_warning(10_000.0, false), None);
+        let w = far_warning(6_600_000.0, false).unwrap();
+        assert!(w.contains("6600 km") && w.contains("500 mm apart") && w.contains("--center"), "{w}");
+        assert!(!far_warning(20_000.0, true).unwrap().contains("--center"), "already centred: the model itself is that wide");
     }
 
     #[test]

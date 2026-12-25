@@ -1,5 +1,5 @@
 # ifcnext from Ruby (3.1+, Fiddle from the standard library): the example used in the docs
-# (site/docs/sdk-ruby.html).
+# (ifcnext.org/docs/sdk-ruby.html).
 # usage: ruby example.rb <model.ifc>   (from source: ruby -I bindings/ruby, with IFCNEXT_LIB=<library>)
 require "ifcnext"                                       # gem install ifcnext
 

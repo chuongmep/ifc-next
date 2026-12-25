@@ -2,7 +2,7 @@
 title: "Rust SDK ガイド"
 description: "Rust から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
 updated: "2026-12-11"
-source: "b7643aa32b74"
+source: "f673ffa3a758"
 ---
 
 <p class="lead">Rust から IFC モデルを開き、要素を数えてフィルターし、プロパティを読み、新しいファイルを書き出します。インストールは `cargo add ifcnext` です。</p>
@@ -22,7 +22,7 @@ cargo add ifcnext
 この例はモデルを開き、スキーマを表示し、壁を数え、壁とスラブのレコードをストリーミングし、階ごとにグループ化し、 エラーがどのように返るかを示します。各部分は後続のセクションで説明します。
 
 ```rust source="bindings/rust/example.rs"
-//! ifcnext from Rust: the example used in the docs (site/docs/sdk-rust.html).
+//! ifcnext from Rust: the example used in the docs (ifcnext.org/docs/sdk-rust.html).
 //!
 //! Rust needs no binding. In Cargo.toml:  ifcnext = { path = "<repo>/crates/ifcnext" }
 //! Run: cargo run --manifest-path bindings/rust/Cargo.toml --bin example -- <model.ifc>
@@ -246,8 +246,8 @@ Rust のプログラムでは、ライブラリのレコードは `log` クレ�
 | `ifcnext::convert::convert_bytes(&m, &opts)` | Result\<(Vec\<u8\>, Report)\> | メモリ上で変換（OBJ と DuckDB 以外のすべての形式） |
 | `ifcnext::validate::validate(&m, &rules, &opts)` | Report | `RuleSet` でデータをチェック（`RuleSet::parse` が JSON、ルールテキストまたは IDS ファイルを読み込む。feature `validate`、デフォルトで有効）。オプションは [検証](validate.html) を参照 |
 | `ifcnext::validate::evaluate(&m, &formula, types, filters, limit)` | Vec\<Evaluation\> | 各要素での `Formula` の値 |
-| `ifcnext::meta::field_units(&m, &units, &fields)` | Vec\<(String, String)\> | [プロパティ値と単位](#units) |
 | `Filter::parse(text)` | Result\<Filter\> | CLI の `--where` と同じフィルター構文 |
+| `ifcnext::meta::field_units(&m, &units, &fields)` | Vec\<(String, String)\> | [プロパティ値と単位](#units) |
 | `m.tree()` | Vec\<meta::Node\> | [空間ツリー](#tree) |
 
 ## 9. IFC ファイルの作成 {#writing}

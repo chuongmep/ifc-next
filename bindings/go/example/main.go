@@ -1,4 +1,4 @@
-// ifcnext from Go: the example used in the docs (site/docs/sdk-go.html).
+// ifcnext from Go: the example used in the docs (ifcnext.org/docs/sdk-go.html).
 //
 //	CGO_LDFLAGS="-L<dir with the library> -lifcnext" go run ./example <model.ifc>
 package main

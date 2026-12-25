@@ -1,4 +1,4 @@
-// ifcnext from Kotlin/JVM (JDK 22+): the example used in the docs (site/docs/sdk-kotlin.html).
+// ifcnext from Kotlin/JVM (JDK 22+): the example used in the docs (ifcnext.org/docs/sdk-kotlin.html).
 // kotlinc -cp ../java/out src/Ifcnext.kt src/Example.kt -d out
 // java --enable-native-access=ALL-UNNAMED -cp "out;../java/out;<kotlin-stdlib.jar>" ExampleKt <model.ifc>
 import dev.ifcnext.kotlin.IfcException

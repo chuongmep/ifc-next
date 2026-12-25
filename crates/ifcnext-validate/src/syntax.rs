@@ -26,7 +26,7 @@
 //! expressions are written as they are (`'^D-\d{3}$'`); only `\'` / `\"`
 //! (the quote of the string) and a doubled quote (`''`) stand for the quote.
 
-use crate::value::{parse_num, Value};
+use crate::value::{is_long_integer, parse_num, Value};
 use std::fmt;
 
 /// A position in the source: byte offsets `start..end`.
@@ -266,6 +266,9 @@ impl Lexer<'_> {
         let start = self.pos;
         self.pos = number_end(self.bytes, start);
         let text = &self.src[start..self.pos];
+        if is_long_integer(text) {
+            return Ok(Tok::Str(text.to_string()));
+        }
         parse_num(text).map(Tok::Num).ok_or_else(|| SyntaxError::new(format!("bad number {text:?}"), self.span_from(start)))
     }
 

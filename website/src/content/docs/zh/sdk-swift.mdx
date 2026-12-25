@@ -3,7 +3,7 @@ title: "Swift SDK 指南"
 badge: "草稿"
 description: "在 Swift 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "31db291f9d98"
+source: "9b6a345e30e6"
 ---
 
 <p class="lead">在 Swift 中使用 ifcnext：错误以 throw 抛出，记录以可循环遍历的序列返回。</p>
@@ -35,7 +35,7 @@ SwiftPM 无法从仓库的子文件夹获取包，因此请下载该发布版本
 示例打开一个模型，打印其 schema，统计墙的数量，流式读取墙和楼板的记录，按楼层分组， 并演示错误是如何返回的。后面的章节逐一解释各个部分。
 
 ```swift source="bindings/swift/Sources/Example/main.swift"
-// ifcnext from Swift: the example used in the docs (site/docs/sdk-swift.html).
+// ifcnext from Swift: the example used in the docs (ifcnext.org/docs/sdk-swift.html).
 // swift run -Xlinker -L<dir with the library> Example <model.ifc>
 import Foundation
 import Ifcnext
@@ -247,8 +247,8 @@ print(try diagnostics(recent: 200))                 // attach this to bug report
 | `try validate(path:rules:options:)` | ValidationReport | 校验文件而不保持其打开；`checkFormula(_:)` 编译公式 |
 | `try m.call(op, args), try m.stream(op, args)` | Any?, Records | 任意操作 |
 | `try call(op, args)` | Any? | 无状态操作，例如 `version` |
-| `try m.units(fields)` | UnitsResult | [属性值与单位](#units) |
 | `IfcError` | Error | `.code`, `.message` |
+| `try m.units(fields)` | UnitsResult | [属性值与单位](#units) |
 | `try m.tree()` | \[TreeNode\] | [空间树](#tree) |
 
 ## 9. 创建 IFC 文件 {#writing}

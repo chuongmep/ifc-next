@@ -82,7 +82,7 @@ impl<'a> Value<'a> {
             _ => None,
         }
     }
-    /// Decoded string value (handles `''`, `\X\`, `\X2\`, `\X4\`, `\S\`).
+    /// Decoded string value (handles `''`, `\X\`, `\X2\`, `\X4\`, `\S\`, `\P.\`).
     pub fn as_str(&self) -> Option<Cow<'a, str>> {
         match self.inner() {
             Value::Str(s) => Some(decode_string(s)),
@@ -167,6 +167,53 @@ fn latin1(raw: &[u8]) -> String {
     raw.iter().map(|&b| b as char).collect()
 }
 
+/// ISO 8859-2, -3, -4 and -9 from A0 on: Latin alphabets, whose letters follow no rule.
+const LATIN_2: &str = "\u{a0}Ą˘Ł¤ĽŚ§¨ŠŞŤŹ\u{ad}ŽŻ°ą˛ł´ľśˇ¸šşťź˝žżŔÁÂĂÄĹĆÇČÉĘËĚÍÎĎĐŃŇÓÔŐÖ×ŘŮÚŰÜÝŢßŕáâăäĺćçčéęëěíîďđńňóôőö÷řůúűüýţ˙";
+const LATIN_3: &str = "\u{a0}Ħ˘£¤\u{fffd}Ĥ§¨İŞĞĴ\u{ad}\u{fffd}Ż°ħ²³´µĥ·¸ışğĵ½\u{fffd}żÀÁÂ\u{fffd}ÄĊĈÇÈÉÊËÌÍÎÏ\u{fffd}ÑÒÓÔĠÖ×ĜÙÚÛÜŬŜßàáâ\u{fffd}äċĉçèéêëìíîï\u{fffd}ñòóôġö÷ĝùúûüŭŝ˙";
+const LATIN_4: &str = "\u{a0}ĄĸŖ¤ĨĻ§¨ŠĒĢŦ\u{ad}Ž¯°ą˛ŗ´ĩļˇ¸šēģŧŊžŋĀÁÂÃÄÅÆĮČÉĘËĖÍÎĪĐŅŌĶÔÕÖ×ØŲÚÛÜŨŪßāáâãäåæįčéęëėíîīđņōķôõö÷øųúûüũū˙";
+const LATIN_5: &str = "\u{a0}¡¢£¤¥¦§¨©ª«¬\u{ad}®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏĞÑÒÓÔÕÖ×ØÙÚÛÜİŞßàáâãäåæçèéêëìíîïğñòóôõö÷øùúûüışÿ";
+
+/// The character of byte `b` (A0 to FF) in the part of ISO 8859 that `\P?\`
+/// names: `A` is ISO 8859-1, `I` is ISO 8859-9. What a part does not define is
+/// U+FFFD, and an unknown part is read as the first.
+fn code_page(page: u8, b: u8) -> u32 {
+    let c = u32::from(b);
+    let of = |table: &str| c.checked_sub(0xA0).and_then(|i| table.chars().nth(i as usize)).map_or(c, u32::from);
+    match (page, b) {
+        (_, ..0xA0) => c,
+        (b'B', _) => of(LATIN_2),
+        (b'C', _) => of(LATIN_3),
+        (b'D', _) => of(LATIN_4),
+        // Cyrillic
+        (b'E', 0xA0 | 0xAD) => c,
+        (b'E', 0xF0) => 0x2116,
+        (b'E', 0xFD) => 0xA7,
+        (b'E', _) => 0x400 + c - 0xA0,
+        // Arabic
+        (b'F', 0xA0 | 0xA4 | 0xAD) => c,
+        (b'F', 0xAC | 0xBB | 0xBF | 0xC1..=0xDA | 0xE0..=0xF2) => 0x600 + c - 0xA0,
+        // Greek
+        (b'G', 0xA1) => 0x2018,
+        (b'G', 0xA2) => 0x2019,
+        (b'G', 0xA4) => 0x20AC,
+        (b'G', 0xA5) => 0x20AF,
+        (b'G', 0xAA) => 0x37A,
+        (b'G', 0xAF) => 0x2015,
+        (b'G', 0xA0 | 0xA3 | 0xA6..=0xA9 | 0xAB..=0xAD | 0xB0..=0xB3 | 0xB7 | 0xBB | 0xBD) => c,
+        (b'G', 0xB4..=0xD1 | 0xD3..=0xFE) => 0x370 + c - 0xA0,
+        // Hebrew
+        (b'H', 0xAA) => 0xD7,
+        (b'H', 0xBA) => 0xF7,
+        (b'H', 0xDF) => 0x2017,
+        (b'H', 0xE0..=0xFA) => 0x5D0 + c - 0xE0,
+        (b'H', 0xFD | 0xFE) => 0x200E + c - 0xFD,
+        (b'H', 0xA0 | 0xA2..=0xBE) => c,
+        (b'I', _) => of(LATIN_5),
+        (b'F'..=b'H', _) => 0xFFFD,
+        _ => c,
+    }
+}
+
 /// Decode an ISO 10303-21 string body into UTF-8.
 ///
 /// Raw non-ASCII bytes are not allowed by the standard, but old exporters
@@ -188,6 +235,8 @@ pub fn decode_string(raw: &[u8]) -> Cow<'_, str> {
             out.extend_from_slice(ch.encode_utf8(&mut b).as_bytes());
         }
     };
+    // the alphabet of `\S\`, until the end of the string
+    let mut page = b'A';
     let n = raw.len();
     let mut i = 0;
     while i < n {
@@ -204,10 +253,11 @@ pub fn decode_string(raw: &[u8]) -> Cow<'_, str> {
                 // \S\ applies to the next character; an apostrophe or a
                 // backslash is itself written doubled (`''`, `\\`)
                 let doubled = matches!(rest[3], b'\'' | b'\\') && rest.get(4) == Some(&rest[3]);
-                push(&mut out, rest[3] as u32 + 128);
+                push(&mut out, code_page(page, rest[3] + 128));
                 i += if doubled { 5 } else { 4 };
             } else if rest.len() >= 4 && rest[1] == b'P' && rest[3] == b'\\' {
-                i += 4; // code page switch: ISO 8859-1 assumed
+                page = rest[2];
+                i += 4;
             } else if rest.len() >= 5 && rest.starts_with(b"\\X\\") {
                 match (hex(rest[3]), hex(rest[4])) {
                     (Some(a), Some(b)) => push(&mut out, a * 16 + b),
@@ -1124,6 +1174,26 @@ mod tests {
         assert_eq!(decode_string(b"\\S\\i"), "é");
         assert_eq!(decode_string(b"a\\\\b"), "a\\b");
         assert_eq!(decode_string("ü raw".as_bytes()), "ü raw");
+    }
+
+    /// `\P?\` chooses the alphabet of `\S\`, not of `\X\`, and only in its own string.
+    #[test]
+    fn code_pages_of_strings() {
+        let words = [
+            (&b"\\PB\\\\S\\#\\S\\sd\\S\\<"[..], "Łódź"),
+            (b"\\PC\\\\S\\Fambro", "Ĉambro"),
+            (b"\\PD\\\\S\\*ka", "Ēka"),
+            (b"\\PE\\\\S\\A\\S\\b\\S\\U\\S\\]\\S\\P", "Стена"),
+            (b"\\PF\\\\S\\L\\S\\O\\S\\G\\S\\Q", "\u{62c}\u{62f}\u{627}\u{631}"),
+            (b"\\PG\\\\S\\T\\S\\o\\S\\_\\S\\w\\S\\o\\S\\r", "Τοίχος"),
+            (b"\\PH\\\\S\\w\\S\\i\\S\\x", "\u{5e7}\u{5d9}\u{5e8}"),
+            (b"\\PI\\I\\S\\~\\S\\}k", "Işık"),
+            (b"\\PE\\\\S\\A \\X\\E9 \\PA\\\\S\\i", "С é é"),
+        ];
+        for (raw, text) in words {
+            assert_eq!(decode_string(raw), text);
+        }
+        assert_eq!(decode_string(b"\\S\\A"), "Á", "the next string starts with the first alphabet");
     }
 
     #[test]

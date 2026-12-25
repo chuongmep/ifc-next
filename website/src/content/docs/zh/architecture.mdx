@@ -2,7 +2,7 @@
 title: "架构"
 description: "ifcnext 的构建方式：crate、解析、索引、查询、几何内核、导出器和 C ABI，以及关键设计决策。"
 updated: "2026-12-08"
-source: "8179632a6dcd"
+source: "9be85637902d"
 ---
 
 <p class="lead">ifcnext 核心小、外层薄。一个 Rust 库完成全部工作，CLI、C ABI 和各语言绑定都是其上的薄层。本页面向贡献者，以及想知道它为什么快的人。</p>
@@ -24,7 +24,7 @@ source: "8179632a6dcd"
 | `crates/ifcnext-cli` | `ifcnext` 可执行程序：命令（`cmd/`）、输出格式、错误约定、HTTP API（`http/`）和 MCP 服务器（`mcp.rs`） |
 | `bindings/` | 每种语言一个文件夹，外加 `test_all.ps1` |
 | `bench/` | 扩展性基准测试及结果 |
-| `docs/`, `site/` | Markdown 参考文档和本网站 |
+| `docs/`, `website/` | Markdown 参考文档和本网站 |
 
 ## 库模块 {#library-modules}
 

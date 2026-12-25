@@ -3,7 +3,7 @@ title: "PHP SDK ガイド"
 badge: "ドラフト"
 description: "PHP から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
 updated: "2026-12-11"
-source: "d7ab63dd61a9"
+source: "dbb08b61de32"
 ---
 
 <p class="lead">PHP 8.1+ から ifcnext を使います。名前付き引数を使い、レコードはジェネレーターから受け取り、エラーは例外になります。</p>
@@ -39,7 +39,7 @@ FFI を有効にした PHP 8.1+ が必要です（`php.ini` で `ffi.enable=1`�
 
 ```php source="bindings/php/example.php"
 <?php
-// ifcnext from PHP (8.1+, FFI extension): the example used in the docs (site/docs/sdk-php.html).
+// ifcnext from PHP (8.1+, FFI extension): the example used in the docs (ifcnext.org/docs/sdk-php.html).
 // usage: IFCNEXT_LIB=<library> php -d ffi.enable=1 example.php <model.ifc>
 declare(strict_types=1);
 require __DIR__ . '/Ifcnext.php';
@@ -247,8 +247,8 @@ echo json_encode($report, JSON_PRETTY_PRINT), "\n";
 | `Ifcnext\validate($path, $rules, $options = [])` | array (ValidationReport) | ファイルを開いたままにせずに検証。`Ifcnext\checkFormula($formula)` で式をコンパイル |
 | `$m->call($op, $args), $m->stream($op, $args)` | mixed, Records | 任意の操作 |
 | `Ifcnext\call($op, $args)` | mixed | `version` などの状態を持たない操作 |
-| `$m->units($fields)` | array | [プロパティ値と単位](#units) |
 | `Ifcnext\IfcException` | RuntimeException | `->errorCode`, `->detail` |
+| `$m->units($fields)` | array | [プロパティ値と単位](#units) |
 | `$m->tree()` | list\<array\> | [空間ツリー](#tree) |
 
 ## 9. IFC ファイルの作成 {#writing}

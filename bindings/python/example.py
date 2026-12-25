@@ -1,4 +1,4 @@
-"""ifcnext from Python: the example used in the docs (site/docs/sdk-python.html).
+"""ifcnext from Python: the example used in the docs (ifcnext.org/docs/sdk-python.html).
 
 usage: pip install ifcnext
        python example.py <model.ifc>

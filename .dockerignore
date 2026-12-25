@@ -4,6 +4,6 @@ target/
 **/node_modules/
 bindings/**/bin/
 bindings/**/obj/
-site/
+website/
 *.ifcx
 .env

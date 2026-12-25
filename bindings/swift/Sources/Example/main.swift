@@ -1,4 +1,4 @@
-// ifcnext from Swift: the example used in the docs (site/docs/sdk-swift.html).
+// ifcnext from Swift: the example used in the docs (ifcnext.org/docs/sdk-swift.html).
 // swift run -Xlinker -L<dir with the library> Example <model.ifc>
 import Foundation
 import Ifcnext

@@ -1,7 +1,7 @@
 //! A bounding volume hierarchy over the triangles of one element: the narrow
 //! phase only looks at triangle pairs whose boxes meet.
 
-use crate::geo::{ray_hits, triangle_distance, Aabb};
+use crate::geo::{closest_on_triangle, ray_hits, triangle_distance, Aabb};
 use ifcnext::math::V3;
 
 /// Distances up to this (metres) are contact: the search for anything
@@ -256,6 +256,21 @@ impl Bvh {
             }
         }
         best
+    }
+
+    /// Whether some triangle comes within `limit` of `p`.
+    pub fn is_near(&self, p: V3, limit: f64) -> bool {
+        let at = Aabb::of(&[p]);
+        let mut stack: Stack<u32, 96> = Stack::new(0);
+        while let Some(n) = stack.pop() {
+            let Some(node) = self.nodes.get(n as usize).filter(|n| n.bb.distance(&at) <= limit) else { continue };
+            if node.count == 0 {
+                stack.extend([node.first, node.first + 1]);
+            } else if self.tris[node.first as usize..][..node.count as usize].iter().any(|t| (closest_on_triangle(p, t[0], t[1], t[2]) - p).len() <= limit) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Whether `p` lies inside the mesh (a closed one): ray parity along a

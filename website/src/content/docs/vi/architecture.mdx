@@ -2,7 +2,7 @@
 title: "Kiến trúc"
 description: "ifcnext được xây dựng thế nào: các crate, phân tích file, chỉ mục, truy vấn, geometry kernel, exporter và C ABI, cùng các quyết định thiết kế chính."
 updated: "2026-12-08"
-source: "8179632a6dcd"
+source: "9be85637902d"
 ---
 
 <p class="lead">ifcnext có phần lõi nhỏ và các lớp ngoài mỏng. Một thư viện Rust làm toàn bộ công việc. CLI, C ABI và mọi binding ngôn ngữ đều là các lớp mỏng phía trên nó. Trang này dành cho người đóng góp và cho bất kỳ ai muốn biết vì sao nó nhanh.</p>
@@ -24,7 +24,7 @@ source: "8179632a6dcd"
 | `crates/ifcnext-cli` | Binary `ifcnext`: các lệnh (`cmd/`), định dạng output, quy ước lỗi, HTTP API (`http/`) và MCP server (`mcp.rs`) |
 | `bindings/` | Mỗi ngôn ngữ một thư mục, cùng `test_all.ps1` |
 | `bench/` | Benchmark khả năng mở rộng và kết quả |
-| `docs/`, `site/` | Tài liệu tham chiếu Markdown và website này |
+| `docs/`, `website/` | Tài liệu tham chiếu Markdown và website này |
 
 ## Các module của thư viện {#library-modules}
 

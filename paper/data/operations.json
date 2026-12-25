@@ -1,0 +1,574 @@
+{
+ "edit schependomlaan ifcnext": {
+  "median_s": 0.08375823100004709,
+  "all_s": [
+   0.088373,
+   0.080781,
+   0.087637,
+   0.083758,
+   0.081112
+  ],
+  "mb": 20.3,
+  "rc": 0,
+  "out_bytes": 49287043,
+  "tail": "wrote o.ifc: 1 operation(s); 1 entities changed, 1 added, 0 deleted; 714486 entities, 49287043 bytes\n"
+ },
+ "edit schependomlaan ifcopenshell": {
+  "median_s": 3.876868308999974,
+  "all_s": [
+   3.878053,
+   3.716386,
+   3.768242,
+   4.824825,
+   3.876868
+  ],
+  "mb": 296.5,
+  "rc": 0,
+  "out_bytes": 48295118,
+  "tail": ""
+ },
+ "edit 1gb ifcnext": {
+  "median_s": 1.2897552900001301,
+  "all_s": [
+   1.575143,
+   1.271507,
+   1.289755
+  ],
+  "mb": 266.8,
+  "rc": 0,
+  "out_bytes": 1094190588,
+  "tail": "wrote o.ifc: 1 operation(s); 0 entities changed, 3 added, 0 deleted; 17020019 entities, 1094190588 bytes\n"
+ },
+ "export advanced csv": {
+  "median_s": 0.20761158400000568,
+  "all_s": [
+   0.211706,
+   0.190188,
+   0.207612,
+   0.218855,
+   0.199435
+  ],
+  "mb": 46.9,
+  "rc": 0,
+  "out_bytes": 4692397,
+  "tail": ""
+ },
+ "export advanced xlsx": {
+  "median_s": 0.386505298999964,
+  "all_s": [
+   0.383786,
+   0.396933,
+   0.361532,
+   0.386505,
+   0.402378
+  ],
+  "mb": 72.4,
+  "rc": 0,
+  "out_bytes": 3615555,
+  "tail": ""
+ },
+ "export advanced parquet": {
+  "median_s": 0.2504897500000425,
+  "all_s": [
+   0.255852,
+   0.25049,
+   0.258116,
+   0.244125,
+   0.234007
+  ],
+  "mb": 63.6,
+  "rc": 0,
+  "out_bytes": 367284,
+  "tail": ""
+ },
+ "export advanced sqlite": {
+  "median_s": 0.282340731999966,
+  "all_s": [
+   0.282341,
+   0.272869,
+   0.304253,
+   0.27866,
+   0.291113
+  ],
+  "mb": 43.6,
+  "rc": 0,
+  "out_bytes": 7282688,
+  "tail": ""
+ },
+ "export advanced glb": {
+  "median_s": 0.19660483000006934,
+  "all_s": [
+   0.201411,
+   0.187653,
+   0.201511,
+   0.196605,
+   0.191216
+  ],
+  "mb": 103.5,
+  "rc": 0,
+  "out_bytes": 41667672,
+  "tail": ""
+ },
+ "export advanced stl": {
+  "median_s": 0.23811443800013876,
+  "all_s": [
+   0.238114,
+   0.237834,
+   0.239808,
+   0.230008,
+   0.266879
+  ],
+  "mb": 110.5,
+  "rc": 0,
+  "out_bytes": 110109534,
+  "tail": ""
+ },
+ "export advanced obj": {
+  "median_s": 0.5759044840001479,
+  "all_s": [
+   0.584043,
+   0.573882,
+   0.556839,
+   0.575904,
+   0.579323
+  ],
+  "mb": 109.0,
+  "rc": 0,
+  "out_bytes": 85425259,
+  "tail": ""
+ },
+ "export advanced glb instances": {
+  "median_s": 0.20280425999999352,
+  "all_s": [
+   0.202804,
+   0.172307,
+   0.206667,
+   0.192132,
+   0.212779
+  ],
+  "mb": 71.1,
+  "rc": 0,
+  "out_bytes": 8220872,
+  "tail": ""
+ },
+ "export 1gb stl": {
+  "median_s": 9.44144563000009,
+  "all_s": [
+   9.441446
+  ],
+  "mb": 643.4,
+  "rc": 0,
+  "out_bytes": 3922000084,
+  "tail": ""
+ },
+ "export 1gb glb": {
+  "median_s": 13.048725174000083,
+  "all_s": [
+   13.048725
+  ],
+  "mb": 2781.3,
+  "rc": 0,
+  "out_bytes": 2207934680,
+  "tail": ""
+ },
+ "validate schependomlaan basic": {
+  "median_s": 0.10125795799990556,
+  "all_s": [
+   0.125156,
+   0.092921,
+   0.092251,
+   0.101258,
+   0.101627
+  ],
+  "mb": 20.3,
+  "rc": 0,
+  "out_bytes": 0,
+  "tail": "{\n  \"entities\": 714485,\n  \"problem_count\": 0,\n  \"problems\": [],\n  \"valid\": true\n}\n",
+  "report": {
+   "entities": 714485,
+   "problem_count": 0,
+   "valid": true
+  }
+ },
+ "validate schependomlaan schema": {
+  "median_s": 0.37687652900012836,
+  "all_s": [
+   0.404693,
+   0.376877,
+   0.333823
+  ],
+  "mb": 36.8,
+  "rc": 1,
+  "out_bytes": 0,
+  "tail": "",
+  "report": {
+   "elements": 714485,
+   "ms": 286.8,
+   "name": "IFC schema",
+   "ok": false,
+   "schema": "IFC2X3"
+  }
+ },
+ "validate schependomlaan ids": {
+  "median_s": 0.1416577600000437,
+  "all_s": [
+   0.151217,
+   0.139264,
+   0.139006,
+   0.141658,
+   0.144241
+  ],
+  "mb": 21.4,
+  "rc": 1,
+  "out_bytes": 0,
+  "tail": "",
+  "report": {
+   "elements": 1166,
+   "ms": 92.6,
+   "name": "Basic delivery checks",
+   "ok": false,
+   "schema": "IFC2X3"
+  }
+ },
+ "validate schependomlaan iso19650": {
+  "median_s": 0.1007976430000781,
+  "all_s": [
+   0.100798,
+   0.093568,
+   0.104423,
+   0.106271,
+   0.093644
+  ],
+  "mb": 20.3,
+  "rc": 1,
+  "out_bytes": 0,
+  "tail": "",
+  "report": {
+   "elements": 3254,
+   "ms": 45.0,
+   "name": "ISO 19650 information basics",
+   "ok": false,
+   "schema": "IFC2X3"
+  }
+ },
+ "clash schependomlaan": {
+  "median_s": 0.2794726859999628,
+  "all_s": [
+   0.279473,
+   0.277785,
+   0.292158
+  ],
+  "mb": 87.2,
+  "rc": 0,
+  "out_bytes": 0,
+  "tail": "",
+  "report": {
+   "elements": 3504,
+   "mesh_ms": 116.5,
+   "triangles": 261358,
+   "units": "m"
+  }
+ },
+ "validate advanced basic": {
+  "median_s": 0.09623461099999986,
+  "all_s": [
+   0.095497,
+   0.105522,
+   0.096235,
+   0.088003,
+   0.100598
+  ],
+  "mb": 23.2,
+  "rc": 0,
+  "out_bytes": 0,
+  "tail": "{\n  \"entities\": 770172,\n  \"problem_count\": 0,\n  \"problems\": [],\n  \"valid\": true\n}\n",
+  "report": {
+   "entities": 770172,
+   "problem_count": 0,
+   "valid": true
+  }
+ },
+ "validate advanced schema": {
+  "median_s": 0.34025230900010683,
+  "all_s": [
+   0.340252,
+   0.341936,
+   0.321312
+  ],
+  "mb": 40.6,
+  "rc": 1,
+  "out_bytes": 0,
+  "tail": "",
+  "report": {
+   "elements": 770172,
+   "ms": 269.6,
+   "name": "IFC schema",
+   "ok": false,
+   "schema": "IFC2X3"
+  }
+ },
+ "validate advanced ids": {
+  "median_s": 0.09650011799999447,
+  "all_s": [
+   0.099595,
+   0.0965,
+   0.08534,
+   0.089832,
+   0.101204
+  ],
+  "mb": 24.3,
+  "rc": 1,
+  "out_bytes": 0,
+  "tail": "",
+  "report": {
+   "elements": 874,
+   "ms": 42.3,
+   "name": "Basic delivery checks",
+   "ok": false,
+   "schema": "IFC2X3"
+  }
+ },
+ "validate advanced iso19650": {
+  "median_s": 0.07984251200014114,
+  "all_s": [
+   0.079989,
+   0.078778,
+   0.078814,
+   0.079843,
+   0.080802
+  ],
+  "mb": 23.3,
+  "rc": 0,
+  "out_bytes": 0,
+  "tail": "",
+  "report": {
+   "elements": 871,
+   "ms": 25.7,
+   "name": "ISO 19650 information basics",
+   "ok": true,
+   "schema": "IFC2X3"
+  }
+ },
+ "clash advanced": {
+  "median_s": 0.5025511399999232,
+  "all_s": [
+   0.456272,
+   0.502551,
+   0.524677
+  ],
+  "mb": 480.9,
+  "rc": 0,
+  "out_bytes": 0,
+  "tail": "",
+  "report": {
+   "elements": 1749,
+   "mesh_ms": 392.1,
+   "triangles": 2189399,
+   "units": "m"
+  }
+ },
+ "threads scan 1gb 1": {
+  "median_s": 1.6633434979999038,
+  "all_s": [
+   1.651152,
+   1.663343,
+   1.718892,
+   1.631405,
+   1.69605
+  ],
+  "mb": 260.3,
+  "rc": 0,
+  "out_bytes": 0,
+  "tail": "SHAPE\": 2220000,\n    \"IFCRECTANGLEPROFILEDEF\": 1480000,\n    \"IFCRELVOIDSELEMENT\": 740000,\n    \"IFCSHAPEREPRESENTATION\": 2220001,\n    \"IFCSIUNIT\": 2,\n    \"IFCSLAB\": 370000,\n    \"IFCTRIANGULATEDFACESET\": 370000,\n    \"IFCWALL\": 370000\n  },\n  \"units\": {\n    \"angle_rad\": 1.0,\n    \"length_m\": 0.001\n  }\n}\n",
+  "report": {
+   "bytes": 1094190346,
+   "duplicates": 0,
+   "entities": 17020016,
+   "file": "syn1g.ifc",
+   "open_seconds": 1.676707653,
+   "schema": "IFC4",
+   "type_count": 26
+  }
+ },
+ "threads geometry advanced 1": {
+  "median_s": 0.4315722010001082,
+  "all_s": [
+   0.41014,
+   0.436588,
+   0.454887,
+   0.431572,
+   0.419261
+  ],
+  "mb": 101.9,
+  "rc": 0,
+  "out_bytes": 110109534,
+  "tail": ""
+ },
+ "threads geometry synthetic 1": {
+  "median_s": 1.5157046199999513,
+  "all_s": [
+   1.574829,
+   1.687517,
+   1.515705,
+   1.469181,
+   1.411039
+  ],
+  "mb": 40.5,
+  "rc": 0,
+  "out_bytes": 212000084,
+  "tail": ""
+ },
+ "threads scan 1gb 2": {
+  "median_s": 0.8483484370001406,
+  "all_s": [
+   0.814979,
+   0.848257,
+   0.849152,
+   0.85945,
+   0.848348
+  ],
+  "mb": 259.7,
+  "rc": 0,
+  "out_bytes": 0,
+  "tail": "SHAPE\": 2220000,\n    \"IFCRECTANGLEPROFILEDEF\": 1480000,\n    \"IFCRELVOIDSELEMENT\": 740000,\n    \"IFCSHAPEREPRESENTATION\": 2220001,\n    \"IFCSIUNIT\": 2,\n    \"IFCSLAB\": 370000,\n    \"IFCTRIANGULATEDFACESET\": 370000,\n    \"IFCWALL\": 370000\n  },\n  \"units\": {\n    \"angle_rad\": 1.0,\n    \"length_m\": 0.001\n  }\n}\n",
+  "report": {
+   "bytes": 1094190346,
+   "duplicates": 0,
+   "entities": 17020016,
+   "file": "syn1g.ifc",
+   "open_seconds": 0.829729723,
+   "schema": "IFC4",
+   "type_count": 26
+  }
+ },
+ "threads geometry advanced 2": {
+  "median_s": 0.2923298569999133,
+  "all_s": [
+   0.284134,
+   0.279522,
+   0.2988,
+   0.29233,
+   0.294793
+  ],
+  "mb": 104.7,
+  "rc": 0,
+  "out_bytes": 110109534,
+  "tail": ""
+ },
+ "threads geometry synthetic 2": {
+  "median_s": 0.8167066549999618,
+  "all_s": [
+   0.831466,
+   0.782654,
+   0.772326,
+   0.816707,
+   0.825406
+  ],
+  "mb": 44.7,
+  "rc": 0,
+  "out_bytes": 212000084,
+  "tail": ""
+ },
+ "threads scan 1gb 3": {
+  "median_s": 0.6700249299999541,
+  "all_s": [
+   0.673178,
+   0.630355,
+   0.627127,
+   0.682926,
+   0.670025
+  ],
+  "mb": 255.6,
+  "rc": 0,
+  "out_bytes": 0,
+  "tail": "SHAPE\": 2220000,\n    \"IFCRECTANGLEPROFILEDEF\": 1480000,\n    \"IFCRELVOIDSELEMENT\": 740000,\n    \"IFCSHAPEREPRESENTATION\": 2220001,\n    \"IFCSIUNIT\": 2,\n    \"IFCSLAB\": 370000,\n    \"IFCTRIANGULATEDFACESET\": 370000,\n    \"IFCWALL\": 370000\n  },\n  \"units\": {\n    \"angle_rad\": 1.0,\n    \"length_m\": 0.001\n  }\n}\n",
+  "report": {
+   "bytes": 1094190346,
+   "duplicates": 0,
+   "entities": 17020016,
+   "file": "syn1g.ifc",
+   "open_seconds": 0.649775639,
+   "schema": "IFC4",
+   "type_count": 26
+  }
+ },
+ "threads geometry advanced 3": {
+  "median_s": 0.23796343900016836,
+  "all_s": [
+   0.237963,
+   0.282595,
+   0.237183,
+   0.237544,
+   0.27339
+  ],
+  "mb": 106.4,
+  "rc": 0,
+  "out_bytes": 110109534,
+  "tail": ""
+ },
+ "threads geometry synthetic 3": {
+  "median_s": 0.6449264830000629,
+  "all_s": [
+   0.661548,
+   0.644926,
+   0.603876,
+   0.641406,
+   0.648994
+  ],
+  "mb": 66.6,
+  "rc": 0,
+  "out_bytes": 212000084,
+  "tail": ""
+ },
+ "threads scan 1gb 4": {
+  "median_s": 0.6537685770001644,
+  "all_s": [
+   0.653769,
+   0.707702,
+   0.71316,
+   0.5984,
+   0.533467
+  ],
+  "mb": 266.9,
+  "rc": 0,
+  "out_bytes": 0,
+  "tail": "SHAPE\": 2220000,\n    \"IFCRECTANGLEPROFILEDEF\": 1480000,\n    \"IFCRELVOIDSELEMENT\": 740000,\n    \"IFCSHAPEREPRESENTATION\": 2220001,\n    \"IFCSIUNIT\": 2,\n    \"IFCSLAB\": 370000,\n    \"IFCTRIANGULATEDFACESET\": 370000,\n    \"IFCWALL\": 370000\n  },\n  \"units\": {\n    \"angle_rad\": 1.0,\n    \"length_m\": 0.001\n  }\n}\n",
+  "report": {
+   "bytes": 1094190346,
+   "duplicates": 0,
+   "entities": 17020016,
+   "file": "syn1g.ifc",
+   "open_seconds": 0.514580422,
+   "schema": "IFC4",
+   "type_count": 26
+  }
+ },
+ "threads geometry advanced 4": {
+  "median_s": 0.23034573600011754,
+  "all_s": [
+   0.225318,
+   0.232905,
+   0.239526,
+   0.217839,
+   0.230346
+  ],
+  "mb": 109.2,
+  "rc": 0,
+  "out_bytes": 110109534,
+  "tail": ""
+ },
+ "threads geometry synthetic 4": {
+  "median_s": 0.54189767999992,
+  "all_s": [
+   0.571602,
+   0.561382,
+   0.541898,
+   0.526851,
+   0.538174
+  ],
+  "mb": 66.4,
+  "rc": 0,
+  "out_bytes": 212000084,
+  "tail": ""
+ }
+}
