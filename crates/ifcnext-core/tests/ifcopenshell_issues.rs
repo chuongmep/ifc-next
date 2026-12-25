@@ -298,11 +298,10 @@ fn sample_trapezium_is_centred_on_its_box() {
     assert!((lo.x + hi.x).abs() < 1e-9, "{} to {}", lo.x, hi.x);
 }
 
-/// A profile that crosses itself, (0,0) (2,2) (2,0) (0,2): a closed body of
-/// both halves is right, and so is any other with a warning.
+/// A profile that crosses itself, (0,0) (2,2) (2,0) (0,2): a closed body of both halves.
 #[test]
-#[ignore = "known bug: a profile that crosses itself gives an open body without a warning"]
 fn issue_10359_profile_that_crosses_itself() {
     let (m, warnings) = product("10359_bow_tie_profile", 60).unwrap();
-    assert!(m.is_closed() || !warnings.is_empty());
+    assert!(m.is_closed() && warnings.is_empty(), "{warnings:?}");
+    assert!((m.volume() - 2.0).abs() < 1e-6, "{}", m.volume());
 }

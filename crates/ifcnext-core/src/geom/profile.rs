@@ -196,9 +196,7 @@ impl Kernel<'_> {
     pub(crate) fn profile(&self, id: u64, cx: &mut ItemContext) -> Result<Vec<Profile>> {
         let mut v: Vec<Profile> = self.profile_nested(id, 0, cx)?.into_iter().flat_map(|p| p.split(self.eps)).collect();
         v.retain_mut(|p| p.normalize(self.eps));
-        if v.iter().any(|p| !p.holes.is_empty()) {
-            v = v.into_iter().flat_map(|p| resolve(p, self.eps)).collect();
-        }
+        v = v.into_iter().flat_map(|p| resolve(p, self.eps)).collect();
         if v.is_empty() {
             bail!("profile #{id} is empty or degenerate");
         }
