@@ -2,7 +2,7 @@
 //! the default per entity type.
 
 use super::{ArgsExt, Kernel, Rgba};
-use crate::{FxMap, FxSet};
+use crate::{attr, FxMap, FxSet};
 use rayon::prelude::*;
 
 /// Default colours per entity type (used when no style is assigned).
@@ -79,14 +79,27 @@ impl Kernel<'_> {
         if mat.is_empty() {
             return;
         }
+        // objects with a material of their own, whether it has a colour or not
+        let mut own: FxSet<u64> = FxSet::default();
         for e in m.by_type("IFCRELASSOCIATESMATERIAL") {
             let Ok(a) = e.args() else { continue };
             let Some(rm) = a.opt_reference(5) else { continue };
             let ids = crate::common::material_ids(m, rm);
-            if let Some(c) = ids.iter().find_map(|i| mat.get(i)) {
-                for o in a.at(4).as_refs() {
+            let colour = ids.iter().find_map(|i| mat.get(i));
+            for o in a.at(4).as_refs() {
+                own.insert(o);
+                if let Some(c) = colour {
                     self.product_colors.entry(o).or_insert(*c);
                 }
+            }
+        }
+        // the others have the material of their type
+        let rel = attr::DEFINES_BY_TYPE;
+        for e in m.by_type(rel.ty) {
+            let Ok(a) = e.args() else { continue };
+            let Some(c) = a.opt_reference(rel.parent).and_then(|t| self.product_colors.get(&t)).copied() else { continue };
+            for o in a.at(rel.children).as_refs().into_iter().filter(|o| !own.contains(o)) {
+                self.product_colors.entry(o).or_insert(c);
             }
         }
     }

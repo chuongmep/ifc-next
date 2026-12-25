@@ -282,7 +282,6 @@ fn issues_438_651_output_paths() {
 }
 
 #[test]
-#[ignore = "known bug: the colour of the material of the type is not used"]
 fn issue_5093_colour_of_the_material_of_the_type() {
     assert_eq!(colour("5093_material_of_type"), [0.8, 0.7, 0.6, 1.0]);
 }
