@@ -285,10 +285,7 @@ impl Files {
                 (Err(e), Store::Local(_)) => log::warn!(target: "ifcnext::http", "the record of file {id} cannot be read, the file is not listed: {}", e.message),
                 // the bucket has it but does not answer now: without it a file
                 // would be missing and the next version of its path numbered 1
-                (Err(e), Store::Remote(..)) => {
-                    failed = Some(e);
-                    break;
-                }
+                (Err(e), Store::Remote(..)) => failed = Some(e),
             }
         }
         let mut ix = self.lock();
