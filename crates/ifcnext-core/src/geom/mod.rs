@@ -573,16 +573,16 @@ impl<'m> Kernel<'m> {
         if w.cut {
             repair(&mut p.mesh);
         } else if self.settings.weld {
-            clean(&mut p.mesh, w.closed, weld_eps);
+            clean(&mut p.mesh, w.closed, w.of_solids, weld_eps);
         }
         p.color = p.color.or(fallback);
         p
     }
 
     /// The clean-up [`finalize_part`](Kernel::finalize_part) does to an uncut part.
-    fn clean(&self, mut m: Mesh, closed: Option<bool>) -> Mesh {
+    fn clean(&self, mut m: Mesh, closed: Option<bool>, of_solids: bool) -> Mesh {
         if self.settings.weld {
-            clean(&mut m, closed, tol::part_weld_eps(self.length_unit));
+            clean(&mut m, closed, of_solids, tol::part_weld_eps(self.length_unit));
         }
         m
     }
@@ -624,8 +624,9 @@ impl<'m> Kernel<'m> {
 
 /// Weld a part's mesh and sew T-junctions present in the source data (faceted
 /// breps and face sets exported with split edges). `closed`: the mesh is
-/// welded with `eps` already, and whether every edge is sewn.
-fn clean(m: &mut Mesh, closed: Option<bool>, eps: f64) {
+/// welded with `eps` already, and whether every edge is sewn. `of_solids`: it
+/// is the result of a boolean, whose thinnest slivers the weld turns into flaps.
+fn clean(m: &mut Mesh, closed: Option<bool>, of_solids: bool, eps: f64) {
     match closed {
         Some(true) => {}
         Some(false) => {
@@ -635,5 +636,8 @@ fn clean(m: &mut Mesh, closed: Option<bool>, eps: f64) {
             m.weld(eps);
             m.sew(eps);
         }
+    }
+    if of_solids {
+        m.drop_flaps();
     }
 }

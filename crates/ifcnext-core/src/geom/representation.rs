@@ -304,7 +304,7 @@ impl Kernel<'_> {
                 let meshes = match m.shared.get() {
                     Some(v) => v,
                     None => {
-                        let v = m.parts.par_iter().map(|w| Arc::new(self.clean(w.part.mesh.clone(), w.closed))).collect();
+                        let v = m.parts.par_iter().map(|w| Arc::new(self.clean(w.part.mesh.clone(), w.closed, w.of_solids))).collect();
                         let _ = m.shared.set(v);
                         m.shared.get().expect("set just now")
                     }
