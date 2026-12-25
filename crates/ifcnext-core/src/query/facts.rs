@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 pub(super) const MAGIC: &[u8; 8] = b"IFCNFACT";
 /// Raise it when the layout, or what a record holds, changes.
-pub(super) const VERSION: u64 = 1;
+pub(super) const VERSION: u64 = 2;
 pub(super) const WORDS: usize = 14;
 const HEAD: usize = MAGIC.len() + WORDS * 8;
 /// Built-in fields with a column (all but `id`).
@@ -166,6 +166,7 @@ impl Facts {
             Some(1) => FieldValue::Bool(false),
             Some(2) => FieldValue::Bool(true),
             Some(3) => bytes.try_into().map_or(FieldValue::Null, |b| FieldValue::Num(f64::from_bits(u64::from_le_bytes(b)))),
+            Some(6) => bytes.try_into().map_or(FieldValue::Null, |b| FieldValue::Int(i64::from_le_bytes(b))),
             Some(4) => FieldValue::Str(text()),
             Some(5) => FieldValue::Json(text()),
             _ => FieldValue::Null,
