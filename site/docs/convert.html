@@ -119,7 +119,8 @@ WBS node under it.</li>
 <li>A task with nested tasks is a WBS node. A task without them is an activity, or a milestone.</li>
 <li>Dates, durations and progress come from <code>IfcTaskTime</code> (IFC4) or <code>IfcScheduleTimeControl</code> (IFC2X3),
 and the relationships with their lags come from <code>IfcRelSequence</code> (FS, SS, FF, SF).</li>
-<li>Durations are in work hours on a 5-day, 8-hour calendar (08:00 to 12:00 and 13:00 to 17:00), as P6 counts
+<li>A work calendar (<code>IfcWorkCalendar</code>) becomes a P6 calendar with its working times and holidays, for the tasks or the work schedule it is assigned to. Other tasks are on P6's standard calendar: 5 days, 08:00 to 12:00 and 13:00 to 17:00.</li>
+<li>Durations are in work hours on the calendar of the task, as P6 counts
 them, and the time of day counts: 8 hours from 13:00 end at 12:00 the next day. Elapsed durations run on the wall clock.</li>
 <li>What P6 refuses is cleaned, with a warning: a repeated activity code gets a suffix (<code>-2</code>), and a task linked
 to itself, a repeated link and a link that closes a loop are left out.</li>

@@ -845,6 +845,40 @@ fn xer_date_only_finish_is_the_end_of_the_day() {
     assert_eq!((t["TASK"][0]["target_start_date"].as_str(), t["TASK"][0]["target_end_date"].as_str()), ("2024-03-04 08:00", "2024-03-04 08:00"));
 }
 
+/// Work calendars: a night shift, holidays of every year, a calendar of one task; what P6 cannot say is a warning.
+#[test]
+fn xer_work_calendars() {
+    let m = ifc("\
+#31=IFCTASK('0000000000000000000031',$,'Night',$,$,'N',$,$,$,.F.,$,#41,.CONSTRUCTION.);\n#41=IFCTASKTIME($,$,$,.WORKTIME.,'P2D','2024-12-23T22:00:00',$,$,$,$,$,$,$,$,$,$,$,$,$,$);\n\
+#32=IFCTASK('0000000000000000000032',$,'Day',$,$,'D',$,$,$,.F.,$,#42,.CONSTRUCTION.);\n#42=IFCTASKTIME($,$,$,.WORKTIME.,'P1W','2024-12-23',$,$,$,$,$,$,$,$,$,$,$,$,$,$);\n\
+#33=IFCRELSEQUENCE('0000000000000000000033',$,$,$,#31,#32,#34,.FINISH_START.,$);\n#34=IFCLAGTIME($,$,$,IFCDURATION('P1D'),.WORKTIME.);\n\
+#50=IFCWORKCALENDAR('0000000000000000000050',$,'Night shift',$,$,$,(#51),(#60,#61,#62,#63),.THIRDSHIFT.);\n\
+#51=IFCWORKTIME($,$,$,#52,$,$);\n#52=IFCRECURRENCEPATTERN(.WEEKLY.,$,(1,2,3,4,5),$,$,$,$,(#53));\n#53=IFCTIMEPERIOD('22:00:00','06:00:00');\n\
+#60=IFCWORKTIME('Christmas',$,$,#64,$,$);\n#64=IFCRECURRENCEPATTERN(.YEARLY_BY_DAY_OF_MONTH.,(25,26),$,(12),$,$,$,$);\n\
+#61=IFCWORKTIME('First Monday in May',$,$,#65,'2025-01-01','2025-12-31');\n#65=IFCRECURRENCEPATTERN(.YEARLY_BY_POSITION.,$,(1),(5),1,$,$,$);\n\
+#62=IFCWORKTIME('Short night',$,$,#66,'2024-12-31','2024-12-31');\n#66=IFCRECURRENCEPATTERN(.DAILY.,$,$,$,$,$,$,(#67));\n#67=IFCTIMEPERIOD('23:00:00','24:00:00');\n\
+#63=IFCWORKTIME('Every third month',$,$,#68,$,$);\n#68=IFCRECURRENCEPATTERN(.MONTHLY_BY_DAY_OF_MONTH.,(1),$,$,$,3,$,$);\n\
+#54=IFCRELASSIGNSTOCONTROL('0000000000000000000054',$,$,$,(#31),$,#50);\n\
+#55=IFCWORKCALENDAR('0000000000000000000055',$,'Nobody',$,$,$,(#51),$,$);\n");
+    let (b, r) = convert_bytes(&m, &Options { format: Some(Format::Xer), ..opts() }).unwrap();
+    let t = xer(&String::from_utf8(b).unwrap());
+    let night = &t["CALENDAR"][1];
+    assert_eq!((night["clndr_name"].as_str(), night["week_hr_cnt"].as_str(), night["default_flag"].as_str()), ("Night shift", "40", "N"));
+    let data = &night["clndr_data"];
+    assert!(data.contains("(0||2()( (0||0(s|22:00|f|00:00)())))"), "Monday starts at 22:00: {data}");
+    assert!(data.contains("(0||7()( (0||0(s|00:00|f|06:00)())))"), "Friday's shift ends on Saturday: {data}");
+    // 25 and 26 December of 2024 to 2026, the first Monday of May 2025 and New Year's Eve
+    let exceptions = data.split("Exceptions").nth(1).unwrap();
+    assert_eq!(exceptions.matches("(d|").count(), 3 * 2 + 1 + 1, "{data}");
+    let task = |code: &str| t["TASK"].iter().find(|x| x["task_code"] == code).unwrap();
+    assert_eq!((task("N")["clndr_id"].as_str(), task("D")["clndr_id"].as_str()), ("2", "1"));
+    assert_eq!(task("N")["target_end_date"], "2024-12-27 06:00");
+    assert_eq!((task("D")["target_drtn_hr_cnt"].as_str(), task("D")["target_end_date"].as_str()), ("40", "2024-12-27 17:00"));
+    assert_eq!(t["PROJECT"][0]["clndr_id"], "1");
+    assert!(r.warnings.iter().any(|w| w.starts_with("1 exception times")), "{:?}", r.warnings);
+    assert!(r.warnings.iter().any(|w| w.starts_with("1 work calendars were left out: they are assigned to no task")), "{:?}", r.warnings);
+}
+
 /// Storeys that share a name stay apart when they are in different buildings.
 #[test]
 fn xer_elements_are_grouped_by_building_and_storey() {

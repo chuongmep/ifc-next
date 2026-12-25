@@ -1,9 +1,10 @@
 //! The WBS, the activities and their links: from the tasks of a model, or from its elements.
 
-use super::datetime::{DateTime, DAY_HOURS};
+use super::calendar::Calendar;
+use super::datetime::{DateTime, ELAPSED};
 use super::schedule::{entity_name, project_name, read_schedule, Lag, Schedule, Sequence, Task};
 use super::tables::{format_hours, short_name, XerTable, PRED_FIELDS, TASK_FIELDS, WBS_FIELDS};
-use super::{CALENDAR_ID, PROJECT_ID};
+use super::{calendar_id, work_calendars, PROJECT_ID};
 use crate::unique::UniqueNames;
 use crate::{Error, Options, Report, Result};
 use ifcnext::query::{Query, Record};
@@ -31,8 +32,14 @@ pub(super) struct Builder {
     pub renamed: usize,
     /// P6 needs the short names of WBS nodes unique, too.
     wbs_names: UniqueNames,
-    /// XER task → its duration in work hours (for ratio lags).
-    hours_of: FxMap<u64, f64>,
+    /// XER task → its duration in work hours and its calendar (for lags).
+    timing_of: FxMap<u64, (f64, usize)>,
+    /// The standard calendar, then those of the model.
+    pub calendars: Vec<Calendar>,
+    /// IFC object → the place of its calendar in the list.
+    calendar_of: FxMap<u64, usize>,
+    /// The calendar of the project: that of its first work schedule.
+    pub main_calendar: usize,
 }
 
 /// When an activity is planned, and its duration in work hours.
@@ -75,7 +82,10 @@ impl Builder {
             activity_codes: UniqueNames::case_sensitive(),
             renamed: 0,
             wbs_names: UniqueNames::ignoring_case(),
-            hours_of: FxMap::default(),
+            timing_of: FxMap::default(),
+            calendars: vec![Calendar::standard()],
+            calendar_of: FxMap::default(),
+            main_calendar: 0,
         }
     }
 
@@ -89,15 +99,20 @@ impl Builder {
         if let Some(first) = s.tasks.values().filter_map(|t| t.start.or(t.actual_start)).min() {
             self.default_start = first;
         }
+        let last = s.tasks.values().filter_map(|t| t.finish.max(t.actual_finish).max(t.start)).max().unwrap_or(self.default_start);
+        self.calendar_of = work_calendars::read(m, self.default_start..=last, &mut self.calendars, &mut report.warnings);
+        let of_project = m.by_type("IFCPROJECT").next().map_or(0, |p| self.calendar(p.id(), 0));
+        self.main_calendar = s.work_schedules.first().map_or(of_project, |w| self.calendar(w.ifc, of_project));
         let root = self.add_named_node(None, &project_name(m));
         for schedule in &s.work_schedules {
             let node = self.add_named_node(Some(root), &schedule.name);
+            let calendar = self.calendar(schedule.ifc, of_project);
             for &task in &schedule.tasks {
-                self.add_task_tree(&s, task, node, 0);
+                self.add_task_tree(&s, task, node, calendar, 0);
             }
         }
         for &task in &s.loose {
-            self.add_task_tree(&s, task, root, 0);
+            self.add_task_tree(&s, task, root, of_project, 0);
         }
         self.add_links(&s.sequences, report);
         Ok(())
@@ -125,23 +140,29 @@ impl Builder {
                 _ => root,
             };
             let node = *storey_nodes.entry((parent, e.storey.as_str())).or_insert_with(|| self.add_named_node(Some(parent), &e.storey));
-            self.add_activity(node, &e.task);
+            self.add_activity(node, &e.task, 0);
         }
         Ok(())
     }
 
+    /// The calendar assigned to an IFC object, else the one above it.
+    fn calendar(&self, id: u64, above: usize) -> usize {
+        self.calendar_of.get(&id).copied().unwrap_or(above)
+    }
+
     /// Add the WBS node of task `id` and everything below it (summary tasks are
     /// WBS nodes, the others activities).
-    fn add_task_tree(&mut self, s: &Schedule, id: u64, wbs: u64, depth: usize) {
+    fn add_task_tree(&mut self, s: &Schedule, id: u64, wbs: u64, calendar: usize, depth: usize) {
         let Some(t) = s.tasks.get(&id) else { return };
+        let calendar = self.calendar(id, calendar);
         if t.children.is_empty() || depth > 200 {
-            self.add_activity(wbs, t);
+            self.add_activity(wbs, t, calendar);
             return;
         }
         let code = if t.code.is_empty() { format!("T{id}") } else { t.code.clone() };
         let node = self.add_wbs_node(Some(wbs), &code, if t.name.is_empty() { &code } else { &t.name });
         for &child in &t.children {
-            self.add_task_tree(s, child, node, depth + 1);
+            self.add_task_tree(s, child, node, calendar, depth + 1);
         }
     }
 
@@ -185,15 +206,15 @@ impl Builder {
         id
     }
 
-    fn add_activity(&mut self, wbs: u64, t: &Task) {
+    fn add_activity(&mut self, wbs: u64, t: &Task, calendar: usize) {
         let id = self.next_task;
         self.next_task += 1;
         if t.ifc != 0 {
             self.ids.insert(t.ifc, id);
         }
         let code = self.unique_code(t);
-        let PlannedTime { start, finish, hours } = self.planned_time(t);
-        self.hours_of.insert(id, hours);
+        let PlannedTime { start, finish, hours } = self.planned_time(t, &self.calendars[calendar]);
+        self.timing_of.insert(id, (hours, calendar));
         self.start = Some(self.start.map_or(start, |s| s.min(start)));
         self.finish = Some(self.finish.map_or(finish, |f| f.max(finish)));
         let done = t.complete >= 100.0 || t.actual_finish.is_some();
@@ -206,12 +227,14 @@ impl Builder {
         };
         let remain = if done { 0.0 } else { hours * (1.0 - t.complete / 100.0) };
         let (restart, reend) = if done { (String::new(), String::new()) } else { (start.xer(), finish.xer()) };
+        let on_calendar = &self.calendars[calendar];
+        let actual_finish = t.actual_finish.map(|f| if t.milestone { f } else { on_calendar.end_of_work_day(f) });
         let date = |d: Option<DateTime>| d.map(DateTime::xer).unwrap_or_default();
         self.task.add(&[
             ("task_id", id.to_string()),
             ("proj_id", PROJECT_ID.to_string()),
             ("wbs_id", wbs.to_string()),
-            ("clndr_id", CALENDAR_ID.to_string()),
+            ("clndr_id", calendar_id(calendar).to_string()),
             ("phys_complete_pct", format_hours(t.complete)),
             ("rev_fdbk_flag", "N".into()),
             ("est_wt", "1".into()),
@@ -234,7 +257,7 @@ impl Builder {
             ("act_equip_qty", "0".into()),
             ("remain_equip_qty", "0".into()),
             ("act_start_date", date(t.actual_start.or(done.then_some(start)))),
-            ("act_end_date", date(t.actual_finish.map(|f| if t.milestone { f } else { f.end_of_work_day() }).or(done.then_some(finish)))),
+            ("act_end_date", date(actual_finish.or(done.then_some(finish)))),
             ("late_start_date", start.xer()),
             ("late_end_date", finish.xer()),
             ("early_start_date", start.xer()),
@@ -265,22 +288,24 @@ impl Builder {
     }
 
     /// The planned start, finish and duration of a task, each worked out from the others when missing.
-    fn planned_time(&self, t: &Task) -> PlannedTime {
-        let start = t.start.or(t.actual_start).unwrap_or(self.default_start).to_work_time();
+    fn planned_time(&self, t: &Task, calendar: &Calendar) -> PlannedTime {
+        let start = calendar.to_work_time(t.start.or(t.actual_start).unwrap_or(self.default_start));
+        let per = if t.elapsed { ELAPSED } else { calendar.hours_per() };
+        let duration = t.duration.and_then(|d| d.hours(per)).filter(|h| *h >= 0.0);
         // a milestone is a moment: its finish stays as given
-        let finish = if t.milestone { t.finish } else { t.finish.map(DateTime::end_of_work_day) };
+        let finish = if t.milestone { t.finish } else { t.finish.map(|f| calendar.end_of_work_day(f)) };
         let planned = finish.filter(|f| *f > start);
-        let (hours, finish) = match (t.hours, planned) {
+        let (hours, finish) = match (duration, planned) {
             (Some(h), _) if t.elapsed => {
                 let f = planned.unwrap_or_else(|| start.plus_elapsed_hours(h));
-                (start.work_hours_to(f), f)
+                (calendar.work_hours_between(start, f), f)
             }
             (Some(h), Some(f)) => (h, f),
-            (Some(h), None) => (h, start.plus_work_hours(h)),
-            (None, Some(f)) => (start.work_hours_to(f), f),
+            (Some(h), None) => (h, calendar.plus_work_hours(start, h)),
+            (None, Some(f)) => (calendar.work_hours_between(start, f), f),
             (None, None) => {
-                let h = if t.milestone { 0.0 } else { DAY_HOURS };
-                (h, start.plus_work_hours(h))
+                let h = if t.milestone { 0.0 } else { calendar.hours_per().day };
+                (h, calendar.plus_work_hours(start, h))
             }
         };
         PlannedTime { start, finish, hours: if t.milestone { 0.0 } else { hours } }
@@ -321,9 +346,14 @@ impl Builder {
     }
 
     fn add_link(&mut self, link: &Link) {
+        // P6 counts a lag on the calendar of the predecessor
+        let (predecessor_hours, calendar) = self.timing_of.get(&link.predecessor).copied().unwrap_or_default();
+        let per = self.calendars[calendar].hours_per();
         let lag = match link.sequence.lag {
-            Lag::Hours(h) => h,
-            Lag::Ratio(r) => r * self.hours_of.get(&link.predecessor).copied().unwrap_or(0.0),
+            Lag::Work(d) => d.hours(per).unwrap_or(0.0),
+            // its share of a week of 168 hours
+            Lag::Elapsed(d) => d.hours(ELAPSED).unwrap_or(0.0) * per.week / ELAPSED.week,
+            Lag::Ratio(r) => r * predecessor_hours,
         };
         self.pred.add(&[
             ("task_pred_id", link.id.to_string()),
