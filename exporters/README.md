@@ -66,12 +66,12 @@ Result of the run: see the bottom of this file.
 
 | | Revit | Tekla | Blender | Rhino | SketchUp | ArchiCAD |
 |---|---|---|---|---|---|---|
-| Elements | model-category instances (top-level), rooms as `IfcSpace` | parts (beams, poly beams, plates) | mesh objects | objects with Brep / mesh / extrusion / SubD, block instances (one element each) | top-level groups and components | all elements |
+| Elements | model-category instances (top-level), rooms as `IfcSpace` | parts (beams, poly beams, plates) | mesh objects, and each instance (collection instances, geometry nodes, ...) | objects with Brep / mesh / extrusion / SubD, block instances (one element each) | top-level groups and components | all elements |
 | Class | category table, `IfcExportAs` parameter | plate / beam / column by direction and name | `ifc_class` custom property | `ifc_class` user text, layer name | IFC classification, `ifc` attribute, tag | element type |
 | Storeys | levels (`ProjectElevation`) | first grid's Z levels | export option, collections | `ifc_storeys` document text, top layers | `ifc`/`storeys` model attribute | home story |
 | Geometry | `get_Geometry`, faces triangulated by Revit, one item per material | `GetSolid()` faces, ear clipping | evaluated mesh, one item per material slot | `Mesh.CreateFromBrep` | `Face#mesh` | bounding box or OBJ |
 | Properties | parameters grouped by parameter group, `Pset_*Common` Reference / IsExternal, base quantities | profile, class, finish, weight, length | custom properties | user text | attribute dictionaries | element type / ID |
-| GlobalId | `IfcGUID` parameter or `ExportUtils.GetExportId` (same as Revit's IFC exporter) | part GUID | stable key from the object name | object id | `persistent_id` key | element GUID |
+| GlobalId | `IfcGUID` parameter or `ExportUtils.GetExportId` (same as Revit's IFC exporter) | part GUID | stable key from the object name (an instance: the object that places it and the object it shows) | object id | `persistent_id` key | element GUID |
 | Units | mm (configurable) | mm | m | document units | mm | m |
 
 ## Revit verification result

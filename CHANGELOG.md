@@ -140,10 +140,15 @@ when the minor version goes up, and each one is listed here.
   now tells them apart.
 - Web viewer: a URL whose file changed could show the version before, from the browser's cache of it, or when it
   changed between two requests; so could bytes that differ only in the middle.
+- Server on a bucket: when the store answered an error (`503 SlowDown`) for the record of a model, the
+  model was missing from the list, and the next upload to its path became version 1, hidden behind the
+  older file later. A busy store is now asked again, up to twice, and after that the request fails.
 - Validation read a property that has its own `Unit` as if it were in the project's unit: 3 m in a
   model in millimetres was 3 mm, and failed or passed wrongly. Rules, check tables and IDS checks now
   convert it first. In rules `[Set.Property]` is then in the project's unit. Rust:
   `RecordBuilder::in_project_units`, `Units::in_project_unit`, `units::unit_symbol`.
+- Java and Kotlin: an error with a long message (about 3,000 characters, such as a long filter it
+  quotes) ended in a `StackOverflowError` instead of an `IfcException`.
 - In IFC2X3 models, asking for an IFC4 building service class (`IfcDuctSegment`, `IfcPipeSegment`,
   `IfcAirTerminal`, ...) found nothing, since IFC2X3 writes a generic `IfcFlowSegment`,
   `IfcFlowTerminal`, ... typed by `IfcDuctSegmentType`, ... It now selects those occurrences, as the
@@ -155,6 +160,8 @@ when the minor version goes up, and each one is listed here.
   a shape. It now goes with the element when nothing else uses it, and leaves its presentation layer.
 - The `types` argument of the MCP tools and the HTTP API said subtypes are included. They are not
   (`IfcWall` does not select `IfcWallStandardCase`); the description says so now.
+- XER: two activities linked start to start and finish to finish kept only the first link. P6 takes
+  one link of each type between two activities; only a repeat of the same type is left out now.
 - IDS checks of pressure, power, force, temperature, thermal transmittance and every other measure but
   lengths, areas, volumes, angles, masses and times compared the number of the file with the SI value
   of the IDS: 5 kW did not pass `at least 4000 W`. Every measure is now converted from the project's
@@ -167,9 +174,14 @@ when the minor version goes up, and each one is listed here.
   volume. They are now cut exactly.
 - Mirrored objects came out inside out in `ifcnext write` (glTF nodes with a negative scale) and in
   the Blender, SketchUp and Revit exporters. Their faces now look outward.
+- Swift: a value that JSON cannot hold (a coordinate that is NaN or infinite, a `Date`) ended the app.
+  It throws an `IfcError` with the code `bad_request` now.
 - A full circle or ellipse had a gap at its start when a surface was swept from it, in a centre line
   profile, and as a part of a composite or surface curve. A closed centre line profile missed the
   outer corner there.
+- Blender exporter: collection instances (assets) and what geometry nodes, particles or "instance on
+  vertices / faces" place were missing from the IFC file. Each is an element now, at its place, with
+  the custom properties of the object that places it.
 - SketchUp exporter: the IFC class a component was given in SketchUp was never found, so it became an
   `IfcBuildingElementProxy`.
 - `compose.yaml` with `IFCNEXT_DOMAIN` (`--profile https`) also left port 8080 open to other machines,

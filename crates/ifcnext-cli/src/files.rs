@@ -223,7 +223,8 @@ impl Files {
     }
 
     /// Read the store's listing again when it is older than its TTL (or now,
-    /// with `force`). Files added here while it is read are kept.
+    /// with `force`). Files added here while it is read are kept. An error when
+    /// a bucket does not give every record: some files would be missing.
     pub fn refresh(&self, st: Store, force: bool) -> OpResult<()> {
         let known: HashSet<String> = {
             let ix = self.lock();
@@ -234,16 +235,28 @@ impl Files {
         };
         let listed: HashSet<String> = RECORDS.ids(st)?.into_iter().collect();
         let mut new = Vec::new();
+        let mut failed = None;
         for id in listed.iter().filter(|id| !known.contains(*id)) {
-            // a .json that cannot be read (being written, or damaged) is skipped
-            if let Some(m) = read_record(st, id).ok().flatten() {
-                new.push(m);
+            // a .json that is damaged or being written is skipped
+            match (read_record(st, id), st) {
+                (Ok(m), _) => new.extend(m),
+                (Err(e), Store::Local(_)) => log::warn!(target: "ifcnext::http", "the record of file {id} cannot be read, the file is not listed: {}", e.message),
+                // the bucket has it but does not answer now: without it a file
+                // would be missing and the next version of its path numbered 1
+                (Err(e), Store::Remote(..)) => {
+                    failed = Some(e);
+                    break;
+                }
             }
         }
         let mut ix = self.lock();
         ix.by_id.retain(|id, _| !known.contains(id) || listed.contains(id));
         for m in new {
             ix.by_id.insert(m.id.clone(), m);
+        }
+        // what was read is kept: the next request goes on from there
+        if let Some(e) = failed {
+            return Err(e);
         }
         ix.read = Some(Instant::now());
         Ok(())
@@ -687,6 +700,43 @@ mod tests {
         assert!(is_step(b"\xEF\xBB\xBF  \r\nISO-10303-21;"));
         assert!(!is_step(b"PK\x03\x04 a zip"));
         assert!(!is_step(b"ISO-10303"));
+    }
+
+    /// A bucket that answers a record with an error is not a bucket without it:
+    /// the file was missing from the list, and an upload to its path became
+    /// version 1, hidden behind the older file later.
+    #[test]
+    fn a_record_the_bucket_does_not_give_is_an_error() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+        use std::sync::Arc;
+        let ids = ["01a2a915-9a2d-71d0-93d4-9d89f95b61eb", "01a2a915-9a3b-7365-9a1f-1c823d9a2cf6", "01a2a915-9a4a-72d1-b05d-f2cece9c33ba"];
+        let (down, reads) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicUsize::new(0)));
+        let (is_down, count) = (down.clone(), reads.clone());
+        let vars = crate::remote::test_bucket(move |method, url| {
+            let Some(i) = ids.iter().position(|id| url.contains(&format!("{id}.json"))) else {
+                return if method == "GET" { (200, crate::remote::test_listing(&ids.map(|id| format!("p/{DIR}/{id}.json")))) } else { (200, String::new()) };
+            };
+            count.fetch_add(1, SeqCst);
+            if i == 1 && is_down.load(SeqCst) {
+                count.fetch_sub(1, SeqCst);
+                return (503, "<Error><Code>SlowDown</Code><Message>Please reduce your request rate.</Message></Error>".into());
+            }
+            let record = FileRecord { id: ids[i].into(), path: "hall/a.ifc".into(), version: i as u64 + 1, bytes: 1, sha256: String::new(), created: String::new(), stored: Some(1) };
+            (200, record.to_json().to_string())
+        });
+        let base = Location::parse("s3://bkt/p").unwrap();
+        let client = Remote::from_vars(|k| vars.get(k).cloned()).unwrap();
+        let st = Store::Remote(&base, &client);
+        let files = Files::new(None, 0);
+        for _ in 0..2 {
+            let e = files.latest(st).unwrap_err();
+            assert!(e.message.contains("SlowDown"), "{}", e.message);
+        }
+        assert!(files.find(st, "hall/a.ifc").is_err());
+        down.store(false, SeqCst);
+        assert_eq!(files.find(st, "hall/a.ifc").unwrap().unwrap().version, 3);
+        // the records read before are not read again
+        assert_eq!(reads.load(SeqCst), 3);
     }
 
     /// `only_new` is decided when the version is given, so of two requests
