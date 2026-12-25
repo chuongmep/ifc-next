@@ -260,7 +260,6 @@ fn issue_330_hairpin() {
 }
 
 #[test]
-#[ignore = "known bug: a half space whose plane has its origin far away is built too large"]
 fn issue_762_half_space_with_a_far_origin() {
     close(mesh("762_half_space_far_plane").volume(), 0.0005, 1e-3, "volume");
 }

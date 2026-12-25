@@ -1189,8 +1189,10 @@ impl Kernel<'_> {
         }
     }
 
-    /// Half space as a large solid covering `bb` (in the operand's
-    /// coordinates). A polygonal bounded one is a boolean result itself.
+    /// Half space as a solid that covers its part of `bb` (in the operand's
+    /// coordinates), and little more: the origin of its plane may be far away,
+    /// and a solid that reaches there leaves few digits for the cut.
+    /// A polygonal bounded one is a boolean result itself.
     fn half_space(&self, id: u64, bb: (V3, V3), cx: &mut ItemContext) -> Result<(Mesh, PostProcess)> {
         let (ty, a) = self.type_and_args(id)?;
         let (pty, pa) = self.type_and_args(a.reference(0)?)?;
@@ -1203,22 +1205,20 @@ impl Kernel<'_> {
         let size = (bb.1 - bb.0).len() + 1.0;
         let inv = plane.inverse().unwrap_or(Transform::IDENTITY);
         let c = inv.point(centre);
-        let l = size + c.len();
         // AgreementFlag TRUE: material is on the side opposite the plane normal
-        let (z0, z1) = if agreement { (-l + c.z.min(0.0), 0.0) } else { (0.0, l + c.z.max(0.0)) };
-        let hs = Mesh::cuboid(v3(c.x - l, c.y - l, z0), v3(c.x + l, c.y + l, z1)).transformed(&plane);
+        let (z0, z1) = if agreement { (c.z.min(0.0) - size, (c.z + size).min(0.0)) } else { ((c.z - size).max(0.0), c.z.max(0.0) + size) };
+        let hs = Mesh::cuboid(v3(c.x - size, c.y - size, z0), v3(c.x + size, c.y + size, z1)).transformed(&plane);
         if ty != "IFCPOLYGONALBOUNDEDHALFSPACE" {
             return Ok((hs, PostProcess::None));
         }
         let pos = self.placement(a.at(2))?;
         let pinv = pos.inverse().unwrap_or(Transform::IDENTITY);
         let pc = pinv.point(centre);
-        let h = size + pc.z.abs() + l;
         let mut prof = Profile::new(self.curve(a.reference(3)?, cx)?.into_iter().map(|p| [p.x, p.y]).collect());
         if !prof.normalize(self.eps) {
             bail!("degenerate polygonal boundary");
         }
-        let prism = extrude(&[prof], v3(0., 0., 2.0 * h)).transformed(&pos.mul(&Transform::translate(v3(0., 0., -h))));
+        let prism = extrude(&[prof], v3(0., 0., 2.0 * size)).transformed(&pos.mul(&Transform::translate(v3(0., 0., pc.z - size))));
         Ok((boolean(&hs, &prism, BooleanOp::Intersection), PostProcess::Repair))
     }
 

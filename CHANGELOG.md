@@ -8,6 +8,11 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Fixed
+
+- A cut by a half space whose plane has its origin very far away keeps its precision. It gave bodies of
+  absurd size.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added
