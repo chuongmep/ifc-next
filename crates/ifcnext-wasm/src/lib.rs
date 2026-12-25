@@ -84,7 +84,7 @@ pub fn meshes(m: &Model, opts: &Json) -> Result<Vec<u8>, OpError> {
     let mut errors = Vec::new();
     for id in k.products() {
         match k.shape(id) {
-            Ok(Some(s)) => shapes.push(s),
+            Ok(Some(s)) => shapes.push(drawn(s)),
             Ok(None) => {}
             Err(e) => errors.push(json!({"id": id, "error": e.to_string()})),
         }
@@ -124,6 +124,14 @@ pub fn meshes(m: &Model, opts: &Json) -> Result<Vec<u8>, OpError> {
         }
     }
     Ok(out)
+}
+
+/// `s` with a single colour per part.
+fn drawn(s: Shape) -> Shape {
+    match s.by_colour() {
+        std::borrow::Cow::Owned(c) => c,
+        std::borrow::Cow::Borrowed(_) => s,
+    }
 }
 
 /// Add the parts of `s`, placed by `world`, to the batches. Returns its

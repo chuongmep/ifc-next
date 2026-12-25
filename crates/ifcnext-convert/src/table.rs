@@ -132,7 +132,7 @@ fn prop_value<'r>(r: &'r Record, field: &str) -> Option<&'r FieldValue> {
 }
 
 /// What the values of one property were across all records: the column type is
-/// boolean or real when every value was, text otherwise.
+/// boolean or real when every value was (and a real holds it), text otherwise.
 #[derive(Clone, Copy, Debug, Default)]
 struct Seen {
     bools: bool,
@@ -146,7 +146,8 @@ impl Seen {
             FieldValue::Null => {}
             FieldValue::Bool(_) => self.bools = true,
             FieldValue::Num(_) => self.nums = true,
-            FieldValue::Str(_) | FieldValue::Json(_) => self.texts = true,
+            // a column of reals would round it
+            FieldValue::Int(_) | FieldValue::Str(_) | FieldValue::Json(_) => self.texts = true,
         }
     }
     fn merge(&mut self, other: Seen) {
@@ -436,6 +437,7 @@ impl<'m> Dataset<'m> {
         for (set, name, v) in &r.props {
             let number = match v {
                 FieldValue::Num(n) if n.is_finite() => Cell::Real(*n),
+                FieldValue::Int(i) => Cell::Real(*i as f64),
                 _ => Cell::Null,
             };
             let value = if *v == FieldValue::Null { Cell::Null } else { Cell::Text(v.to_text()) };
