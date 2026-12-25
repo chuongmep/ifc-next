@@ -286,8 +286,11 @@ fn the_surfaces_of_a_geometric_set_are_drawn() {
     let set = |items: &str| represented(&[("Body", 420)]) + &format!("#420=IFCGEOMETRICSET(({items}));\n#421=IFCCURVEBOUNDEDPLANE(#422,#430,());\n#422=IFCPLANE(#21);\n") + &polyline(430, &[&[0.0, 0.0], &[3.0, 0.0], &[3.0, 2.0], &[0.0, 0.0]]);
     near(only(&set("#421")).area(), 3.0, 1e-9);
     near(only(&set("#22,#430,#421")).area(), 3.0, 1e-9);
-    let e = errors(&model(&set("#22,#430")));
-    assert!(e.len() == 1 && e[0].contains("without a surface"), "{e:?}");
+    // points and curves alone: nothing to draw, and no failure
+    for kind in ["IFCGEOMETRICSET", "IFCGEOMETRICCURVESET"] {
+        let m = model(&set("#22,#430").replace("IFCGEOMETRICSET", kind));
+        assert!(errors(&m).is_empty() && built(&m, Settings::default()).is_empty(), "{kind}");
+    }
 }
 
 #[test]

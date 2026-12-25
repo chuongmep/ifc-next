@@ -66,7 +66,7 @@ of being mapped. See <a href="cloud-storage.html">Read from S3, Azure, HTTP</a>.
 <div class="table-wrap"><table>
 <tr><th>Command</th><th>Purpose</th></tr>
 <tr><td><a href="#info"><code>info</code></a></td><td>Header, schema, units and entity statistics</td></tr>
-<tr><td><a href="#validate"><code>validate</code></a></td><td>Check syntax, duplicate ids and dangling references</td></tr>
+<tr><td><a href="#validate"><code>validate</code></a></td><td>Check syntax, duplicate ids, dangling references and GlobalIds</td></tr>
 <tr><td><a href="#index"><code>index</code></a></td><td>Build and save the index so later commands open instantly</td></tr>
 <tr><td><a href="#query"><code>query</code></a></td><td>Raw entities by <code>#id</code>, type name or glob</td></tr>
 <tr><td><a href="#elements"><code>elements</code></a> (<code>select</code>)</td><td>Objects as flat records: filter, select, group, sum, count</td></tr>
@@ -137,9 +137,9 @@ is the size of one angle unit in radians (0.01745… = degrees). <code>index.sav
 
 <h2 id="validate">validate</h2>
 <pre data-lang="sh"><code>ifcnext validate FILE [--max N]</code></pre>
-<p>Decodes every entity and reports syntax errors, duplicate ids and references to ids that do not exist. Lists up to
+<p>Decodes every entity and reports syntax errors, duplicate ids and references to ids that do not exist, and GlobalIds that are missing, not valid or used twice. Lists up to
 <code>--max</code> problems (default 1000). Exits with code <b>1</b> if there is any problem. Memory use is small at any
-file size (88 MB on 35.8 GB).</p>
+file size (88 MB on 35.8 GB, plus 16 bytes for each GlobalId).</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
 duplicate id #1
 #2: dangling reference #99

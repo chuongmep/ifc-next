@@ -430,10 +430,24 @@ fn issues_6421_5752_9165_4499_9600_real_mistakes() {
 }
 
 #[test]
-#[ignore = "known bug: without --schema, validate says nothing about two objects with one GlobalId"]
 fn issue_10595_duplicate_guid_in_a_plain_check() {
     let (code, out, _) = on("validate", &data("10595_duplicate_guid"), &[]);
     assert_eq!(code, 1, "{out}");
+    assert!(out.contains("is already used by #"), "{out}");
+}
+
+/// Objects without a GlobalId, or with one no program can read.
+#[test]
+fn issue_4499_missing_and_wrong_guids_in_a_plain_check() {
+    let d = Dir::new("guids");
+    let ifc = d.file("m.ifc");
+    let wall = |id: u32, guid: &str| format!("#{id}=IFCWALL({guid},$,'W',$,$,$,$,$,$);\n");
+    let data = wall(1, "$") + &wall(2, "'too short'") + &wall(3, "'0YvctVUKr0kugbFTf53P60'") + &wall(4, "'0YvctVUKr0kugbFTf53P60'");
+    std::fs::write(&ifc, format!("ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n{data}ENDSEC;\nEND-ISO-10303-21;\n")).unwrap();
+    let (code, out, _) = on("validate", &ifc, &[]);
+    assert_eq!(code, 1, "{out}");
+    let expected = "#1: no GlobalId\n#2: \"too short\" is not a valid GlobalId\n#4: GlobalId \"0YvctVUKr0kugbFTf53P60\" is already used by #3\n4 entities checked, 3 problem(s)\n";
+    assert_eq!(out, expected);
 }
 
 // ---------------------------------------------------------------- IDS
@@ -541,7 +555,6 @@ fn issue_9831_ids_without_a_property_name() {
 
 /// The element has reference 22, a child of 2: it is in class 2 as well.
 #[test]
-#[ignore = "known bug: the parents of a classification reference are not looked at"]
 fn issue_10434_ids_classification_sub_reference() {
     let lines = wall("$") + "\n#80=IFCCLASSIFICATION($,$,$,'Foobar',$,$,$);\n#81=IFCCLASSIFICATIONREFERENCE($,'2','two',#80,$,$);\n#82=IFCCLASSIFICATIONREFERENCE($,'22','twenty two',#81,$,$);\n#83=IFCRELASSOCIATESCLASSIFICATION('0YvctVUKr0kugbFTf53P83',$,$,$,(#60),#82);";
     let requires = "<classification><value><simpleValue>2</simpleValue></value><system><simpleValue>Foobar</simpleValue></system></classification>";

@@ -67,7 +67,7 @@ một vị trí trên object storage hay web server, với mọi lệnh đọc: 
 <div class="table-wrap"><table>
 <tr><th>Lệnh</th><th>Mục đích</th></tr>
 <tr><td><a href="#info"><code>info</code></a></td><td>Header, schema, đơn vị và thống kê entity</td></tr>
-<tr><td><a href="#validate"><code>validate</code></a></td><td>Kiểm tra cú pháp, id trùng lặp và tham chiếu treo</td></tr>
+<tr><td><a href="#validate"><code>validate</code></a></td><td>Kiểm tra cú pháp, id trùng lặp, tham chiếu treo và GlobalId</td></tr>
 <tr><td><a href="#index"><code>index</code></a></td><td>Dựng và lưu chỉ mục để các lệnh sau mở file tức thì</td></tr>
 <tr><td><a href="#query"><code>query</code></a></td><td>Entity thô theo <code>#id</code>, tên loại hoặc glob</td></tr>
 <tr><td><a href="#elements"><code>elements</code></a> (<code>select</code>)</td><td>Đối tượng dưới dạng bản ghi phẳng: lọc, chọn, nhóm, cộng tổng, đếm</td></tr>
@@ -138,9 +138,9 @@ là độ lớn của một đơn vị góc tính bằng radian (0.01745… = đ
 
 <h2 id="validate">validate</h2>
 <pre data-lang="sh"><code>ifcnext validate FILE [--max N]</code></pre>
-<p>Giải mã mọi entity và báo lỗi cú pháp, id trùng lặp và tham chiếu tới id không tồn tại. Liệt kê tối đa
+<p>Giải mã mọi entity và báo lỗi cú pháp, id trùng lặp và tham chiếu tới id không tồn tại, cùng các GlobalId bị thiếu, không hợp lệ hoặc dùng hai lần. Liệt kê tối đa
 <code>--max</code> vấn đề (mặc định 1000). Thoát với mã <b>1</b> nếu có bất kỳ vấn đề nào. Bộ nhớ sử dụng nhỏ với mọi
-kích thước file (88 MB với file 35.8 GB).</p>
+kích thước file (88 MB với file 35.8 GB, cộng 16 byte cho mỗi GlobalId).</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
 duplicate id #1
 #2: dangling reference #99
