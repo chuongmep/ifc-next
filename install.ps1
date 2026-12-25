@@ -57,10 +57,23 @@ try {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-if (-not $env:IFCNEXT_NO_MODIFY_PATH -and -not (($userPath -split ';') -contains $dir)) {
-    [Environment]::SetEnvironmentVariable('Path', ($(if ($userPath) { "$userPath;" } else { '' }) + $dir), 'User')
-    Write-Host "Added $dir to your user PATH (open a new terminal to use it)"
+if (-not $env:IFCNEXT_NO_MODIFY_PATH) {
+    # Read and written as it is stored: [Environment] would replace variables
+    # such as %USERPROFILE% in the other entries by the folders of today.
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+    try {
+        $userPath = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+        $entries = $userPath -split ';' | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') }
+        if ($entries -notcontains $dir.TrimEnd('\')) {
+            $kind = if ($key.GetValueNames() -contains 'Path') { $key.GetValueKind('Path') } else { 'ExpandString' }
+            $key.SetValue('Path', ($(if ($userPath) { "$($userPath.TrimEnd(';'));" } else { '' }) + $dir), $kind)
+            # tells running programs that the variables changed, which SetValue does not
+            [Environment]::SetEnvironmentVariable('IFCNEXT_INSTALLED', $null, 'User')
+            Write-Host "Added $dir to your user PATH (open a new terminal to use it)"
+        }
+    } finally {
+        $key.Close()
+    }
 }
 $env:Path = "$dir;$env:Path"
 Write-Host "Installed $(& (Join-Path $dir 'ifcnext.exe') --version) to $dir\ifcnext.exe"

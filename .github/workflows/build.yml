@@ -201,6 +201,7 @@ jobs:
           export IFCNEXT_VERSION="$ver" IFCNEXT_DOWNLOAD=http://127.0.0.1:18765 IFCNEXT_INSTALL="$RUNNER_TEMP/bin" IFCNEXT_NO_MODIFY_PATH=1
           if [ "$RUNNER_OS" = Windows ]; then
             powershell -NoProfile -ExecutionPolicy Bypass -Command 'Get-Content -Raw install.ps1 | Invoke-Expression'
+            powershell -NoProfile -ExecutionPolicy Bypass -File packaging/test_install_path.ps1
             exe="$RUNNER_TEMP/bin/ifcnext.exe"
           else
             sh install.sh

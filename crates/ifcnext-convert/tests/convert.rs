@@ -1148,3 +1148,17 @@ fn ifc4_classes_select_ifc2x3_stand_ins() {
         assert_eq!(tags, ["SA-01", "SA-02"], "{f}");
     }
 }
+
+/// A property with integers that a real would round is a text column.
+#[test]
+fn long_integers_keep_their_digits() {
+    let m = ifc("#100=IFCWALL('0000000000000000000100',$,'W',$,$,$,$,$,$);\n\
+#40=IFCPROPERTYSINGLEVALUE('Code',$,IFCINTEGER(9007199254740993),$);\n\
+#41=IFCPROPERTYSET('0000000000000000000041',$,'S',$,(#40));\n\
+#42=IFCRELDEFINESBYPROPERTIES('0000000000000000000042',$,$,$,(#100),#41);\n");
+    for format in [Format::Csv, Format::Json] {
+        let (b, _) = convert_bytes(&m, &Options { format: Some(format), ..opts() }).unwrap();
+        let text = String::from_utf8(b).unwrap();
+        assert!(text.contains("9007199254740993"), "{format:?}: {text}");
+    }
+}

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="fde89c6ac2f3">
+<meta name="ifcnext-source" content="76c07d99d9b1">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ジオメトリと変換 · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext で IFC ジオメトリを GLB、glTF、OBJ、STL、USD に変換する：オプション、座標系、対応範囲、性能。">
@@ -63,7 +63,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no
 <tr><td>STL</td><td>1 つのバイナリの三角形の集まり</td><td>なし</td><td>3D プリントやメッシュツール向け。三角形の数はストリームの最後に書き込まれる</td></tr>
 <tr><td>USD（<code>.usda</code>）</td><td><code>/Model</code> の下にプロダクトごとに 1 つの <code>Xform</code>、色ごとに 1 つの <code>Mesh</code></td><td>属性 <code>ifc:globalId</code>、<code>ifc:class</code>、<code>ifc:name</code>、<code>ifc:id</code></td><td>Omniverse、Reality Composer、USD パイプライン向け。<code>metersPerUnit = 1</code></td></tr>
 </table></div>
-<p>色は表現に付いたスタイル付きアイテム、次にマテリアルのスタイル、最後に型ごとのデフォルトの順で決まります。
+<p>色はフェースセットの面ごとの色（<code>IfcIndexedColourMap</code>）、次に表現に付いたスタイル付きアイテム、次にマテリアルのスタイル、最後に型ごとのデフォルトの順で決まります。
 たとえば窓はガラス風、スラブはグレーになります。</p>
 
 <h2 id="units">単位と座標</h2>
@@ -131,7 +131,7 @@ WebAssembly で直接メッシュ化するので、変換の手順は要りま�
 <tr><td>インスタンス化</td><td>一様・非一様の変換演算子によるマップドアイテム、ミラーリング</td></tr>
 <tr><td>単位</td><td>SI 接頭辞と換算ベースの単位（フィート、インチ、度）</td></tr>
 </table></div>
-<p>未対応：<code>IfcIndexedColourMap</code>。
+<p>未対応：<code>IfcSurfaceStyleWithTextures</code>。
 <a href="roadmap.html">ロードマップ</a>を参照してください。</p>
 
 <h2 id="robustness">堅牢性</h2>
