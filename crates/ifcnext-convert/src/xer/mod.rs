@@ -2,7 +2,7 @@
 //!
 //! An XER file is tab-separated text: an `ERMHDR` line, then tables, each a
 //! `%T` line (name), a `%F` line (fields) and `%R` lines (records), and `%E`.
-//! This writes `PROJECT`, `CALENDAR` (one 5-day, 8-hour calendar), `PROJWBS`,
+//! This writes `PROJECT`, `CALENDAR`, `PROJWBS`,
 //! `TASK` and `TASKPRED`.
 //!
 //! From the model's tasks ([`Activities::Tasks`]):
@@ -17,25 +17,31 @@
 //!   start and finish, completion;
 //! * `IfcRelSequence` gives the relationships (FS, SS, FF, SF) and their lags.
 //!
-//! Durations are work hours on the 8-hour, 5-day calendar: a day is 8 hours, a
-//! week 40, a month 172 (P6's defaults); elapsed durations count 24 hours a day.
+//! Each work calendar (`IfcWorkCalendar`) with activities is a calendar: its weekly
+//! working times and its exceptions (holidays). It is assigned to the task, to a
+//! summary task above it or to its work schedule (`IfcRelAssignsToControl`); the other
+//! activities are on P6's standard calendar, 5 days of 8 hours. Durations are work
+//! hours on the activity's calendar: a day of the standard calendar is 8 hours, a week
+//! 40, a month 172 (P6's defaults); elapsed durations count 24 hours a day.
 //! Text is UTF-8.
 
 mod activities;
+mod calendar;
 mod datetime;
 mod schedule;
 mod tables;
+mod work_calendars;
 
 use self::activities::Builder;
-use self::datetime::{DateTime, DAY_HOURS, MONTH_HOURS, WEEK_HOURS, YEAR_HOURS};
+use self::calendar::Calendar;
+use self::datetime::DateTime;
 use self::schedule::project_name;
-use self::tables::{format_hours, short_name, XerTable, CALENDAR_DATA, CALENDAR_FIELDS, PROJECT_FIELDS};
+use self::tables::{short_name, XerTable, CALENDAR_FIELDS, PROJECT_FIELDS};
 use crate::output::Output;
 use crate::{Activities, Options, Report, Result, TableReport};
 use ifcnext::Model;
 use std::io::Write;
 
-const CALENDAR_ID: u64 = 1;
 const PROJECT_ID: u64 = 1;
 
 /// The P6 version the header names.
@@ -53,8 +59,8 @@ pub(crate) fn write(m: &Model, o: &Options, out: &mut Output, report: &mut Repor
     }
     let start = b.start.unwrap_or(b.default_start);
     let finish = b.finish.unwrap_or(start);
-    let project = project_table(&project_name(m), start, finish, now);
-    write_file(now, &[calendar_table(now), project, b.wbs, b.task, b.pred], out, report)
+    let project = project_table(&project_name(m), start, finish, now, calendar_id(b.main_calendar));
+    write_file(now, &[calendar_table(&b.calendars, now), project, b.wbs, b.task, b.pred], out, report)
 }
 
 fn write_file(now: DateTime, tables: &[XerTable], out: &mut Output, report: &mut Report) -> Result<()> {
@@ -70,7 +76,7 @@ fn write_file(now: DateTime, tables: &[XerTable], out: &mut Output, report: &mut
 }
 
 /// `PROJECT`: one project, from the earliest start to the latest finish.
-fn project_table(name: &str, start: DateTime, finish: DateTime, now: DateTime) -> XerTable {
+fn project_table(name: &str, start: DateTime, finish: DateTime, now: DateTime, calendar: u64) -> XerTable {
     let mut table = XerTable::new("PROJECT", PROJECT_FIELDS);
     table.add(&[
         ("proj_id", PROJECT_ID.to_string()),
@@ -86,7 +92,7 @@ fn project_table(name: &str, start: DateTime, finish: DateTime, now: DateTime) -
         ("name_sep_char", ".".into()),
         ("def_complete_pct_type", "CP_Drtn".into()),
         ("proj_short_name", short_name(name)),
-        ("clndr_id", CALENDAR_ID.to_string()),
+        ("clndr_id", calendar.to_string()),
         ("task_code_base", "1000".into()),
         ("task_code_step", "10".into()),
         ("priority_num", "10".into()),
@@ -123,21 +129,26 @@ fn project_table(name: &str, start: DateTime, finish: DateTime, now: DateTime) -
     table
 }
 
-/// `CALENDAR`: the one calendar, 5 days of 8 hours.
-fn calendar_table(now: DateTime) -> XerTable {
+/// The XER id of the calendar at this place of the list.
+fn calendar_id(at: usize) -> u64 {
+    at as u64 + 1
+}
+
+/// `CALENDAR`: the standard calendar (P6's default), then those of the model.
+fn calendar_table(calendars: &[Calendar], now: DateTime) -> XerTable {
     let mut table = XerTable::new("CALENDAR", CALENDAR_FIELDS);
-    table.add(&[
-        ("clndr_id", CALENDAR_ID.to_string()),
-        ("default_flag", "Y".into()),
-        ("clndr_name", "Standard 5 Day Workweek".into()),
-        ("last_chng_date", now.xer()),
-        ("clndr_type", "CA_Base".into()),
-        ("day_hr_cnt", format_hours(DAY_HOURS)),
-        ("week_hr_cnt", format_hours(WEEK_HOURS)),
-        ("month_hr_cnt", format_hours(MONTH_HOURS)),
-        ("year_hr_cnt", format_hours(YEAR_HOURS)),
-        ("rsrc_private", "N".into()),
-        ("clndr_data", CALENDAR_DATA.into()),
-    ]);
+    for (at, calendar) in calendars.iter().enumerate() {
+        let mut row = vec![
+            ("clndr_id", calendar_id(at).to_string()),
+            ("default_flag", if at == 0 { "Y" } else { "N" }.into()),
+            ("clndr_name", calendar.name.clone()),
+            ("last_chng_date", now.xer()),
+            ("clndr_type", "CA_Base".into()),
+            ("rsrc_private", "N".into()),
+            ("clndr_data", calendar.data()),
+        ];
+        row.extend(calendar.hour_columns());
+        table.add(&row);
+    }
     table
 }
