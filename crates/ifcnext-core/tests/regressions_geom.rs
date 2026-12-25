@@ -451,3 +451,20 @@ fn a_body_in_the_plan_context_is_drawn_when_there_is_no_other() {
     assert!((mesh(&k, &s, 100).volume() - 1.0).abs() < 1e-9);
     assert!((mesh(&k, &s, 101).volume() - 8.0).abs() < 1e-9);
 }
+
+/// Openings are left out by default, also those of the subtype IFC4 has for them.
+#[test]
+fn standard_case_openings_are_not_drawn() {
+    let data = "#40=IFCBLOCK(#21,1.,1.,1.);
+#50=IFCSHAPEREPRESENTATION(#25,'Body','SolidModel',(#40));
+#60=IFCPRODUCTDEFINITIONSHAPE($,$,(#50));
+#100=IFCOPENINGELEMENT('0000000000000000000100',$,'a',$,$,#31,#60,$,.OPENING.);
+#101=IFCOPENINGSTANDARDCASE('0000000000000000000101',$,'b',$,$,#31,#60,$,.OPENING.);
+#102=IFCSLAB('0000000000000000000102',$,'c',$,$,#31,#60,$,$);
+";
+    let m = model(data);
+    let products = |s: Settings| Kernel::new(&m, s).products();
+    assert_eq!(products(Settings::default()), [102]);
+    assert_eq!(products(Settings { include: vec!["IfcOpeningStandardCase".into()], ..Settings::default() }), [101]);
+    assert_eq!(products(Settings { exclude: vec![], ..Settings::default() }), [100, 101, 102]);
+}
