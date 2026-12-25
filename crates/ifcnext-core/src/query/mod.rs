@@ -43,7 +43,8 @@ pub fn object_types(m: &Model) -> Vec<String> {
         .filter(|(t, _)| {
             // the first readable instance decides, unless only its GlobalId is broken
             let Some(a) = m.by_type(t).find_map(|e| e.args().ok()) else { return false };
-            attr::has_global_id(&a) || (attr::looks_like_object(&a) && m.by_type(t).any(|e| e.args().is_ok_and(|a| attr::has_global_id(&a))))
+            attr::has_global_id(&a)
+                || (attr::looks_like_object(&a) && m.by_type(t).any(|e| e.args().is_ok_and(|a| attr::has_global_id(&a) || attr::looks_like_product(m, &a))))
         })
         .map(|(t, _)| t.to_string())
         .collect()

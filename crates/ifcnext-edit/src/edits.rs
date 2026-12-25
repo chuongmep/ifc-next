@@ -98,9 +98,9 @@ pub struct Deleted {
 }
 
 impl Editor {
-    /// Whether the first argument of `#id` is a GlobalId.
+    /// Whether the first argument of `#id` is a GlobalId, or should be one.
     pub(crate) fn rooted(&self, id: u64) -> bool {
-        self.type_and_args(id).is_some_and(|(_, r)| raw::guid_of(r).is_some())
+        self.type_and_args(id).is_some_and(|(ty, r)| raw::guid_of(r).is_some() || schema::tables::all().iter().any(|t| t.is_a(ty, "IFCROOT")))
     }
 
     /// Whether `#id` has the layout of an `IfcProduct`: eight attributes or

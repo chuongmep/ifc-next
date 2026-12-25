@@ -8,6 +8,11 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Products without a valid GlobalId (`$`, or not 22 characters) are listed, queried, validated and drawn
+  like the others. When no product of their type had a valid one, they were left out without a warning.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added

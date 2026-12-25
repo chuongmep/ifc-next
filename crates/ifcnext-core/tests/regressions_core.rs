@@ -378,7 +378,7 @@ fn one_bad_global_id_does_not_hide_the_type() {
         assert_eq!(ifcnext_core::query::object_types(&m), ["IFCWALL"], "{bad}");
         assert!(ids(&m, &["name=W2"]).contains(&11), "{bad}");
         let k = ifcnext_core::geom::Kernel::new(&m, Default::default());
-        assert_eq!(k.products(), [11], "{bad}");
+        assert_eq!(k.products(), [10, 11], "{bad}");
     }
 }
 

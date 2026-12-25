@@ -455,12 +455,13 @@ impl<'m> Kernel<'m> {
                 continue;
             }
             // IfcProduct: (GlobalId, OwnerHistory, Name, Description, ObjectType, ObjectPlacement, Representation, ...)
-            let rooted = |a: &[Value]| a.len() >= 7 && attr::has_global_id(a);
+            // a product without a valid GlobalId has a shape all the same
+            let rooted = |a: &[Value]| a.len() >= 7 && (attr::has_global_id(a) || attr::looks_like_object(a));
             let shaped = |a: &[Value]| {
                 rooted(a) && (a[5].is_null() || a[5].as_ref().is_some()) && a[6].as_ref().is_some_and(|r| self.model.type_of(r) == Some("IFCPRODUCTDEFINITIONSHAPE"))
             };
             let ents: Vec<_> = self.model.by_type(name).collect();
-            // the first readable instance tells whether the type is structurally a product (its own GlobalId may be broken)
+            // the first readable instance tells whether the type is structurally a product
             let Some((first, a)) = ents.iter().enumerate().find_map(|(i, e)| e.args().ok().map(|a| (i, a))) else { continue };
             if !rooted(&a) && !attr::looks_like_object(&a) {
                 continue;

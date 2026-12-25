@@ -273,7 +273,6 @@ fn sample_acad2010_product_representation() {
 }
 
 #[test]
-#[ignore = "known bug: a product without a valid GlobalId is left out without a warning"]
 fn issue_9600_product_with_a_blank_guid() {
     assert_eq!(products("9600_blank_guid_product"), [60]);
 }
