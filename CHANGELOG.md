@@ -8,6 +8,8 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-25
+
 ### Added
 
 - The docs show the 38 videos of the [YouTube channel](https://www.youtube.com/@ifcnext) next to the guides they explain.
@@ -20,6 +22,16 @@ when the minor version goes up, and each one is listed here.
 - Materials in GLB and glTF have the name and the roughness of their `IfcSurfaceStyle`. Two styles of one
   colour are two materials.
 - A warning when a 3D file is written so far from the origin (16 km) that its 32-bit numbers distort shapes.
+
+### Changed
+
+- `ifcnext validate FILE` gives exit code 1 for GlobalIds that are missing, not valid or used twice, and
+  `validate --rules` exit code 2 for an IDS file that no model could meet: a script that ran without errors
+  with 0.7.0 may stop on the same file (see "Fixed").
+- Rust, breaking: `geom::Part` has the fields `finish` and `faces`; `query::NeededFields` has `classification`;
+  `FieldValue` has the value `Int`; `is_gzip_file` of `ifcnext-ops` is now `is_packed_file`.
+- Cutting openings and booleans cleans its result more thoroughly, which costs time: up to 13 % for a
+  model of nothing but plain walls with openings, nothing measurable for the real models of the benchmarks.
 
 ### Fixed
 

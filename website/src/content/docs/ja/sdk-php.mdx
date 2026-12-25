@@ -3,7 +3,7 @@ title: "PHP SDK ガイド"
 badge: "ドラフト"
 description: "PHP から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
 updated: "2026-12-11"
-source: "40ef169354cb"
+source: "bf4019131110"
 ---
 
 <p class="lead">PHP 8.1+ から ifcnext を使います。名前付き引数を使い、レコードはジェネレーターから受け取り、エラーは例外になります。</p>
@@ -18,12 +18,12 @@ source: "40ef169354cb"
 
 ## 1. インストール {#1-install}
 
-[GitHub Releases](https://github.com/chuongmep/ifc-next/releases) の `ifcnext-php-0.7.0.zip` は、 Windows x64・ARM64、Linux x64・ARM64（glibc 2.17+）、macOS x64・ARM64 用のネイティブライブラリを含む Composer パッケージです。フォルダーに置き、Composer にそのフォルダーを指定します。
+[GitHub Releases](https://github.com/chuongmep/ifc-next/releases) の `ifcnext-php-0.8.0.zip` は、 Windows x64・ARM64、Linux x64・ARM64（glibc 2.17+）、macOS x64・ARM64 用のネイティブライブラリを含む Composer パッケージです。フォルダーに置き、Composer にそのフォルダーを指定します。
 
 ```json
 {
   "repositories": [{ "type": "artifact", "url": "packages/" }],
-  "require": { "ifcnext/ifcnext": "0.7.0" }
+  "require": { "ifcnext/ifcnext": "0.8.0" }
 }
 ```
 

@@ -1,6 +1,6 @@
 {
   "name": "@chuongmep/ifcnext-web",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "ifcnext in the browser: open .ifc files and render them with WebAssembly, no conversion and no server",
   "keywords": [
     "ifc",

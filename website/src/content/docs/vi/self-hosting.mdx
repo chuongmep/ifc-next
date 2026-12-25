@@ -3,7 +3,7 @@ title: "Tự triển khai (self-hosting)"
 badge: "mới"
 description: "Chạy server ifcnext của riêng bạn cho cả nhóm: một binary hoặc Docker, HTTP API và MCP trên cùng một cổng, xác thực bằng token, TLS qua reverse proxy."
 updated: "2026-12-10"
-source: "e392a8c6c0ea"
+source: "528303e8d318"
 ---
 
 <p class="lead">Bạn có thể chạy ifcnext trên máy hoặc server của mình. Mô hình của bạn không bao giờ rời khỏi hạ tầng của bạn. Một binary duy nhất phục vụ cả [HTTP API](http-api.html) lẫn [MCP server](mcp.html) trên cùng một cổng. Không có cơ sở dữ liệu, không cần tài khoản và không có telemetry.</p>
@@ -30,7 +30,7 @@ Với một agent trên cùng máy, bạn không cần server: `ifcnext mcp --ro
 
 ## Docker
 
-Mỗi release phát hành một image cho `linux/amd64` và `linux/arm64` lên GitHub Container Registry, gắn tag theo phiên bản (ví dụ `0.7.0`), minor version của nó và `latest`:
+Mỗi release phát hành một image cho `linux/amd64` và `linux/arm64` lên GitHub Container Registry, gắn tag theo phiên bản (ví dụ `0.8.0`), minor version của nó và `latest`:
 
 ```sh
 docker pull ghcr.io/chuongmep/ifc-next:latest
