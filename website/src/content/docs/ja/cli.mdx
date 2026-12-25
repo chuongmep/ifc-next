@@ -53,7 +53,7 @@ $ curl -fsSL https://ifcnext.org/install.sh | sh
 
 ## コマンド {#commands}
 
-読み取りを行うすべてのコマンドで、`FILE` には標準入力からモデルを読む `-`、gzip ファイル（`.ifc.gz`）、 オブジェクトストレージや Web サーバー上の場所を指定できます: `ifcnext info s3://models/tower.ifc.gz`、 `az://account/container/tower.ifc`、`https://…/tower.ifc`。これらはメモリマップされず、メモリに読み込まれます。 [S3、Azure、HTTP からの読み込み](cloud-storage.html)を参照してください。
+読み取りを行うすべてのコマンドで、`FILE` には標準入力からモデルを読む `-`、圧縮ファイル（`.ifc.gz`、`.ifczip`）、 オブジェクトストレージや Web サーバー上の場所を指定できます: `ifcnext info s3://models/tower.ifc.gz`、 `az://account/container/tower.ifc`、`https://…/tower.ifc`。これらはメモリマップされず、メモリに読み込まれます。 [S3、Azure、HTTP からの読み込み](cloud-storage.html)を参照してください。
 
 | コマンド | 用途 |
 |---|---|

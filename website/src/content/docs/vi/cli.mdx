@@ -53,7 +53,7 @@ Tùy chọn toàn cục có thể đặt trước hoặc sau tên lệnh.
 
 ## Các lệnh {#commands}
 
-`FILE` có thể là `-` để đọc mô hình từ standard input, một file gzip (`.ifc.gz`), hoặc một vị trí trên object storage hay web server, với mọi lệnh đọc: `ifcnext info s3://models/tower.ifc.gz`, `az://account/container/tower.ifc`, `https://…/tower.ifc`. Các nguồn này được đọc vào bộ nhớ thay vì được memory-map. Xem [Đọc từ S3, Azure, HTTP](cloud-storage.html).
+`FILE` có thể là `-` để đọc mô hình từ standard input, một file nén (`.ifc.gz`, `.ifczip`), hoặc một vị trí trên object storage hay web server, với mọi lệnh đọc: `ifcnext info s3://models/tower.ifc.gz`, `az://account/container/tower.ifc`, `https://…/tower.ifc`. Các nguồn này được đọc vào bộ nhớ thay vì được memory-map. Xem [Đọc từ S3, Azure, HTTP](cloud-storage.html).
 
 | Lệnh | Mục đích |
 |---|---|

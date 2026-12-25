@@ -136,7 +136,7 @@ impl Session {
         };
         // only plain .ifc models are edited: the editor reads the file as it is
         if !is_ifc(&input) {
-            let why = if is_model(&input) { "a .ifc.gz is served read-only: unpack it to a .ifc to edit it" } else { "only .ifc models can be edited" };
+            let why = if is_model(&input) { "a packed model (.ifc.gz, .ifczip) is served read-only: unpack it to a .ifc to edit it" } else { "only .ifc models can be edited" };
             return Err(OpError::new(ErrorCode::BadRequest, format!("{}: {why}", client_path(rel))));
         }
         let path = model_path(&path)?;

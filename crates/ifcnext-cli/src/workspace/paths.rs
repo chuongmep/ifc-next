@@ -50,9 +50,10 @@ pub(super) fn is_ifc(p: &Path) -> bool {
     p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ifc"))
 }
 
-/// Whether `p` names a model to list: `.ifc`, or `.ifc.gz` (opened unpacked).
+/// Whether `p` names a model to list: `.ifc`, or `.ifc.gz` and `.ifczip` (opened unpacked).
 pub(super) fn is_model(p: &Path) -> bool {
-    is_ifc(p) || (p.extension().is_some_and(|x| x.eq_ignore_ascii_case("gz")) && is_ifc(Path::new(p.file_stem().unwrap_or_default())))
+    let ends = |x: &str| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(x));
+    is_ifc(p) || ends("ifczip") || (ends("gz") && is_ifc(Path::new(p.file_stem().unwrap_or_default())))
 }
 
 /// The name of a model to write: a safe client path (see [`check_rel`])

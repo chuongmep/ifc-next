@@ -53,7 +53,7 @@ $ curl -fsSL https://ifcnext.org/install.sh | sh
 
 ## 命令 {#commands}
 
-对于所有读取类命令，`FILE` 可以是 `-`（从标准输入读取模型）、gzip 文件（`.ifc.gz`），或对象存储或 Web 服务器上的位置：`ifcnext info s3://models/tower.ifc.gz`、`az://account/container/tower.ifc`、`https://…/tower.ifc`。这些会读入内存，而不是内存映射。见 [从 S3、Azure、HTTP 读取](cloud-storage.html)。
+对于所有读取类命令，`FILE` 可以是 `-`（从标准输入读取模型）、压缩文件（`.ifc.gz`、`.ifczip`），或对象存储或 Web 服务器上的位置：`ifcnext info s3://models/tower.ifc.gz`、`az://account/container/tower.ifc`、`https://…/tower.ifc`。这些会读入内存，而不是内存映射。见 [从 S3、Azure、HTTP 读取](cloud-storage.html)。
 
 | 命令 | 用途 |
 |---|---|

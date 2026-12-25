@@ -60,7 +60,7 @@ impl Loader {
     /// with the memory it takes. A gzip file or a remote model over `max_bytes` is refused.
     pub(super) fn load(&self, src: Source, max_bytes: Option<u64>) -> OpResult<(Arc<dyn Object>, u64)> {
         let unpacked = match &src {
-            Source::File { path, .. } => ops::model::is_gzip_file(path),
+            Source::File { path, .. } => ops::model::is_packed_file(path),
             Source::Stream { .. } => true,
         };
         if let (true, Some(dir)) = (unpacked, &self.spool) {
@@ -83,8 +83,14 @@ fn load_spooled(src: Source, dir: &Path, max_bytes: Option<u64>) -> OpResult<Arc
     };
     let fail = |e: std::io::Error| OpError::new(ErrorCode::Io, format!("{shown}: {e}"));
     let mut buf = std::io::BufReader::with_capacity(1 << 20, raw);
-    let packed = std::io::BufRead::fill_buf(&mut buf).map_err(fail)?.starts_with(&[0x1f, 0x8b]);
-    let mut body: Box<dyn Read> = if packed { Box::new(flate2::read::MultiGzDecoder::new(buf)) } else { Box::new(buf) };
+    let head = std::io::BufRead::fill_buf(&mut buf).map_err(fail)?;
+    let (gzip, zip) = (head.starts_with(&[0x1f, 0x8b]), head.starts_with(b"PK\x03\x04"));
+    let packed = gzip || zip;
+    let mut body: Box<dyn Read> = match (gzip, zip) {
+        (true, _) => Box::new(flate2::read::MultiGzDecoder::new(buf)),
+        (_, true) => ops::model::model_in_zip(buf).map_err(|e| OpError::new(ErrorCode::Ifc, format!("{shown}: {e}")))?,
+        _ => Box::new(buf),
+    };
     fs::create_dir_all(dir).map_err(|e| OpError::io(format!("{}: {e}", dir.display()), &e))?;
     let file = dir.join(format!("{}.ifc", crate::files::new_id()));
     let spooled = (|| -> OpResult<()> {
@@ -157,9 +163,9 @@ fn weight(obj: &dyn Object, in_memory: bool) -> u64 {
 /// Plain local files are mapped, not read, and are not capped.
 fn load_model(src: Source, max_bytes: Option<u64>) -> OpResult<Arc<dyn Object>> {
     match src {
-        Source::File { path, use_index } if ops::model::is_gzip_file(path) => {
+        Source::File { path, use_index } if ops::model::is_packed_file(path) => {
             let shown = path.to_string_lossy();
-            let _ = use_index; // a gzip file has no saved index
+            let _ = use_index; // a packed file has no saved index
             let model = ops::model::open_model(&shown, max_bytes)?;
             Ok(Arc::new(ops::model::ModelObj { path: shown.into_owned(), model }))
         }
@@ -254,6 +260,16 @@ END-ISO-10303-21;
         assert_eq!(fs::read_dir(cache.join("open")).unwrap().count(), 0);
         let capped = Workspace::new(&dir, 1).unwrap().with_cache(cache.clone(), 0).with_max_model_bytes(1000).local();
         assert_eq!(capped.model("a.ifc.gz").err().map(|e| e.code), Some(ErrorCode::TooLarge));
+        // a zip archive goes the same way
+        let mut zip = [&b"PK\x03\x04\x14\x00\x08\x00\x08\x00"[..], &[0; 16], &[5, 0, 0, 0], b"a.ifc"].concat();
+        let mut packed = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+        packed.write_all(&body).unwrap();
+        zip.extend(packed.finish().unwrap());
+        fs::write(dir.join("c.ifczip"), zip).unwrap();
+        assert_eq!(ws.model("c.ifczip").unwrap().describe()["entities"], 19_999);
+        assert_eq!(capped.model("c.ifczip").err().map(|e| e.code), Some(ErrorCode::TooLarge));
+        assert_eq!(ws.readable_paths().unwrap().0.len(), 3);
+        ws.model("b.ifc").unwrap();
         assert_eq!(fs::read_dir(cache.join("open")).unwrap().count(), 0, "nothing left");
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&cache);

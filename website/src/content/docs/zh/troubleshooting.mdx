@@ -2,7 +2,7 @@
 title: "故障排除"
 description: "刚开始使用 ifcnext 时最常见的问题，每个都附有解决方法。"
 updated: "2026-12-22"
-source: "0ff078446b02"
+source: "f38c4b72e426"
 ---
 
 <p class="lead">在标题中找到你的问题，然后按照解决方法操作。更多答案见 [常见问题](faq.html) 和 [错误与退出码](errors.html)。</p>
@@ -61,7 +61,7 @@ $ ifcnext index model.ifc
 
 ## 我的文件打不开 {#wont-open}
 
-- 可以打开 `.ifc` 和 `.ifc.gz`。`.ifczip` 文件请先解压。不支持读取 `.ifcxml`。
+- 可以打开 `.ifc`、`.ifc.gz` 和 `.ifczip`；在浏览器中请先解压 `.ifczip` 文件。不支持读取 `.ifcxml`。要编辑压缩文件，请先解压。
 - `not a STEP file: missing ISO-10303-21 signature`：该文件不是 STEP 格式的 IFC 文件。请从你的 BIM 软件重新导出为 `.ifc`。
 - 带空格的路径需要加引号：`"My model.ifc"`。
 
