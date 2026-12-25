@@ -161,6 +161,9 @@ when the minor version goes up, and each one is listed here.
   group replies warn that these records say `IFCFLOWSEGMENT` in `type`.
 - Deleting an element left its `IfcShapeRepresentation` in the file, which IFC does not allow outside
   a shape. It now goes with the element when nothing else uses it, and leaves its presentation layer.
+- Deleting an element left what belongs to it: projections, surface features (IFC4X3), the ports of IFC2X3
+  files, and a material layer or profile set usage nothing else uses. They go with it now. What a deleted
+  site, building, storey or space holds moves up to its parent; it was no longer in the project's tree.
 - The `types` argument of the MCP tools and the HTTP API said subtypes are included. They are not
   (`IfcWall` does not select `IfcWallStandardCase`); the description says so now.
 - XER: two activities linked start to start and finish to finish kept only the first link. P6 takes

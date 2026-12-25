@@ -797,3 +797,83 @@ fn a_delete_takes_the_representations_nothing_else_uses() {
     assert!(!t.contains("IFCSHAPEREPRESENTATION") && !t.contains("A-ONLY"), "{t}");
     assert!(line(&t, 60).ends_with("'A-WALL',$,(#32),$);"), "{t}");
 }
+
+/// BASE with more statements before its end.
+fn base_with(more: &str) -> Editor {
+    let at = BASE.rfind("ENDSEC;").unwrap();
+    let text = format!("{}{more}{}", &BASE[..at], &BASE[at..]);
+    Editor::from_bytes(tmp("base_with.ifc"), text.into_bytes()).unwrap()
+}
+
+/// The line of `#id`, empty when it is deleted.
+fn statement(t: &str, id: u64) -> String {
+    let p = format!("#{id}=");
+    t.lines().find(|l| l.starts_with(&p)).unwrap_or_default().to_string()
+}
+
+/// What a deleted storey, building or site holds moves up to its parent.
+#[test]
+fn contents_of_a_deleted_spatial_element_move_up() {
+    let relating = |ed: &mut Editor| {
+        let t = text(ed);
+        (statement(&t, 52), statement(&t, 53))
+    };
+    // the building: its storey goes to the site, the wall stays in the storey
+    let mut ed = base();
+    let d = ed.call("delete_element", &json!({"id": 26}), &[]).unwrap();
+    assert_eq!((&d["deleted"], &d["updated"]), (&json!([26]), &json!(1)), "{d}");
+    let (storeys, walls) = relating(&mut ed);
+    assert!(storeys.ends_with("#24,(#28));") && walls.ends_with("(#36),#28);"), "{storeys} {walls}");
+    // the storey: its wall goes to the building
+    let mut ed = base();
+    ed.call("delete_element", &json!({"id": 28}), &[]).unwrap();
+    let (storeys, walls) = relating(&mut ed);
+    assert!(storeys.is_empty() && walls.ends_with("(#36),#26);"), "{storeys} {walls}");
+    // all but the project: storeys can be there, walls cannot, and are in no place then
+    let mut ed = base();
+    ed.call("delete_element", &json!({"ids": [24, 26]}), &[]).unwrap();
+    assert!(relating(&mut ed).0.ends_with("#22,(#28));"));
+    ed.call("delete_element", &json!({"id": 28}), &[]).unwrap();
+    let t = text(&mut ed);
+    assert!(statement(&t, 53).is_empty() && !statement(&t, 36).is_empty());
+    // the wall goes too: nothing is left to move
+    let mut ed = base();
+    ed.call("delete_element", &json!({"ids": [28, 36]}), &[]).unwrap();
+    assert_eq!(relating(&mut ed), (String::new(), String::new()));
+    // elements are still added to the file
+    let mut ed = base();
+    ed.call("delete_element", &json!({"id": 26}), &[]).unwrap();
+    ed.call("wall", &json!({"storey": "L1", "start": [0, 0], "end": [3, 0], "thickness": 0.2, "height": 3}), &[]).unwrap();
+    let m = Model::from_bytes(ed.to_bytes().unwrap()).unwrap();
+    assert_eq!((m.by_type("IFCWALL").len(), dangling(&m)), (2, vec![]));
+}
+
+/// Features added to an element and its ports go with it, a port alone leaves
+/// the element, and a material usage goes when nothing uses it any more.
+#[test]
+fn a_delete_takes_features_ports_and_material_usages() {
+    const MORE: &str = "\
+#60=IFCPROJECTIONELEMENT('1aiFkWFuXTUBRCLPUq1M3r',#5,'Rib',$,$,$,$,$,$);
+#61=IFCRELPROJECTSELEMENT('1biFkWFuXTUBRCLPUq1M3r',#5,$,$,#36,#60);
+#62=IFCSURFACEFEATURE('1ciFkWFuXTUBRCLPUq1M3r',#5,'Mark',$,$,$,$,$,$);
+#63=IFCRELADHERESTOELEMENT('1diFkWFuXTUBRCLPUq1M3r',#5,$,$,#36,(#62));
+#64=IFCRELCONNECTSPORTTOELEMENT('1eiFkWFuXTUBRCLPUq1M3r',#5,$,$,#55,#36);
+#65=IFCMATERIALLAYER(#49,0.2,$,$,$,$,$);
+#66=IFCMATERIALLAYERSET((#65),'W',$);
+#67=IFCMATERIALLAYERSETUSAGE(#66,.AXIS2.,.POSITIVE.,0.,$);
+#68=IFCWALL('1fiFkWFuXTUBRCLPUq1M3r',#5,$,$,$,$,$,$,$);
+#69=IFCRELASSOCIATESMATERIAL('1giFkWFuXTUBRCLPUq1M3r',#5,$,$,(#36),#67);
+#70=IFCRELASSOCIATESMATERIAL('1hiFkWFuXTUBRCLPUq1M3r',#5,$,$,(#68),#67);
+";
+    let mut ed = base_with(MORE);
+    let d = ed.call("delete_element", &json!({"id": 36}), &[]).unwrap();
+    assert_eq!(d["deleted"], json!([36, 55, 60, 62]), "{d}");
+    let t = text(&mut ed);
+    assert!([61, 63, 64, 69].iter().all(|&r| statement(&t, r).is_empty()), "{t}");
+    assert!(!statement(&t, 67).is_empty(), "the other wall uses it");
+    ed.call("delete_element", &json!({"id": 68}), &[]).unwrap();
+    let t = text(&mut ed);
+    assert!(statement(&t, 67).is_empty() && !statement(&t, 66).is_empty(), "the layers stay: {t}");
+    let mut ed = base_with(MORE);
+    assert_eq!(ed.call("delete_element", &json!({"ids": [55, 60]}), &[]).unwrap()["deleted"], json!([55, 60]));
+}

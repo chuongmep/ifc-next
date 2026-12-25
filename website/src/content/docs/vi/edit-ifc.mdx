@@ -3,7 +3,7 @@ title: "Sửa file IFC"
 badge: "mới"
 description: "Thay đổi thuộc tính, property và khối lượng, xóa phần tử và thêm phần tử mới vào một file IFC có sẵn mà không cần nạp vào bộ nhớ, từ mọi ngôn ngữ, CLI hoặc AI agent (MCP)."
 updated: "2026-12-08"
-source: "f6656359561e"
+source: "40e103e02826"
 ---
 
 <p class="lead">Mở một file IFC2X3, IFC4 hoặc IFC4X3 có sẵn, thay đổi giá trị thuộc tính, property và khối lượng, xóa phần tử, thêm tường, sàn hay cột mới vào các tầng của nó, rồi lưu lại, ghi đè tại chỗ hoặc ra một file mới. File không bao giờ bị nạp vào bộ nhớ: mọi entity bạn không động tới đều được chép nguyên từng byte từ bản gốc.</p>
@@ -25,7 +25,7 @@ Phần tử được chỉ định bằng `#id` (một số hoặc `"#51"`) ho�
 | `set_attribute` | `id`, `attribute` (tên hoặc chỉ số) và `value`, hoặc `attributes` \{name: value\} | Đặt các thuộc tính trực tiếp (`Name`, `Description`, `Tag`, `PredefinedType`, …). Chấp nhận chuỗi, số, enum (`".SOLID."`), tham chiếu (`"#12"`) và `null` (`$`). |
 | `set_property` | `element`, `pset`, `name` và `value`, hoặc `properties` \{name: value\} | Cập nhật một giá trị, thêm nó vào bộ thuộc tính của phần tử, hoặc tạo bộ thuộc tính. Bộ dùng chung với phần tử khác sẽ được sao chép trước, để các phần tử đó giữ nguyên giá trị. `null` xóa một thuộc tính, và bộ rỗng sẽ bị xóa. |
 | `set_quantity` | `element`, `qto`, `name` và `value` (`kind`: length, area, volume, count, weight, time), hoặc `quantities` | Tương tự cho các bộ khối lượng (`IfcElementQuantity`). Nếu không có kind, giữ nguyên loại của khối lượng hiện có, hoặc đoán từ tên (`…Area` → area). |
-| `delete_element` (`delete`) | `id` hoặc `ids` | Xóa phần tử và những gì chỉ thuộc về nó: các lỗ mở cùng cửa đi và cửa sổ lấp vào đó, các bộ phận nó gộp (aggregate), placement và hình dạng của nó, và các bộ thuộc tính không ai khác dùng. Mọi quan hệ nhắc tới phần tử đều được cập nhật, và bị xóa khi trở nên rỗng. |
+| `delete_element` (`delete`) | `id` hoặc `ids` | Xóa phần tử và những gì chỉ thuộc về nó: các lỗ mở cùng cửa đi và cửa sổ lấp vào đó, các bộ phận, chi tiết gắn thêm và cổng nối của nó, placement và hình dạng của nó, và các bộ thuộc tính không ai khác dùng. Mọi quan hệ nhắc tới phần tử đều được cập nhật, và bị xóa khi trở nên rỗng. Những gì nằm trong một tầng hoặc tòa nhà bị xóa được chuyển lên cấp cha. |
 | `wall`, `slab`, `space`, `column`, `beam`, `box`, `element`, `pset`, … | Như trong [Tạo file IFC](create-ifc.html), với `storey` là tên một tầng có sẵn | Thêm phần tử mới. Tọa độ tính tương đối với placement của tầng, nên khớp với mô hình hiện có bất kể tọa độ site của nó là gì. Owner history, geometry context, các tầng, vật liệu và type hiện có đều được dùng lại. |
 | `get`, `status` | `ids` | Đọc entity ở trạng thái hiện tại (đã có thay đổi của bạn), và đếm những gì đã thay đổi. |
 | `save` | `path`? | Ghi file. Không có đường dẫn thì thay thế bản gốc một cách nguyên tử (ghi một file tạm, sync rồi đổi tên) và bạn có thể tiếp tục sửa. |
