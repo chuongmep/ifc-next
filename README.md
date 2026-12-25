@@ -7,6 +7,7 @@
 **Read, query, mesh, create and edit IFC models from any language, from the browser, or from an AI agent.**
 
 [![Documentation](https://img.shields.io/badge/Documentation-3ECF8E?style=for-the-badge&logo=readthedocs&logoColor=white)](https://ifcnext.org/)
+[![YouTube](https://img.shields.io/badge/YouTube-%40ifcnext-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://www.youtube.com/@ifcnext)
 
 [![English](https://img.shields.io/badge/docs-English-0e7c66)](https://ifcnext.org/)
 [![Tiếng Việt](https://img.shields.io/badge/docs-Ti%E1%BA%BFng%20Vi%E1%BB%87t-0e7c66)](https://ifcnext.org/vi/)
@@ -178,6 +179,7 @@ and does it quickly. If you need drawings, BCF or EXPRESS rule checks, use IfcOp
 
 - **Guide:** [ifcnext.org](https://ifcnext.org/) ([Installation](https://ifcnext.org/docs/installation) · [Quick start](https://ifcnext.org/docs/quickstart))
 - **Other languages:** the whole guide is also in [Tiếng Việt](https://ifcnext.org/vi/), [中文](https://ifcnext.org/zh/) and [日本語](https://ifcnext.org/ja/)
+- **Videos:** demos and walkthroughs on [YouTube @ifcnext](https://www.youtube.com/@ifcnext)
 - **Reference:** [CLI](docs/CLI.md) · [C ABI](docs/ABI.md) · [Design & geometry coverage](docs/DESIGN.md) · [Scaling benchmarks](bench/RESULTS.md)
 
 ## Building from source
