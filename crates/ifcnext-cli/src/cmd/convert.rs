@@ -3,7 +3,7 @@
 
 use super::Ctx;
 use crate::cli::{ConvertArgs, Format};
-use crate::error::{CommandResult, Fail, FailCode};
+use crate::error::{op_fail, CommandResult, Fail, FailCode};
 use crate::output::Out;
 use ifcnext_convert::{Activities, ErrorKind, Format as To, Kind, Options, Report, Table, FORMATS};
 use serde_json::json;
@@ -81,7 +81,9 @@ pub fn run(cx: &Ctx, a: ConvertArgs) -> CommandResult {
         return Err(Fail::input(format!("{} is the input: write the output to another file", output.display())));
     }
     let (m, parse) = cx.load(input)?;
-    let r = ifcnext_convert::convert_file(&m, output, &o).map_err(fail)?;
+    let mut r = ifcnext_convert::convert_file(&m, output, &o).map_err(fail)?;
+    let asked = json!({"types": a.types, "where": a.filters, "select": a.select});
+    r.warnings.extend(ifcnext_ops::ops::convert::name_warnings(&m, &asked, &r).map_err(op_fail)?);
     summary(cx.fmt, &r, parse)?;
     Ok(ExitCode::SUCCESS)
 }

@@ -690,7 +690,7 @@ fn the_first_help_is_short() {
     }
 }
 
-/// Mistakes that are often made get a tip; programs (other formats) get none.
+/// Mistakes that are often made get a tip; a name the model does not have is a warning in every format.
 #[test]
 fn common_mistakes_get_a_tip() {
     let file = data("wall_opening.ifc");
@@ -710,7 +710,14 @@ fn common_mistakes_get_a_tip() {
         assert!(text.contains(tip), "{args:?}: {text}");
     }
     assert_eq!(says(&[&file]).0, Some(2));
-    assert_eq!(says(&["-f", "json", "elements", &file, "-t", "Wall", "-s", "nam"]).1, "");
+    for args in [&["-f", "json", "elements", &file, "-t", "Wall"][..], &["-f", "json", "elements", &file, "-t", "Wall", "--count"], &["-f", "ndjson", "query", &file, "IfcWal"]] {
+        let (code, text) = says(args);
+        assert!(code == Some(1) && text.starts_with("warning: the model has no") && text.contains("Did you mean IFCWALL"), "{args:?}: {text}");
+    }
+    let (_, text) = says(&["-f", "csv", "elements", &file, "-t", "IfcWall", "-s", "name,Pset_WallCommon.IsExternl"]);
+    assert!(text.contains("Did you mean Pset_WallCommon.IsExternal?"), "{text}");
+    // a column that is empty for good reason gets none: only a name nothing has
+    assert_eq!(says(&["elements", &file, "-t", "IfcWall", "-w", "name=nobody"]).1, "");
     assert_eq!(says(&["elements", &file, "-t", "ifcwall", "-s", "name,Pset_WallCommon.IsExternal,props"]).1, "");
 }
 

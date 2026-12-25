@@ -36,7 +36,7 @@ fn check_value(schema: &Json, value: &Json, at: &str) -> OpResult<()> {
 
 fn unknown(name: &str, at: &str, known: &Map<String, Json>) -> OpError {
     let place = if at.is_empty() { String::new() } else { format!(" in {at}") };
-    let like = crate::tips::similar(&name.to_ascii_uppercase(), known.keys().map(String::as_str));
+    let like = ifcnext_ops::ops::model::similar(&name.to_ascii_uppercase(), known.keys().map(String::as_str));
     let hint = if like.is_empty() { String::new() } else { format!(" Did you mean {like}?") };
     let names: Vec<&str> = known.keys().map(String::as_str).collect();
     let all = if names.is_empty() { "It takes none.".to_string() } else { format!("Known: {}.", names.join(", ")) };

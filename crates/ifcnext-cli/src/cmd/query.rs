@@ -12,9 +12,11 @@ use std::path::Path;
 pub fn run(cx: &Ctx, file: &Path, sel: &[String], json: bool) -> CommandResult {
     let (m, _) = cx.load(file)?;
     let fmt = if json && cx.fmt == Format::Text { Format::Ndjson } else { cx.fmt };
-    if fmt == Format::Text {
-        let types: Vec<String> = sel.iter().filter(|s| s.strip_prefix('#').unwrap_or(s).parse::<u64>().is_err()).cloned().collect();
-        crate::tips::for_types(&m, &types);
+    for t in sel.iter().filter(|s| s.strip_prefix('#').unwrap_or(s).parse::<u64>().is_err()) {
+        if selected(&m, t).is_empty() {
+            let like = model_ops::similar(&t.to_ascii_uppercase(), m.type_counts().into_iter().map(|c| c.0));
+            eprintln!("warning: the model has no {t}{}", if like.is_empty() { ". `ifcnext info FILE` shows what it has".into() } else { format!(". Did you mean {like}?") });
+        }
     }
     let mut out = Out::new(fmt);
     if cx.shown == Some(Shown::Table) && !json {

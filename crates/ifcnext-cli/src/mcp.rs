@@ -359,7 +359,17 @@ fn list_elements(ws: &Session, mut req: Json) -> Result<Json, OpError> {
     }
     let truncated = records.len() as u64 > limit;
     records.truncate(limit as usize);
-    Ok(json!({"count": records.len(), "truncated": truncated, "records": records}))
+    let mut out = json!({"count": records.len(), "truncated": truncated, "records": records});
+    // `count` says which names the model does not have, given the columns without any value
+    req["limit"] = json!(1);
+    if let Some(columns) = req.get_mut("select").and_then(Json::as_array_mut) {
+        columns.retain(|c| c.as_str().is_some_and(|c| records.iter().all(|r| r.get(c).is_none_or(Json::is_null))));
+    }
+    let about = ws.call("count", &req)?;
+    if let Some(warnings) = about["warnings"].as_array().filter(|w| !w.is_empty()) {
+        out["warnings"] = json!(warnings);
+    }
+    Ok(out)
 }
 
 fn reply(id: &Json, result: Json) -> Json {

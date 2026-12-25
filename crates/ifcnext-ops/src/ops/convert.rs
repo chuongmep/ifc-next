@@ -9,7 +9,7 @@
 
 use crate::{ErrorCode, OpError, OpResult, Out};
 use ifcnext::Model;
-use ifcnext_convert::{ErrorKind, Options};
+use ifcnext_convert::{ErrorKind, Options, Report};
 use serde_json::{json, Value as Json};
 use std::path::Path;
 
@@ -38,15 +38,25 @@ pub fn run(m: &Model, path: &str, req: &Json) -> OpResult<Out> {
     }
     match req.get("output") {
         None | Some(Json::Null) => {
-            let (bytes, report) = ifcnext_convert::convert_bytes(m, &o).map_err(op_err)?;
+            let (bytes, mut report) = ifcnext_convert::convert_bytes(m, &o).map_err(op_err)?;
+            report.warnings.extend(name_warnings(m, req, &report)?);
             Ok(Out { json: report.to_json().to_string().into_bytes(), bin: bytes })
         }
         Some(Json::String(out)) => {
-            let report = ifcnext_convert::convert_file(m, Path::new(out), &o).map_err(op_err)?;
+            let mut report = ifcnext_convert::convert_file(m, Path::new(out), &o).map_err(op_err)?;
+            report.warnings.extend(name_warnings(m, req, &report)?);
             Ok(Out::json(report.to_json()))
         }
         Some(_) => Err(OpError::new(ErrorCode::BadRequest, "\"output\" must be a path")),
     }
+}
+
+/// Names in `types`, `where` and `select` that the model does not have (see
+/// [`super::model::name_hints`]).
+pub fn name_warnings(m: &Model, req: &Json, report: &Report) -> OpResult<Vec<String>> {
+    let q = super::model::element_query(req)?;
+    let empty = report.tables.iter().any(|t| t.name == "elements" && t.rows == 0) || report.geometry.as_ref().is_some_and(|g| g.products == 0);
+    Ok(super::model::name_hints(m, &q, q.select.as_deref().unwrap_or_default(), !empty))
 }
 
 /// The static `convert`: open `path`, then [`run`]. `{"formats": true}` lists
