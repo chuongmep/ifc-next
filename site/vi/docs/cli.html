@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="bdd2dee75135">
+<meta name="ifcnext-source" content="fd7804175b0a">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tham chiếu CLI · Tài liệu ifcnext</title>
 <meta name="description" content="Tham chiếu đầy đủ cho công cụ dòng lệnh ifcnext: tùy chọn toàn cục, mọi lệnh, đối số, dạng đầu ra và ví dụ.">
@@ -244,7 +244,7 @@ các phần tử có cùng hộp bao và thể tích. Khoảng cách tính bằn
 bỏ qua khi chúng thuộc về nhau (cửa đi trong bức tường của nó, các bộ phận của một cụm lắp ghép), khi chúng có chung các trường của
 <code>--ignore-same</code>, hoặc, với <code>--cross</code>, khi chúng đến từ cùng một mô hình. Các phòng của một tầng không phải là bộ phận của một cụm lắp ghép, nên hai phòng chồng nhau vẫn được báo. Phép kiểm tra có hơn 20 triệu cặp phần tử ở gần nhau thì không chạy và là lỗi (mã thoát 2): hãy chọn ít phần tử hơn.</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext clash crates/ifcnext-core/tests/data/geometry.ifc -k duplicate -l 2
-19 elements, 7060 triangles, meshed in … ms
+19 elements, 7056 triangles, meshed in … ms
 
 duplicate (duplicate, tolerance 0.001 m): 4 clashes (136 pairs checked, … ms)
      0.000 m  #200 IFCFURNISHINGELEMENT "Mapped2x"  x  #400 IFCBUILDINGELEMENTPROXY "TFS"  at (1.00, 1.00, 1.00)

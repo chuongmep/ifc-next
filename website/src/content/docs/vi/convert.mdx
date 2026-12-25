@@ -2,7 +2,11 @@
 title: "Chuyển đổi: bảng, tiến độ, 3D"
 description: "Chuyển mô hình IFC sang CSV, Excel, SQLite, Parquet, DuckDB, JSON, Primavera P6 XER, GLB, glTF, OBJ, STL và USD bằng ifcnext, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt."
 updated: "2026-12-13"
-source: "d30220c75dac"
+<<<<<<< HEAD
+source: "a0ce6e21cde4"
+=======
+source: "b9693848c526"
+>>>>>>> fix/dev-after-issue-fixes
 ---
 
 <p class="lead">`ifcnext convert` ghi một mô hình IFC sang định dạng khác: **bảng** cho bảng tính và cơ sở dữ liệu, **tiến độ Primavera P6**, hoặc **3D** cho trình xem và game engine. Định dạng được xác định theo phần mở rộng của file đầu ra. Cùng phép chuyển đổi này có trong mọi SDK, qua HTTP, cho AI agent qua MCP, và trong trình duyệt.</p>
@@ -135,7 +139,7 @@ Tọa độ tính bằng mét ở mọi định dạng. GLB và glTF dùng trụ
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
-19 products, 7060 triangles, 0 failed, 0 warnings
+19 products, 7056 triangles, 0 failed, 0 warnings
 … bytes in model.usda | parse …
 ```
 

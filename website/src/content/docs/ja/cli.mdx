@@ -2,7 +2,7 @@
 title: "CLI リファレンス"
 description: "ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。"
 updated: "2026-12-13"
-source: "0cd386800eec"
+source: "c8d79d78202d"
 ---
 
 <p class="lead">`ifcnext` コマンドの完全なリファレンスです。同じ情報はバイナリからも得られます。 `ifcnext --help`、`ifcnext <command> --help`、JSON なら `ifcnext describe` を実行してください。</p>
@@ -278,7 +278,7 @@ ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicat
 
 ```sh verify
 $ ifcnext clash crates/ifcnext-core/tests/data/geometry.ifc -k duplicate -l 2
-19 elements, 7060 triangles, meshed in … ms
+19 elements, 7056 triangles, meshed in … ms
 
 duplicate (duplicate, tolerance 0.001 m): 4 clashes (136 pairs checked, … ms)
      0.000 m  #200 IFCFURNISHINGELEMENT "Mapped2x"  x  #400 IFCBUILDINGELEMENTPROXY "TFS"  at (1.00, 1.00, 1.00)

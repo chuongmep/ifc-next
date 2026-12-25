@@ -25,7 +25,7 @@ outward. Output is streamed, so even very large models convert in bounded memory
 
 <h2>Basic usage</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
-19 products, 7060 triangles, 0 failed, 0 warnings
+19 products, 7056 triangles, 0 failed, 0 warnings
 … bytes in model.glb | parse …</code></pre>
 <p>The output format comes from the file extension. Defaults match IfcOpenShell's <code>IfcConvert</code>:
 <code>IfcOpeningElement</code> and <code>IfcSpace</code> are not exported, openings are subtracted, and GLB is Y-up.</p>

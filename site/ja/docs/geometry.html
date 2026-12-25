@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d5f763869f8d">
+<meta name="ifcnext-source" content="fde89c6ac2f3">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ジオメトリと変換 · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext で IFC ジオメトリを GLB、glTF、OBJ、STL、USD に変換する：オプション、座標系、対応範囲、性能。">
@@ -26,7 +26,7 @@
 
 <h2 id="basic-usage">基本的な使い方</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
-19 products, 7060 triangles, 0 failed, 0 warnings
+19 products, 7056 triangles, 0 failed, 0 warnings
 … bytes in model.glb | parse …</code></pre>
 <p>出力形式はファイルの拡張子で決まります。デフォルトは IfcOpenShell の <code>IfcConvert</code> と同じです：
 <code>IfcOpeningElement</code> と <code>IfcSpace</code> は書き出されず、開口は差し引かれ、GLB は Y-up です。</p>
