@@ -325,12 +325,12 @@ impl Kernel<'_> {
             }
             return Ok(());
         }
+        if ty == "IFCGEOMETRICCURVESET" {
+            return Ok(());
+        }
         if ty == "IFCGEOMETRICSET" {
-            // its surfaces; its points and curves have nothing to draw
+            // its surfaces; its points and curves have nothing to draw, which is no failure
             let faces: Vec<u64> = a.at(0).as_refs().into_iter().filter(|e| self.model.type_of(*e).is_some_and(|t| t.contains("SURFACE") || t == "IFCPLANE" || t == "IFCCURVEBOUNDEDPLANE")).collect();
-            if faces.is_empty() {
-                bail!("a geometric set without a surface");
-            }
             for e in faces {
                 if let Err(err) = self.item(e, tf, color, out, warnings, depth + 1, budget) {
                     if budget.fatal() {
