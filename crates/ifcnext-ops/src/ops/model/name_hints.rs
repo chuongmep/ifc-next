@@ -1,9 +1,10 @@
-//! Names in a request that nothing in the model has: a class without objects,
+//! Names in a request that nothing in the model has: a class that does not exist,
 //! a field no object carries. Alone, such a request answers 0 or an empty
 //! column, which looks like a fact about the building.
 
-use ifcnext::query::{object_types, Filter, FilterOp, Query, FIELDS};
+use ifcnext::query::{object_types, wildcard, Filter, FilterOp, Query, FIELDS};
 use ifcnext::Model;
+use ifcnext_write::schema::tables;
 
 /// Objects of each type that are read for the property names of a suggestion.
 const SAMPLE: usize = 50;
@@ -21,7 +22,7 @@ pub fn name_hints(m: &Model, q: &Query, fields: &[String], found: bool) -> Vec<S
     for t in &q.types {
         if of_type(m, t) == 0 {
             let have = objects.get_or_insert_with(|| object_types(m));
-            out.push(format!("the model has no {t}.{}", did_you_mean(&similar(&t.to_ascii_uppercase(), have.iter().map(String::as_str)))));
+            out.extend(absent_type(t, have));
         }
     }
     let doubtful = q.filters.iter().filter(|f| !found || !f.field.contains('.') || matches!(f.op, FilterOp::Missing | FilterOp::Ne));
@@ -47,6 +48,19 @@ pub fn name_hints(m: &Model, q: &Query, fields: &[String], found: bool) -> Vec<S
         }
     }
     out
+}
+
+/// What to say about a type or glob that selects nothing in a model with the
+/// types `have`. That a building has no `IfcChimney` is an answer, not a
+/// mistake; that it has `IfcWallStandardCase` when asked for `IfcWall` is worth knowing.
+fn absent_type(t: &str, have: &[String]) -> Option<String> {
+    let asked = t.to_ascii_uppercase();
+    if !tables::all().iter().any(|s| s.names().any(|n| wildcard(&n.to_ascii_uppercase(), &asked))) {
+        return Some(format!("the model has no {t}.{}", did_you_mean(&similar(&asked, have.iter().map(String::as_str)))));
+    }
+    let related: Vec<&str> = have.iter().map(String::as_str).filter(|h| tables::all().iter().any(|s| s.is_a(h, &asked) || s.is_a(&asked, h))).collect();
+    let more = if related.len() > 5 { ", ..." } else { "" };
+    (!related.is_empty()).then(|| format!("the model has no {t}, but it has {}{more}: a class does not select its subtypes or supertypes", related[..related.len().min(5)].join(", ")))
 }
 
 /// Objects the type or glob `t` selects.
@@ -153,7 +167,12 @@ mod tests {
             name_hints(&m, &q, &fields.iter().map(|f| f.to_string()).collect::<Vec<_>>(), found)
         };
         assert_eq!(hints(&["Wall"], &[], &[], false), ["the model has no Wall. Did you mean IFCWALL?"]);
-        assert_eq!(hints(&["IfcChimney", "ifcwall"], &[], &[], true), ["the model has no IfcChimney."]);
+        assert_eq!(hints(&["IfcWal*"], &[], &[], true), [""; 0]);
+        assert_eq!(hints(&["IfcFoobar*"], &[], &[], false), ["the model has no IfcFoobar*."]);
+        // none of a real class is an answer, unless the model has its subtypes
+        assert_eq!(hints(&["IfcChimney", "IfcDoor*"], &[], &[], false), [""; 0]);
+        assert_eq!(hints(&["IfcWallStandardCase"], &[], &[], false), ["the model has no IfcWallStandardCase, but it has IFCWALL: a class does not select its subtypes or supertypes"]);
+        assert_eq!(hints(&["IfcBuildingElement"], &[], &[], false), ["the model has no IfcBuildingElement, but it has IFCSLAB, IFCWALL: a class does not select its subtypes or supertypes"]);
         assert_eq!(hints(&["IfcWall"], &["Pset_WallCommon.IsExternl=true"], &[], false), ["none of the 1 objects of these types has Pset_WallCommon.IsExternl. Did you mean Pset_WallCommon.IsExternal?"]);
         assert_eq!(hints(&["IfcWall"], &[], &["WallCommon.IsExternal"], true).len(), 1, "the right name in another set");
         // everything passes a filter for a property that is missing
