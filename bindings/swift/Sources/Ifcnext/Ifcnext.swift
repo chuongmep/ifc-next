@@ -74,6 +74,12 @@ func check(_ status: Int32, _ json: Data) throws -> Any? {
 func request(_ op: String, _ args: [String: Any?]) throws -> String {
     var r: [String: Any] = ["op": op]
     for (k, v) in args { if let v = v { r[k] = v } }
+    // checked first: JSONSerialization.data ends the app on such a value (an Objective-C
+    // exception, which Swift cannot catch)
+    guard JSONSerialization.isValidJSONObject(r) else {
+        throw IfcError(code: "bad_request",
+                       message: "\(op): a value cannot be written as JSON (NaN, infinity, a Date, an optional in an array)")
+    }
     return String(decoding: try JSONSerialization.data(withJSONObject: r), as: UTF8.self)
 }
 
