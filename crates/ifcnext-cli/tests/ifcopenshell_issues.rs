@@ -373,21 +373,31 @@ fn schedule() -> String {
     std::fs::read_to_string(out).unwrap()
 }
 
+/// Two days are 18 hours, as the calendar of the schedule has 9 hours a day.
 #[test]
 fn issues_6834_8245_milestones_and_hours() {
     let text = schedule();
     let tasks = xer(&text, "TASK");
     let hours: Vec<_> = tasks.iter().map(|t| (t[14].as_str(), t[10].as_str(), t[18].as_str())).collect();
-    assert_eq!(hours, [("A", "TT_Task", "5"), ("B", "TT_Task", "5"), ("C", "TT_Task", "16"), ("MS", "TT_Mile", "0"), ("MS2", "TT_Mile", "0")]);
+    assert_eq!(hours, [("A", "TT_Task", "5"), ("B", "TT_Task", "5"), ("C", "TT_Task", "18"), ("MS", "TT_Mile", "0"), ("MS2", "TT_Mile", "0")]);
     assert_eq!(xer(&text, "TASKPRED").len(), 3);
 }
 
-/// 07:00 to 12:00 and 13:00 to 17:00, closed on 25 December.
+/// 07:00 to 12:00 and 13:00 to 17:00, closed on 25 December: 5 hours on the 24th end at noon,
+/// 5 more on Monday the 28th.
 #[test]
-#[ignore = "missing feature: the calendar of the model is not written to XER"]
 fn issues_9128_9134_8245_work_calendar() {
     let text = schedule();
-    assert!(text.contains("s|07:00|f|12:00"), "{:?}", xer(&text, "CALENDAR"));
+    let calendars = xer(&text, "CALENDAR");
+    let names: Vec<_> = calendars.iter().map(|c| (c[2].as_str(), c[7].as_str(), c[8].as_str())).collect();
+    assert_eq!(names, [("Standard 5 Day Workweek", "8", "40"), ("Cal", "9", "45")]);
+    let data = calendars[1].last().unwrap();
+    assert!(data.contains("(0||2()( (0||0(s|07:00|f|12:00)()) (0||1(s|13:00|f|17:00)())))"), "{data}");
+    // 25 December 2026 as a day number
+    assert!(data.contains("(0||Exceptions()( (0||0(d|46381)())))"), "{data}");
+    let tasks = xer(&text, "TASK");
+    assert!(tasks.iter().all(|t| t[3] == "2"), "on the calendar of their work schedule: {tasks:?}");
+    assert_eq!((tasks[0][36].as_str(), tasks[0][37].as_str()), ("2026-12-24 07:00", "2026-12-24 12:00"));
 }
 
 // ---------------------------------------------------------------- validation
@@ -475,7 +485,7 @@ fn wall(value: &str) -> String {
 #[test]
 fn issues_9856_7245_ids_values_and_their_types() {
     for (i, (value, kind, wanted, code)) in [
-        ("IFCBOOLEAN(.T.)", "IFCBOOLEAN", "FALSE", 1),
+        ("IFCBOOLEAN(.T.)", "IFCBOOLEAN", "FALSE", 2),
         ("IFCBOOLEAN(.F.)", "IFCBOOLEAN", "false", 0),
         ("IFCLABEL('1')", "IFCLABEL", "1", 0),
         ("IFCINTEGER(1)", "IFCINTEGER", "1", 0),
@@ -536,7 +546,6 @@ fn issues_8046_9112_ids_nothing_applies() {
 
 /// An IDS file that breaks its own schema is an input error (2), not a model that fails (1).
 #[test]
-#[ignore = "known bug: an invalid IDS file is used all the same"]
 fn issue_9831_ids_without_a_property_name() {
     let empty = property("IFCLABEL", "1").replace("<simpleValue>A</simpleValue>", "<simpleValue></simpleValue>");
     let (code, out) = ids("empty", "$", &wall("IFCLABEL('1')"), REQUIRED, WALL, &empty);

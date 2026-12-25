@@ -1,16 +1,40 @@
 //! The work schedule of a model: its tasks, their nesting, times and sequences.
 
-use super::datetime::{duration_hours, DateTime, MAX_HOURS, WEEK_HOURS};
+use super::datetime::{DateTime, Duration};
 use ifcnext::{FxMap, FxSet, Model, Value};
 
 /// Positions of the attributes read here, by entity.
-mod attribute {
+pub(super) mod attribute {
     /// `IfcRoot`: every entity with a GlobalId.
     pub mod root {
         pub const NAME: usize = 2;
     }
     pub mod control {
         pub const IDENTIFICATION: usize = 5;
+    }
+    /// `IfcWorkCalendar` (IFC4, IFC4X3).
+    pub mod work_calendar {
+        pub const WORKING_TIMES: usize = 6;
+        pub const EXCEPTION_TIMES: usize = 7;
+    }
+    pub mod work_time {
+        pub const RECURRENCE_PATTERN: usize = 3;
+        pub const START: usize = 4;
+        pub const FINISH: usize = 5;
+    }
+    pub mod recurrence_pattern {
+        pub const TYPE: usize = 0;
+        pub const DAYS: usize = 1;
+        pub const WEEKDAYS: usize = 2;
+        pub const MONTHS: usize = 3;
+        pub const POSITION: usize = 4;
+        pub const INTERVAL: usize = 5;
+        pub const OCCURRENCES: usize = 6;
+        pub const TIME_PERIODS: usize = 7;
+    }
+    pub mod time_period {
+        pub const START: usize = 0;
+        pub const END: usize = 1;
     }
     pub mod task {
         pub const IDENTIFICATION: usize = 5;
@@ -82,8 +106,8 @@ pub(super) struct Task {
     pub milestone: bool,
     pub start: Option<DateTime>,
     pub finish: Option<DateTime>,
-    /// Planned duration, hours (work hours, or wall-clock hours when `elapsed`).
-    pub hours: Option<f64>,
+    /// Planned duration (of work, or on the wall clock when `elapsed`).
+    pub duration: Option<Duration>,
     /// The duration is elapsed time (IfcTaskDurationEnum ELAPSEDTIME).
     pub elapsed: bool,
     pub actual_start: Option<DateTime>,
@@ -105,14 +129,22 @@ pub(super) struct Sequence {
 /// The lag of a relationship.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Lag {
-    /// Work hours (negative: a lead).
-    Hours(f64),
+    /// Work time (negative: a lead).
+    Work(Duration),
+    /// Time on the wall clock.
+    Elapsed(Duration),
     /// A share of the predecessor's duration (IfcRatioMeasure: 0.5 = half).
     Ratio(f64),
 }
 
+impl Lag {
+    const NONE: Lag = Lag::Ratio(0.0);
+}
+
 /// A work schedule or work plan with tasks assigned to it.
 pub(super) struct WorkSchedule {
+    /// The IFC entity.
+    pub ifc: u64,
     pub name: String,
     /// Its top-level tasks.
     pub tasks: Vec<u64>,
@@ -153,27 +185,27 @@ pub(super) fn entity_name(m: &Model, id: u64) -> Option<String> {
     text_at(&args(m, id), root::NAME)
 }
 
-fn args(m: &Model, id: u64) -> Vec<Value<'_>> {
+pub(super) fn args(m: &Model, id: u64) -> Vec<Value<'_>> {
     m.args(id).unwrap_or_default()
 }
 
-fn text_at(a: &[Value], i: usize) -> Option<String> {
+pub(super) fn text_at(a: &[Value], i: usize) -> Option<String> {
     a.get(i).and_then(|v| v.as_str()).map(|s| s.into_owned()).filter(|s| !s.is_empty())
 }
 
-fn ref_at(a: &[Value], i: usize) -> Option<u64> {
+pub(super) fn ref_at(a: &[Value], i: usize) -> Option<u64> {
     a.get(i).and_then(|v| v.as_ref())
 }
 
-fn refs_at(a: &[Value], i: usize) -> Vec<u64> {
+pub(super) fn refs_at(a: &[Value], i: usize) -> Vec<u64> {
     a.get(i).map(|v| v.as_refs()).unwrap_or_default()
 }
 
-fn int_at(a: &[Value], i: usize) -> Option<i64> {
+pub(super) fn int_at(a: &[Value], i: usize) -> Option<i64> {
     a.get(i).and_then(|v| v.as_int())
 }
 
-fn number_at(a: &[Value], i: usize) -> Option<f64> {
+pub(super) fn number_at(a: &[Value], i: usize) -> Option<f64> {
     a.get(i).and_then(|v| v.as_f64())
 }
 
@@ -183,7 +215,7 @@ fn is_elapsed_at(a: &[Value], i: usize) -> bool {
 }
 
 /// An IFC2X3 date (IfcCalendarDate, IfcDateAndTime) or a date-time string.
-fn date_at(m: &Model, a: &[Value], i: usize) -> Option<DateTime> {
+pub(super) fn date_at(m: &Model, a: &[Value], i: usize) -> Option<DateTime> {
     let v = a.get(i)?;
     if let Some(s) = v.as_str() {
         return DateTime::parse(&s);
@@ -245,7 +277,7 @@ fn read_tasks(m: &Model, ifc2x3: bool) -> FxMap<u64, Task> {
 fn read_task_time(m: &Model, id: u64, t: &mut Task) {
     let a = args(m, id);
     t.elapsed = is_elapsed_at(&a, task_time::DURATION_TYPE);
-    t.hours = a.get(task_time::SCHEDULE_DURATION).and_then(|v| v.as_str()).and_then(|s| duration_hours(&s, t.elapsed)).filter(|h| *h >= 0.0);
+    t.duration = a.get(task_time::SCHEDULE_DURATION).and_then(|v| v.as_str()).and_then(|s| Duration::parse(&s));
     t.start = date_at(m, &a, task_time::SCHEDULE_START);
     t.finish = date_at(m, &a, task_time::SCHEDULE_FINISH);
     t.actual_start = date_at(m, &a, task_time::ACTUAL_START);
@@ -266,7 +298,7 @@ fn read_time_controls(m: &Model, tasks: &mut FxMap<u64, Task>) {
             t.actual_finish = date_at(m, &a, time_control::ACTUAL_FINISH);
             t.finish = date_at(m, &a, time_control::SCHEDULE_FINISH);
             // in seconds, read as work time (IFC2X3 does not say which)
-            t.hours = number_at(&a, time_control::SCHEDULE_DURATION).map(|s| s / 3600.0).filter(|h| h.is_finite() && (0.0..=MAX_HOURS).contains(h));
+            t.duration = number_at(&a, time_control::SCHEDULE_DURATION).map(|s| Duration::of_hours(s / 3600.0));
             t.complete = number_at(&a, time_control::COMPLETION).map(completion_percent).unwrap_or(0.0);
         }
     }
@@ -320,7 +352,7 @@ fn read_work_schedules(m: &Model, is_top_level: impl Fn(&u64) -> bool) -> Vec<Wo
                 continue;
             }
             let i = *index_of.entry(control).or_insert_with(|| {
-                schedules.push(WorkSchedule { name: control_name(m, control), tasks: Vec::new() });
+                schedules.push(WorkSchedule { ifc: control, name: control_name(m, control), tasks: Vec::new() });
                 schedules.len() - 1
             });
             schedules[i].tasks.push(id);
@@ -329,7 +361,7 @@ fn read_work_schedules(m: &Model, is_top_level: impl Fn(&u64) -> bool) -> Vec<Wo
     schedules
 }
 
-fn control_name(m: &Model, id: u64) -> String {
+pub(super) fn control_name(m: &Model, id: u64) -> String {
     let a = args(m, id);
     text_at(&a, root::NAME).or_else(|| text_at(&a, control::IDENTIFICATION)).unwrap_or_else(|| format!("Schedule #{id}"))
 }
@@ -348,11 +380,11 @@ fn read_sequences(m: &Model, ifc2x3: bool) -> Vec<Sequence> {
         };
         let lag = if ifc2x3 {
             // in seconds
-            number_at(&a, rel_sequence::TIME_LAG).map(|s| s / 3600.0).filter(|h| h.is_finite() && h.abs() <= MAX_HOURS).map(Lag::Hours)
+            number_at(&a, rel_sequence::TIME_LAG).map(|s| Lag::Work(Duration::of_hours(s / 3600.0)))
         } else {
             ref_at(&a, rel_sequence::TIME_LAG).map(|id| read_lag_time(m, id))
         };
-        sequences.push(Sequence { predecessor, successor, kind, lag: lag.unwrap_or(Lag::Hours(0.0)) });
+        sequences.push(Sequence { predecessor, successor, kind, lag: lag.unwrap_or(Lag::NONE) });
     }
     sequences
 }
@@ -360,15 +392,17 @@ fn read_sequences(m: &Model, ifc2x3: bool) -> Vec<Sequence> {
 /// The lag of an `IfcLagTime`: its value is an IfcDuration (text) or an IfcRatioMeasure (a number).
 fn read_lag_time(m: &Model, id: u64) -> Lag {
     let a = args(m, id);
-    let Some(value) = a.get(lag_time::LAG_VALUE) else { return Lag::Hours(0.0) };
+    let Some(value) = a.get(lag_time::LAG_VALUE) else { return Lag::NONE };
     let Some(duration) = value.as_str() else {
         let ratio = value.as_f64().filter(|r| r.is_finite() && r.abs() <= 1000.0);
-        return ratio.map_or(Lag::Hours(0.0), Lag::Ratio);
+        return ratio.map_or(Lag::NONE, Lag::Ratio);
     };
-    let elapsed = is_elapsed_at(&a, lag_time::DURATION_TYPE);
-    let hours = duration_hours(&duration, elapsed).unwrap_or(0.0);
-    // an elapsed lag on the 40-hour week: its share of a 168-hour week
-    Lag::Hours(if elapsed { hours * WEEK_HOURS / 168.0 } else { hours })
+    let duration = Duration::parse(&duration).unwrap_or_default();
+    if is_elapsed_at(&a, lag_time::DURATION_TYPE) {
+        Lag::Elapsed(duration)
+    } else {
+        Lag::Work(duration)
+    }
 }
 
 /// IFC completion (a ratio, 0 to 1) as a percentage; values above 1 are taken as percentages.

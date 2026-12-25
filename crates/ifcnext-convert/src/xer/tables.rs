@@ -72,9 +72,6 @@ pub(super) const TASK_FIELDS: &[&str] = &[
 ];
 pub(super) const PRED_FIELDS: &[&str] = &["task_pred_id", "task_id", "pred_task_id", "proj_id", "pred_proj_id", "pred_type", "lag_hr_cnt", "comments", "float_path", "aref", "arls"];
 
-/// The working week of the calendar: Monday to Friday, 08:00-12:00 and 13:00-17:00.
-pub(super) const CALENDAR_DATA: &str = "(0||CalendarData()( (0||DaysOfWeek()( (0||1()()) (0||2()( (0||0(s|08:00|f|12:00)()) (0||1(s|13:00|f|17:00)()))) (0||3()( (0||0(s|08:00|f|12:00)()) (0||1(s|13:00|f|17:00)()))) (0||4()( (0||0(s|08:00|f|12:00)()) (0||1(s|13:00|f|17:00)()))) (0||5()( (0||0(s|08:00|f|12:00)()) (0||1(s|13:00|f|17:00)()))) (0||6()( (0||0(s|08:00|f|12:00)()) (0||1(s|13:00|f|17:00)()))) (0||7()()))) (0||VIEW(ShowTotal|Y)()) (0||Exceptions()())))";
-
 /// A WBS or project short name: at most 20 characters, no spaces at the ends.
 pub(super) fn short_name(s: &str) -> String {
     let t: String = s.trim().chars().take(20).collect();

@@ -2,7 +2,7 @@
 title: "Chuyển đổi: bảng, tiến độ, 3D"
 description: "Chuyển mô hình IFC sang CSV, Excel, SQLite, Parquet, DuckDB, JSON, Primavera P6 XER, GLB, glTF, OBJ, STL và USD bằng ifcnext, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt."
 updated: "2026-12-13"
-source: "b9693848c526"
+source: "a0ce6e21cde4"
 ---
 
 <p class="lead">`ifcnext convert` ghi một mô hình IFC sang định dạng khác: **bảng** cho bảng tính và cơ sở dữ liệu, **tiến độ Primavera P6**, hoặc **3D** cho trình xem và game engine. Định dạng được xác định theo phần mở rộng của file đầu ra. Cùng phép chuyển đổi này có trong mọi SDK, qua HTTP, cho AI agent qua MCP, và trong trình duyệt.</p>
@@ -102,7 +102,8 @@ Mọi bộ ghi đều là một phần của ifcnext, không dựa trên thư vi
 - Project là gốc của WBS, và mỗi tiến độ (`IfcWorkSchedule`, `IfcWorkPlan`) là một nút WBS bên dưới nó.
 - Task có task con là một nút WBS. Task không có task con là một activity, hoặc một milestone.
 - Ngày, thời lượng và tiến độ hoàn thành lấy từ `IfcTaskTime` (IFC4) hoặc `IfcScheduleTimeControl` (IFC2X3), còn các quan hệ cùng độ trễ (lag) lấy từ `IfcRelSequence` (FS, SS, FF, SF).
-- Thời lượng tính bằng giờ làm việc trên lịch 5 ngày, 8 giờ (08:00 đến 12:00 và 13:00 đến 17:00), đúng như cách P6 tính, và giờ trong ngày được giữ: 8 giờ bắt đầu từ 13:00 kết thúc lúc 12:00 ngày hôm sau. Thời lượng elapsed tính theo giờ đồng hồ.
+- Lịch làm việc (`IfcWorkCalendar`) trở thành một lịch P6 với giờ làm và ngày nghỉ của nó, dùng cho các task hoặc tiến độ được gán. Các task khác dùng lịch chuẩn của P6: 5 ngày, 08:00 đến 12:00 và 13:00 đến 17:00.
+- Thời lượng tính bằng giờ làm việc trên lịch của task, đúng như cách P6 tính, và giờ trong ngày được giữ: 8 giờ bắt đầu từ 13:00 kết thúc lúc 12:00 ngày hôm sau. Thời lượng elapsed tính theo giờ đồng hồ.
 - Những gì P6 từ chối được làm sạch, kèm cảnh báo: mã hoạt động bị trùng được thêm hậu tố (`-2`), còn liên kết của một task với chính nó, liên kết lặp lại và liên kết tạo vòng bị bỏ đi.
 
 Mô hình không có task thì không có tiến độ để ghi. Khi đó `--activities elements` tạo một activity cho mỗi element, nhóm theo công trình và tầng, làm điểm khởi đầu cho một kế hoạch 4D:
@@ -134,7 +135,7 @@ Tọa độ tính bằng mét ở mọi định dạng. GLB và glTF dùng trụ
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
-19 products, 7056 triangles, 0 failed, 0 warnings
+19 products, 7060 triangles, 0 failed, 0 warnings
 … bytes in model.usda | parse …
 ```
 

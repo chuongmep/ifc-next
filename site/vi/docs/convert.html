@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="a6d10b273902">
+<meta name="ifcnext-source" content="86c0ffcdb228">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chuyển đổi: bảng, tiến độ, 3D · Tài liệu ifcnext</title>
 <meta name="description" content="Chuyển mô hình IFC sang CSV, Excel, SQLite, Parquet, DuckDB, JSON, Primavera P6 XER, GLB, glTF, OBJ, STL và USD bằng ifcnext, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt.">
@@ -120,7 +120,8 @@ nút WBS bên dưới nó.</li>
 <li>Task có task con là một nút WBS. Task không có task con là một activity, hoặc một milestone.</li>
 <li>Ngày, thời lượng và tiến độ hoàn thành lấy từ <code>IfcTaskTime</code> (IFC4) hoặc <code>IfcScheduleTimeControl</code> (IFC2X3),
 còn các quan hệ cùng độ trễ (lag) lấy từ <code>IfcRelSequence</code> (FS, SS, FF, SF).</li>
-<li>Thời lượng tính bằng giờ làm việc trên lịch 5 ngày, 8 giờ (08:00 đến 12:00 và 13:00 đến 17:00), đúng như cách P6
+<li>Lịch làm việc (<code>IfcWorkCalendar</code>) trở thành một lịch P6 với giờ làm và ngày nghỉ của nó, dùng cho các task hoặc tiến độ được gán. Các task khác dùng lịch chuẩn của P6: 5 ngày, 08:00 đến 12:00 và 13:00 đến 17:00.</li>
+<li>Thời lượng tính bằng giờ làm việc trên lịch của task, đúng như cách P6
 tính, và giờ trong ngày được giữ: 8 giờ bắt đầu từ 13:00 kết thúc lúc 12:00 ngày hôm sau. Thời lượng elapsed tính theo giờ đồng hồ.</li>
 <li>Những gì P6 từ chối được làm sạch, kèm cảnh báo: mã hoạt động bị trùng được thêm hậu tố (<code>-2</code>), còn liên kết
 của một task với chính nó, liên kết lặp lại và liên kết tạo vòng bị bỏ đi.</li>
