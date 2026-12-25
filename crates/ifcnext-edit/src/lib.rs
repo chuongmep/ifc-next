@@ -33,6 +33,7 @@ mod edits;
 mod indexes;
 pub mod json;
 mod overlay;
+mod property;
 pub mod raw;
 mod referrers;
 mod save;

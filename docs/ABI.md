@@ -490,6 +490,11 @@ Values and conventions:
   Enumerations are upper-cased (`"floor"` → `.FLOOR.`); a GlobalId must be valid and
   must not be the GlobalId of another object of the file (`duplicate GlobalId`). New
   elements (writer operations) cannot repeat a GlobalId of the file either.
+- **Values of `set_property`.** A list (`[1, 2, 3]`, or `{"type":"IfcLengthMeasure","value":[1,2]}`)
+  is written as an `IfcPropertyListValue`; `{"lower":1,"upper":5,"set_point":3}`, with a `type` if
+  need be, as an `IfcPropertyBoundedValue` (a part that is not given stays, `null` takes it away).
+  A property keeps its kind: an enumerated one stays enumerated, a list stays a list. A value that
+  does not fit the kind (one number for a bounded or table value) is refused.
 - **Atomic operations.** An operation that fails changes nothing: `set_attribute`
   with several `attributes`, `set_property` with several `properties` (values are
   checked first, so a bad `{"type"}` creates no empty set), a `box` whose property

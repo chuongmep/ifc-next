@@ -1,12 +1,13 @@
 //! The edits: attributes, properties, quantities, deletes.
 
-use crate::attr::{NAME, NOMINAL_VALUE, PLACEMENT_RELATIVE_TO, PRODUCT_PLACEMENT, PRODUCT_SHAPE, QUANTITY_VALUE, REL_DEFS, REL_OBJECTS, REL_RELATED, REL_RELATING, ROOT_GUID, ROOT_NAME, ROOT_OWNER_HISTORY, SHAPE_REPRESENTATIONS, TYPE_PSETS};
+use crate::attr::{NAME, PLACEMENT_RELATIVE_TO, PRODUCT_PLACEMENT, PRODUCT_SHAPE, QUANTITY_VALUE, REL_DEFS, REL_OBJECTS, REL_RELATED, REL_RELATING, ROOT_GUID, ROOT_NAME, ROOT_OWNER_HISTORY, SHAPE_REPRESENTATIONS, TYPE_PSETS};
 use crate::indexes::type_psets;
 use crate::overlay::Operation;
+use crate::property::{Member, NewValue};
 use crate::{bail, raw, Editor, Error, Result};
 use ifcnext::Value;
 use ifcnext_write::schema::{self, AttrKind as Kind, Family, Schema};
-use ifcnext_write::{layout, step, PropValue, QuantityKind};
+use ifcnext_write::{layout, step, QuantityKind};
 use serde_json::Value as Json;
 use std::collections::HashSet;
 
@@ -61,19 +62,6 @@ impl SetKind {
             SetKind::Quantities => layout::element_quantity(guid, owner_history, name, members),
         }
     }
-}
-
-/// The entity a property is written as.
-const SINGLE_VALUE: &str = "IFCPROPERTYSINGLEVALUE";
-
-/// A property or quantity to write.
-struct Member {
-    /// Upper-case entity name.
-    entity: String,
-    args: String,
-    /// Where in `args` its value is, and that value (STEP).
-    value_at: usize,
-    value: String,
 }
 
 /// Whether an entity of the upper-case type `ty` can have property and
@@ -372,21 +360,15 @@ impl Editor {
         let values = props
             .iter()
             .map(|(name, v)| {
-                let pv = ifcnext_write::json::prop_value(v).map_err(|e| e.within(format!("property {name:?}")))?;
-                if let Some(p) = &pv {
-                    p.to_step().map_err(|e| e.within(format!("property {name:?}")))?;
-                }
-                Ok((name.as_str(), pv))
+                let new = NewValue::from_json(v).and_then(|n| n.as_ref().map_or(Ok(()), NewValue::check).map(|()| n));
+                Ok((name.as_str(), new.map_err(|e| e.within(format!("property {name:?}")))?))
             })
             .collect::<Result<Vec<_>>>()?;
         let schema = self.layouts();
         self.change_set(obj, SetKind::Properties, pset, values, |ed, name, value, old| {
-            let value = match old.filter(|&o| ed.type_of(o) == Some(SINGLE_VALUE)) {
-                Some(o) => keep_measure(ed.args(o)?.get(NOMINAL_VALUE), value, schema),
-                None => value,
-            };
-            let value = value.to_step_in(schema)?;
-            Ok(Member { entity: SINGLE_VALUE.into(), args: layout::property_single_value(name, &value), value_at: NOMINAL_VALUE, value })
+            let old_args = old.map(|o| ed.args(o)).transpose()?;
+            let old = old.and_then(|o| ed.type_of(o)).zip(old_args.as_deref());
+            value.member(name, old, schema)
         })
     }
 
@@ -416,7 +398,7 @@ impl Editor {
                 (None, None) => QuantityKind::guess(name).entity(),
             };
             let value = layout::quantity_value(entity, value, schema).map_err(|e| e.within(format!("quantity {name:?}")))?;
-            Ok(Member { entity: entity.into(), args: layout::quantity(name, &value, schema), value_at: QUANTITY_VALUE, value })
+            Ok(Member { entity: entity.into(), args: layout::quantity(name, &value, schema), changes: vec![(QUANTITY_VALUE, value)] })
         })
     }
 
@@ -456,11 +438,17 @@ impl Editor {
     /// Write `member` into `set`, in place of `old` if there is one.
     fn put_member(&mut self, set: u64, kind: SetKind, old: Option<u64>, member: Member) -> Result<()> {
         if let Some(o) = old {
-            // of the same type and listed by nobody else: only its value changes
-            if self.type_of(o) == Some(member.entity.as_str()) && self.member_uses(o) <= 1 {
-                let (_, args) = self.type_and_args(o).expect("exists");
-                let args = raw::replace_arg(args, member.value_at, member.value.as_bytes())?;
-                return self.put_args(o, args);
+            // of the same type: only its value changes, its unit and description stay
+            if self.type_of(o) == Some(member.entity.as_str()) {
+                let mut args = self.type_and_args(o).expect("exists").1.to_vec();
+                for (at, value) in &member.changes {
+                    args = raw::replace_arg(&args, *at, value.as_bytes())?;
+                }
+                if self.member_uses(o) <= 1 {
+                    return self.put_args(o, args);
+                }
+                let new = self.add(&member.entity, args);
+                return self.swap_member(set, kind, old, Some(new));
             }
         }
         let new = self.add(&member.entity, member.args);
@@ -864,31 +852,6 @@ pub(crate) fn is_object_placement(ty: &str) -> bool {
 /// (an entity of the file with fewer is an error, not a panic).
 fn split_args(id: u64, args: &[u8], min_len: usize) -> Result<Vec<Vec<u8>>> {
     raw::split_owned_n(args, min_len).map_err(|e| e.within(format!("#{id} is malformed")))
-}
-
-/// Keep the measure type of the old value (`IFCLENGTHMEASURE(2.5)`) when the
-/// new value is of the same kind (number, text or boolean). An integer type
-/// does not keep a fraction: that value is written as a real.
-fn keep_measure(old: Option<&Value>, new: PropValue, schema: Schema) -> PropValue {
-    let Some(Value::Typed(t, inner)) = old else { return new };
-    if matches!(new, PropValue::Typed(..)) {
-        return new;
-    }
-    let ty = String::from_utf8_lossy(t).to_string();
-    if matches!(new, PropValue::Real(number) if number.fract() != 0.0) && schema::is_integer_in(&ty.to_ascii_uppercase(), schema) {
-        return new;
-    }
-    let same = matches!(
-        (inner.as_ref(), &new),
-        (Value::Int(_) | Value::Real(_), PropValue::Integer(_) | PropValue::Real(_))
-            | (Value::Str(_), PropValue::Label(_) | PropValue::Text(_))
-            | (Value::Enum(_), PropValue::Bool(_))
-    );
-    if same {
-        PropValue::Typed(ty, Box::new(new))
-    } else {
-        new
-    }
 }
 
 /// `text` (a reference or a list of references, maybe typed) with `#old` replaced by `#new`.

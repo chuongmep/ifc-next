@@ -158,7 +158,9 @@ fn issue_10523_filter_by_classification() {
 
 /// The file after `ops`.
 fn edited(name: &str, ops: &Value) -> String {
-    let d = Dir::new(&format!("edit_{name}"));
+    static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let d = Dir::new(&format!("edit_{name}_{run}"));
     let (spec, out) = (d.file("ops.json"), d.file("out.ifc"));
     std::fs::write(&spec, ops.to_string()).unwrap();
     let (code, _, err) = on("edit", &data(name), &[spec.to_str().unwrap(), "-o", out.to_str().unwrap()]);
@@ -182,10 +184,34 @@ fn issues_9299_9165_delete_parts_of_an_assembly() {
 }
 
 #[test]
-#[ignore = "known bug: a list given for a property is written as one text"]
 fn issue_5195_set_a_property_with_a_list() {
     let after = edited("7921_property_kinds", &json!([{"op": "set_property", "element": 60, "pset": "PX", "name": "Lst", "value": [1, 2, 3]}]));
     assert!(after.contains("IFCPROPERTYLISTVALUE('Lst',$,(IFCINTEGER(1),IFCINTEGER(2),IFCINTEGER(3)),$)"), "{after}");
+}
+
+/// A property keeps its kind, its measure and its unit.
+#[test]
+fn issue_5195_a_property_keeps_its_kind() {
+    let set = |name: &str, value: Value| edited("7921_property_kinds", &json!([{"op": "set_property", "element": 60, "pset": "PX", "name": name, "value": value}]));
+    for (name, value, want) in [
+        ("Enum", json!("INSITU"), "IFCPROPERTYENUMERATEDVALUE('Enum',$,(IFCLABEL('INSITU')),$)"),
+        ("Enum", json!(["PRINTED", "INSITU"]), "IFCPROPERTYENUMERATEDVALUE('Enum',$,(IFCLABEL('PRINTED'),IFCLABEL('INSITU')),$)"),
+        ("Lst", json!([1, 2.5]), "IFCPROPERTYLISTVALUE('Lst',$,(IFCREAL(1.),IFCREAL(2.5)),$)"),
+        ("Bnd", json!({"upper": 7, "set_point": null}), "IFCPROPERTYBOUNDEDVALUE('Bnd',$,IFCLENGTHMEASURE(7.),IFCLENGTHMEASURE(1.),$,$)"),
+        ("New", json!(["a", "b"]), "IFCPROPERTYLISTVALUE('New',$,(IFCLABEL('a'),IFCLABEL('b')),$)"),
+        ("New", json!({"type": "IfcLengthMeasure", "lower": 1, "upper": 2}), "IFCPROPERTYBOUNDEDVALUE('New',$,IFCLENGTHMEASURE(2.),IFCLENGTHMEASURE(1.),$,$)"),
+        ("New", json!({"type": "IfcLengthMeasure", "value": [1, 2]}), "IFCPROPERTYLISTVALUE('New',$,(IFCLENGTHMEASURE(1.),IFCLENGTHMEASURE(2.)),$)"),
+        ("BoolT", json!(false), "IFCPROPERTYSINGLEVALUE('BoolT',$,IFCBOOLEAN(.F.),$)"),
+    ] {
+        let after = set(name, value);
+        assert!(after.contains(want), "{want} is not in {after}");
+    }
+    // one number is no range
+    let d = Dir::new("edit_refused");
+    let spec = d.file("ops.json");
+    std::fs::write(&spec, json!([{"op": "set_property", "element": 60, "pset": "PX", "name": "Bnd", "value": 4}]).to_string()).unwrap();
+    let (code, _, err) = on("edit", &data("7921_property_kinds"), &[spec.to_str().unwrap(), "-o", d.file("out.ifc").to_str().unwrap()]);
+    assert!(code != 0 && err.contains("IFCPROPERTYBOUNDEDVALUE"), "{err}");
 }
 
 // ---------------------------------------------------------------- 3D export
