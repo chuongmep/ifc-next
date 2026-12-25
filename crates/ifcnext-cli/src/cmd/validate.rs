@@ -5,7 +5,7 @@ use super::Ctx;
 use crate::cli::{Format, ValidateArgs};
 use crate::error::{CommandResult, Fail};
 use crate::output::Out;
-use ifcnext::{FxHasher, Model, Value};
+use ifcnext::{FxHasher, FxSet, Model, Value};
 use ifcnext_write::schema::tables;
 use rayon::prelude::*;
 use serde_json::json;
@@ -25,25 +25,39 @@ fn dangling(v: &Value, m: &Model, id: u64, out: &mut Vec<(u64, String)>) {
     }
 }
 
-/// What is wrong with the GlobalIds: missing, not valid, or used before.
-fn global_ids(m: &Model) -> Vec<(u64, String)> {
-    let schema = tables::of(&m.schema());
-    let mut problems = vec![];
-    // a hash in place of the text, as a large file has millions of them
-    let mut used: Vec<(u64, u64)> = vec![];
-    for e in m.type_names().iter().filter(|ty| schema.is_a(ty, "IFCROOT")).flat_map(|ty| m.by_type(ty)) {
-        // a syntax error is reported with the others
-        let Ok(args) = e.args() else { continue };
-        match args.first() {
+/// What one pass over the entities finds.
+#[derive(Default)]
+struct Found {
+    /// Entity and problem.
+    problems: Vec<(u64, String)>,
+    /// The valid GlobalIds, as a hash and the entity: a large file has millions of them.
+    global_ids: Vec<(u64, u64)>,
+}
+
+impl Found {
+    fn join(mut self, mut other: Found) -> Found {
+        self.problems.append(&mut other.problems);
+        self.global_ids.append(&mut other.global_ids);
+        self
+    }
+
+    /// The GlobalId of rooted entity `id`: missing, not valid, or one to compare with the others.
+    fn global_id(&mut self, id: u64, v: Option<&Value>) {
+        match v {
             Some(Value::Str(g)) if std::str::from_utf8(g).is_ok_and(is_global_id) => {
                 let mut hash = FxHasher::default();
                 hash.write(g);
-                used.push((hash.finish(), e.id()));
+                self.global_ids.push((hash.finish(), id));
             }
-            Some(Value::Str(g)) => problems.push((e.id(), format!("#{}: {:?} is not a valid GlobalId", e.id(), String::from_utf8_lossy(g)))),
-            _ => problems.push((e.id(), format!("#{}: no GlobalId", e.id()))),
+            Some(Value::Str(g)) => self.problems.push((id, format!("#{id}: {:?} is not a valid GlobalId", String::from_utf8_lossy(g)))),
+            _ => self.problems.push((id, format!("#{id}: no GlobalId"))),
         }
     }
+}
+
+/// The GlobalIds in `used` that an entity before it has too.
+fn repeated_ids(m: &Model, mut used: Vec<(u64, u64)>) -> Vec<(u64, String)> {
+    let mut problems = vec![];
     used.par_sort_unstable();
     for same in used.chunk_by(|a, b| a.0 == b.0).filter(|same| same.len() > 1) {
         let text = |id: u64| m.get(id).and_then(|e| e.args().ok()?.first()?.as_str().map(|s| s.into_owned()));
@@ -62,18 +76,24 @@ fn global_ids(m: &Model) -> Vec<(u64, String)> {
 /// Syntax, duplicate ids, dangling references and GlobalIds.
 fn syntax(cx: &Ctx, file: &Path, max: usize) -> CommandResult {
     let (m, _) = cx.load(file)?;
-    let mut problems: Vec<(u64, String)> = m
+    let schema = tables::of(&m.schema());
+    let rooted: FxSet<&str> = m.type_names().iter().map(String::as_str).filter(|ty| schema.is_a(ty, "IFCROOT")).collect();
+    let Found { mut problems, global_ids } = m
         .par_iter()
-        .flat_map_iter(|e| {
-            let mut out = vec![];
+        .fold(Found::default, |mut found, e| {
             match e.args() {
-                Err(er) => out.push((e.id(), er.0)),
-                Ok(a) => a.iter().for_each(|v| dangling(v, &m, e.id(), &mut out)),
+                Err(er) => found.problems.push((e.id(), er.0)),
+                Ok(a) => {
+                    a.iter().for_each(|v| dangling(v, &m, e.id(), &mut found.problems));
+                    if rooted.contains(e.type_name()) {
+                        found.global_id(e.id(), a.first());
+                    }
+                }
             }
-            out
+            found
         })
-        .collect();
-    problems.extend(global_ids(&m));
+        .reduce(Found::default, Found::join);
+    problems.extend(repeated_ids(&m, global_ids));
     problems.par_sort_by_key(|p| p.0);
     let mut all: Vec<String> = m.duplicates.iter().map(|d| format!("duplicate id #{d}")).collect();
     all.extend(problems.into_iter().map(|p| p.1));

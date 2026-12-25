@@ -2,7 +2,7 @@
 title: "Build từ mã nguồn"
 description: "Dành cho người đóng góp: build công cụ dòng lệnh và thư viện native của ifcnext từ repository, và dùng binding của từng ngôn ngữ ngay từ bản checkout."
 updated: "2026-12-11"
-source: "dd5f28c32e57"
+source: "bfea430dafa7"
 ---
 
 <p class="lead">Dành cho người đóng góp và cho các nền tảng chưa có gói dựng sẵn: build công cụ dòng lệnh và thư viện native từ repository, và dùng binding của từng ngôn ngữ ngay từ bản checkout.</p>
@@ -463,13 +463,13 @@ Mã nguồn binding: bindings/go (module `github.com/chuongmep/ifc-next/bindings
 
 ### Dùng binding từ repository {#use-the-binding-from-the-repository}
 
-Mỗi bản release đều gắn tag cho module (`bindings/go/v0.7.0`):
+Mỗi bản release đều gắn tag cho module (`bindings/go/v0.8.0`):
 
 ```sh
-go get github.com/chuongmep/ifc-next/bindings/go@v0.7.0
+go get github.com/chuongmep/ifc-next/bindings/go@v0.8.0
 ```
 
-Module có kèm C header (`ifcnext.h`) nhưng không kèm thư viện native: hãy giải nén `ifcnext-c-0.7.0-<platform>.zip` từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) và trỏ cgo tới thư mục `lib/` của nó (`CGO_LDFLAGS="-L<lib dir>"`), như trong ví dụ dưới đây.
+Module có kèm C header (`ifcnext.h`) nhưng không kèm thư viện native: hãy giải nén `ifcnext-c-0.8.0-<platform>.zip` từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) và trỏ cgo tới thư mục `lib/` của nó (`CGO_LDFLAGS="-L<lib dir>"`), như trong ví dụ dưới đây.
 
 ### Cách tìm thư viện {#how-the-library-is-found}
 
@@ -505,7 +505,7 @@ Mã nguồn binding: bindings/swift (package có library product `Ifcnext`). Hã
 
 ### Dùng binding từ repository {#use-the-binding-from-the-repository}
 
-SwiftPM không lấy được package từ thư mục con của một repository, nên hãy tải mã nguồn của bản release (`git clone --depth 1 --branch v0.7.0 https://github.com/chuongmep/ifc-next`, hoặc file nén mã nguồn trên [GitHub Releases](https://github.com/chuongmep/ifc-next/releases)) và thêm `bindings/swift` làm dependency cục bộ trong `Package.swift`:
+SwiftPM không lấy được package từ thư mục con của một repository, nên hãy tải mã nguồn của bản release (`git clone --depth 1 --branch v0.8.0 https://github.com/chuongmep/ifc-next`, hoặc file nén mã nguồn trên [GitHub Releases](https://github.com/chuongmep/ifc-next/releases)) và thêm `bindings/swift` làm dependency cục bộ trong `Package.swift`:
 
 ```swift
 .package(path: "../ifc-next/bindings/swift"),

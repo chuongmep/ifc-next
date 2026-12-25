@@ -453,13 +453,20 @@ impl Mesh {
     /// Remove the triangles thinner than `eps` that no other triangle is sewn
     /// to: they cover nothing, but show as a line, for example across a doorway.
     pub(crate) fn drop_loose_needles(&mut self, eps: f64) {
-        let Some(edges) = Edges::new(self.pos.len(), self.tri.iter()).filter(|e| !e.all_sewn()) else { return };
         let pos = &self.pos;
-        self.tri.retain(|t| {
+        let wide = |t: &[u32; 3]| {
             let [a, b, c] = t.map(|i| pos[i as usize]);
             let longest = (b - a).len().max((c - b).len()).max((a - c).len());
+            (b - a).cross(c - a).len() > eps * longest
+        };
+        // most meshes have none, and need no edges
+        if self.tri.iter().all(wide) {
+            return;
+        }
+        let Some(edges) = Edges::new(self.pos.len(), self.tri.iter()).filter(|e| !e.all_sewn()) else { return };
+        self.tri.retain(|t| {
             let loose = [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])].iter().all(|&(a, b)| edges.is_open(a, b));
-            !loose || (b - a).cross(c - a).len() > eps * longest
+            !loose || wide(t)
         });
     }
     /// Remove pairs of triangles on the same three vertices, one the reverse of
@@ -473,6 +480,12 @@ impl Mesh {
             t.rotate_left(least);
             (t[0], t[1].min(t[2]), t[1].max(t[2]), t[1] > t[2])
         };
+        // most meshes have none: sorting shows that faster than counting
+        let mut keys: Vec<_> = self.tri.iter().map(key).collect();
+        keys.sort_unstable();
+        if !keys.windows(2).any(|w| (w[0].0, w[0].1, w[0].2) == (w[1].0, w[1].1, w[1].2) && w[0].3 != w[1].3) {
+            return;
+        }
         let mut count: crate::FxMap<_, u32> = crate::FxMap::default();
         for t in &self.tri {
             *count.entry(key(t)).or_default() += 1;

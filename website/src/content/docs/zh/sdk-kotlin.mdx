@@ -3,7 +3,7 @@ title: "Kotlin SDK 指南"
 badge: "草稿"
 description: "在 Kotlin 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "46b484b552f2"
+source: "873a26197699"
 ---
 
 <p class="lead">在 Kotlin 中使用 ifcnext：支持命名参数，用 `use { }` 关闭模型，记录以序列形式返回。</p>
@@ -19,7 +19,7 @@ source: "46b484b552f2"
 ## 1. 安装 {#1-install}
 
 ```kotlin
-implementation("io.github.chuongmep:ifcnext-kotlin:0.7.0")   // pulls io.github.chuongmep:ifcnext
+implementation("io.github.chuongmep:ifcnext-kotlin:0.8.0")   // pulls io.github.chuongmep:ifcnext
 ```
 
 基于 Java 包的 Kotlin 扩展；Java 包含适用于 Windows x64 和 ARM64、Linux x64 和 ARM64（glibc 2.17+）、macOS x64 和 ARM64 的原生库。需要 Java 22+；运行时加上 `--enable-native-access=ALL-UNNAMED`。
@@ -29,7 +29,7 @@ implementation("io.github.chuongmep:ifcnext-kotlin:0.7.0")   // pulls io.github.
 **尚未发布到 Maven Central** 在此之前，请从 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 下载文件（每次发布都会附上），并按如下方式安装：
 
 ```kotlin
-implementation(files("libs/ifcnext-0.7.0.jar", "libs/ifcnext-kotlin-0.7.0.jar"))
+implementation(files("libs/ifcnext-0.8.0.jar", "libs/ifcnext-kotlin-0.8.0.jar"))
 ```
 
 </Callout>

@@ -3,7 +3,7 @@ title: "AI エージェント向け MCP サーバー"
 badge: "新機能"
 description: "ifcnext の Model Context Protocol サーバーを使い、stdio または HTTP 経由で Claude などの AI エージェントに IFC モデルの読み取りアクセスを提供します。"
 updated: "2026-12-13"
-source: "5d9d2fc32b94"
+source: "93eb2b19a4ff"
 ---
 
 <p class="lead">ifcnext には [Model Context Protocol](https://modelcontextprotocol.io) サーバーが含まれています。Claude などの MCP クライアントは、IFC モデルの要素を直接一覧・集計・グループ化・読み取りできます。回答はインデックスから得られるため、エージェントはサンプルから推測するのではなく、1 GB のモデルでも数ミリ秒で正確な合計を得られます。</p>
@@ -114,8 +114,8 @@ MCP のセッションはただの JSON-RPC なので、`printf` で stdio サ�
 
 ```sh verify
 $ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"wall_opening.ifc","types":["IfcWall"]}}}' | ifcnext mcp --root crates/ifcnext-core/tests/data
-ifcnext 0.7.0 MCP server on stdio, serving …
-{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.7.0"}}}
+ifcnext 0.8.0 MCP server on stdio, serving …
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.8.0"}}}
 {"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}
 ```
 

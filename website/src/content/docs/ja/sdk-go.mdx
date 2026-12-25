@@ -3,7 +3,7 @@ title: "Go SDK ガイド"
 badge: "ドラフト"
 description: "Go から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
 updated: "2026-12-11"
-source: "ef2f5bb7dfbd"
+source: "964113c545da"
 ---
 
 <p class="lead">`go get` で Go から ifcnext を使います。値とエラーは Go の通常の方法で返り、レコードは `database/sql` の行のように 1 件ずつ読み取ります。</p>
@@ -18,13 +18,13 @@ source: "ef2f5bb7dfbd"
 
 ## 1. インストール {#1-install}
 
-リリースごとにモジュールにタグが付きます（`bindings/go/v0.7.0`）。
+リリースごとにモジュールにタグが付きます（`bindings/go/v0.8.0`）。
 
 ```sh
-go get github.com/chuongmep/ifc-next/bindings/go@v0.7.0
+go get github.com/chuongmep/ifc-next/bindings/go@v0.8.0
 ```
 
-モジュールには C ヘッダー（`ifcnext.h`）が含まれますが、ネイティブライブラリは含まれません。[GitHub Releases](https://github.com/chuongmep/ifc-next/releases) から `ifcnext-c-0.7.0-<platform>.zip` を展開し、下の例のように cgo にその `lib/` フォルダーを指定します （`CGO_LDFLAGS="-L<lib dir>"`）。
+モジュールには C ヘッダー（`ifcnext.h`）が含まれますが、ネイティブライブラリは含まれません。[GitHub Releases](https://github.com/chuongmep/ifc-next/releases) から `ifcnext-c-0.8.0-<platform>.zip` を展開し、下の例のように cgo にその `lib/` フォルダーを指定します （`CGO_LDFLAGS="-L<lib dir>"`）。
 
 ### ライブラリの置き場所 {#where-the-library-goes}
 
@@ -119,7 +119,7 @@ func main() {
 <Tab label="Windows (PowerShell)">
 
 ```powershell
-# ifcnext-c-0.7.0-win-x64.zip unzipped to C:\ifcnext-c
+# ifcnext-c-0.8.0-win-x64.zip unzipped to C:\ifcnext-c
 $env:CGO_ENABLED = "1"
 $env:CGO_LDFLAGS = "-LC:\ifcnext-c\lib"
 $env:PATH = "C:\ifcnext-c\lib;$env:PATH"
@@ -130,7 +130,7 @@ go run . C:\models\model.ifc
 <Tab label="Linux / macOS">
 
 ```sh
-# ifcnext-c-0.7.0-<platform>.zip unzipped to ~/ifcnext-c
+# ifcnext-c-0.8.0-<platform>.zip unzipped to ~/ifcnext-c
 export CGO_LDFLAGS="-L$HOME/ifcnext-c/lib"
 export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
 go run . ./model.ifc

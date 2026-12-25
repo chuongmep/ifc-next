@@ -3,7 +3,7 @@ title: "Go SDK 指南"
 badge: "草稿"
 description: "在 Go 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "ef2f5bb7dfbd"
+source: "964113c545da"
 ---
 
 <p class="lead">通过 `go get` 在 Go 中使用 ifcnext：按 Go 的惯常方式返回值和错误，记录像 `database/sql` 的行一样逐条读取。</p>
@@ -18,13 +18,13 @@ source: "ef2f5bb7dfbd"
 
 ## 1. 安装 {#1-install}
 
-每次发布都会为模块打上标签（`bindings/go/v0.7.0`）：
+每次发布都会为模块打上标签（`bindings/go/v0.8.0`）：
 
 ```sh
-go get github.com/chuongmep/ifc-next/bindings/go@v0.7.0
+go get github.com/chuongmep/ifc-next/bindings/go@v0.8.0
 ```
 
-模块自带 C 头文件（`ifcnext.h`），但不含原生库：从 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 下载并解压 `ifcnext-c-0.7.0-<platform>.zip`，然后让 cgo 指向其中的 `lib/` 文件夹 （`CGO_LDFLAGS="-L<lib dir>"`），如下面的示例所示。
+模块自带 C 头文件（`ifcnext.h`），但不含原生库：从 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 下载并解压 `ifcnext-c-0.8.0-<platform>.zip`，然后让 cgo 指向其中的 `lib/` 文件夹 （`CGO_LDFLAGS="-L<lib dir>"`），如下面的示例所示。
 
 ### 库文件放在哪里 {#where-the-library-goes}
 
@@ -119,7 +119,7 @@ func main() {
 <Tab label="Windows (PowerShell)">
 
 ```powershell
-# ifcnext-c-0.7.0-win-x64.zip unzipped to C:\ifcnext-c
+# ifcnext-c-0.8.0-win-x64.zip unzipped to C:\ifcnext-c
 $env:CGO_ENABLED = "1"
 $env:CGO_LDFLAGS = "-LC:\ifcnext-c\lib"
 $env:PATH = "C:\ifcnext-c\lib;$env:PATH"
@@ -130,7 +130,7 @@ go run . C:\models\model.ifc
 <Tab label="Linux / macOS">
 
 ```sh
-# ifcnext-c-0.7.0-<platform>.zip unzipped to ~/ifcnext-c
+# ifcnext-c-0.8.0-<platform>.zip unzipped to ~/ifcnext-c
 export CGO_LDFLAGS="-L$HOME/ifcnext-c/lib"
 export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
 go run . ./model.ifc
