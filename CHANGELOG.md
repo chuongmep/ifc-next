@@ -12,6 +12,7 @@ when the minor version goes up, and each one is listed here.
 
 - A research article about the engine in `paper/`, with its experiments, raw measurements and known defects.
 - `.ifczip` files are read by every command, the server and the SDKs.
+- The web viewer and `bindings/web` open `.ifczip` files, from the disk and from a URL.
 - Face sets are drawn in the colours of their faces (`IfcIndexedColourMap`), also where openings cut them.
 - Records have the field `classification`: the codes of an element, or those of its type. Tables written by
   `convert` have one more column after `material`.
@@ -58,6 +59,11 @@ when the minor version goes up, and each one is listed here.
 - Integers above 2^53 keep all their digits in records and tables (`FieldValue::Int` in Rust).
 - Strings with an alphabet of their own (`\PB\` to `\PI\` before `\S\`) give the right letters.
 - `install.ps1` leaves variables such as `%USERPROFILE%` in the user PATH as they are.
+- A server whose projects are in a bucket reads their records 32 at a time when it starts, not one by one.
+- `clash` no longer reports two bodies with the same box and volume as duplicates when their shapes differ,
+  such as two halves of a mirrored pair.
+- Deleting a spatial element tells which elements are left without a place (`without_place`).
+- Rules compare long integers with all their digits.
 
 ## [0.7.0] - 2026-12-25
 
