@@ -1,0 +1,2150 @@
+# from https://standards.buildingsmart.org/IFC/RELEASE/IFC2x3/TC1/HTML/psd/, copyright buildingSMART International Limited, by tools/gen_psets.py
+Pset_ActionRequest	IFCACTIONREQUEST
+	RequestSourceType	enum	Email	Fax	Phone	Post	Verbal	Other	NotKnown	Unset
+	RequestSourceLabel	single	IfcLabel
+	RequestSourceName	reference	IfcPerson
+	RequestDescription	single	IfcText
+	RequestComments	single	IfcText
+	Status	enum	Hold	NoAction	Schedule	Urgent	Other	NotKnown	Unset
+Pset_ActorCommon	IFCACTOR
+	NumberOfActors	single	IfcCountMeasure
+	Category	single	IfcLabel
+	SkillLevel	single	IfcLabel
+Pset_ActuatorTypeCommon	IFCACTUATORTYPE
+	FailPosition	enum	FailOpen	FailClosed	NotKnown	Unset
+	ManualOverride	single	IfcBoolean
+Pset_ActuatorTypeElectricActuator	IFCACTUATORTYPE
+	ActuatorInputPower	single	IfcPowerMeasure
+	ElectricActuatorType	enum	MotorDrive	Magnetic	Other	NotKnown	Unset
+Pset_ActuatorTypeHydraulicActuator	IFCACTUATORTYPE
+	InputPressure	single	IfcPressureMeasure
+	InputFlowrate	single	IfcVolumetricFlowRateMeasure
+Pset_ActuatorTypeLinearActuation	IFCACTUATORTYPE
+	Force	single	IfcForceMeasure
+	Stroke	single	IfcLengthMeasure
+Pset_ActuatorTypePneumaticActuator	IFCACTUATORTYPE
+	InputPressure	single	IfcPressureMeasure
+	InputFlowrate	single	IfcVolumetricFlowRateMeasure
+Pset_ActuatorTypeRotationalActuation	IFCACTUATORTYPE
+	Torque	single	IfcTorqueMeasure
+	RangeAngle	single	IfcPlaneAngleMeasure
+Pset_AirSideSystemInformation	IFCSPATIALSTRUCTUREELEMENT IFCSYSTEM
+	Name	single	IfcLabel
+	Description	single	IfcLabel
+	AirSideSystemType	enum	CONSTANTVOLUME	CONSTANTVOLUMESINGLEZONE	CONSTANTVOLUMEMULTIPLEZONEREHEAT	CONSTANTVOLUMEBYPASS	VARIABLEAIRVOLUME	VARIABLEAIRVOLUMEREHEAT	VARIABLEAIRVOLUMEINDUCTION	VARIABLEAIRVOLUMEFANPOWERED	VARIABLEAIRVOLUMEDUALCONDUIT	VARIABLEAIRVOLUMEVARIABLEDIFFUSERS	VARIABLEAIRVOLUMEVARIABLETEMPERATURE	OTHER	NOTKNOWN	UNSET
+	AirSideSystemDistributionType	enum	SINGLEDUCT	DUALDUCT	MULTIZONE	OTHER	NOTKNOWN	UNSET
+	TotalAirflow	single	IfcVolumetricFlowRateMeasure
+	EnergyGainTotal	single	IfcPowerMeasure
+	AirflowSensible	single	IfcVolumetricFlowRateMeasure
+	EnergyGainSensible	single	IfcPowerMeasure
+	EnergyLoss	single	IfcPowerMeasure
+	LightingDiversity	single	IfcPositiveRatioMeasure
+	InfiltrationDiversitySummer	single	IfcPositiveRatioMeasure
+	InfiltrationDiversityWinter	single	IfcPositiveRatioMeasure
+	ApplianceDiversity	single	IfcPositiveRatioMeasure
+	LoadSafetyFactor	single	IfcPositiveRatioMeasure
+	HeatingTemperatureDelta	single	IfcThermodynamicTemperatureMeasure
+	CoolingTemperatureDelta	single	IfcThermodynamicTemperatureMeasure
+	Ventilation	single	IfcVolumetricFlowRateMeasure
+	FanPower	single	IfcPowerMeasure
+Pset_AirTerminalBoxPHistory	IFCPERFORMANCEHISTORY
+	DamperPosition	any
+	AtmosphericPressure	any
+	Sound	any
+	AirflowCurve	any
+Pset_AirTerminalBoxTypeCommon	IFCAIRTERMINALBOXTYPE
+	AirflowRateRange	bounded	IfcVolumetricFlowRateMeasure
+	AirPressureRange	bounded	IfcPressureMeasure
+	NominalAirFlowRate	single	IfcVolumetricFlowRateMeasure
+	ArrangementType	enum	SINGLEDUCT	DUALDUCT	OTHER	NOTKNOWN	UNSET
+	ReheatType	enum	ELECTRICALREHEAT	WATERCOILREHEAT	STEAMCOILREHEAT	GASREHEAT	NONE	OTHER	NOTKNOWN	UNSET
+	HasSoundAttenuator	single	IfcBoolean
+	HasReturnAir	single	IfcBoolean
+	HasFan	single	IfcBoolean
+	NominalInletAirPressure	single	IfcPressureMeasure
+	NominalDamperDiameter	single	IfcPositiveLengthMeasure
+	Material	reference	IfcMaterial
+	HousingThickness	single	IfcLengthMeasure
+	OperationTemperatureRange	bounded	IfcThermodynamicTemperatureMeasure
+	ReturnAirFractionRange	bounded	IfcPositiveRatioMeasure
+	Weight	single	IfcMassMeasure
+Pset_AirTerminalPHistory	IFCPERFORMANCEHISTORY
+	AirFlowRate	any
+	NeckAirVelocity	any
+	SupplyAirTemperatureHeating	any
+	SupplyAirTemperatureCooling	any
+	PressureDrop	any
+	InductionRatio	table	IfcReal	IfcLengthMeasure
+	CenterlineAirVelocity	table	IfcLinearVelocityMeasure	IfcLengthMeasure
+Pset_AirTerminalTypeCommon	IFCAIRTERMINALTYPE
+	Shape	enum	ROUND	RECTANGULAR	SQUARE	SLOT	OTHER	NOTKNOWN	UNSET
+	FlowPattern	enum	LINEARSINGLE	LINEARDOUBLE	LINEARFOURWAY	RADIAL	SWIRL	DISPLACMENT	COMPACTJET	OTHER	NOTKNOWN	UNSET
+	AirFlowrateRange	bounded	IfcVolumetricFlowRateMeasure
+	TemperatureRange	bounded	IfcThermodynamicTemperatureMeasure
+	DischargeDirection	enum	PARALLEL	PERPENDICULAR	ADJUSTABLE	OTHER	NOTKNOWN	UNSET
+	ThrowLength	single	IfcLengthMeasure
+	AirDiffusionPerformanceIndex	single	IfcReal
+	Material	reference	IfcMaterial
+	FinishType	enum	ANNODIZED	PAINTED	NONE	OTHER	NOTKNOWN	UNSET
+	FinishColor	single	IfcLabel
+	MountingType	enum	SURFACE	FLATFLUSH	LAYIN	OTHER	NOTKNOWN	UNSET
+	CoreType	enum	SHUTTERBLADE	CURVEDBLADE	REMOVABLE	REVERSIBLE	NONE	OTHER	NOTKNOWN	UNSET
+	CoreSetHorizontal	single	IfcPlaneAngleMeasure
+	CoreSetVertical	single	IfcPlaneAngleMeasure
+	HasIntegralControl	single	IfcBoolean
+	FlowControlType	enum	DAMPER	BELLOWS	NONE	OTHER	NOTKNOWN	UNSET
+	HasSoundAttenuator	single	IfcBoolean
+	HasThermalInsulation	single	IfcBoolean
+	NeckArea	single	IfcAreaMeasure
+	EffectiveArea	single	IfcAreaMeasure
+	Weight	single	IfcMassMeasure
+	AirFlowrateVersusFlowControlElement	table	IfcVolumetricFlowRateMeasure	IfcPositiveRatioMeasure
+Pset_AirTerminalTypeRectangular	IFCAIRTERMINALTYPE
+	FaceType	enum	FOURWAYPATTERN	SINGLEDEFLECTION	DOUBLEDEFLECTION	SIGHTPROOF	EGGCRATE	PERFORATED	LOUVERED	OTHER	NOTKNOWN	UNSET
+Pset_AirTerminalTypeRound	IFCAIRTERMINALTYPE
+	FaceType	enum	FOURWAYPATTERN	SINGLEDEFLECTION	DOUBLEDEFLECTION	SIGHTPROOF	EGGCRATE	PERFORATED	LOUVERED	OTHER	NOTKNOWN	UNSET
+Pset_AirTerminalTypeSlot	IFCAIRTERMINALTYPE
+	SlotWidth	single	IfcPositiveLengthMeasure
+	SlotLength	single	IfcPositiveLengthMeasure
+	NumberOfSlots	single	IfcInteger
+Pset_AirTerminalTypeSquare	IFCAIRTERMINALTYPE
+	FaceType	enum	FOURWAYPATTERN	SINGLEDEFLECTION	DOUBLEDEFLECTION	SIGHTPROOF	EGGCRATE	PERFORATED	LOUVERED	OTHER	NOTKNOWN	UNSET
+Pset_AirToAirHeatRecoveryPHist	IFCPERFORMANCEHISTORY
+	SensibleEffectiveness	any
+	TotalEffectiveness	any
+	TemperatureEffectiveness	any
+	DefrostTemperatureEffectiveness	any
+	HumidityEffectiveness	any
+	SensibleHeatTransferRate	any
+	LatentHeatTransferRate	any
+	TotalHeatTransferRate	any
+	SensibleEffectivenessTable	any
+	TotalEffectivenessTable	any
+	AirPressureDropCurves	any
+Pset_AirToAirHeatRecoveryTypeCommon	IFCAIRTOAIRHEATRECOVERYTYPE
+	HeatTransferTypeEnum	enum	SENSIBLE	LATENT	OTHER	NOTKNOWN	UNSET
+	MediaMaterial	reference	IfcMaterial
+	HasDefrost	single	IfcBoolean
+	OperationalTemperatureRange	bounded	IfcThermodynamicTemperatureMeasure
+	PrimaryAirflowRateRange	bounded	IfcVolumetricFlowRateMeasure
+	SecondaryAirflowRateRange	bounded	IfcPressureMeasure
+	Weight	single	IfcMassMeasure
+Pset_AnalogInput	IFCDISTRIBUTIONCONTROLELEMENT
+	HighLimit	single	IfcReal
+	LowLimit	single	IfcReal
+	Deadband	single	IfcReal
+	HighLimitEnable	single	IfcBoolean
+	LowLimitEnable	single	IfcBoolean
+	EventEnable	enum	To-OffNormal	To-Fault	To-Normal	Other	NotKnown	Unset
+	NotifyType	enum	Alarm	Event	AcknowledgeNotification	Other	NotKnown	Unset
+Pset_AnalogOutput	IFCDISTRIBUTIONCONTROLELEMENT
+	HighLimit	single	IfcReal
+	LowLimit	single	IfcReal
+	Deadband	single	IfcReal
+	HighLimitEnable	single	IfcBoolean
+	LowLimitEnable	single	IfcBoolean
+	EventEnable	enum	To-OffNormal	To-Fault	To-Normal	Other	NotKnown	Unset
+	NotifyType	enum	Alarm	Event	AcknowledgeNotification	Other	NotKnown	Unset
+Pset_Asset	IFCASSET
+	AssetAccountingType	enum	Fixed	NonFixed	Other	NotKnown	Unset
+	AssetTaxType	enum	Capitalised	Expensed	Other	NotKnown	Unset
+	AssetInsuranceType	enum	Personal	Real	Other	NotKnown	Unset
+Pset_BeamCommon	IFCBEAM
+	Reference	single	IfcIdentifier
+	Span	single	IfcPositiveLengthMeasure
+	Slope	single	IfcPlaneAngleMeasure
+	IsExternal	single	IfcBoolean
+	LoadBearing	single	IfcBoolean
+	FireRating	single	IfcLabel
+Pset_BinaryInput	IFCDISTRIBUTIONCONTROLELEMENT
+	Polarity	enum	Normal	Reverse	Other	NotKnown	Unset
+	InactiveText	single	IfcText
+	ActiveText	single	IfcText
+	MinimumOffTime	reference	IfcLocalTime
+	MinimumOnTime	reference	IfcLocalTime
+	FeedbackValue	enum	Active	Inactive	Other	NotKnown	Unset
+	EventEnable	enum	To-OffNormal	To-Fault	To-Normal	Other	NotKnown	Unset
+	AckedTransitions	enum	To-OffNormal	To-Fault	To-Normal	Other	NotKnown	Unset
+Pset_BinaryOutput	IFCDISTRIBUTIONCONTROLELEMENT
+	Polarity	enum	Normal	Reverse	Other	NotKnown	Unset
+	InactiveText	single	IfcText
+	ActiveText	single	IfcText
+	AlarmValue	enum	Active	Inactive	Other	NotKnown	Unset
+	EventEnable	enum	To-OffNormal	To-Fault	To-Normal	Other	NotKnown	Unset
+	AckedTransitions	enum	To-OffNormal	To-Fault	To-Normal	Other	NotKnown	Unset
+Pset_BoilerPHistory	IFCPERFORMANCEHISTORY
+	EnergySourceConsumption	any
+	OperationalEfficiency	any
+	CombustionEfficiency	any
+	WorkingPressure	any
+	CombustionTemperature	any
+	PartLoadRatio	any
+	Load	any
+	PrimaryEnergyConsumption	any
+	AuxiliaryEnergyConsumption	any
+Pset_BoilerTypeCommon	IFCBOILERTYPE
+	PressureRating	single	IfcPressureMeasure
+	OperatingMode	enum	FIXED	TWOSTEP	MODULATING	OTHER	NOTKNOWN	UNSET
+	Material	reference	IfcMaterial
+	HeatTransferSurfaceArea	single	IfcAreaMeasure
+	NominalPartLoadRatio	bounded	IfcReal
+	WaterInletTemperatureRange	bounded	IfcThermodynamicTemperatureMeasure
+	WaterStorageCapacity	single	IfcVolumeMeasure
+	IsWaterStorageHeater	single	IfcBoolean
+	Weight	single	IfcMassMeasure
+	PartialLoadEfficiencyCurves	list	IfcReal
+	NominalEfficiency	list	IfcReal
+	HeatOutput	list	IfcReal
+	OutletTemperatureRange	bounded	IfcThermodynamicTemperatureMeasure
+	NominalEnergyConsumption	single	IfcPowerMeasure
+Pset_BoilerTypeSteam	IFCBOILERTYPE
+	MaximumOutletPressure	single	IfcPressureMeasure
+Pset_BuildingCommon	IFCBUILDING
+	BuildingID	single	IfcIdentifier
+	IsPermanentID	single	IfcBoolean
+	MainFireUse	single	IfcLabel
+	AncillaryFireUse	single	IfcLabel
+	SprinklerProtection	single	IfcBoolean
+	SprinklerProtectionAutomatic	single	IfcBoolean
+	OccupancyType	single	IfcLabel
+	GrossPlannedArea	single	IfcAreaMeasure
+	NumberOfStoreys	single	IfcInteger
+	YearOfConstruction	single	IfcLabel
+	IsLandmarked	single	IfcLogical
+Pset_BuildingElementProxyCommon	IFCBUILDINGELEMENTPROXY
+	Reference	single	IfcIdentifier
+Pset_BuildingStoreyCommon	IFCBUILDINGSTOREY
+	EntranceLevel	single	IfcBoolean
+	AboveGround	single	IfcLogical
+	SprinklerProtection	single	IfcBoolean
+	SprinklerProtectionAutomatic	single	IfcBoolean
+	GrossAreaPlanned	single	IfcAreaMeasure
+	NetAreaPlanned	single	IfcAreaMeasure
+Pset_BuildingUse	IFCBUILDING
+	MarketCategory	single	IfcLabel
+	MarketSubCategory	single	IfcLabel
+	PlanningControlStatus	single	IfcLabel
+	NarrativeText	single	IfcText
+	VacancyRateInCategoryNow	single	IfcPositiveRatioMeasure
+	TenureModesAvailableNow	list	IfcLabel
+	MarketSubCategoriesAvailableNow	list	IfcLabel
+	RentalRatesInCategoryNow	bounded	IfcMonetaryMeasure
+	VacancyRateInCategoryFuture	single	IfcPositiveRatioMeasure
+	TenureModesAvailableFuture	list	IfcLabel
+	MarketSubCategoriesAvailableFuture	list	IfcLabel
+	RentalRatesInCategoryFuture	bounded	IfcMonetaryMeasure
+Pset_BuildingUseAdjacent	IFCBUILDING
+	MarketCategory	single	IfcLabel
+	MarketSubCategory	single	IfcLabel
+	PlanningControlStatus	single	IfcLabel
+	NarrativeText	single	IfcText
+Pset_BuildingWaterStorage	IFCBUILDING
+	WaterStorageRatePerPerson	single	IfcVolumeMeasure
+	OneDayPotableWater	single	IfcVolumeMeasure
+	OneDayEssentialWater	single	IfcVolumeMeasure
+	OneDayCoolingTowerMakeupWater	single	IfcVolumeMeasure
+	OneDayProcessOrProductionWater	single	IfcVolumeMeasure
+Pset_CableCarrierSegmentTypeCableLadderSegment	IFCCABLECARRIERSEGMENTTYPE
+	NominalLength	single	IfcPositiveLengthMeasure
+	NominalWidth	single	IfcPositiveLengthMeasure
+	NominalHeight	single	IfcPositiveLengthMeasure
+	LadderConfiguration	single	IfcText
+Pset_CableCarrierSegmentTypeCableTraySegment	IFCCABLECARRIERSEGMENTTYPE
+	NominalLength	single	IfcPositiveLengthMeasure
+	NominalWidth	single	IfcPositiveLengthMeasure
+	NominalHeight	single	IfcPositiveLengthMeasure
+	HasCover	single	IfcBoolean
+Pset_CableCarrierSegmentTypeCableTrunkingSegment	IFCCABLECARRIERSEGMENTTYPE
+	NominalLength	single	IfcPositiveLengthMeasure
+	NominalWidth	single	IfcPositiveLengthMeasure
+	NominalHeight	single	IfcPositiveLengthMeasure
+	NumberOfCompartments	single	IfcInteger
+Pset_CableCarrierSegmentTypeConduitSegment	IFCCABLECARRIERSEGMENTTYPE
+	NominalLength	single	IfcPositiveLengthMeasure
+	NominalWidth	single	IfcPositiveLengthMeasure
+	NominalHeight	single	IfcPositiveLengthMeasure
+	ConduitShapeType	enum	Circular	Oval	Other	NotKnown	Unset
+	IsRigid	single	IfcBoolean
+Pset_CableSegmentTypeCableSegment	IFCCABLESEGMENTTYPE
+	CrossSectionalArea	single	IfcAreaMeasure
+	NominalLength	single	IfcPositiveLengthMeasure
+	NominalWidthOrDiameter	single	IfcPositiveLengthMeasure
+	NominalHeight	single	IfcPositiveLengthMeasure
+	NormalOperatingTemperature	single	IfcThermodynamicTemperatureMeasure
+	MaxOperatingTemperature	single	IfcThermodynamicTemperatureMeasure
+	CableInsulationMaterial	reference	IfcMaterial
+	SheathColor	single	IfcLabel
+Pset_CableSegmentTypeConductorSegment	IFCCABLESEGMENTTYPE
+	CrossSectionalArea	single	IfcAreaMeasure
+	NominalLength	single	IfcPositiveLengthMeasure
+	ElectricalConductorFunction	enum	Phase	Neutral	ProtectiveGround	Other	NotKnown	Unset
+	PhaseReference	single	IfcIdentifier
+	ConductorMaterial	reference	IfcMaterial
+	ConductorSheathMaterial	reference	IfcMaterial
+	MaximumOperatingTemperature	single	IfcThermodynamicTemperatureMeasure
+	IsFireResistant	single	IfcBoolean
+	SheathColor	single	IfcLabel
+Pset_ChillerPHistory	IFCPERFORMANCEHISTORY
+	Capacity	any
+	EnergyEfficiencyRatio	any
+	CoefficientOfPerformance	any
+	CapacityCurve	any
+	CoefficientOfPerformanceCurve	any
+	FullLoadRatioCurve	any
+Pset_ChillerTypeCommon	IFCCHILLERTYPE
+	NominalCapacity	single	IfcPowerMeasure
+	NominalEfficiency	single	IfcReal
+	NominalCondensingTemperature	single	IfcThermodynamicTemperatureMeasure
+	NominalEvaporatingTemperature	single	IfcThermodynamicTemperatureMeasure
+	NominalHeatRejectionRate	single	IfcPowerMeasure
+	NominalPowerConsumption	single	IfcPowerMeasure
+Pset_CoilPHistory	IFCPERFORMANCEHISTORY
+	AtmosphericPressure	any
+	AirPressureDropCurve	any
+	SoundCurve	any
+	FaceVelocity	any
+Pset_CoilTypeCommon	IFCCOILTYPE
+	OperationalTemperatureRange	bounded	IfcThermodynamicTemperatureMeasure
+	AirflowRateRange	bounded	IfcVolumetricFlowRateMeasure
+	NominalSensibleCapacity	single	IfcPowerMeasure
+	NominalLatentCapacity	single	IfcPowerMeasure
+	NominalUA	single	IfcReal
+Pset_CoilTypeHydronic	IFCCOILTYPE
+	FluidPressureRange	bounded	IfcPressureMeasure
+	CoilCoolant	enum	WATER	BRINE	GLYCOL	OTHER	NOTKNOWN	UNSET
+	CoilConnectionDirection	enum	LEFT	RIGHT	OTHER	NOTKNOWN	UNSET
+	CoilFluidArrangement	enum	CROSSFLOW	CROSSCOUNTERFLOW	CROSSPARALLELFLOW	OTHER	NOTKNOWN	UNSET
+	CoilFaceArea	single	IfcAreaMeasure
+	HeatExchangeSurfaceArea	single	IfcAreaMeasure
+	PrimarySurfaceArea	single	IfcAreaMeasure
+	SecondarySurfaceArea	single	IfcAreaMeasure
+	Fluid	reference	IfcMaterial
+	TotalUACurves	table	IfcReal	IfcReal
+	WaterPressureDropCurve	table	IfcReal	IfcReal
+	BypassFactor	single	IfcPositiveRatioMeasure
+	SensibleHeatRatio	single	IfcReal
+	WetCoilFraction	single	IfcPositiveRatioMeasure
+Pset_ColumnCommon	IFCCOLUMN
+	Reference	single	IfcIdentifier
+	Slope	single	IfcPlaneAngleMeasure
+	IsExternal	single	IfcBoolean
+	LoadBearing	single	IfcBoolean
+	FireRating	single	IfcLabel
+Pset_CompressorPHistory	IFCPERFORMANCEHISTORY
+	CompressorCapacity	any
+	EnergyEfficiencyRatio	any
+	CoefficientOfPerformance	any
+	VolumetricEfficiency	any
+	CompressionEfficiency	any
+	MechanicalEfficiency	any
+	IsentropicEfficiency	any
+	CompressorTotalEfficiency	any
+	ShaftPower	any
+	InputPower	any
+	LubricantPumpHeatGain	any
+	FrictionHeatGain	any
+	CompressorTotalHeatGain	any
+	FullLoadRatioCurve	list	IfcReal
+Pset_CompressorTypeCommon	IFCCOMPRESSORTYPE
+	PowerSource	enum	MOTORDRIVEN	ENGINEDRIVEN	GASTURBINE	OTHER	NOTKNOWN	UNSET
+	RefrigerantClass	enum	CFC	HCFC	HFC	HYDROCARBONS	AMMONIA	CO2	H2O	OTHER	NOTKNOWN	UNSET
+	RefrigerantType	reference	IfcMaterial
+	MinimumPartLoadRatio	single	IfcPositiveRatioMeasure
+	MaximumPartLoadRatio	single	IfcPositiveRatioMeasure
+	CompressorSpeed	single	IfcRotationalFrequencyMeasure
+	NominalCapacity	single	IfcPowerMeasure
+	IdealCapacity	single	IfcPowerMeasure
+	IdealShaftPower	single	IfcPowerMeasure
+	HasHotGasBypass	single	IfcBoolean
+Pset_ConcreteElementGeneral	IFCPRODUCTEXTENSION IFCSHAREDBLDGELEMENTS IFCSTRUCTURALELEMENTSDOMAIN
+	StructuralClass	single	IfcLabel
+	EnvironmentalClass	single	IfcLabel
+	FireRating	single	IfcLabel
+	ServiceLife	single	IfcTimeMeasure
+	LifeCycleEnvironmentalLoad	single	IfcText
+	DimensionalAccuracyClass	single	IfcLabel
+	ConstructionToleranceClass	single	IfcLabel
+	ConstructionType	single	IfcLabel
+	ConcreteCoverAtMainBars	single	IfcPositiveLengthMeasure
+	ConcreteCoverAtLinks	single	IfcPositiveLengthMeasure
+Pset_ConcreteElementQuantityGeneral	IFCPRODUCTEXTENSION IFCSHAREDBLDGELEMENTS IFCSTRUCTURALELEMENTSDOMAIN
+	TotalConcreteQuantity	single	IfcVolumeMeasure
+	TotalRebarQuantity	complex	CP_RebarQuantity
+	TotalAccessoryQuantity	complex	CP_AccessoryQuantity
+Pset_ConcreteElementSurfaceFinishQuantityGeneral	IFCPRODUCTEXTENSION IFCSHAREDBLDGELEMENTS IFCSTRUCTURALELEMENTSDOMAIN
+	FormSurface	complex	CP_FormSurface
+	ExternalSurface	complex	CP_ExternalSurface
+	SurfaceDescriptionDocReference	reference	IfcExternalReference
+Pset_CondenserPHistory	IFCPERFORMANCEHISTORY
+	HeatRejectionRate	any
+	ExteriorHeatTransferCoefficient	any
+	InteriorHeatTransferCoefficient	any
+	RefrigerantFoulingResistance	any
+	CondensingTemperature	any
+	LogarithmicMeanTemperatureDifference	any
+	UAcurves	any
+	CompressorCondenserHeatGain	any
+	CompressorCondenserPressureDrop	any
+	CondenserMeanVoidFraction	any
+	WaterFoulingResistance	any
+Pset_CondenserTypeCommon	IFCCONDENSERTYPE
+	RefrigerantClass	enum	CFC	HCFC	HFC	HYDROCARBONS	AMMONIA	CO2	H2O	OTHER	NOTKNOWN	UNSET
+	RefrigerantType	reference	IfcMaterial
+	ExternalSurfaceArea	single	IfcAreaMeasure
+	InternalSurfaceArea	single	IfcAreaMeasure
+	InternalRefrigerantVolume	single	IfcVolumeMeasure
+	InternalWaterVolume	single	IfcVolumeMeasure
+	NominalHeatTransferArea	single	IfcAreaMeasure
+	NominalHeatTransferCoefficient	single	IfcThermalTransmittanceMeasure
+Pset_ControllerTypeCommon	IFCCONTROLLERTYPE
+	ControlType	enum	Hysteresis	Constant	Divide	Integral	Subtract	Report	Absolute	Sum	Average	Maximum	Minimum	Modifier	Product	Split	RunningAverage	Inverse	Binary	LowerLimitControl	Other	NotKnown	Unset
+	SignalOffset	single	IfcReal
+	SignalFactor	single	IfcReal
+	SignalTime	single	IfcTimeMeasure
+Pset_ControllerTypeProportional	IFCCONTROLLERTYPE
+	ControlType	enum	Proportional	ProportionalIntegral	ExponentialDelay	Other	NotKnown	Unset
+	SignalFactor1	single	IfcReal
+	SignalFactor2	single	IfcReal
+	SignalTime1	single	IfcTimeMeasure
+	SignalTime2	single	IfcTimeMeasure
+Pset_ControllerTypeTwoPosition	IFCCONTROLLERTYPE
+	ControlType	enum	Not	And	Or	Xor	LowerLimitSwitch	UpperLimitSwitch	LowerBandSwitch	UpperBandSwitch	Average	Other	NotKnown	Unset
+	BandWidth	single	IfcReal
+Pset_CooledBeamPHistory	IFCPERFORMANCEHISTORY
+	TotalCoolingCapacity	any
+	TotalHeatingCapacity	any
+	BeamCoolingCapacity	any
+	BeamHeatingCapacity	any
+	CoolingWaterFlowRate	any
+	HeatingWaterFlowRate	any
+	CorrectionFactorForCooling	any
+	CorrectionFactorForHeating	any
+	WaterPressureDropCurves	any
+	SupplyWaterTemperatureCooling	any
+	ReturnWaterTemperatureCooling	any
+	SupplyWaterTemperatureHeating	any
+	ReturnWaterTemperatureHeating	any
+Pset_CooledBeamPHistoryActive	IFCPERFORMANCEHISTORY
+	AirFlowRate	any
+	Throw	any
+	AirPressureDropCurves	any
+Pset_CooledBeamTypeActive	IFCCOOLEDBEAMTYPE
+	AirFlowConfiguration	enum	BIDIRECTIONAL	UNIDIRECTIONALRIGHT	UNIDIRECTIONALLEFT	OTHER	NOTKNOWN	UNSET
+	AirflowRateRange	bounded	IfcVolumetricFlowRateMeasure
+	SupplyAirConnectionType	enum	STRAIGHT	RIGHT	LEFT	TOP	OTHER	NOTKNOWN	UNSET
+	ConnectionSize	single	IfcLengthMeasure
+Pset_CooledBeamTypeCommon	IFCCOOLEDBEAMTYPE
+	IsFreeHanging	single	IfcBoolean
+	WaterFlowControlSystemType	enum	NONE	ONOFFVALVE	2WAYVALVE	3WAYVALVE	OTHER	NOTKNOWN	UNSET
+	WaterPressureRange	bounded	IfcPressureMeasure
+	Material	reference	IfcMaterial
+	NominalCoolingCapacity	single	IfcPowerMeasure
+	NominalSurroundingTemperatureCooling	single	IfcThermodynamicTemperatureMeasure
+	NominalSurroundingHumidityCooling	single	IfcPositiveRatioMeasure
+	NominalSupplyWaterTemperatureCooling	single	IfcThermodynamicTemperatureMeasure
+	NominalReturnWaterTemperatureCooling	single	IfcThermodynamicTemperatureMeasure
+	NominalWaterFlowCooling	single	IfcVolumetricFlowRateMeasure
+	NominalHeatingCapacity	single	IfcPowerMeasure
+	NominalSurroundingTemperatureHeating	single	IfcThermodynamicTemperatureMeasure
+	NominalSupplyWaterTemperatureHeating	single	IfcThermodynamicTemperatureMeasure
+	NominalReturnWaterTemperatureHeating	single	IfcThermodynamicTemperatureMeasure
+	NominalWaterFlowHeating	single	IfcVolumetricFlowRateMeasure
+	IntegratedLightingType	enum	NONE	DIRECT	INDIRECT	DIRECTANDINDIRECT	OTHER	NOTKNOWN	UNSET
+	PipeConnectionEnum	enum	STRAIGHT	RIGHT	LEFT	TOP	OTHER	NOTKNOWN	UNSET
+	FinishColor	single	IfcLabel
+	Weight	single	IfcMassMeasure
+	CoilLength	single	IfcLengthMeasure
+	CoilWidth	single	IfcLengthMeasure
+	ConnectionSize	single	IfcLengthMeasure
+Pset_CoolingTowerPHistory	IFCPERFORMANCEHISTORY
+	Capacity	any
+	HeatTransferCoefficient	any
+	SumpHeaterPower	any
+	UACurve	any
+	Performance	any
+Pset_CoolingTowerTypeCommon	IFCCOOLINGTOWERTYPE
+	NominalCapacity	single	IfcPowerMeasure
+	CircuitType	enum	OPENCIRCUIT	CLOSEDCIRCUITWET	CLOSEDCIRCUITDRY	CLOSEDCIRCUITDRYWET	OTHER	NOTKNOWN	UNSET
+	FlowArrangement	enum	COUNTERFLOW	CROSSFLOW	PARALLELFLOW	OTHER	NOTKNOWN	UNSET
+	SprayType	enum	SPRAYFILLED	SPLASHTYPEFILL	FILMTYPEFILL	OTHER	NOTKNOWN	UNSET
+	CapacityControl	enum	FANCYCLING	TWOSPEEDFAN	VARIABLESPEEDFAN	DAMPERSCONTROL	BYPASSVALVECONTROL	MULTIPLESERIESPUMPS	TWOSPEEDPUMP	VARIABLESPEEDPUMP	OTHER	NOTKNOWN	UNSET
+	ControlStrategy	enum	FIXEDEXITINGWATERTEMP	WETBULBTEMPRESET	OTHER	NOTKNOWN	UNSET
+	NumberOfCells	single	IfcInteger
+	BasinReserveVolume	single	IfcVolumeMeasure
+	LiftElevationDifference	single	IfcPositiveLengthMeasure
+	WaterRequirement	single	IfcVolumetricFlowRateMeasure
+	OperationTemperatureRange	single	IfcThermodynamicTemperatureMeasure
+	CasingMaterial	reference	IfcMaterial
+	FillMaterial	reference	IfcMaterial
+	Weight	single	IfcMassMeasure
+	AmbientDesignDryBulbTemperature	single	IfcThermodynamicTemperatureMeasure
+	AmbientDesignWetBulbTemperature	single	IfcThermodynamicTemperatureMeasure
+Pset_CoveringCeiling	IFCCOVERING
+	FragilityRating	single	IfcLabel
+	Permeability	single	IfcNormalisedRatioMeasure
+	TileLength	single	IfcPositiveLengthMeasure
+	TileWidth	single	IfcPositiveLengthMeasure
+Pset_CoveringCommon	IFCCOVERING IFCCOVERINGTYPE
+	Reference	single	IfcIdentifier
+	FireRating	single	IfcLabel
+	AcousticRating	single	IfcLabel
+	FlammabilityRating	single	IfcLabel
+	FragilityRating	single	IfcLabel
+	SurfaceSpreadOfFlame	single	IfcLabel
+	Material	single	IfcLabel
+	Combustible	single	IfcBoolean
+	TotalThickness	single	IfcPositiveLengthMeasure
+	Finish	single	IfcText
+Pset_CoveringFlooring	IFCCOVERING
+	HasNonSkidSurface	single	IfcBoolean
+	HasAntiStaticSurface	single	IfcBoolean
+Pset_CurtainWallCommon	IFCCURTAINWALL
+	Reference	single	IfcIdentifier
+	AcousticRating	single	IfcLabel
+	FireRating	single	IfcLabel
+	Combustible	single	IfcBoolean
+	SurfaceSpreadOfFlame	single	IfcLabel
+	ThermalTransmittance	single	IfcThermalTransmittanceMeasure
+	IsExternal	single	IfcBoolean
+Pset_DamperPHistory	IFCPERFORMANCEHISTORY
+	AirFlowRate	any
+	Leakage	any
+	PressureDrop	any
+	BladePositionAngle	any
+	DamperPosition	any
+	PressureLossCoefficient	any
+Pset_DamperTypeCommon	IFCDAMPERTYPE
+	Operation	enum	AUTOMATIC	MANUAL	OTHER	NOTKNOWN	UNSET
+	Orientation	enum	VERTICAL	HORIZONTAL	VERTICALORHORIZONTAL	OTHER	NOTKNOWN	UNSET
+	BladeMaterial	reference	IfcMaterial
+	BladeThickness	single	IfcPositiveLengthMeasure
+	SealMaterial	reference	IfcMaterial
+	BladeAction	enum	FOLDINGCURTAIN	PARALLEL	OPPOSED	SINGLE	OTHER	NOTKNOWN	UNSET
+	BladeShape	enum	FLAT	FABRICATEDAIRFOIL	EXTRUDEDAIRFOIL	OTHER	NOTKNOWN	UNSET
+	BladeEdge	enum	CRIMPED	UNCRIMPED	OTHER	NOTKNOWN	UNSET
+	NumberofBlades	single	IfcInteger
+	FaceArea	single	IfcAreaMeasure
+	MaximumAirFlowRate	single	IfcVolumetricFlowRateMeasure
+	TemperatureRange	bounded	IfcThermodynamicTemperatureMeasure
+	MaximumWorkingPressure	single	IfcPressureMeasure
+	TemperatureRating	single	IfcThermodynamicTemperatureMeasure
+	TorqueRange	bounded	IfcTorqueMeasure
+	NominalAirFlowRate	single	IfcVolumetricFlowRateMeasure
+	OpenPressureDrop	single	IfcPressureMeasure
+	LeakageFullyClosed	single	IfcVolumetricFlowRateMeasure
+	LossCoefficentCurve	table	IfcReal	IfcReal
+	LeakageCurve	table	IfcVolumetricFlowRateMeasure	IfcPressureMeasure
+	RegeneratedSoundCurve	table	IfcReal	IfcVolumetricFlowRateMeasure
+	FrameType	single	IfcLabel
+	FrameDepth	single	IfcPositiveLengthMeasure
+	FrameMaterial	reference	IfcMaterial
+	FrameThickness	single	IfcPositiveLengthMeasure
+	CloseOffRating	single	IfcPressureMeasure
+Pset_DamperTypeControlDamper	IFCDAMPERTYPE
+	TorqueRange	bounded	IfcTorqueMeasure
+	ControlDamperOperation	enum	LINEAR	EXPONENTIAL	IFCPOLYLINE	OTHER	NOTKNOWN	UNSET
+Pset_DamperTypeFireDamper	IFCDAMPERTYPE
+	ActuationType	enum	GRAVITY	SPRING	OTHER	NOTKNOWN	UNSET
+	ClosureRatingEnum	enum	DYNAMIC	STATIC	OTHER	NOTKNOWN	UNSET
+	FireResistanceRating	single	IfcLabel
+	FusibleLinkTemperature	single	IfcThermodynamicTemperatureMeasure
+Pset_DamperTypeFireSmokeDamper	IFCDAMPERTYPE
+	ControlType	single	IfcLabel
+Pset_DamperTypeSmokeDamper	IFCDAMPERTYPE
+	ControlType	single	IfcLabel
+Pset_DesignPoint	IFCDISTRIBUTIONPORT
+	IsDesignPoint	single	IfcBoolean
+Pset_DiscreteAccessoryAnchorBolt	IFCDISCRETEACCESSORY IFCDISCRETEACCESSORYTYPE
+	AnchorBoltLength	single	IfcPositiveLengthMeasure
+	AnchorBoltDiameter	single	IfcPositiveLengthMeasure
+	AnchorBoltThreadLength	single	IfcPositiveLengthMeasure
+	AnchorBoltProtrusionLength	single	IfcPositiveLengthMeasure
+Pset_DiscreteAccessoryColumnShoe	IFCDISCRETEACCESSORY IFCDISCRETEACCESSORYTYPE
+	ColumnShoeBasePlateThickness	single	IfcPositiveLengthMeasure
+	ColumnShoeBasePlateWidth	single	IfcPositiveLengthMeasure
+	ColumnShoeBasePlateDepth	single	IfcPositiveLengthMeasure
+	ColumnShoeCasingHeight	single	IfcPositiveLengthMeasure
+	ColumnShoeCasingWidth	single	IfcPositiveLengthMeasure
+	ColumnShoeCasingDepth	single	IfcPositiveLengthMeasure
+Pset_DiscreteAccessoryCornerFixingPlate	IFCDISCRETEACCESSORY IFCDISCRETEACCESSORYTYPE
+	CornerFixingPlateLength	single	IfcPositiveLengthMeasure
+	CornerFixingPlateThickness	single	IfcPositiveLengthMeasure
+	CornerFixingPlateFlangeWidthInPlaneZ	single	IfcPositiveLengthMeasure
+	CornerFixingPlateFlangeWidthInPlaneX	single	IfcPositiveLengthMeasure
+Pset_DiscreteAccessoryDiagonalTrussConnector	IFCDISCRETEACCESSORY IFCDISCRETEACCESSORYTYPE
+	DiagonalTrussHeight	single	IfcPositiveLengthMeasure
+	DiagonalTrussLength	single	IfcPositiveLengthMeasure
+	DiagonalTrussCrossBarSpacing	single	IfcPositiveLengthMeasure
+	DiagonalTrussBaseBarDiameter	single	IfcPositiveLengthMeasure
+	DiagonalTrussSecondaryBarDiameter	single	IfcPositiveLengthMeasure
+	DiagonalTrussCrossBarDiameter	single	IfcPositiveLengthMeasure
+Pset_DiscreteAccessoryEdgeFixingPlate	IFCDISCRETEACCESSORY IFCDISCRETEACCESSORYTYPE
+	EdgeFixingPlateLength	single	IfcPositiveLengthMeasure
+	EdgeFixingPlateThickness	single	IfcPositiveLengthMeasure
+	EdgeFixingPlateFlangeWidthInPlaneZ	single	IfcPositiveLengthMeasure
+	EdgeFixingPlateFlangeWidthInPlaneX	single	IfcPositiveLengthMeasure
+Pset_DiscreteAccessoryFixingSocket	IFCDISCRETEACCESSORY IFCDISCRETEACCESSORYTYPE
+	FixingSocketTypeReference	reference	IfcExternalReference
+	FixingSocketHeight	single	IfcPositiveLengthMeasure
+	FixingSocketThreadDiameter	single	IfcPositiveLengthMeasure
+	FixingSocketThreadLength	single	IfcPositiveLengthMeasure
+Pset_DiscreteAccessoryLadderTrussConnector	IFCDISCRETEACCESSORY IFCDISCRETEACCESSORYTYPE
+	LadderTrussHeight	single	IfcPositiveLengthMeasure
+	LadderTrussLength	single	IfcPositiveLengthMeasure
+	LadderTrussCrossBarSpacing	single	IfcPositiveLengthMeasure
+	LadderTrussBaseBarDiameter	single	IfcPositiveLengthMeasure
+	LadderTrussSecondaryBarDiameter	single	IfcPositiveLengthMeasure
+	LadderTrussCrossBarDiameter	single	IfcPositiveLengthMeasure
+Pset_DiscreteAccessoryStandardFixingPlate	IFCDISCRETEACCESSORY IFCDISCRETEACCESSORYTYPE
+	StandardFixingPlateWidth	single	IfcPositiveLengthMeasure
+	StandardFixingPlateDepth	single	IfcPositiveLengthMeasure
+	StandardFixingPlateThickness	single	IfcPositiveLengthMeasure
+Pset_DiscreteAccessoryWireLoop	IFCDISCRETEACCESSORY IFCDISCRETEACCESSORYTYPE
+	WireLoopBasePlateThickness	single	IfcPositiveLengthMeasure
+	WireLoopBasePlateWidth	single	IfcPositiveLengthMeasure
+	WireLoopBasePlateLength	single	IfcPositiveLengthMeasure
+	WireDiameter	single	IfcPositiveLengthMeasure
+	WireEmbeddingLength	single	IfcPositiveLengthMeasure
+	WireLoopLength	single	IfcPositiveLengthMeasure
+Pset_DistributionChamberElementTypeFormedDuct	IFCDISTRIBUTIONCHAMBERELEMENTTYPE
+	ClearWidth	single	IfcPositiveLengthMeasure
+	ClearDepth	single	IfcPositiveLengthMeasure
+	WallMaterial	reference	IfcMaterial
+	WallThickness	single	IfcPositiveLengthMeasure
+	BaseMaterial	reference	IfcMaterial
+	BaseThickness	single	IfcPositiveLengthMeasure
+	AccessCoverMaterial	reference	IfcMaterial
+	AccessCoverLoadRating	single	IfcText
+	FillMaterial	reference	IfcMaterial
+Pset_DistributionChamberElementTypeInspectionChamber	IFCDISTRIBUTIONCHAMBERELEMENTTYPE
+	ChamberLengthOrRadius	single	IfcPositiveLengthMeasure
+	ChamberWidth	single	IfcPositiveLengthMeasure
+	InvertLevel	single	IfcLengthMeasure
+	SoffitLevel	single	IfcLengthMeasure
+	WallMaterial	reference	IfcMaterial
+	WallThickness	single	IfcPositiveLengthMeasure
+	BaseMaterial	reference	IfcMaterial
+	BaseThickness	single	IfcPositiveLengthMeasure
+	WithBackdrop	single	IfcBoolean
+	AccessCoverMaterial	reference	IfcMaterial
+	AccessLengthOrRadius	single	IfcPositiveLengthMeasure
+	AccessWidth	single	IfcPositiveLengthMeasure
+	AccessCoverLoadRating	single	IfcText
+Pset_DistributionChamberElementTypeInspectionPit	IFCDISTRIBUTIONCHAMBERELEMENTTYPE
+	Length	single	IfcPositiveLengthMeasure
+	Width	single	IfcPositiveLengthMeasure
+	Depth	single	IfcPositiveLengthMeasure
+Pset_DistributionChamberElementTypeManhole	IFCDISTRIBUTIONCHAMBERELEMENTTYPE
+	InvertLevel	single	IfcLengthMeasure
+	SoffitLevel	single	IfcLengthMeasure
+	WallMaterial	reference	IfcMaterial
+	WallThickness	single	IfcPositiveLengthMeasure
+	BaseMaterial	reference	IfcMaterial
+	BaseThickness	single	IfcPositiveLengthMeasure
+	IsShallow	single	IfcBoolean
+	HasSteps	single	IfcBoolean
+	WithBackdrop	single	IfcBoolean
+	AccessCoverMaterial	reference	IfcMaterial
+	AccessLengthOrRadius	single	IfcPositiveLengthMeasure
+	AccessWidth	single	IfcPositiveLengthMeasure
+	AccessCoverLoadRating	single	IfcText
+Pset_DistributionChamberElementTypeMeterChamber	IFCDISTRIBUTIONCHAMBERELEMENTTYPE
+	ChamberLengthOrRadius	single	IfcPositiveLengthMeasure
+	ChamberWidth	single	IfcPositiveLengthMeasure
+	WallMaterial	reference	IfcMaterial
+	WallThickness	single	IfcPositiveLengthMeasure
+	BaseMaterial	reference	IfcMaterial
+	BaseThickness	single	IfcPositiveLengthMeasure
+	AccessCoverMaterial	reference	IfcMaterial
+Pset_DistributionChamberElementTypeSump	IFCDISTRIBUTIONCHAMBERELEMENTTYPE
+	Length	single	IfcPositiveLengthMeasure
+	Width	single	IfcPositiveLengthMeasure
+	InvertLevel	single	IfcPositiveLengthMeasure
+Pset_DistributionChamberElementTypeTrench	IFCDISTRIBUTIONCHAMBERELEMENTTYPE
+	Width	single	IfcPositiveLengthMeasure
+	Depth	single	IfcPositiveLengthMeasure
+	InvertLevel	single	IfcLengthMeasure
+Pset_DistributionChamberElementTypeValveChamber	IFCDISTRIBUTIONCHAMBERELEMENTTYPE
+	ChamberLengthOrRadius	single	IfcPositiveLengthMeasure
+	ChamberWidth	single	IfcPositiveLengthMeasure
+	WallMaterial	reference	IfcMaterial
+	WallThickness	single	IfcPositiveLengthMeasure
+	BaseMaterial	reference	IfcMaterial
+	BaseThickness	single	IfcPositiveLengthMeasure
+	AccessCoverMaterial	reference	IfcMaterial
+Pset_DistributionFlowElementCommon	IFCDISTRIBUTIONCHAMBERELEMENT IFCDISTRIBUTIONFLOWELEMENT IFCENERGYCONVERSIONDEVICE IFCFLOWCONTROLLER IFCFLOWFITTING IFCFLOWMOVINGDEVICE IFCFLOWSEGMENT IFCFLOWSTORAGEDEVICE IFCFLOWTERMINAL IFCFLOWTREATMENTDEVICE
+	Reference	single	IfcIdentifier
+Pset_DistributionPortDuct	IFCDISTRIBUTIONPORT
+	PortNumber	single	IfcInteger
+	ConnectionType	enum	BEADEDSLEEVE	COMPRESSION	CRIMP	DRAWBAND	DRIVESLIP	FLANGED	OUTSIDESLEEVE	SLIPON	SOLDERED	SSLIP	STANDINGSEAM	SWEDGE	WELDED	OTHER	NONE	USERDEFINED	NOTDEFINED
+Pset_DistributionPortPipe	IFCDISTRIBUTIONPORT
+	PortNumber	single	IfcInteger
+	ConnectionType	enum	BRAZED	COMPRESSION	FLANGED	GROOVED	OUTSIDESLEEVE	SOLDERED	SWEDGE	THREADED	WELDED	OTHER	NONE	UNSET
+Pset_DoorCommon	IFCDOOR
+	Reference	single	IfcIdentifier
+	FireRating	single	IfcLabel
+	AcousticRating	single	IfcLabel
+	SecurityRating	single	IfcLabel
+	IsExternal	single	IfcBoolean
+	Infiltration	single	IfcVolumetricFlowRateMeasure
+	ThermalTransmittance	single	IfcThermalTransmittanceMeasure
+	GlazingAreaFraction	single	IfcPositiveRatioMeasure
+	HandicapAccessible	single	IfcBoolean
+	FireExit	single	IfcBoolean
+	SelfClosing	single	IfcBoolean
+	SmokeStop	single	IfcBoolean
+Pset_DoorWindowGlazingType	IFCDOOR IFCWINDOW
+	GlassLayers	single	IfcCountMeasure
+	GlassThickness1	single	IfcPositiveLengthMeasure
+	GlassThickness2	single	IfcPositiveLengthMeasure
+	GlassThickness3	single	IfcPositiveLengthMeasure
+	FillGas	single	IfcLabel
+	GlassColor	single	IfcLabel
+	IsTempered	single	IfcBoolean
+	IsLaminated	single	IfcBoolean
+	IsCoated	single	IfcBoolean
+	IsWired	single	IfcBoolean
+	Translucency	single	IfcPositiveRatioMeasure
+	Reflectivity	single	IfcPositiveRatioMeasure
+	BeamRadiationTransmittance	single	IfcPositiveRatioMeasure
+	SolarHeatGainTransmittance	single	IfcPositiveRatioMeasure
+	ThermalTransmittanceSummer	single	IfcThermalTransmittanceMeasure
+	ThermalTransmittanceWinter	single	IfcThermalTransmittanceMeasure
+Pset_DoorWindowShadingType	IFCDOOR IFCWINDOW
+	ExternalShadingCoefficient	single	IfcPositiveRatioMeasure
+	InternalShadingCoefficient	single	IfcPositiveRatioMeasure
+	InsetShadingCoefficient	single	IfcPositiveRatioMeasure
+Pset_DrainageCatchment	IFCSITE
+	AreaDrained	single	IfcAreaMeasure
+Pset_DrainageCulvert	IFCSYSTEM
+	InternalWidth	single	IfcLengthMeasure
+	ClearDepth	single	IfcLengthMeasure
+Pset_DrainageOutfall	IFCPROXY
+	InvertLevel	single	IfcLengthMeasure
+Pset_DrainageReserve	IFCSITE
+	Width	single	IfcLengthMeasure
+Pset_Draughting	IFCELEMENT IFCSPATIALSTRUCTUREELEMENT
+	LayerName	single	IfcIdentifier
+	Colour	complex	RGB_Colour
+Pset_DuctConnection	IFCDISTRIBUTIONELEMENT
+	ConnectionType	list	IfcText
+Pset_DuctDesignCriteria	IFCSYSTEM
+	DesignName	single	IfcText
+	DuctSizingMethod	enum	CONSTANTFRICTION	CONSTANTPRESSURE	STATICREGAIN	OTHER	NOTKNOWN	UNSET
+	PressureClass	single	IfcPressureMeasure
+	LeakageClass	single	IfcPressureMeasure
+	FrictionLoss	single	IfcReal
+	ScrapFactor	single	IfcReal
+	DuctSealant	reference	IfcMaterial
+	MaximumVelocity	single	IfcLinearVelocityMeasure
+	AspectRatio	single	IfcReal
+	MinimumHeight	single	IfcPositiveLengthMeasure
+	MinimumWidth	single	IfcPositiveLengthMeasure
+Pset_DuctFittingPHistory	IFCPERFORMANCEHISTORY
+	LossCoefficient	any
+	AtmosphericPressure	any
+	AirFlowLeakage	any
+Pset_DuctFittingTypeCommon	IFCDUCTFITTINGTYPE
+	SubType	single	IfcText
+	Material	reference	IfcMaterial
+	MaterialThickness	single	IfcPositiveLengthMeasure
+	PressureClass	single	IfcPressureMeasure
+	UnitWeight	single	IfcMassPerLengthMeasure
+	PressureRange	bounded	IfcPressureMeasure
+	TemperatureRange	bounded	IfcThermodynamicTemperatureMeasure
+	NominalDiameterOrWidth	list	IfcPositiveLengthMeasure
+	NominalHeight	list	IfcPositiveLengthMeasure
+	EndStyleTreatment	list	IfcText
+Pset_DuctSegmentPHistory	IFCPERFORMANCEHISTORY
+	LossCoefficient	any
+	AtmosphericPressure	any
+	LeakageCurve	any
+	FluidFlowLeakage	any
+Pset_DuctSegmentTypeCommon	IFCDUCTSEGMENTTYPE
+	Shape	enum	FLATOVAL	RECTANGULAR	ROUND	OTHER	NOTKNOWN	UNSET
+	Material	reference	IfcMaterial
+	MaterialThickness	single	IfcPositiveLengthMeasure
+	WorkingPressure	single	IfcPressureMeasure
+	UnitWeight	single	IfcMassMeasure
+	PressureRange	bounded	IfcPressureMeasure
+	TemperatureRange	bounded	IfcThermodynamicTemperatureMeasure
+	LongitudinalSeam	single	IfcText
+	Length	single	IfcPositiveLengthMeasure
+	NominalDiameterOrWidth	list	IfcPositiveLengthMeasure
+	NominalHeight	list	IfcPositiveLengthMeasure
+	EndStyleTreatment	list	IfcText
+	Reinforcement	single	IfcLabel
+	ReinforcementSpacing	single	IfcPositiveLengthMeasure
+Pset_DuctSilencerPHistory	IFCPERFORMANCEHISTORY
+	AirFlowRate	any
+	AirPressureDropCurve	list	IfcPressureMeasure
+Pset_DuctSilencerTypeCommon	IFCDUCTSILENCERTYPE
+	Shape	enum	FLATOVAL	RECTANGULAR	ROUND	OTHER	NOTKNOWN	UNSET
+	HydraulicDiameter	single	IfcLengthMeasure
+	Length	single	IfcLengthMeasure
+	Weight	single	IfcMassMeasure
+	AirFlowrateRange	bounded	IfcVolumetricFlowRateMeasure
+	WorkingPressureRange	bounded	IfcPressureMeasure
+	TemperatureRange	bounded	IfcThermodynamicTemperatureMeasure
+	HasExteriorInsulation	single	IfcBoolean
+Pset_ElectricDistributionPointCommon	IFCELECTRICDISTRIBUTIONPOINT
+	IsMain	single	IfcBoolean
+	NumberOfDoors	single	IfcInteger
+	CaseMaterial	reference	IfcMaterial
+	CaseWeight	single	IfcMassMeasure
+	NumberOfOpenings	single	IfcInteger
+Pset_ElectricGeneratorTypeCommon	IFCELECTRICGENERATORTYPE
+	ElectricGeneratorEfficiency	single	IfcPositiveRatioMeasure
+	StartCurrentFactor	single	IfcReal
+	MaximumPowerOutput	single	IfcPowerMeasure
+Pset_ElectricHeaterTypeElectricalCableHeater	IFCELECTRICHEATERTYPE
+	HeatOutputPerUnitLength	single	IfcPowerMeasure
+Pset_ElectricHeaterTypeElectricalMatHeater	IFCELECTRICHEATERTYPE
+	HeatOutputPerUnitArea	single	IfcPowerMeasure
+Pset_ElectricHeaterTypeElectricalPointHeater	IFCELECTRICHEATERTYPE
+	HeatOutput	single	IfcPowerMeasure
+Pset_ElectricMotorTypeCommon	IFCELECTRICALDOMAIN IFCHVACDOMAIN
+	MotorEnclosureType	enum	OpenDripProof	TotallyEnclosedAirOver	TotallyEnclosedFanCooled	TotallyEnclosedNonVentilated	Other	NotKnown	Unset
+	IsGuarded	single	IfcBoolean
+	HasPartWinding	single	IfcBoolean
+	FrameSize	single	IfcLabel
+	ElectricMotorEfficiency	single	IfcPositiveRatioMeasure
+	StartCurrentFactor	single	IfcReal
+	LockedRotorCurrent	single	IfcElectricCurrentMeasure
+	MaximumPowerOutput	single	IfcPowerMeasure
+Pset_ElectricalCircuit	IFCELECTRICALCIRCUIT
+	Diversity	single	IfcPositiveRatioMeasure
+	NumberOfPhases	single	IfcInteger
+	MaximumAllowedVoltageDrop	single	IfcElectricVoltageMeasure
+	NetImpedance	single	IfcElectricResistanceMeasure
+Pset_ElectricalDeviceCommon	IFCDISTRIBUTIONELEMENT
+	NominalCurrent	single	IfcElectricCurrentMeasure
+	UsageCurrent	single	IfcElectricCurrentMeasure
+	NominalVoltage	bounded	IfcElectricVoltageMeasure
+	ElectricalDeviceNominalPower	single	IfcPowerMeasure
+	NumberOfPoles	single	IfcInteger
+	HasProtectiveEarth	single	IfcBoolean
+	NominalFrequencyRange	bounded	IfcFrequencyMeasure
+	PhaseAngle	single	IfcPositivePlaneAngleMeasure
+	IP_Code	single	IfcLabel
+	InsulationStandardClass	enum	Class0Appliance	Class0IAppliance	ClassIAppliance	ClassIIAppliance	ClassIIIAppliance	NotKnown	Unset
+	PhaseReference	single	IfcIdentifier
+Pset_ElementShading	IFCELEMENT
+	ShadingDeviceType	enum	FIXED	MOVABLE	EXTERIOR	INTERIOR	OVERHANG	SIDEFIN	USERDEFINED	NOTDEFINED
+	Azimuth	single	IfcPositivePlaneAngleMeasure
+	Inclination	single	IfcPositivePlaneAngleMeasure
+	TiltRange	bounded	IfcPlaneAngleMeasure
+	AverageSolarTransmittance	single	IfcPositiveRatioMeasure
+	AverageVisibleTransmittance	single	IfcPositiveRatioMeasure
+	Reflectance	single	IfcPositiveRatioMeasure
+	Roughness	single	IfcPositiveLengthMeasure
+	Color	single	IfcLabel
+Pset_EnergyConsumptionPHistoryElectricity	IFCPERFORMANCEHISTORY
+	Voltage	any
+	RealPower	any
+	ReactivePower	any
+	ApparentPower	any
+	PowerFactor	any
+	Current	any
+Pset_EnergyConsumptionPHistoryFuel	IFCPERFORMANCEHISTORY
+	Temperature	any
+	Pressure	any
+	Flowrate	any
+Pset_EnergyConsumptionPHistorySteam	IFCPERFORMANCEHISTORY
+	Temperature	any
+	Pressure	any
+	Flowrate	any
+	Quality	any
+Pset_EnergyConversionDeviceCoil	IFCENERGYCONVERSIONDEVICE
+	HasSoundAttentuation	single	IfcBoolean
+Pset_EnergyConversionDeviceSpaceHeaterPanel	IFCENERGYCONVERSIONDEVICE
+	NumberOfPanels	single	IfcInteger
+Pset_EnergyConversionDeviceSpaceHeaterSectional	IFCENERGYCONVERSIONDEVICE
+	NumberOfSections	single	IfcInteger
+Pset_EvaporativeCoolerPHistory	IFCPERFORMANCEHISTORY
+	WaterSumpTemperature	any
+	Effectiveness	any
+	SensibleHeatTransferRate	any
+	LatentHeatTransferRate	any
+	TotalHeatTransferRate	any
+	EffectivenessTable	list	IfcReal
+	AirPressureDropCurve	list	IfcPressureMeasure
+	WaterPressDropCurve	list	IfcPressureMeasure
+Pset_EvaporativeCoolerTypeCommon	IFCEVAPORATIVECOOLERTYPE
+	FlowArrangement	enum	COUNTERFLOW	CROSSFLOW	PARALLELFLOW	OTHER	NOTKNOWN	UNSET
+	HeatExchangeArea	single	IfcAreaMeasure
+	HeatExchangerMediaMaterials	reference	IfcMaterial
+	OperationTemperatureRange	bounded	IfcThermodynamicTemperatureMeasure
+	Weight	single	IfcMassMeasure
+	WaterRequirement	single	IfcVolumetricFlowRateMeasure
+Pset_EvaporatorPHistory	IFCPERFORMANCEHISTORY
+	HeatRejectionRate	any
+	ExteriorHeatTransferCoefficient	any
+	InteriorHeatTransferCoefficient	any
+	RefrigrerantFoulingResistance	any
+	EvaporatingTemperature	any
+	LogarithmicMeanTemperatureDifference	any
+	UAcurves	any
+	CompressorEvaporatorHeatGain	any
+	CompressorEvaporatorPressureDrop	any
+	EvaporatorMeanVoidFraction	any
+	WaterFoulingResistance	any
+Pset_EvaporatorTypeCommon	IFCEVAPORATORTYPE
+	EvaporatorMediumType	enum	COLDLIQUID	COLDAIR	OTHER	NOTKNOWN	UNSET
+	EvaporatorCoolant	enum	WATER	BRINE	GLYCOL	OTHER	NOTKNOWN	UNSET
+	RefrigerantClass	enum	CFC	HCFC	HFC	HYDROCARBONS	AMMONIA	CO2	H2O	OTHER	NOTKNOWN	UNSET
+	RefrigerantType	reference	IfcMaterial
+	ExternalSurfaceArea	single	IfcAreaMeasure
+	InternalSurfaceArea	single	IfcAreaMeasure
+	InternalRefrigerantVolume	single	IfcVolumeMeasure
+	InternalWaterVolume	single	IfcVolumeMeasure
+	NominalHeatTransferArea	single	IfcAreaMeasure
+	NominalHeatTransferCoefficient	single	IfcThermalTransmittanceMeasure
+Pset_FanPHistory	IFCPERFORMANCEHISTORY
+	FanRotationSpeed	any
+	WheelTipSpeed	any
+	FanEfficiency	any
+	OverallEfficiency	any
+	FanPowerRate	any
+	ShaftPowerRate	any
+	PressureCurve	table	IfcReal	IfcReal
+	EfficiencyCurve	table	IfcReal	IfcReal
+	DischargeVelocity	any
+	DischargePressureLoss	any
+	DrivePowerLoss	any
+Pset_FanTypeCommon	IFCFANTYPE
+	MotorDriveType	enum	DIRECTDRIVE	BELTDRIVE	COUPLING	OTHER	NOTKNOWN	UNSET
+	CapacityControlType	enum	INLETVANE	VARIABLESPEEDDRIVE	BLADEPITCHANGLE	TWOSPEED	DISCHARGEDAMPER	OTHER	NOTKNOWN	UNSET
+	OperationTemperatureRange	bounded	IfcThermodynamicTemperatureMeasure
+	WheelMaterial	reference	IfcMaterial
+	HousingMaterial	reference	IfcMaterial
+	Weight	single	IfcMassMeasure
+	NominalAirFlowRate	single	IfcVolumetricFlowRateMeasure
+	NominalTotalPressure	single	IfcPressureMeasure
+	NominalStaticPressure	single	IfcPressureMeasure
+	NominalRotationSpeed	single	IfcRotationalFrequencyMeasure
+	NominalPowerRate	single	IfcPowerMeasure
+	OperationalCriteria	single	IfcTimeMeasure
+Pset_FanTypeSmokeControl	IFCFANTYPE
+	OperationalCriteria	single	IfcTimeMeasure
+	MaximumDesignTemperature	single	IfcThermodynamicTemperatureMeasure
+	SmokeControlFlowrate	single	IfcVolumetricFlowRateMeasure
+Pset_FilterPHistory	IFCPERFORMANCEHISTORY
+	CountedEfficiency	any
+	WeightedEfficiency	any
+	ParticleMassHolding	any
+Pset_FilterTypeAirParticleFilter	IFCFILTERTYPE
+	AirParticleFilterType	enum	COARSEMETALSCREEN	COARSECELLFOAMS	COARSESPUNGLASS	MEDIUMELECTRETFILTER	MEDIUMNATURALFIBERFILTER	HEPAFILTER	ULPAFILTER	MEMBRANEFILTERS	RENEWABLEMOVINGCURTIANDRYMEDIAFILTER	ELECTRICALFILTER	ROLLFORM	ADHESIVERESERVOIR	OTHER	NOTKNOWN	UNSET
+	FrameMaterial	reference	IfcMaterial
+	MediaMaterial	reference	IfcMaterial
+	SeparationType	enum	BAG	PLEAT	TREADSEPARATION	OTHER	NOTKNOWN	UNSET
+	DustHoldingCapacity	single	IfcMassMeasure
+	FaceSurfaceArea	single	IfcAreaMeasure
+	MediaExtendedArea	single	IfcAreaMeasure
+	NominalCountedEfficiency	single	IfcReal
+	NominalWeightedEfficiency	single	IfcReal
+	PressureDropCurve	table	IfcPressureMeasure	IfcReal
+	CountedEfficiencyCurve	table	IfcReal	IfcReal
+	WeightedEfficiencyCurve	table	IfcReal	IfcReal
+Pset_FilterTypeCommon	IFCFILTERTYPE
+	MediaMaterial	reference	IfcMaterial
+	Weight	single	IfcMassMeasure
+	InitialResistance	single	IfcPressureMeasure
+	FinalResistance	single	IfcPressureMeasure
+	OperationTemperatureRange	bounded	IfcThermodynamicTemperatureMeasure
+	FlowRateRange	bounded	IfcVolumetricFlowRateMeasure
+	NominalFilterFaceVelocity	single	IfcLinearVelocityMeasure
+	NominalMediaSurfaceVelocity	single	IfcLinearVelocityMeasure
+	NominalPressureDrop	single	IfcPressureMeasure
+	NominalFlowrate	single	IfcVolumetricFlowRateMeasure
+	NominalParticleGeometricMeanDiameter	single	IfcPositiveLengthMeasure
+	NominalParticleGeometricStandardDeviation	single	IfcReal
+Pset_FireRatingProperties	IFCELEMENT IFCSPATIALSTRUCTUREELEMENT
+	FireResistanceRating	single	IfcLabel
+	IsCombustible	single	IfcBoolean
+	SurfaceSpreadOfFlame	single	IfcLabel
+Pset_FireSuppressionTerminalTypeBreechingInlet	IFCFIRESUPPRESSIONTERMINALTYPE
+	BreechingInletType	enum	TWOWAY	FOURWAY	OTHER	USERDEFINED	NOTDEFINED
+	InletDiameter	single	IfcPositiveLengthMeasure
+	OutletDiameter	single	IfcPositiveLengthMeasure
+	CouplingType	enum	INSTANTANEOUS_FEMALE	INSTANTANEOUS_MALE	OTHER	USERDEFINED	NOTDEFINED
+	HasCaps	single	IfcBoolean
+	Material	reference	IfcMaterial
+Pset_FireSuppressionTerminalTypeFireHydrant	IFCFIRESUPPRESSIONTERMINALTYPE
+	FireHydrantType	enum	DryBarrel	WetBarrel	Other	NotKnown	Unset
+	PumperConnectionSize	single	IfcPositiveLengthMeasure
+	NumberOfHoseConnections	single	IfcInteger
+	HoseConnectionSize	single	IfcPositiveLengthMeasure
+	DischargeFlowRate	single	IfcVolumetricFlowRateMeasure
+	FlowClass	single	IfcLabel
+	WaterIsPotable	single	IfcBoolean
+	PressureRating	single	IfcPressureMeasure
+	BodyColor	single	IfcText
+	CapColor	single	IfcText
+Pset_FireSuppressionTerminalTypeHoseReel	IFCFIRESUPPRESSIONTERMINALTYPE
+	HoseReelType	enum	Rack	Reel	Other	NotKnown	Unset
+	HoseReelMountingType	enum	Cabinet_Recessed	Cabinet_SemiRecessed	Surface	Other	NotKnown	Unset
+	InletConnectionSize	single	IfcPositiveLengthMeasure
+	HoseDiameter	single	IfcPositiveLengthMeasure
+	HoseLength	single	IfcPositiveLengthMeasure
+	HoseNozzleType	enum	Fog	StraightStream	Other	NotKnown	Unset
+	ClassOfService	single	IfcLabel
+	ClassificationAuthority	single	IfcLabel
+Pset_FireSuppressionTerminalTypeSprinkler	IFCFIRESUPPRESSIONTERMINALTYPE
+	SprinklerType	enum	Ceiling	Concealed	Cut-off	Pendant	RecessedPendant	Sidewall	Upright	Other	NotKnown	Unset
+	Activation	enum	Bulb	FusibleSolder	Other	NotKnown	Unset
+	Response	enum	Quick	Standard
+	ActivationTemperature	single	IfcThermodynamicTemperatureMeasure
+	CoverageArea	single	IfcAreaMeasure
+	HasDeflector	single	IfcBoolean
+	BulbLiquidColor	enum	Orange	Red	Yellow	Green	Blue	Mauve	Other	NotKnown	Unset
+	DischargeFlowRate	single	IfcVolumetricFlowRateMeasure
+	ResidualFlowingPressure	single	IfcPressureMeasure
+	DischargeCoefficient	single	IfcReal
+	MaximumWorkingPressure	single	IfcPressureMeasure
+	ConnectionSize	single	IfcPositiveLengthMeasure
+	FrameMaterial	reference	IfcMaterial
+	DeflectorMaterial	reference	IfcMaterial
+Pset_FlowControllerDamper	IFCFLOWCONTROLLER
+	SizingMethod	enum	NOMINAL	EXACT	NOTKNOWN	UNSET
+Pset_FlowControllerFlowMeter	IFCFLOWCONTROLLER
+	Purpose	enum	MASTER	SUBMASTER	SUBMETER	OTHER	NOTKNOWN	UNSET
+Pset_FlowFittingDuctFitting	IFCFLOWFITTING
+	AbsoluteRoughnessFactor	single	IfcPositiveLengthMeasure
+	HasLiner	single	IfcBoolean
+	Color	single	IfcLabel
+Pset_FlowFittingPipeFitting	IFCFLOWFITTING
+	InteriorRoughnessCoefficient	single	IfcPositiveLengthMeasure
+	Color	single	IfcLabel
+Pset_FlowInstrumentTypePressureGauge	IFCFLOWINSTRUMENTTYPE
+	PressureGaugeType	enum	Dial	Digital	Manometer	Other	NotKnown	Unset
+	DisplaySize	single	IfcPositiveLengthMeasure
+Pset_FlowInstrumentTypeThermometer	IFCFLOWINSTRUMENTTYPE
+	ThermometerType	enum	Dial	Digital	Stem	Other	NotKnown	Unset
+	DisplaySize	single	IfcPositiveLengthMeasure
+Pset_FlowMeterTypeCommon	IFCFLOWMETERTYPE
+	ReadOutType	enum	DIAL	DIGITAL	OTHER	NOTKNOWN	UNSET
+	RemoteReading	single	IfcBoolean
+	IsMain	single	IfcBoolean
+Pset_FlowMeterTypeEnergyMeter	IFCFLOWMETERTYPE
+	ConnectionSize	single	IfcPositiveLengthMeasure
+Pset_FlowMeterTypeGasMeter	IFCFLOWMETERTYPE
+	GasType	enum	COMMERCIALBUTANE	COMMERCIALPROPANE	LIQUEFIEDPETROLEUMGAS	NATURALGAS	OTHER	NOTKNOWN	UNSET
+	ConnectionSize	single	IfcPositiveLengthMeasure
+	MaximumFlowRate	single	IfcVolumetricFlowRateMeasure
+	MaximumPressureLoss	single	IfcPressureMeasure
+Pset_FlowMeterTypeOilMeter	IFCFLOWMETERTYPE
+	ConnectionSize	single	IfcPositiveLengthMeasure
+	MaximumFlowRate	single	IfcVolumetricFlowRateMeasure
+Pset_FlowMeterTypeWaterMeter	IFCFLOWMETERTYPE
+	Type	enum	COMPOUND	INFERENTIAL	PISTON	OTHER	NOTKNOWN	UNSET
+	ConnectionSize	single	IfcPositiveLengthMeasure
+	MaximumFlowRate	single	IfcVolumetricFlowRateMeasure
+	MaximumPressureLoss	single	IfcPressureMeasure
+	BackflowPreventerType	enum	NONE	ATMOSPHERICVACUUMBREAKER	ANTISIPHONVALVE	DOUBLECHECKBACKFLOWPREVENTER	PRESSUREVACUUMBREAKER	REDUCEDPRESSUREBACKFLOWPREVENTER	OTHER	NOTKNOWN	UNSET
+Pset_FlowMovingDeviceCompressor	IFCFLOWMOVINGDEVICE
+	ImpellerDiameter	single	IfcPositiveLengthMeasure
+Pset_FlowMovingDeviceFan	IFCFLOWMOVINGDEVICE
+	DischargeType	enum	DUCT	SCREEN	LOUVER	DAMPER	OTHER	NOTKNOWN	UNSET
+	ApplicationOfFan	enum	SUPPLY	RETURN	EXHAUST	COOLINGTOWER	OTHER	NOTKNOWN	UNSET
+	CoilPosition	enum	DRAWTHROUGH	BLOWTHROUGH	OTHER	NOTKNOWN	UNSET
+	MotorPosition	enum	INAIRSTREAM	OUTOFAIRSTREAM	OTHER	NOTKNOWN	UNSET
+	FanMountingType	enum	MANUFACTUREDCURB	FIELDERECTEDCURB	CONCRETEPAD	SUSPENDED	WALLMOUNTED	DUCTMOUNTED	OTHER	NOTKNOWN	UNSET
+	FractionOfMotorHeatToAirStream	single	IfcPositiveRatioMeasure
+	ImpellerDiameter	single	IfcPositiveLengthMeasure
+Pset_FlowMovingDeviceFanCentrifugal	IFCFLOWMOVINGDEVICE
+	DischargePosition	enum	TOPHORIZONTAL	TOPANGULARDOWN	TOPANGULARUP	DOWNBLAST	BOTTOMANGULARDOWN	BOTTOMHORIZONTAL	BOTTOMANGULARUP	UPBLAST	OTHER	NOTKNOWN	UNSET
+	DirectionOfRotation	enum	CLOCKWISE	COUNTERCLOCKWISE	OTHER	NOTKNOWN	UNSET
+	Arrangement	enum	ARRANGEMENT1	ARRANGEMENT2	ARRANGEMENT3	ARRANGEMENT4	ARRANGEMENT7	ARRANGEMENT8	ARRANGEMENT9	ARRANGEMENT10	OTHER	NOTKNOWN	UNSET
+Pset_FlowMovingDevicePump	IFCFLOWMOVINGDEVICE
+	ImpellerDiameter	single	IfcPositiveLengthMeasure
+	BaseType	enum	FRAME	BASE	NONE	OTHER	NOTKNOWN	UNSET
+	DriveConnectionType	enum	DIRECTDRIVE	BELTDRIVE	COUPLING	OTHER	NOTKNOWN	UNSET
+Pset_FlowSegmentDuctSegment	IFCFLOWSEGMENT
+	MaterialThickness	single	IfcPositiveLengthMeasure
+	InteriorRoughnessCoefficient	single	IfcPositiveLengthMeasure
+	HasLiner	single	IfcBoolean
+	Length	single	IfcPositiveLengthMeasure
+	Color	single	IfcLabel
+Pset_FlowSegmentPipeSegment	IFCFLOWSEGMENT
+	InteriorRoughnessCoefficient	single	IfcPositiveLengthMeasure
+	Length	single	IfcPositiveLengthMeasure
+	Color	single	IfcLabel
+	Gradient	single	IfcPositiveRatioMeasure
+	InvertElevation	single	IfcLengthMeasure
+Pset_FlowStorageDeviceTank	IFCFLOWSTORAGEDEVICE
+	TankComposition	enum	COMPLEX	ELEMENT	PARTIAL	NOTKNOWN	UNSET
+	HasLadder	single	IfcBoolean
+	HasVisualIndicator	single	IfcBoolean
+Pset_FlowTerminalAirTerminal	IFCFLOWTERMINAL
+	AirflowType	enum	SUPPLYAIR	RETURNAIR	EXHAUSTAIR	OTHER	NOTKNOWN	UNSET
+	Location	enum	SIDEWALLHIGH	SIDEWALLLOW	CEILINGPERIMETER	CEILINGINTERIOR	FLOOR	SILL	OTHER	NOTKNOWN	UNSET
+Pset_FurnitureTypeChair	IFCFURNITURETYPE
+	SeatingHeight	single	IfcPositiveLengthMeasure
+	HighestSeatingHeight	single	IfcPositiveLengthMeasure
+	LowestSeatingHeight	single	IfcPositiveLengthMeasure
+Pset_FurnitureTypeCommon	IFCFURNITURETYPE
+	Description	single	IfcText
+	Style	single	IfcLabel
+	NominalHeight	single	IfcPositiveLengthMeasure
+	NominalLength	single	IfcPositiveLengthMeasure
+	NominalDepth	single	IfcPositiveLengthMeasure
+	MainColor	single	IfcLabel
+Pset_FurnitureTypeDesk	IFCFURNITURETYPE
+	WorksurfaceArea	single	IfcAreaMeasure
+Pset_FurnitureTypeFileCabinet	IFCFURNITURETYPE
+	WithLock	single	IfcBoolean
+Pset_FurnitureTypeTable	IFCFURNITURETYPE
+	WorksurfaceArea	single	IfcAreaMeasure
+	NumberOfChairs	single	IfcInteger
+Pset_GasTerminalPHistory	IFCPERFORMANCEHISTORY
+	GasFlowRate	any
+Pset_GasTerminalTypeCommon	IFCGASTERMINALTYPE
+	GasFlowRateRange	bounded	IfcVolumetricFlowRateMeasure
+Pset_GasTerminalTypeGasAppliance	IFCGASTERMINALTYPE
+	GasApplianceType	enum	GASFIRE	GASCOOKER	OTHER	NOTKNOWN	UNSET
+	FlueType	enum	BALANCEDFLUE	FLUED	FLUELESS	OPENFLUED	ROOMSEALED	OTHER	NOTKNOWN	UNSET
+Pset_GasTerminalTypeGasBurner	IFCGASTERMINALTYPE
+	GasBurnerType	enum	FORCEDDRAFT	NATURALDRAFT	OTHER	NOTKNOWN	UNSET
+Pset_HeatExchangerTypeCommon	IFCHEATEXCHANGERTYPE
+	Arrangement	enum	COUNTERFLOW	CROSSFLOW	PARALLELFLOW	MULTIPASS	OTHER	NOTKNOWN	UNSET
+	ShellMaterial	reference	IfcMaterial
+Pset_HeatExchangerTypePlate	IFCHEATEXCHANGERTYPE
+	NumberOfPlates	single	IfcInteger
+Pset_HumidifierPHistory	IFCPERFORMANCEHISTORY
+	AtmosphericPressure	any
+	SaturationEfficiency	any
+	SaturationEfficiencyCurve	table	IfcReal	IfcVolumetricFlowRateMeasure
+	AirPressureDropCurve	table	IfcPressureMeasure	IfcVolumetricFlowRateMeasure
+Pset_HumidifierTypeCommon	IFCHUMIDIFIERTYPE
+	Application	enum	PORTABLE	FIXED	OTHER	NOTKNOWN	UNSET
+	Weight	single	IfcMassMeasure
+	NominalMoistureGain	single	IfcMassFlowRateMeasure
+	NominalAirFlowRate	single	IfcVolumetricFlowRateMeasure
+	InternalControl	enum	ONOFF	STEPPED	MODULATING	NONE	OTHER	NOTKNOWN	UNSET
+	WaterRequirement	single	IfcVolumetricFlowRateMeasure
+Pset_LampTypeCommon	IFCLAMPTYPE
+	ContributedLuminousFlux	single	IfcLuminousFluxMeasure
+	LightEmitterNominalPower	single	IfcPowerMeasure
+	LampMaintenanceFactor	single	IfcReal
+	LampBallastType	enum	Conventional	Electronic	LowLoss	Other	NotKnown	Unset
+	LampCompensationType	enum	Capacitive	Inductive	Other	NotKnown	Unset
+	ColorAppearance	single	IfcLabel
+	Spectrum	table	IfcNumericMeasure	IfcNumericMeasure
+	ColorTemperature	single	IfcThermodynamicTemperatureMeasure
+	ColorRenderingIndex	single	IfcInteger
+Pset_LightFixtureTypeCommon	IFCLIGHTFIXTURETYPE
+	NumberOfSources	single	IfcInteger
+	TotalWattage	single	IfcPowerMeasure
+	LightFixtureMountingType	enum	CableSpanned	FreeStanding	Pole_Side	Pole_Top	Recessed	Surface	Suspended	TrackMounted	Other	NotKnown	Unset
+	LightFixturePlacingType	enum	Ceiling	Floor	Furniture	Pole	Wall	Other	NotKnown	Unset
+	MaintenanceFactor	single	IfcReal
+	ManufacturersSpecificInformation	single	IfcText
+	ArticleNumber	reference	IfcClassificationReference
+Pset_LightFixtureTypeExitSign	IFCLIGHTFIXTURETYPE
+	MinimumTextHeight	single	IfcPositiveLengthMeasure
+	SelfTestFunction	enum	Central	Local	None	Other	NotKnown	Unset
+	BackupSupplySystem	enum	LocalBattery	CentralBattery	Other	NotKnown	Unset
+	PictogramEscapeDirection	enum	RightArrow	LeftArrow	DownArrow	UpArrow	Other	NotKnown	Unset
+	Addressablility	enum	Implemented	UpgradeableTo	NotImplemented	Other	NotKnown	Unset
+Pset_LightFixtureTypeThermal	IFCLIGHTFIXTURETYPE
+	MaximumPlenumSensibleLoad	single	IfcPowerMeasure
+	MaximumSpaceSensibleLoad	single	IfcPowerMeasure
+	SensibleLoadToRadiant	single	IfcPositiveRatioMeasure
+Pset_ManufacturerOccurrence	IFCELEMENT
+	AcquisitionDate	reference	IfcCalendarDate
+	BarCode	single	IfcIdentifier
+	SerialNumber	single	IfcIdentifier
+	BatchReference	single	IfcIdentifier
+Pset_ManufacturerTypeInformation	IFCELEMENT
+	ArticleNumber	single	IfcIdentifier
+	ModelReference	single	IfcLabel
+	ModelLabel	single	IfcLabel
+	Manufacturer	single	IfcLabel
+	ProductionYear	single	IfcLabel
+Pset_MemberCommon	IFCMEMBER
+	Reference	single	IfcIdentifier
+	Span	single	IfcPositiveLengthMeasure
+	Slope	single	IfcPlaneAngleMeasure
+	IsExternal	single	IfcBoolean
+	LoadBearing	single	IfcBoolean
+	FireRating	single	IfcLabel
+Pset_MultiStateInput	IFCDISTRIBUTIONCONTROLELEMENT
+	NumberOfStates	single	IfcInteger
+	StateText	list	IfcText
+	AlarmValues	list	IfcInteger
+	EventEnable	enum	To-OffNormal	To-Fault	To-Normal	Other	NotKnown	Unset
+	NotifyType	enum	Alarm	Event	AcknowledgeNotification	Other	NotKnown	Unset
+Pset_MultiStateOutput	IFCDISTRIBUTIONCONTROLELEMENT
+	NumberOfStates	single	IfcInteger
+	StateText	list	IfcText
+	AlarmValues	list	IfcInteger
+	EventEnable	enum	To-OffNormal	To-Fault	To-Normal	Other	NotKnown	Unset
+	NotifyType	enum	Alarm	Event	AcknowledgeNotification	Other	NotKnown	Unset
+Pset_OpeningElementCommon	IFCOPENINGELEMENT
+	Reference	single	IfcIdentifier
+	Purpose	single	IfcLabel
+	FireExit	single	IfcBoolean
+	ProtectedOpening	single	IfcBoolean
+	ParallelJambs	single	IfcBoolean
+Pset_OutletTypeCommon	IFCOUTLETTYPE
+	IsPluggableOutlet	single	IfcLogical
+Pset_OutsideDesignCriteria	IFCBUILDING
+	HeatingDryBulb	single	IfcThermodynamicTemperatureMeasure
+	HeatingWetBulb	single	IfcThermodynamicTemperatureMeasure
+	HeatingDesignDay	reference	IfcCalendarDate
+	CoolingDryBulb	single	IfcThermodynamicTemperatureMeasure
+	CoolingWetBulb	single	IfcThermodynamicTemperatureMeasure
+	CoolingDesignDay	reference	IfcCalendarDate
+	WeatherDataStation	single	IfcText
+	WeatherDataDate	reference	IfcCalendarDate
+	BuildingThermalExposure	enum	LIGHT	MEDIUM	HEAVY	NOTKNOWN	UNSET
+	PrevailingWindDirection	single	IfcPlaneAngleMeasure
+	PrevailingWindVelocity	single	IfcLinearVelocityMeasure
+Pset_PackingInstructions	IFCPRODUCT
+	PackingCareType	enum	Fragile	HandleWithCare	Other	NotKnown	Unset
+	WrappingMaterial	reference	IfcMaterial
+	ContainerMaterial	reference	IfcMaterial
+	SpecialInstructions	single	IfcText
+Pset_Permit	IFCPERMIT
+	PermitType	enum	Access	Work	Other	NotKnown	Unset
+	EscortRequirement	single	IfcBoolean
+	StartDate	reference	IfcCalendarDate
+	PermitDuration	reference	IfcDateAndTime
+	StartTime	reference	IfcLocalTime
+	EndTime	reference	IfcLocalTime
+	SpecialRequirements	single	IfcText
+Pset_PipeConnection	IFCDISTRIBUTIONELEMENT
+	ConnectionType	list	IfcLabel
+Pset_PipeConnectionFlanged	IFCDISTRIBUTIONELEMENT
+	FlangeTable	single	IfcLabel
+	FlangeStandard	single	IfcLabel
+	BoreSize	single	IfcLengthMeasure
+	Material	reference	IfcMaterial
+	FlangeDiameter	single	IfcLengthMeasure
+	FlangeThickness	single	IfcLengthMeasure
+	NumberOfBoltholes	single	IfcInteger
+	BoltSize	single	IfcLengthMeasure
+	BoltholePitch	single	IfcLengthMeasure
+Pset_PipeFittingPHistory	IFCPERFORMANCEHISTORY
+	LossCoefficient	any
+	FlowrateLeakage	any
+Pset_PipeFittingTypeCommon	IFCPIPEFITTINGTYPE
+	SubType	single	IfcLabel
+	Material	reference	IfcMaterial
+	PressureClass	single	IfcPressureMeasure
+	UnitWeight	single	IfcMassMeasure
+	PressureRange	bounded	IfcPressureMeasure
+	TemperatureRange	bounded	IfcThermodynamicTemperatureMeasure
+	NominalDiameter	list	IfcPositiveLengthMeasure
+	InnerDiameter	list	IfcPositiveLengthMeasure
+	OuterDiameter	list	IfcPositiveLengthMeasure
+	EndStyleTreatment	list	IfcLabel
+	FittingLossFactor	single	IfcReal
+Pset_PipeSegmentPHistory	IFCPERFORMANCEHISTORY
+	LeakageCurve	any
+	FluidFlowLeakage	any
+Pset_PipeSegmentTypeCommon	IFCPIPESEGMENTTYPE
+	Material	reference	IfcMaterial
+	WorkingPressure	single	IfcPressureMeasure
+	UnitWeight	single	IfcMassMeasure
+	PressureRange	bounded	IfcPressureMeasure
+	TemperatureRange	bounded	IfcThermodynamicTemperatureMeasure
+	NominalDiameter	list	IfcPositiveLengthMeasure
+	InnerDiameter	list	IfcPositiveLengthMeasure
+	OuterDiameter	list	IfcPositiveLengthMeasure
+	EndStyleTreatment	list	IfcLabel
+Pset_PipeSegmentTypeGutter	IFCPIPESEGMENTTYPE
+	Slope	single	IfcPlaneAngleMeasure
+	FlowRating	single	IfcVolumetricFlowRateMeasure
+Pset_PlateCommon	IFCPLATE
+	Reference	single	IfcIdentifier
+	IsExternal	single	IfcBoolean
+	LoadBearing	single	IfcBoolean
+	AcousticRating	single	IfcLabel
+	FireRating	single	IfcLabel
+	ThermalTransmittance	single	IfcThermalTransmittanceMeasure
+Pset_PrecastConcreteElementGeneral	IFCPRODUCTEXTENSION IFCSHAREDBLDGELEMENTS IFCSTRUCTURALELEMENTSDOMAIN
+	TypeDesignator	single	IfcLabel
+	ProductionLotId	single	IfcIdentifier
+	SerialNumber	single	IfcIdentifier
+	ElementWeight	single	IfcMassMeasure
+	ElementGrossVolume	single	IfcVolumeMeasure
+	ElementNetVolume	single	IfcVolumeMeasure
+	CornerChamfer	single	IfcPositiveLengthMeasure
+	ManufacturingToleranceClass	single	IfcLabel
+	FormStrippingStrength	single	IfcPressureMeasure
+	LiftingStrength	single	IfcPressureMeasure
+	ReleaseStrength	single	IfcPressureMeasure
+	MinimumAllowableSupportLength	single	IfcPositiveLengthMeasure
+	InitialTension	single	IfcPressureMeasure
+	TendonRelaxation	single	IfcPositiveRatioMeasure
+	TransportationStrength	single	IfcPressureMeasure
+	SupportDuringTransportDescription	single	IfcText
+	SupportDuringTransportDocReference	reference	IfcExternalReference
+	HollowCorePlugging	single	IfcLabel
+Pset_ProductRequirements	IFCPRODUCT
+	Name	single	IfcLabel
+	Category	single	IfcLabel
+	GroupName	single	IfcLabel
+	Classification	reference	IfcClassificationReference
+	DemandValue	single	IfcLabel
+	DemandThresholdValue	single	IfcLabel
+	DemandImportanceValue	single	IfcLabel
+	SupplyEvaluationValue	single	IfcLabel
+	GapValue	single	IfcLabel
+	GapValueWeighted	single	IfcLabel
+Pset_ProjectCommon	IFCPROJECT
+	ConstructionMode	single	IfcLabel
+	BuildingPermitId	single	IfcIdentifier
+	GrossAreaPlanned	single	IfcAreaMeasure
+Pset_ProjectOrderChangeOrder	IFCPROJECTORDER
+	ChangeDescription	single	IfcText
+	ReasonForChange	single	IfcText
+	BudgetSource	single	IfcText
+Pset_ProjectOrderMaintenanceWorkOrder	IFCPROJECTORDER
+	ProductDescription	single	IfcText
+	ShortJobDescription	single	IfcText
+	LongJobDescription	single	IfcText
+	WorkTypeRequested	single	IfcText
+	ContractualType	single	IfcText
+	IfNotAccomplished	single	IfcText
+	MaintenaceType	enum	ConditionBased	Corrective	PlannedCorrective	Scheduled	Other	NotKnown	Unset
+	FaultPriorityType	enum	High	Medium	Low	Other	NotKnown	Unset
+	LocationPriorityType	enum	High	Medium	Low	Other	NotKnown	Unset
+	ScheduledFrequency	single	IfcTimeMeasure
+Pset_ProjectOrderMoveOrder	IFCPROJECTORDER
+	MoveDescription	single	IfcText
+	SpecialInstructions	single	IfcText
+Pset_ProjectOrderPurchaseOrder	IFCPROJECTORDER
+	IsFOB	single	IfcBoolean
+	ShipMethod	single	IfcText
+Pset_ProjectOrderWorkOrder	IFCPROJECTORDER
+	ProductDescription	single	IfcText
+	ShortJobDescription	single	IfcText
+	LongJobDescription	single	IfcText
+	WorkTypeRequested	single	IfcText
+	ContractualType	single	IfcText
+	IfNotAccomplished	single	IfcText
+Pset_ProjectionElementShadingDevicePHistory	IFCPERFORMANCEHISTORY
+	TiltAngle	any
+	Azimuth	any
+Pset_PropertyAgreement	IFCSPATIALSTRUCTUREELEMENT
+	AgreementType	enum	Assignment	Lease	Tenant	Other	NotKnown	Unset
+	Identifier	single	IfcIdentifier
+	Version	single	IfcLabel
+	VersionDate	reference	IfcCalendarDate
+	PropertyName	single	IfcLabel
+	CommencementDate	reference	IfcCalendarDate
+	TerminationDate	reference	IfcCalendarDate
+	Duration	single	IfcTimeMeasure
+	Options	single	IfcText
+	ConditionCommencement	single	IfcText
+	Restrictions	single	IfcText
+	ConditionTermination	single	IfcText
+Pset_ProtectiveDeviceTypeCircuitBreaker	IFCPROTECTIVEDEVICETYPE
+	CircuitBreakerType	enum	ACB	MCB	MCCB	Vacuum	Other	NotKnown	Unset
+Pset_ProtectiveDeviceTypeCommon	IFCPROTECTIVEDEVICETYPE
+	RatedShortCircuitCurrent	single	IfcElectricCurrentMeasure
+	CutOffCurrent	single	IfcElectricCurrentMeasure
+	MaximumRatedVoltage	single	IfcElectricVoltageMeasure
+	LimitingTerminalSize	single	IfcAreaMeasure
+	SwitchingDuty	single	IfcInteger
+	CharacteristicTripCurve	table	IfcElectricCurrentMeasure	IfcTimeMeasure
+	ProtectiveTagType	single	IfcLabel
+	StandardUsed	single	IfcLabel
+Pset_ProtectiveDeviceTypeEarthFailureDevice	IFCPROTECTIVEDEVICETYPE
+	EarthFailureDeviceType	enum	Standard	TimeDelayed	Other	NotKnown	Unset
+	Sensitivity	single	IfcElectricCurrentMeasure
+Pset_ProtectiveDeviceTypeFuseDisconnector	IFCPROTECTIVEDEVICETYPE
+	FuseDisconnectorType	enum	EngineProtectionDevice	FusedSwitch	HRC	OverloadProtectionDevice	SwitchDisconnectorFuse	Other	NotKnown	Unset
+Pset_ProtectiveDeviceTypeResidualCurrentCircuitBreaker	IFCPROTECTIVEDEVICETYPE
+	Sensitivity	single	IfcElectricCurrentMeasure
+Pset_ProtectiveDeviceTypeResidualCurrentSwitch	IFCPROTECTIVEDEVICETYPE
+	Sensitivity	single	IfcElectricCurrentMeasure
+Pset_ProtectiveDeviceTypeVaristor	IFCPROTECTIVEDEVICETYPE
+	VaristorType	enum	MetalOxide	ZincOxide	Other	NotKnown	Unset
+Pset_PumpPHistory	IFCPERFORMANCEHISTORY
+	MechanicalEfficiency	any
+	OverallEfficiency	any
+	PressureRise	any
+	RotationSpeed	any
+	Flowrate	any
+	Power	any
+Pset_PumpTypeCommon	IFCPUMPTYPE
+	FlowRateRange	bounded	IfcMassFlowRateMeasure
+	FlowResistanceRange	bounded	IfcPressureMeasure
+	ConnectionSize	single	IfcPositiveLengthMeasure
+	CasingMaterial	reference	IfcMaterial
+	ImpellerMaterial	reference	IfcMaterial
+	ImpellerSealMaterial	reference	IfcMaterial
+	TemperatureRange	bounded	IfcThermodynamicTemperatureMeasure
+	NetPositiveSuctionHead	single	IfcPressureMeasure
+	NominalRotationSpeed	single	IfcRotationalFrequencyMeasure
+Pset_QuantityTakeOff	IFCELEMENT
+	Reference	single	IfcIdentifier
+	LayerQuantity	complex	QTO_Layer
+	LocalContext	single	IfcText
+Pset_RailingCommon	IFCRAILING
+	Reference	single	IfcIdentifier
+	Height	single	IfcPositiveLengthMeasure
+	Diameter	single	IfcPositiveLengthMeasure
+	IsExternal	single	IfcBoolean
+Pset_RampCommon	IFCRAMP
+	Reference	single	IfcIdentifier
+	RequiredHeadroom	single	IfcPositiveLengthMeasure
+	RequiredSlope	single	IfcPlaneAngleMeasure
+	IsExternal	single	IfcBoolean
+	FireRating	single	IfcLabel
+	FireExit	single	IfcBoolean
+	HandicapAccessible	single	IfcBoolean
+	HasNonSkidSurface	single	IfcBoolean
+Pset_RampFlightCommon	IFCRAMPFLIGHT
+	Reference	single	IfcIdentifier
+	Headroom	single	IfcPositiveLengthMeasure
+	Slope	single	IfcPlaneAngleMeasure
+Pset_ReinforcementBarCountOfIndependentFooting	IFCFOOTING
+	Description	single	IfcText
+	Reference	single	IfcLabel
+	XDirectionLowerBarCount	single	IfcInteger
+	YDirectionLowerBarCount	single	IfcInteger
+	XDirectionUpperBarCount	single	IfcInteger
+	YDirectionUpperBarCount	single	IfcInteger
+Pset_ReinforcementBarPitchOfBeam	IFCBEAM
+	Description	single	IfcText
+	Reference	single	IfcLabel
+	StirrupBarPitch	single	IfcPositiveLengthMeasure
+	SpacingBarPitch	single	IfcPositiveLengthMeasure
+Pset_ReinforcementBarPitchOfColumn	IFCCOLUMN
+	Description	single	IfcText
+	Reference	single	IfcLabel
+	ReinforcementBarType	enum	RING	SPIRAL	OTHER	USERDEFINED	NOTDEFINED
+	HoopBarPitch	single	IfcPositiveLengthMeasure
+	XDirectionTieHoopBarPitch	single	IfcPositiveLengthMeasure
+	XDirectionTieHoopCount	single	IfcInteger
+	YDirectionTieHoopBarPitch	single	IfcPositiveLengthMeasure
+	YDirectionTieHoopCount	single	IfcInteger
+Pset_ReinforcementBarPitchOfContinuousFooting	IFCFOOTING
+	Description	single	IfcText
+	Reference	single	IfcLabel
+	CrossingUpperBarPitch	single	IfcPositiveLengthMeasure
+	CrossingLowerBarPitch	single	IfcPositiveLengthMeasure
+Pset_ReinforcementBarPitchOfSlab	IFCSLAB
+	Description	single	IfcText
+	Reference	single	IfcLabel
+	LongOutsideTopBarPitch	single	IfcPositiveLengthMeasure
+	LongInsideCenterTopBarPitch	single	IfcPositiveLengthMeasure
+	LongInsideEndTopBarPitch	single	IfcPositiveLengthMeasure
+	ShortOutsideTopBarPitch	single	IfcPositiveLengthMeasure
+	ShortInsideCenterTopBarPitch	single	IfcPositiveLengthMeasure
+	ShortInsideEndTopBarPitch	single	IfcPositiveLengthMeasure
+	LongOutsideLowerBarPitch	single	IfcPositiveLengthMeasure
+	LongInsideCenterLowerBarPitch	single	IfcPositiveLengthMeasure
+	LongInsideEndLowerBarPitch	single	IfcPositiveLengthMeasure
+	ShortOutsideLowerBarPitch	single	IfcPositiveLengthMeasure
+	ShortInsideCenterLowerBarPitch	single	IfcPositiveLengthMeasure
+	ShortInsideEndLowerBarPitch	single	IfcPositiveLengthMeasure
+Pset_ReinforcementBarPitchOfWall	IFCWALL
+	Description	single	IfcText
+	Reference	single	IfcLabel
+	BarAllocationType	enum	SINGLE	DOUBLE	ALTERNATE	OTHER	USERDEFINED	NOTDEFINED
+	VerticalBarPitch	single	IfcPositiveLengthMeasure
+	HorizontalBarPitch	single	IfcPositiveLengthMeasure
+	SpacingBarPitch	single	IfcPositiveLengthMeasure
+Pset_ReinforcingBarBendingsBECCommon	IFCREINFORCINGBAR IFCREINFORCINGMESH
+	BECBarShapeCode	single	IfcLabel
+	BECCuttingLength	single	IfcPositiveLengthMeasure
+	BECShapeParameter_a	single	IfcPositiveLengthMeasure
+	BECShapeParameter_b	single	IfcPositiveLengthMeasure
+	BECShapeParameter_c	single	IfcPositiveLengthMeasure
+	BECShapeParameter_d	single	IfcPositiveLengthMeasure
+	BECShapeParameter_e	single	IfcPositiveLengthMeasure
+	BECShapeParameter_f	single	IfcPositiveLengthMeasure
+	BECShapeParameter_g	single	IfcPositiveLengthMeasure
+	BECShapeParameter_h	single	IfcPositiveLengthMeasure
+	BECShapeParameter_i	single	IfcPositiveLengthMeasure
+	BECShapeParameter_j	single	IfcPositiveLengthMeasure
+	BECShapeParameter_k	single	IfcPositiveLengthMeasure
+	BECShapeParameter_l	single	IfcPositiveLengthMeasure
+	BECBendingParameter_u	single	IfcPlaneAngleMeasure
+	BECBendingParameter_v	single	IfcPlaneAngleMeasure
+	BECBendingParameter_u1	single	IfcPlaneAngleMeasure
+	BECBendingParameter_v1	single	IfcPlaneAngleMeasure
+	BECShapeAid_x	single	IfcPositiveLengthMeasure
+	BECShapeAid_y	single	IfcPositiveLengthMeasure
+	BECRollerDiameter	single	IfcPositiveLengthMeasure
+Pset_ReinforcingBarBendingsBS8666Common	IFCREINFORCINGBAR
+	BS8666ShapeCode	single	IfcLabel
+	BS8666ShapeParameter_A	single	IfcPositiveLengthMeasure
+	BS8666ShapeParameter_B	single	IfcPositiveLengthMeasure
+	BS8666ShapeParameter_C	single	IfcPositiveLengthMeasure
+	BS8666ShapeParameter_D	single	IfcPositiveLengthMeasure
+	BS8666ShapeParameter_E	single	IfcPositiveLengthMeasure
+	BS8666ShapeParameter_r	single	IfcPositiveLengthMeasure
+Pset_ReinforcingBarBendingsDIN135610Common	IFCREINFORCINGBAR
+	DIN135610ShapeCode	single	IfcLabel
+	DIN135610ShapeParameter_a	single	IfcPositiveLengthMeasure
+	DIN135610ShapeParameter_b	single	IfcPositiveLengthMeasure
+	DIN135610ShapeParameter_c	single	IfcPositiveLengthMeasure
+	DIN135610ShapeParameter_d	single	IfcPositiveLengthMeasure
+	DIN135610ShapeParameter_e	single	IfcPositiveLengthMeasure
+	DIN135610ShapeParameter_z	single	IfcPositiveLengthMeasure
+Pset_ReinforcingBarBendingsISOCD3766Common	IFCREINFORCINGBAR
+	ISOCD3766ShapeCode	single	IfcLabel
+	ISOCD3766ShapeParameter_a	single	IfcPositiveLengthMeasure
+	ISOCD3766ShapeParameter_b	single	IfcPositiveLengthMeasure
+	ISOCD3766ShapeParameter_c	single	IfcPositiveLengthMeasure
+	ISOCD3766ShapeParameter_d	single	IfcPositiveLengthMeasure
+	ISOCD3766ShapeParameter_e	single	IfcPositiveLengthMeasure
+	ISOCD3766ShapeParameter_R	single	IfcPositiveLengthMeasure
+	ISOCD3766BendingStartHook	single	IfcPlaneAngleMeasure
+	ISOCD3766BendingEndHook	single	IfcPlaneAngleMeasure
+Pset_Reliability	IFCPRODUCT
+	MeanTimeBetweenFailure	single	IfcTimeMeasure
+Pset_Risk	IFCOBJECT
+	RiskType	enum	Business	Hazard	HealthAndSafety	Insurance	Other	NotKnown	Unset
+	NatureOfRisk	single	IfcLabel
+	SubNatureOfRisk1	single	IfcLabel
+	SubNatureOfRisk2	single	IfcLabel
+	RiskCause	single	IfcText
+	AssessmentOfRisk	enum	AlmostCertain	VeryLikely	Likely	VeryPossible	Possible	SomewhatPossible	Unlikely	VeryUnlikely	Rare	Other	NotKnown	Unset
+	RiskConsequence	enum	Catastrophic	Severe	Major	Considerable	Moderate	Some	Minor	VeryLow	Insignificant	Other	NotKnown	Unset
+	RiskRating	enum	Critical	VeryHigh	High	Considerable	Moderate	Some	Low	VeryLow	Insignificant	Other	NotKnown	Unset
+	RiskOwner	enum	Designer	Specifier	Constructor	Installer	Maintainer	Other	NotKnown	Unset
+	AffectsSurroundings	single	IfcBoolean
+	PreventiveMeassures	list	IfcText
+Pset_RoofCommon	IFCROOF
+	Reference	single	IfcIdentifier
+	FireRating	single	IfcLabel
+	IsExternal	single	IfcBoolean
+	ProjectedArea	single	IfcAreaMeasure
+	TotalArea	single	IfcAreaMeasure
+Pset_SanitaryTerminalTypeBath	IFCSANITARYTERMINALTYPE
+	BathType	enum	Domestic	DomesticCorner	Foot	Jacuzzi	Plunge	Sitz	Treatment	Whirlpool	Other	NotKnown	Unset
+	NominalLength	single	IfcPositiveLengthMeasure
+	NominalWidth	single	IfcPositiveLengthMeasure
+	NominalDepth	single	IfcPositiveLengthMeasure
+	Material	reference	IfcMaterial
+	MaterialThickness	single	IfcPositiveLengthMeasure
+	Color	single	IfcText
+	DrainSize	single	IfcPositiveLengthMeasure
+	HasGrabHandles	single	IfcBoolean
+Pset_SanitaryTerminalTypeBidet	IFCSANITARYTERMINALTYPE
+	BidetMounting	enum	BackToWall	Pedestal	CounterTop	WallHung	NotKnown	Unset
+	NominalLength	single	IfcPositiveLengthMeasure
+	NominalWidth	single	IfcPositiveLengthMeasure
+	NominalDepth	single	IfcPositiveLengthMeasure
+	Material	reference	IfcMaterial
+	Color	single	IfcText
+	SpilloverLevel	single	IfcPositiveLengthMeasure
+	DrainSize	single	IfcPositiveLengthMeasure
+Pset_SanitaryTerminalTypeCistern	IFCSANITARYTERMINALTYPE
+	CisternHeight	enum	HighLevel	LowLevel	None	Other	NotKnown	Unset
+	CisternCapacity	single	IfcVolumeMeasure
+	IsSingleFlush	single	IfcBoolean
+	FlushType	enum	Lever	Pull	Push	Sensor	Other	NotKnown	Unset
+	FlushRate	bounded	IfcVolumeMeasure
+	IsAutomaticFlush	single	IfcBoolean
+	CisternMaterial	reference	IfcMaterial
+	CisternColor	single	IfcText
+Pset_SanitaryTerminalTypeSanitaryFountain	IFCSANITARYTERMINALTYPE
+	FountainType	enum	DrinkingWater	Eyewash	Other	NotKnown	Unset
+	Mounting	enum	BackToWall	Pedestal	CounterTop	WallHung	Other	NotKnown	Unset
+	NominalLength	single	IfcPositiveLengthMeasure
+	NominalWidth	single	IfcPositiveLengthMeasure
+	NominalDepth	single	IfcPositiveLengthMeasure
+	Material	reference	IfcMaterial
+	Color	single	IfcText
+	DrainSize	single	IfcPositiveLengthMeasure
+Pset_SanitaryTerminalTypeShower	IFCSANITARYTERMINALTYPE
+	ShowerType	enum	Drench	Individual	Tunnel	Other	NotKnown	Unset
+	HasTray	single	IfcBoolean
+	NominalLength	single	IfcPositiveLengthMeasure
+	NominalWidth	single	IfcPositiveLengthMeasure
+	NominalDepth	single	IfcPositiveLengthMeasure
+	Material	reference	IfcMaterial
+	MaterialThickness	single	IfcPositiveLengthMeasure
+	Color	single	IfcText
+	ShowerHeadDescription	single	IfcText
+	DrainSize	single	IfcPositiveLengthMeasure
+Pset_SanitaryTerminalTypeSink	IFCSANITARYTERMINALTYPE
+	SinkType	enum	Belfast	Bucket	Cleaners	Combination_Left	Combination_Right	Combination_Double	Drip	Laboratory	London	Plaster	Pot	Rinsing	Shelf	VegetablePreparation	Other	NotKnown	Unset
+	SinkMounting	enum	BackToWall	Pedestal	CounterTop	WallHung	Other	NotKnown	Unset
+	NominalLength	single	IfcPositiveLengthMeasure
+	NominalWidth	single	IfcPositiveLengthMeasure
+	NominalDepth	single	IfcPositiveLengthMeasure
+	Material	reference	IfcMaterial
+	Color	single	IfcText
+	DrainSize	single	IfcPositiveLengthMeasure
+Pset_SanitaryTerminalTypeToiletPan	IFCSANITARYTERMINALTYPE
+	ToiletType	enum	BedPanWasher	Chemical	CloseCoupled	LooseCoupled	SlopHopper	Other	NotKnown	Unset
+	ToiletPanType	enum	Siphonic	Squat	WashDown	WashOut	Other	NotKnown	Unset
+	PanMounting	enum	BackToWall	Pedestal	CounterTop	WallHung	Other	NotKnown	Unset
+	PanMaterial	reference	IfcMaterial
+	PanColor	single	IfcText
+	SpilloverLevel	single	IfcPositiveLengthMeasure
+	NominalLength	single	IfcPositiveLengthMeasure
+	NominalWidth	single	IfcPositiveLengthMeasure
+	NominalDepth	single	IfcPositiveLengthMeasure
+Pset_SanitaryTerminalTypeUrinal	IFCSANITARYTERMINALTYPE
+	UrinalType	enum	Bowl	Slab	Stall	Trough	Other	NotKnown	Unset
+	UrinalMaterial	reference	IfcMaterial
+	UrinalColor	single	IfcText
+	SpilloverLevel	single	IfcPositiveLengthMeasure
+	NominalLength	single	IfcPositiveLengthMeasure
+	NominalWidth	single	IfcPositiveLengthMeasure
+	NominalDepth	single	IfcPositiveLengthMeasure
+Pset_SanitaryTerminalTypeWCSeat	IFCSANITARYTERMINALTYPE
+	SeatType	enum	Extension	Inset	OpenFrontSeat	RingSeat	SelfRaising	None	Other	NotKnown	Unset
+	SeatHasCover	single	IfcBoolean
+	SeatMaterial	reference	IfcMaterial
+	SeatColor	single	IfcText
+Pset_SanitaryTerminalTypeWashHandBasin	IFCSANITARYTERMINALTYPE
+	WashHandBasinType	enum	DentalCuspidor	HandRinse	Hospital	Tipup	Washfountain	WashingTrough	Other	NotKnown	Unset
+	WashHandBasinMounting	enum	BackToWall	Pedestal	CounterTop	WallHung	Other	NotKnown	Unset
+	NominalLength	single	IfcPositiveLengthMeasure
+	NominalWidth	single	IfcPositiveLengthMeasure
+	NominalDepth	single	IfcPositiveLengthMeasure
+	Material	reference	IfcMaterial
+	Color	single	IfcText
+	DrainSize	single	IfcPositiveLengthMeasure
+Pset_SensorTypeCO2Sensor	IFCSENSORTYPE
+	CoverageArea	single	IfcAreaMeasure
+	WashHandBasinSetPoint	single	IfcPositiveRatioMeasure
+	CO2SensorRange	bounded	IfcPositiveRatioMeasure
+	AccuracyOfCO2Sensor	single	IfcPositiveRatioMeasure
+	TimeConstant	single	IfcTimeMeasure
+Pset_SensorTypeFireSensor	IFCSENSORTYPE
+	FireSensorSetPoint	single	IfcThermodynamicTemperatureMeasure
+	AccuracyOfFireSensor	single	IfcThermodynamicTemperatureMeasure
+	TimeConstant	single	IfcTimeMeasure
+Pset_SensorTypeGasSensor	IFCSENSORTYPE
+	GasDetected	single	IfcLabel
+	GasSensorSetPoint	single	IfcPositiveRatioMeasure
+	GasSensorRange	bounded	IfcPositiveRatioMeasure
+	AccuracyOfGasSensor	single	IfcPositiveRatioMeasure
+	TimeConstant	single	IfcTimeMeasure
+Pset_SensorTypeHeatSensor	IFCSENSORTYPE
+	CoverageArea	single	IfcAreaMeasure
+	HeatSensorSetPoint	single	IfcThermodynamicTemperatureMeasure
+	HeatSensorRange	bounded	IfcThermodynamicTemperatureMeasure
+	HeatSensorAccuracy	single	IfcThermodynamicTemperatureMeasure
+	TimeConstant	single	IfcTimeMeasure
+Pset_SensorTypeHumiditySensor	IFCSENSORTYPE
+	HumiditySetPoint	single	IfcPositiveRatioMeasure
+	HumiditySensorRange	bounded	IfcPositiveRatioMeasure
+	AccuracyOfHumiditySensor	single	IfcPositiveRatioMeasure
+	TimeConstant	single	IfcTimeMeasure
+Pset_SensorTypeLightSensor	IFCSENSORTYPE
+	LightSensorSetPoint	single	IfcIlluminanceMeasure
+	LightSensorRange	bounded	IfcIlluminanceMeasure
+	LightSensorAccuracy	single	IfcIlluminanceMeasure
+	TimeConstant	single	IfcTimeMeasure
+Pset_SensorTypeMovementSensor	IFCSENSORTYPE
+	MovementSensingType	enum	PhotoElectricCell	PressurePad	Other	NotKnown	Unset
+	TimeConstant	single	IfcTimeMeasure
+Pset_SensorTypePressureSensor	IFCSENSORTYPE
+	PressureSensorSetPoint	single	IfcPressureMeasure
+	PressureSensorRange	bounded	IfcPressureMeasure
+	AccuracyOfPressureSensor	single	IfcPressureMeasure
+	TimeConstant	single	IfcTimeMeasure
+	IsSwitch	single	IfcBoolean
+Pset_SensorTypeSmokeSensor	IFCSENSORTYPE
+	CoverageArea	single	IfcAreaMeasure
+	PressureSensorSetPoint	single	IfcPositiveRatioMeasure
+	SmokeSensorRange	bounded	IfcPositiveRatioMeasure
+	AccuracyOfSmokeSensor	single	IfcPositiveRatioMeasure
+	TimeConstant	single	IfcTimeMeasure
+	HasBuiltInAlarm	single	IfcBoolean
+Pset_SensorTypeSoundSensor	IFCSENSORTYPE
+	SoundSensorSetPoint	single	IfcSoundPressureMeasure
+	SoundSensorRange	bounded	IfcSoundPressureMeasure
+	SoundSensorAccuracy	single	IfcSoundPressureMeasure
+	TimeConstant	single	IfcTimeMeasure
+Pset_SensorTypeTemperatureSensor	IFCSENSORTYPE
+	TemperatureSensorType	enum	HighLimit	LowLimit	OutsideTemperature	OperatingTemperature	RoomTemperature	Other	NotKnown	Unset
+	TemperatureSensorSetPoint	single	IfcThermodynamicTemperatureMeasure
+	TemperatureSensorRange	bounded	IfcThermodynamicTemperatureMeasure
+	AccuracyOfTemperatureSensor	single	IfcThermodynamicTemperatureMeasure
+	TimeConstant	single	IfcTimeMeasure
+Pset_SiteCommon	IFCSITE
+	BuildableArea	single	IfcAreaMeasure
+	TotalArea	single	IfcAreaMeasure
+	BuildingHeightLimit	single	IfcPositiveLengthMeasure
+Pset_SlabCommon	IFCSLAB
+	Reference	single	IfcIdentifier
+	AcousticRating	single	IfcLabel
+	FireRating	single	IfcLabel
+	Combustible	single	IfcBoolean
+	SurfaceSpreadOfFlame	single	IfcLabel
+	ThermalTransmittance	single	IfcThermalTransmittanceMeasure
+	IsExternal	single	IfcBoolean
+	LoadBearing	single	IfcBoolean
+	Compartmentation	single	IfcBoolean
+	PitchAngle	single	IfcPlaneAngleMeasure
+Pset_SpaceCommon	IFCSPACE
+	Reference	single	IfcIdentifier
+	Category	single	IfcLabel
+	FloorCovering	single	IfcLabel
+	WallCovering	single	IfcLabel
+	CeilingCovering	single	IfcLabel
+	SkirtingBoard	single	IfcLabel
+	GrossPlannedArea	single	IfcAreaMeasure
+	NetPlannedArea	single	IfcAreaMeasure
+	PubliclyAccessible	single	IfcBoolean
+	HandicapAccessible	single	IfcBoolean
+	ConcealedFlooring	single	IfcBoolean
+	ConcealedCeiling	single	IfcBoolean
+Pset_SpaceFireSafetyRequirements	IFCSPACE IFCZONE
+	MainFireUse	single	IfcLabel
+	AncillaryFireUse	single	IfcLabel
+	FireRiskFactor	single	IfcLabel
+	FireHazardFactor	single	IfcLabel
+	FlammableStorage	single	IfcBoolean
+	FireExit	single	IfcBoolean
+	SprinklerProtection	single	IfcBoolean
+	SprinklerProtectionAutomatic	single	IfcBoolean
+	AirPressurization	single	IfcBoolean
+Pset_SpaceHeaterPHistoryCommon	IFCPERFORMANCEHISTORY
+	FractionRadiantHeatTransfer	any
+	FractionConvectiveHeatTransfer	any
+	Effectiveness	any
+	SurfaceTemperature	any
+	SpaceAirTemperature	any
+	SpaceMeanRadiantTemperature	any
+	AuxiliaryEnergySourceConsumption	any
+	UACurve	any
+	OutputCapacityCurve	any
+	AirResistanceCurve	any
+	Exponent	any
+	HeatOutputRate	any
+Pset_SpaceHeaterTypeCommon	IFCSPACEHEATERTYPE
+	TemperatureClassification	enum	LOWTEMPERATURE	HIGHTEMPERATURE	OTHER	NOTKNOWN	UNSET
+	HeatingSource	enum	FUEL	GAS	ELECTRICITY	HOTWATER	STEAM	OTHER	NOTKNOWN	UNSET
+	Material	reference	IfcMaterial
+	BodyMass	single	IfcMassMeasure
+	ThermalMassHeatCapacity	single	IfcReal
+	OutputCapacity	single	IfcPowerMeasure
+	ThermalEfficiency	single	IfcPositiveRatioMeasure
+Pset_SpaceHeaterTypeHydronic	IFCSPACEHEATERTYPE
+	TubingLength	single	IfcLengthMeasure
+	WaterContent	single	IfcMassMeasure
+Pset_SpaceLightingRequirements	IFCSPACE IFCZONE
+	ArtificialLighting	single	IfcBoolean
+	Illuminance	single	IfcIlluminanceMeasure
+Pset_SpaceOccupancyRequirements	IFCSPACE IFCZONE
+	OccupancyType	single	IfcLabel
+	OccupancyNumber	single	IfcCountMeasure
+	OccupancyNumberPeak	single	IfcCountMeasure
+	OccupancyTimePerDay	single	IfcTimeMeasure
+	AreaPerOccupant	single	IfcAreaMeasure
+	MinimumHeadroom	single	IfcLengthMeasure
+	IsOutlookDesirable	single	IfcBoolean
+Pset_SpaceParking	IFCSPACE
+	HandicapAccessible	single	IfcBoolean
+	ParkingUse	single	IfcLabel
+	ParkingUnits	single	IfcCountMeasure
+Pset_SpaceParkingAisle	IFCSPACE
+	IsOneWay	single	IfcBoolean
+Pset_SpaceProgramCommon	IFCSPACEPROGRAM
+	Location	single	IfcLabel
+	FunctionRequirement	single	IfcLabel
+	SecurityRequirement	single	IfcLabel
+	PrivacyRequirement	single	IfcLabel
+	LightingRequirement	single	IfcLabel
+	FFETypeRequirement	single	IfcLabel
+	EmployeeType	single	IfcLabel
+	OccupancyType	single	IfcLabel
+	OccupancyNumber	single	IfcCountMeasure
+Pset_SpaceThermalDesign	IFCSPACE
+	CoolingDesignAirflow	single	IfcVolumetricFlowRateMeasure
+	HeatingDesignAirflow	single	IfcVolumetricFlowRateMeasure
+	TotalSensibleHeatGain	single	IfcPowerMeasure
+	TotalHeatGain	single	IfcPowerMeasure
+	TotalHeatLoss	single	IfcPowerMeasure
+	CoolingDryBulb	single	IfcThermodynamicTemperatureMeasure
+	CoolingRelativeHumidity	single	IfcPositiveRatioMeasure
+	HeatingDryBulb	single	IfcThermodynamicTemperatureMeasure
+	HeatingRelativeHumidity	single	IfcPositiveRatioMeasure
+	VentilationAirFlowrate	single	IfcVolumetricFlowRateMeasure
+	ExhaustAirFlowrate	single	IfcVolumetricFlowRateMeasure
+	CeilingRAPlenum	single	IfcBoolean
+	BoundaryAreaHeatLoss	single	IfcHeatFluxDensityMeasure
+Pset_SpaceThermalPHistory	IFCPERFORMANCEHISTORY
+	CoolingAirFlowRate	any
+	HeatingAirFlowRate	any
+	VentilationAirFlowRate	any
+	ExhaustAirFlowRate	any
+	SpaceTemperature	any
+	SpaceRelativeHumidity	any
+Pset_SpaceThermalRequirements	IFCSPACE IFCZONE
+	SpaceTemperatureMax	single	IfcThermodynamicTemperatureMeasure
+	SpaceTemperatureMin	single	IfcThermodynamicTemperatureMeasure
+	SpaceTemperatureSummerMax	single	IfcThermodynamicTemperatureMeasure
+	SpaceTemperatureSummerMin	single	IfcThermodynamicTemperatureMeasure
+	SpaceTemperatureWinterMax	single	IfcThermodynamicTemperatureMeasure
+	SpaceTemperatureWinterMin	single	IfcThermodynamicTemperatureMeasure
+	SpaceHumidity	single	IfcRatioMeasure
+	SpaceHumiditySummer	single	IfcRatioMeasure
+	SpaceHumidityWinter	single	IfcRatioMeasure
+	DiscontinuedHeating	single	IfcBoolean
+	NaturalVentilation	single	IfcBoolean
+	NaturalVentilationRate	single	IfcCountMeasure
+	MechanicalVentilationRate	single	IfcCountMeasure
+	AirConditioning	single	IfcBoolean
+	AirConditioningCentral	single	IfcBoolean
+Pset_StairCommon	IFCSTAIR
+	Reference	single	IfcIdentifier
+	NumberOfRiser	single	IfcCountMeasure
+	NumberOfTreads	single	IfcCountMeasure
+	RiserHeight	single	IfcPositiveLengthMeasure
+	TreadLength	single	IfcPositiveLengthMeasure
+	RequiredHeadroom	single	IfcPositiveLengthMeasure
+	HandicapAccessible	single	IfcBoolean
+	IsExternal	single	IfcBoolean
+	FireRating	single	IfcLabel
+	FireExit	single	IfcBoolean
+	HasNonSkidSurface	single	IfcBoolean
+Pset_StairFlightCommon	IFCSTAIRFLIGHT
+	Reference	single	IfcIdentifier
+	NumberOfRiser	single	IfcCountMeasure
+	NumberOfTreads	single	IfcCountMeasure
+	RiserHeight	single	IfcPositiveLengthMeasure
+	TreadLength	single	IfcPositiveLengthMeasure
+	NosingLength	single	IfcLengthMeasure
+	WalkingLineOffset	single	IfcPositiveLengthMeasure
+	TreadLengthAtOffset	single	IfcPositiveLengthMeasure
+	TreadLengthAtInnerSide	single	IfcPositiveLengthMeasure
+	Headroom	single	IfcPositiveLengthMeasure
+	WaistThickness	single	IfcPositiveLengthMeasure
+Pset_SwitchingDeviceTypeCommon	IFCSWITCHINGDEVICETYPE
+	NumberOfGangs	single	IfcInteger
+	SwitchFunction	enum	OnOffSwitch	IntermediateSwitch	DoubleThrowSwitch	Other	NotKnown	Unset
+	HasLock	single	IfcBoolean
+Pset_SwitchingDeviceTypeContactor	IFCSWITCHINGDEVICETYPE
+	ContactorType	enum	CapacitorSwitching	LowCurrent	MagneticLatching	MechanicalLatching	Modular	Reversing	Standard	Other	NotKnown	Unset
+Pset_SwitchingDeviceTypeEmergencyStop	IFCSWITCHINGDEVICETYPE
+	SwitchOperation	enum	Mushroom	Other	NotKnown	Unset
+Pset_SwitchingDeviceTypeStarter	IFCSWITCHINGDEVICETYPE
+	StarterType	enum	AutoTransformer	Manual	DirectOnLine	Frequency	nStep	Rheostatic	StarDelta	Other	NotKnown	Unset
+Pset_SwitchingDeviceTypeSwitchDisconnector	IFCSWITCHINGDEVICETYPE
+	SwitchDisconnectorType	enum	CenterBreak	DividedSupport	DoubleBreak	EarthingSwitch	Isolator	Other	NotKnown	Unset
+	LoadDisconnectionType	enum	OffLoad	OnLoad	Other	NotKnown	Unset
+	HasVisualIndication	single	IfcBoolean
+Pset_SwitchingDeviceTypeToggleSwitch	IFCSWITCHINGDEVICETYPE
+	ToggleSwitchType	enum	BreakGlass	Changeover	Dimmer	KeyOperated	ManualPull	PushButton	Pullcord	Rocker	Selector	Twist	Other	NotKnown	Unset
+	SwitchUsage	enum	Emergency	Guard	Limit	Start	Stop	Other	NotKnown	Unset
+	SwitchActivation	enum	Actuator	Foot	Hand	Proximity	Sound	TwoHand	Wire	NotKnown	Unset
+	IsIlluminated	single	IfcBoolean
+	Legend	single	IfcLabel
+Pset_SystemFurnitureElementTypeCommon	IFCSYSTEMFURNITUREELEMENTTYPE
+	IsUsed	single	IfcBoolean
+	GroupCode	single	IfcIdentifier
+	NominalWidth	single	IfcPositiveLengthMeasure
+	NominalHeight	single	IfcPositiveLengthMeasure
+	Finishing	single	IfcLabel
+Pset_SystemFurnitureElementTypePanel	IFCSYSTEMFURNITUREELEMENTTYPE
+	HasOpening	single	IfcBoolean
+	FurniturePanelType	enum	Acoustical	Glazed	Horz_Seg	Monolithic	Open	Ends	Door	Screen	Other	NotKnown	Unset
+	NominalThickness	single	IfcPositiveLengthMeasure
+Pset_SystemFurnitureElementTypeWorkSurface	IFCSYSTEMFURNITUREELEMENTTYPE
+	UsePurpose	single	IfcLabel
+	SupportType	enum	Freestanding	Supported	Other	NotKnown	Unset
+	HangingHeight	single	IfcPositiveLengthMeasure
+	NominalThickness	single	IfcPositiveLengthMeasure
+	ShapeDescription	single	IfcLabel
+Pset_TankTypeCommon	IFCTANKTYPE
+	Type	enum	BREAKPRESSURE	EXPANSION	FEEDANDEXPANSION	GASSTORAGEBUTANE	GASSTORAGELIQUIFIEDPETROLEUMGAS	GASSTORAGEPROPANE	OILSERVICE	OILSTORAGE	PRESSUREVESSEL	WATERSTORAGEGENERAL	WATERSTORAGEPOTABLE	WATERSTORAGEPROCESS	WATERSTORAGECOOLINGTOWERMAKEUP	OTHER	NOTKNOWN	UNSET
+	AccessType	enum	NONE	LOOSECOVER	MANHOLE	SECUREDCOVER	SECUREDCOVERWITHMANHOLE	OTHER	NOTKNOWN	UNSET
+	NominalLengthOrDiameter	single	IfcPositiveLengthMeasure
+	NominalWidthOrDiameter	single	IfcPositiveLengthMeasure
+	NominalDepth	single	IfcPositiveLengthMeasure
+	NominalCapacity	single	IfcVolumeMeasure
+	EffectiveCapacity	single	IfcVolumeMeasure
+	OperatingWeight	single	IfcMassMeasure
+	Material	reference	IfcMaterial
+	MaterialThickness	single	IfcPositiveLengthMeasure
+Pset_TankTypeExpansion	IFCTANKTYPE
+	ChargePressure	single	IfcPressureMeasure
+	PressureRegulatorSetting	single	IfcPressureMeasure
+	ReliefValveSetting	single	IfcPressureMeasure
+Pset_TankTypePreformed	IFCTANKTYPE
+	PatternType	enum	HORIZONTALCYLINDER	VERTICALCYLINDER	RECTANGULAR	OTHER	NOTKNOWN	UNSET
+	EndShapeType	enum	CONCAVECONVEX	FLATCONVEX	CONVEXCONVEX	CONCAVEFLAT	FLATFLAT	OTHER	NOTKNOWN	UNSET
+	FirstCurvatureRadius	single	IfcPositiveLengthMeasure
+	SecondCurvatureRadius	single	IfcPositiveLengthMeasure
+Pset_TankTypePressureVessel	IFCTANKTYPE
+	ChargePressure	single	IfcPressureMeasure
+	PressureRegulatorSetting	single	IfcPressureMeasure
+	ReliefValveSetting	single	IfcPressureMeasure
+Pset_TankTypeSectional	IFCTANKTYPE
+	NumberOfSections	single	IfcInteger
+	SectionLength	single	IfcPositiveLengthMeasure
+	SectionWidth	single	IfcPositiveLengthMeasure
+Pset_ThermalLoadAggregate	IFCSPATIALSTRUCTUREELEMENT IFCSYSTEM IFCZONE
+	TotalCoolingLoad	single	IfcPowerMeasure
+	TotalHeatingLoad	single	IfcPowerMeasure
+	LightingDiversity	single	IfcPositiveRatioMeasure
+	InfiltrationDiversitySummer	single	IfcPositiveRatioMeasure
+	InfiltrationDiversityWinter	single	IfcPositiveRatioMeasure
+	ApplianceDiversity	single	IfcPositiveRatioMeasure
+	LoadSafetyFactor	single	IfcPositiveRatioMeasure
+Pset_ThermalLoadDesignCriteria	IFCBUILDING IFCSPATIALSTRUCTUREELEMENT IFCSYSTEM IFCZONE
+	OccupancyDiversity	single	IfcPositiveRatioMeasure
+	OutsideAirPerPerson	single	IfcVolumetricFlowRateMeasure
+	ReceptacleLoadIntensity	single	IfcReal
+	AppliancePercentLoadToRadiant	single	IfcPositiveRatioMeasure
+	LightingLoadIntensity	single	IfcReal
+	LightingPercentLoadToReturnAir	single	IfcPositiveRatioMeasure
+Pset_TransformerTypeCommon	IFCTRANSFORMERTYPE
+	PrimaryVoltage	single	IfcElectricVoltageMeasure
+	SecondaryVoltage	single	IfcElectricVoltageMeasure
+	PrimaryCurrent	single	IfcElectricCurrentMeasure
+	SecondaryCurrent	single	IfcElectricCurrentMeasure
+	PrimaryFrequency	single	IfcFrequencyMeasure
+	SecondaryFrequency	single	IfcFrequencyMeasure
+	PrimaryApparentPower	single	IfcPowerMeasure
+	SecondaryApparentPower	single	IfcPowerMeasure
+	MaximumApparentPower	single	IfcPowerMeasure
+	SecondaryCurrentType	enum	AC	DC	NotKnown	Unset
+Pset_TransportElementCommon	IFCTRANSPORTELEMENT
+	Reference	single	IfcIdentifier
+	FireExit	single	IfcBoolean
+Pset_TransportElementElevator	IFCTRANSPORTELEMENT
+	ClearWidth	single	IfcPositiveLengthMeasure
+	ClearDepth	single	IfcPositiveLengthMeasure
+	ClearHeight	single	IfcPositiveLengthMeasure
+Pset_TubeBundleTypeCommon	IFCTUBEBUNDLETYPE
+	NumberOfRows	single	IfcInteger
+	StaggeredRowSpacing	single	IfcPositiveLengthMeasure
+	InLineRowSpacing	single	IfcPositiveLengthMeasure
+	NumberOfCircuits	single	IfcInteger
+	FoulingFactor	single	IfcThermalResistanceMeasure
+	ThermalConductivity	single	IfcThermalConductivityMeasure
+	Length	single	IfcPositiveLengthMeasure
+	Volume	single	IfcVolumeMeasure
+	NominalDiameter	single	IfcPositiveLengthMeasure
+	OutsideDiameter	single	IfcPositiveLengthMeasure
+	InsideDiameter	single	IfcPositiveLengthMeasure
+	HorizontalSpacing	single	IfcPositiveLengthMeasure
+	VerticalSpacing	single	IfcPositiveLengthMeasure
+	Material	reference	IfcMaterial
+	HasTurbulator	single	IfcBoolean
+Pset_TubeBundleTypeFinned	IFCTUBEBUNDLETYPE
+	Spacing	single	IfcPositiveLengthMeasure
+	Thickness	single	IfcPositiveLengthMeasure
+	ThermalConductivity	single	IfcThermalConductivityMeasure
+	Length	single	IfcPositiveLengthMeasure
+	Height	single	IfcPositiveLengthMeasure
+	Diameter	single	IfcPositiveLengthMeasure
+	Material	reference	IfcMaterial
+	FinCorrugatedType	single	IfcLabel
+	HasCoating	single	IfcBoolean
+Pset_UnitaryEquipmentTypeAirConditioningUnit	IFCUNITARYEQUIPMENTTYPE
+	SensibleCoolingCapacity	single	IfcPowerMeasure
+	LatentCoolingCapacity	single	IfcPowerMeasure
+	CoolingEfficiency	single	IfcPositiveRatioMeasure
+	HeatingCapacity	single	IfcPowerMeasure
+	HeatingEfficiency	single	IfcPositiveRatioMeasure
+	CondenserFlowrate	single	IfcVolumetricFlowRateMeasure
+	CondenserEnteringTemperature	single	IfcThermodynamicTemperatureMeasure
+	CondenserLeavingTemperature	single	IfcThermodynamicTemperatureMeasure
+	OutsideAirFlowrate	single	IfcVolumetricFlowRateMeasure
+Pset_UnitaryEquipmentTypeAirHandler	IFCUNITARYEQUIPMENTTYPE
+	AirHandlerConstruction	enum	MANUFACTUREDITEM	CONSTRUCTEDONSITE	OTHER	NOTKNOWN	UNSET
+	AirHandlerFanCoilArrangement	enum	BLOWTHROUGH	DRAWTHROUGH	OTHER	NOTKNOWN	UNSET
+	DualDeck	single	IfcBoolean
+Pset_UtilityConsumption	IFCBUILDING
+	Heat	any
+	Electricity	any
+	Water	any
+	Fuel	any
+	Steam	any
+Pset_ValvePHistory	IFCPERFORMANCEHISTORY
+	PercentageOpen	any
+	MeasuredFlowRate	any
+	MeasuredPressureDrop	any
+Pset_ValveTypeAirRelease	IFCVALVETYPE
+	IsAutomatic	single	IfcBoolean
+Pset_ValveTypeCommon	IFCVALVETYPE
+	ValvePattern	enum	SINGLEPORT	ANGLED_2_PORT	STRAIGHT_2_PORT	STRAIGHT_3_PORT	CROSSOVER_4_PORT	OTHER	NOTKNOWN	UNSET
+	ValveOperation	enum	DROPWEIGHT	FLOAT	HYDRAULIC	LEVER	LOCKSHIELD	MOTORIZED	PNEUMATIC	SOLENOID	SPRING	THERMOSTATIC	WHEEL	OTHER	NOTKNOWN	UNSET
+	ValveMechanism	enum	BALL	BUTTERFLY	CONFIGUREDGATE	GLAND	GLOBE	LUBRICATEDPLUG	NEEDLE	PARALLELSLIDE	PLUG	WEDGEGATE	OTHER	NOTKNOWN	UNSET
+	Size	single	IfcPositiveLengthMeasure
+	BodyMaterial	reference	IfcMaterial
+	OperatingMechanismMaterial	reference	IfcMaterial
+	TestPressure	single	IfcPressureMeasure
+	WorkingPressure	single	IfcPressureMeasure
+	FlowCoefficient	single	IfcReal
+	CloseOffRating	single	IfcPressureMeasure
+Pset_ValveTypeDrawOffCock	IFCVALVETYPE
+	HasHoseUnion	single	IfcBoolean
+Pset_ValveTypeFaucet	IFCVALVETYPE
+	FaucetType	enum	BIB	GLOBE	DIVERTER	DIVIDEDFLOWCOMBINATION	PILLAR	SINGLEOUTLETCOMBINATION	SPRAY	SPRAYMIXING	OTHER	NOTKNOWN	UNSET
+	FaucetOperation	enum	CERAMICDISC	LEVERHANDLE	NONCONCUSSIVESELFCLOSING	QUATERTURN	QUICKACTION	SCREWDOWN	SELFCLOSING	TIMEDSELFCLOSING	OTHER	NOTKNOWN	UNSET
+	FaucetFunction	enum	COLD	HOT	MIXED	OTHER	NOTKNOWN	UNSET
+	Finish	single	IfcText
+	FaucetTopDescription	single	IfcText
+Pset_ValveTypeFlushing	IFCVALVETYPE
+	FlushingRate	single	IfcVolumetricFlowRateMeasure
+	HasIntegralShutOffDevice	single	IfcBoolean
+	IsHighPressure	single	IfcBoolean
+Pset_ValveTypeGasTap	IFCVALVETYPE
+	HasHoseUnion	single	IfcBoolean
+Pset_ValveTypeIsolating	IFCVALVETYPE
+	IsNormallyOpen	single	IfcBoolean
+	IsolatingPurpose	enum	LANDING	LANDINGWITHPRESSUREREGULATION	OTHER	NOTKNOWN	UNSET
+Pset_ValveTypeMixing	IFCVALVETYPE
+	MixerControl	enum	MANUAL	PREDEFINED	THERMOSTATIC	OTHER	NOTKNOWN	UNSET
+	OutletConnectionSize	single	IfcPositiveLengthMeasure
+Pset_ValveTypePressureReducing	IFCVALVETYPE
+	UpstreamPressure	single	IfcPressureMeasure
+	DownstreamPressure	single	IfcPressureMeasure
+Pset_ValveTypePressureRelief	IFCVALVETYPE
+	ReliefPressure	single	IfcPressureMeasure
+Pset_VibrationIsolatorTypeCommon	IFCVIBRATIONISOLATORTYPE
+	VibrationTransmissibility	single	IfcPositiveRatioMeasure
+	IsolatorStaticDeflection	single	IfcLengthMeasure
+	IsolatorCompressibility	single	IfcRatioMeasure
+	Height	single	IfcPositiveLengthMeasure
+	Material	reference	IfcMaterial
+	MaximumSupportedWeight	single	IfcMassMeasure
+Pset_WallCommon	IFCWALL IFCWALLSTANDARDCASE
+	Reference	single	IfcIdentifier
+	AcousticRating	single	IfcLabel
+	FireRating	single	IfcLabel
+	Combustible	single	IfcBoolean
+	SurfaceSpreadOfFlame	single	IfcLabel
+	ThermalTransmittance	single	IfcThermalTransmittanceMeasure
+	IsExternal	single	IfcBoolean
+	ExtendToStructure	single	IfcBoolean
+	LoadBearing	single	IfcBoolean
+	Compartmentation	single	IfcBoolean
+Pset_Warranty	IFCKERNEL IFCPRODUCTEXTENSION
+	WarrantyIdentifier	single	IfcIdentifier
+	WarrantyStartDate	reference	IfcCalendarDate
+	WarrantyEndDate	reference	IfcCalendarDate
+	IsExtendedWarranty	single	IfcBoolean
+	WarrantyPeriod	single	IfcTimeMeasure
+	PointOfContact	reference	IfcOrganization
+	WarrantyContent	single	IfcText
+	Exclusions	single	IfcText
+Pset_WasteTerminalTypeFloorTrap	IFCWASTETERMINALTYPE
+	NominalBodyLength	single	IfcPositiveLengthMeasure
+	NominalBodyWidth	single	IfcPositiveLengthMeasure
+	NominalBodyDepth	single	IfcPositiveLengthMeasure
+	IsForSullageWater	single	IfcBoolean
+	SpilloverLevel	single	IfcPositiveLengthMeasure
+	BodyMaterial	reference	IfcMaterial
+	TrapType	enum	None	P_Trap	Q_Trap	S_Trap	Other	NotKnown	Unset
+	HasStrainer	single	IfcBoolean
+	OutletConnectionSize	single	IfcPositiveLengthMeasure
+	InletPatternType	enum	None	1	2	3	4	12	13	14	23	24	34	123	124	134	234	1234
+	InletConnectionSize	single	IfcPositiveLengthMeasure
+	CoverLength	single	IfcPositiveLengthMeasure
+	CoverWidth	single	IfcPositiveLengthMeasure
+	CoverMaterial	reference	IfcMaterial
+Pset_WasteTerminalTypeFloorWaste	IFCWASTETERMINALTYPE
+	NominalBodyLength	single	IfcPositiveLengthMeasure
+	NominalBodyWidth	single	IfcPositiveLengthMeasure
+	NominalBodyDepth	single	IfcPositiveLengthMeasure
+	BodyMaterial	reference	IfcMaterial
+	OutletConnectionSize	single	IfcPositiveLengthMeasure
+	CoverLength	single	IfcPositiveLengthMeasure
+	CoverWidth	single	IfcPositiveLengthMeasure
+	CoverMaterial	reference	IfcMaterial
+Pset_WasteTerminalTypeGreaseInterceptor	IFCWASTETERMINALTYPE
+	NominalBodyMaterial	reference	IfcMaterial
+	NominalBodyLength	single	IfcPositiveLengthMeasure
+	NominalBodyWidth	single	IfcPositiveLengthMeasure
+	BodyDepth	single	IfcPositiveLengthMeasure
+	StrainerMaterial	reference	IfcMaterial
+	StrainerDiameter	single	IfcPositiveLengthMeasure
+	StrainerDepth	single	IfcPositiveLengthMeasure
+	InletConnectionSize	single	IfcPositiveLengthMeasure
+	OutletConnectionSize	single	IfcPositiveLengthMeasure
+	CoverLength	single	IfcPositiveLengthMeasure
+	CoverWidth	single	IfcPositiveLengthMeasure
+	CoverMaterial	reference	IfcMaterial
+Pset_WasteTerminalTypeGullySump	IFCWASTETERMINALTYPE
+	NominalSumpLength	single	IfcPositiveLengthMeasure
+	NominalSumpWidth	single	IfcPositiveLengthMeasure
+	NominalSumpDepth	single	IfcPositiveLengthMeasure
+	SumpMaterial	reference	IfcMaterial
+	GullyType	enum	Vertical	BackInlet	Other	NotKnown	Unset
+	TrapType	enum	None	P_Trap	Q_Trap	S_Trap	Other	NotKnown	Unset
+	OutletConnectionSize	single	IfcPositiveLengthMeasure
+	BackInletPatternType	enum	None	1	2	3	4	12	13	14	23	24	34	123	124	134	234	1234
+	InletConnectionSize	single	IfcPositiveLengthMeasure
+	CoverLength	single	IfcPositiveLengthMeasure
+	CoverWidth	single	IfcPositiveLengthMeasure
+	CoverMaterial	reference	IfcMaterial
+Pset_WasteTerminalTypeGullyTrap	IFCWASTETERMINALTYPE
+	NominalBodyLength	single	IfcPositiveLengthMeasure
+	NominalBodyWidth	single	IfcPositiveLengthMeasure
+	NominalBodyDepth	single	IfcPositiveLengthMeasure
+	BodyMaterial	reference	IfcMaterial
+	GullyType	enum	Vertical	BackInlet	Other	NotKnown	Unset
+	HasStrainer	single	IfcBoolean
+	TrapType	enum	None	P_Trap	Q_Trap	S_Trap	Other	NotKnown	Unset
+	OutletConnectionSize	single	IfcPositiveLengthMeasure
+	BackInletPatternType	enum	None	1	2	3	4	12	13	14	23	24	34	123	124	134	234	1234
+	InletConnectionSize	single	IfcPositiveLengthMeasure
+	CoverLength	single	IfcPositiveLengthMeasure
+	CoverWidth	single	IfcPositiveLengthMeasure
+	CoverMaterial	reference	IfcMaterial
+Pset_WasteTerminalTypeOilInterceptor	IFCWASTETERMINALTYPE
+	BodyMaterial	reference	IfcMaterial
+	NominalBodyLength	single	IfcPositiveLengthMeasure
+	NominalBodyWidth	single	IfcPositiveLengthMeasure
+	NominalBodyDepth	single	IfcPositiveLengthMeasure
+	InletConnectionSize	single	IfcPositiveLengthMeasure
+	OutletConnectionSize	single	IfcPositiveLengthMeasure
+	CoverLength	single	IfcPositiveLengthMeasure
+	CoverWidth	single	IfcPositiveLengthMeasure
+	CoverMaterial	reference	IfcMaterial
+Pset_WasteTerminalTypePetrolInterceptor	IFCWASTETERMINALTYPE
+	BodyMaterial	reference	IfcMaterial
+	NominalBodyLength	single	IfcPositiveLengthMeasure
+	NominalBodyWidth	single	IfcPositiveLengthMeasure
+	NominalBodyDepth	single	IfcPositiveLengthMeasure
+	InletConnectionSize	single	IfcPositiveLengthMeasure
+	OutletConnectionSize	single	IfcPositiveLengthMeasure
+	CoverLength	single	IfcPositiveLengthMeasure
+	CoverWidth	single	IfcPositiveLengthMeasure
+	CoverMaterial	reference	IfcMaterial
+	VentilatingPipeSize	single	IfcPositiveLengthMeasure
+Pset_WasteTerminalTypeRoofDrain	IFCWASTETERMINALTYPE
+	NominalBodyLength	single	IfcPositiveLengthMeasure
+	NominalBodyWidth	single	IfcPositiveLengthMeasure
+	NominalBodyDepth	single	IfcPositiveLengthMeasure
+	BodyMaterial	reference	IfcMaterial
+	OutletConnectionSize	single	IfcPositiveLengthMeasure
+	CoverLength	single	IfcPositiveLengthMeasure
+	CoverWidth	single	IfcPositiveLengthMeasure
+	CoverMaterial	reference	IfcMaterial
+Pset_WasteTerminalTypeWasteDisposalUnit	IFCWASTETERMINALTYPE
+	DrainConnectionSize	single	IfcPositiveLengthMeasure
+	OutletConnectionSize	single	IfcPositiveLengthMeasure
+	NominalDepth	single	IfcPositiveLengthMeasure
+Pset_WasteTerminalTypeWasteTrap	IFCWASTETERMINALTYPE
+	WasteTrapType	enum	None	P_Trap	Q_Trap	S_Trap	Other	NotKnown	Unset
+	OutletConnectionSize	single	IfcPositiveLengthMeasure
+	InletConnectionSize	single	IfcPositiveLengthMeasure
+Pset_WindowCommon	IFCWINDOW
+	Reference	single	IfcIdentifier
+	FireRating	single	IfcLabel
+	AcousticRating	single	IfcLabel
+	SecurityRating	single	IfcLabel
+	IsExternal	single	IfcBoolean
+	Infiltration	single	IfcVolumetricFlowRateMeasure
+	ThermalTransmittance	single	IfcThermalTransmittanceMeasure
+	GlazingAreaFraction	single	IfcPositiveRatioMeasure
+	SmokeStop	single	IfcBoolean
+Pset_ZoneCommon	IFCZONE
+	Reference	single	IfcIdentifier
+	Category	single	IfcLabel
+	GrossAreaPlanned	single	IfcAreaMeasure
+	NetAreaPlanned	single	IfcAreaMeasure
+	PubliclyAccessible	single	IfcBoolean
+	HandicapAccessible	single	IfcBoolean
