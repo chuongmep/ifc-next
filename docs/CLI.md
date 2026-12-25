@@ -97,7 +97,7 @@ ifcnext convert INPUT OUTPUT [--to FORMAT] [-n] [-t TYPES] [-w FILTER]
                 [--tables T,..] [--wide | --narrow] [-s COLUMNS] [--no-properties]
                 [--activities tasks|elements] [--duckdb PROGRAM]
                 [--exclude T,..] [--no-openings] [--segments N] [--y-up | --z-up] [--center]
-                [--glb-split-mb N] [--embed] [--instances N]
+                [--glb-split-mb N] [--embed] [--instances N] [--for-excel]
 ifcnext convert --formats
 ```
 
@@ -109,6 +109,9 @@ ifcnext convert --formats
   `--tables` picks them. `--wide` adds one column per property to `elements` (the default for CSV,
   TSV, Excel and Parquet), and `--narrow` keeps the built-in columns only (the default for SQLite and
   DuckDB). `-s` picks the columns and their order, and `--no-properties` leaves property values out.
+- `--for-excel` is for a `.csv` or `.tsv` that people open in Excel: the file starts with a byte order
+  mark, so accented letters show right, and text that Excel would run as a formula (`=1+2`) gets a `'`
+  in front. Leave it out for a file that another program reads.
 - `.xer` writes the model's work schedule (`IfcTask`). A model without tasks exits 2, unless
   `--activities elements` asks for one activity per element.
 - `.duckdb` needs the `duckdb` program (`--duckdb`, else `IFCNEXT_DUCKDB`, else the `PATH`). If it is

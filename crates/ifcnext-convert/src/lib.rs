@@ -172,6 +172,11 @@ pub struct Options {
     /// that at least this many products place once, placed by node transforms
     /// (instancing), instead of a copy per product. 0: a copy per product.
     pub instances: usize,
+    /// CSV / TSV: a file to open in Excel or another spreadsheet. It starts with
+    /// a byte order mark, so letters outside ASCII show as they are, and text
+    /// that would run as a formula (`=...`, `+...`, `-...`, `@...`, except a
+    /// number) gets a `'` in front. Off by default: other programs read both as data.
+    pub for_excel: bool,
 
     /// XER: where the activities come from.
     pub activities: Activities,
@@ -199,6 +204,7 @@ impl Default for Options {
             split_bytes: None,
             embed: false,
             instances: 0,
+            for_excel: false,
             activities: Activities::Tasks,
             duckdb: None,
         }

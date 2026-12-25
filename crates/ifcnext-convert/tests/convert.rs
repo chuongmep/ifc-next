@@ -164,6 +164,27 @@ fn text_is_quoted_and_escaped() {
 }
 
 #[test]
+fn for_excel_marks_the_encoding_and_keeps_formulas_as_text() {
+    let names = ["=1+2", "+cmd", "-5 mm", "@SUM(A1)", "=a,\"b\"", "-5", "+1.5", "-", "a=b", "T\\X2\\01B0\\X0\\"];
+    let walls: String = names.iter().enumerate().map(|(i, n)| format!("#{}=IFCWALL('00000000000000000001{i:02}',$,'{n}',$,$,$,$,$,$);\n", 100 + i)).collect();
+    let m = ifc(&walls);
+    let write = |format, for_excel| String::from_utf8(convert_bytes(&m, &Options { format: Some(format), for_excel, ..opts() }).unwrap().0).unwrap();
+    let names_in = |csv: &str| csv_rows(csv).iter().filter(|r| r[0].len() == 3).map(|r| r[3].clone()).collect::<Vec<_>>();
+
+    let plain = write(Format::Csv, false);
+    assert!(plain.starts_with("id,"));
+    assert_eq!(names_in(&plain)[..9], names[..9]);
+
+    let csv = write(Format::Csv, true);
+    assert!(csv.starts_with("\u{feff}id,"));
+    assert_eq!(csv.matches('\u{feff}').count(), 1);
+    assert_eq!(names_in(&csv), ["'=1+2", "'+cmd", "'-5 mm", "'@SUM(A1)", "'=a,\"b\"", "-5", "+1.5", "-", "a=b", "T\u{1b0}"]);
+
+    let tsv = write(Format::Tsv, true);
+    assert!(tsv.starts_with("\u{feff}id\t") && tsv.contains("\t'=1+2\t") && tsv.contains("\t-5\t"), "{tsv}");
+}
+
+#[test]
 fn tsv_line_count() {
     let tsv = String::from_utf8(convert_bytes(&wall(), &Options { format: Some(Format::Tsv), ..opts() }).unwrap().0).unwrap();
     assert_eq!(tsv.lines().count(), 8); // header + 7 objects

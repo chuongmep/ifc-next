@@ -69,8 +69,8 @@ pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, re
     let mut sink = out.create(&main)?;
     {
         let mut w: Box<dyn TableSink + '_> = match format {
-            Format::Csv => Box::new(text::Delimited::new(&mut sink, b',')),
-            Format::Tsv => Box::new(text::Delimited::new(&mut sink, b'\t')),
+            Format::Csv => Box::new(text::Delimited::new(&mut sink, b',', o.for_excel)),
+            Format::Tsv => Box::new(text::Delimited::new(&mut sink, b'\t', o.for_excel)),
             Format::Json => Box::new(text::Json::new(&mut sink, false)),
             Format::Ndjson => Box::new(text::Json::new(&mut sink, true)),
             Format::Xlsx => Box::new(xlsx::Workbook::new(&mut sink)),

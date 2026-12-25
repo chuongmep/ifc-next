@@ -13,9 +13,11 @@ use std::io::Write;
 /// CSV (`,`, fields quoted when they hold a comma, a quote or a line break)
 /// or TSV (`\t`, tabs, line breaks and backslashes escaped as `\t`, `\n`,
 /// `\r`, `\\`: TSV has no quoting). Lines end with `\r\n` (CSV) or `\n` (TSV).
+/// `for_excel`: see [`crate::Options::for_excel`].
 pub(crate) struct Delimited<'a> {
     out: &'a mut Sink,
     sep: u8,
+    for_excel: bool,
     table: String,
     rows: u64,
     columns: usize,
@@ -23,8 +25,8 @@ pub(crate) struct Delimited<'a> {
 }
 
 impl<'a> Delimited<'a> {
-    pub fn new(out: &'a mut Sink, sep: u8) -> Delimited<'a> {
-        Delimited { out, sep, table: String::new(), rows: 0, columns: 0, line: Vec::new() }
+    pub fn new(out: &'a mut Sink, sep: u8, for_excel: bool) -> Delimited<'a> {
+        Delimited { out, sep, for_excel, table: String::new(), rows: 0, columns: 0, line: Vec::new() }
     }
 }
 
@@ -44,14 +46,21 @@ fn field(sep: u8, s: &str, line: &mut Vec<u8>) {
     }
 }
 
+/// Whether a spreadsheet would read the text `s` as a formula. A number (`-5`) and a lone sign
+/// (`-`, often written for "none") are not formulas.
+fn is_formula(s: &str) -> bool {
+    s.len() > 1 && s.starts_with(['=', '+', '-', '@', '\t', '\r']) && !(s.parse::<f64>().is_ok_and(f64::is_finite))
+}
+
 /// A line of `cells`, its end included.
-fn line(sep: u8, cells: &[Cell], out: &mut Vec<u8>) {
+fn line(sep: u8, for_excel: bool, cells: &[Cell], out: &mut Vec<u8>) {
     for (i, c) in cells.iter().enumerate() {
         if i > 0 {
             out.push(sep);
         }
         match c {
             Cell::Null => {}
+            Cell::Text(t) if for_excel && is_formula(t) => field(sep, &format!("'{t}"), out),
             Cell::Text(t) => field(sep, t, out),
             c => field(sep, &c.text(), out),
         }
@@ -77,14 +86,18 @@ impl TableSink for Delimited<'_> {
         self.columns = columns.len();
         let names: Vec<Cell> = columns.iter().map(|c| Cell::Text(c.name.clone())).collect();
         self.line.clear();
-        line(self.sep, &names, &mut self.line);
+        if self.for_excel {
+            // the byte order mark: without it Excel reads the file in the system's code page
+            self.line.extend_from_slice("\u{feff}".as_bytes());
+        }
+        line(self.sep, self.for_excel, &names, &mut self.line);
         self.out.write_all(&self.line)?;
         Ok(())
     }
 
     fn row(&mut self, cells: &[Cell]) -> Result<()> {
         self.line.clear();
-        line(self.sep, cells, &mut self.line);
+        line(self.sep, self.for_excel, cells, &mut self.line);
         self.out.write_all(&self.line)?;
         self.rows += 1;
         Ok(())
@@ -95,8 +108,8 @@ impl TableSink for Delimited<'_> {
     }
 
     fn batch(&mut self, ds: &Dataset, table: Table, records: &[Record]) -> Result<()> {
-        let sep = self.sep;
-        write_parts(self.out, ds, records, |r, part| ds.rows_of(table, r, &mut |cells| line(sep, cells, part)))?;
+        let (sep, for_excel) = (self.sep, self.for_excel);
+        write_parts(self.out, ds, records, |r, part| ds.rows_of(table, r, &mut |cells| line(sep, for_excel, cells, part)))?;
         self.rows += records.iter().map(|r| ds.count_of(table, r)).sum::<u64>();
         Ok(())
     }

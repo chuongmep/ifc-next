@@ -563,6 +563,11 @@ pub struct ConvertArgs {
     /// The file gets smaller: elements with the same shape point to one copy of it.
     #[arg(long, value_name = "N", default_value_t = 0)]
     pub instances: usize,
+    /// Write a .csv or .tsv that is safe to open in Excel
+    ///
+    /// Accented letters show right, and text such as "=1+2" stays text (it gets a ' in front).
+    #[arg(long)]
+    pub for_excel: bool,
     /// List all formats
     #[arg(long)]
     pub formats: bool,

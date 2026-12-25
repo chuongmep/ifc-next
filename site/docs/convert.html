@@ -175,6 +175,7 @@ origin. All geometry options and the coverage of IFC geometry are on <a href="ge
 <tr><td><code>--glb-split-mb N</code></td><td><code>split_mb</code></td><td>1536</td><td>GLB: start a new <code>.partN.glb</code> past this size (a GLB is limited to 4 GiB)</td></tr>
 <tr><td><code>--embed</code></td><td><code>embed</code></td><td>off</td><td>glTF: the buffer inside the <code>.gltf</code></td></tr>
 <tr><td><code>--instances N</code></td><td><code>instances</code></td><td>0</td><td>GLB / glTF: write geometry that at least N products share (<code>IfcRepresentationMap</code>) once, placed by node transforms, instead of a copy per product. 0: a copy per product</td></tr>
+<tr><td><code>--for-excel</code></td><td><code>for_excel</code></td><td>off</td><td>CSV / TSV: for a file to open in Excel. Adds a byte order mark, so accented letters show right, and a <code>&#39;</code> before text that would run as a formula</td></tr>
 <tr><td><code>--duckdb P</code></td><td>(CLI and SDKs only)</td><td><code>IFCNEXT_DUCKDB</code>, <code>duckdb</code></td><td>DuckDB: the program</td></tr>
 </table></div>
 <p>Options that do not apply to the format are ignored. A bad option fails before the model is read.</p>

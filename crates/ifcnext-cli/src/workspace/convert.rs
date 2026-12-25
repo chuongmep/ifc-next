@@ -105,7 +105,7 @@ fn convert_args(args: &Json) -> OpResult<Json> {
     if m.get("duckdb").is_some_and(|v| !v.is_null()) {
         return Err(OpError::new(ErrorCode::Forbidden, "the duckdb program is the server's (IFCNEXT_DUCKDB or the PATH): \"duckdb\" cannot be set by a client"));
     }
-    for k in ["overwrite", "wide", "properties", "openings", "y_up", "center", "embed", "dry_run"] {
+    for k in ["overwrite", "wide", "properties", "openings", "y_up", "center", "embed", "for_excel", "dry_run"] {
         if let Some(Json::String(v)) = m.get(k) {
             let b = match v.to_ascii_lowercase().as_str() {
                 "true" | "1" | "yes" | "" => true,

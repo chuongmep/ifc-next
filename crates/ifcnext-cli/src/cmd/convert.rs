@@ -59,6 +59,7 @@ fn options(a: &ConvertArgs, input: &Path) -> Result<Options, Fail> {
         split_bytes: Some((a.glb_split_mb << MB_SHIFT).max(1)),
         embed: a.embed,
         instances: a.instances,
+        for_excel: a.for_excel,
         activities: if a.activities.as_deref() == Some("elements") { Activities::Elements } else { Activities::Tasks },
         duckdb: a.duckdb.clone(),
     })
