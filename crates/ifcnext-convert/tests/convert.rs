@@ -603,6 +603,14 @@ fn geometry_options() {
     let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Gltf), types: vec!["IfcWall".into()], ..opts() }).unwrap();
     let (lo, hi) = bounds(&serde_json::from_slice(&b).unwrap());
     assert!((hi[1] - lo[1] - 3.0).abs() < 1e-4, "{lo:?} {hi:?}");
+    // far from the origin: the numbers of a GLB are too coarse there, unless it is centred
+    let far = String::from_utf8(m.bytes().to_vec()).unwrap().replace("IFCCARTESIANPOINT((0.,0.,0.))", "IFCCARTESIANPOINT((500000.,5800000.,0.))");
+    let far = Model::from_bytes(far.into_bytes()).unwrap();
+    for (center, told) in [(false, 1), (true, 0)] {
+        let (_, r) = convert_bytes(&far, &Options { format: Some(Format::Glb), center, ..opts() }).unwrap();
+        assert_eq!(r.warnings.iter().filter(|w| w.contains("from the origin")).count(), told, "{:?}", r.warnings);
+    }
+    assert!(convert_bytes(&m, &Options { format: Some(Format::Glb), ..opts() }).unwrap().1.warnings.is_empty());
     // a .gltf on disk has its buffer next to it
     let r = convert_file(&m, &d.join("m.gltf"), &opts()).unwrap();
     assert_eq!(r.files, [d.join("m.gltf"), d.join("m.bin")]);
