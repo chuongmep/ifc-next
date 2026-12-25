@@ -3,7 +3,7 @@ title: "自托管"
 badge: "新"
 description: "为团队运行自己的 ifcnext 服务器：单个二进制文件或 Docker，HTTP API 和 MCP 共用一个端口，令牌认证，通过反向代理提供 TLS。"
 updated: "2026-12-10"
-source: "1ca670751a87"
+source: "39c62936b821"
 ---
 
 <p class="lead">你可以在自己的机器或服务器上运行 ifcnext，模型永远不会离开你的基础设施。一个二进制文件在同一端口上同时提供 [HTTP API](http-api.html) 和 [MCP 服务器](mcp.html)。无需数据库，无需账号，也没有遥测。</p>
@@ -80,7 +80,7 @@ docker run -d --name ifcnext -p 8080:8080 -e IFCNEXT_TOKEN="$TOKEN" \
 | `IFCNEXT_ADMIN_USER` | 无 | 管理员的用户名，用于 `POST /api/v1/auth/login` 登录（[管理员登录](http-api.html#login)） |
 | `IFCNEXT_ADMIN_PASSWORD` | 无 | 管理员的密码，至少 12 个字符。登录和下载链接使用存储中的 `.ifcnext/login/secret.json` 签名。若服务器报告该文件已损坏，请删除它并重新启动：所有人需要重新登录，之前生成的链接随之失效。 |
 | `IFCNEXT_VERSION` | `latest` | 镜像标签 |
-| `IFCNEXT_PORT` | `8080` | 主机上的端口 |
+| `IFCNEXT_PORT` | `8080` | 主机上的端口。设置了 `IFCNEXT_DOMAIN` 时默认值为 `127.0.0.1:8080`：只有本机可以不经 HTTPS 访问它。你设置的值按原样使用 |
 | `IFCNEXT_MODELS` | `./models` | 存放 `.ifc` 文件的文件夹，以 `/data` 提供 |
 | `IFCNEXT_STORE` | `/data` | 改用存储桶：`s3://bucket/prefix`、`gs://…`、`az://account/container/…`，其凭据写在 `.env` 中（`AWS_*`、`GCS_HMAC_*`、`AZURE_STORAGE_*`；各服务商的分步说明见[存储服务商](#storage)） |
 | `IFCNEXT_MEMORY_MB` | 容器内存的 40% | 打开的模型可占用的内存（见[内存](#memory)） |

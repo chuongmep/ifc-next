@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="b5b46d2bf730">
+<meta name="ifcnext-source" content="11c0b3bf3efa">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Truy vấn phần tử · Tài liệu ifcnext</title>
 <meta name="description" content="Lọc, chọn trường, nhóm, cộng tổng và đếm đối tượng IFC bằng ifcnext elements.">
@@ -46,6 +46,19 @@ dấu phẩy hoặc truyền bằng nhiều tùy chọn <code>-t</code>. Không 
 <strong>Mẹo: kiểu con phải ghi rõ</strong>
 File IFC2X3 thường dùng <code>IfcWallStandardCase</code> còn file IFC4 dùng <code>IfcWall</code>. Viết <code>-t "IfcWall*"</code> để khớp cả hai.
 </div>
+<h3 id="ifc2x3-classes">Lớp IFC4 trong file IFC2X3</h3>
+<p>IFC2X3 không có <code>IfcDuctSegment</code>, <code>IfcPipeSegment</code>, <code>IfcAirTerminal</code> và nhiều lớp
+hệ thống kỹ thuật khác. Thay vào đó, file IFC2X3 ghi một đối tượng chung (<code>IfcFlowSegment</code>,
+<code>IfcFlowTerminal</code>, ...), và đối tượng type của nó cho biết nó là gì (<code>IfcDuctSegmentType</code>). Hãy hỏi theo
+lớp IFC4, các đối tượng có type tương ứng cũng được chọn, nên một truy vấn trả lời cho cả hai schema. Cách này theo
+bảng ánh xạ IFC2X3 trong IDS của buildingSMART, và hoạt động giống nhau trong <code>elements</code>, <code>convert</code>,
+<code>clash</code> và các quy tắc <code>validate</code>. Bản ghi giữ nguyên lớp mà file đã ghi trong <code>type</code>, còn phản hồi của
+<code>count</code> và <code>group</code> kèm một cảnh báo nói rõ điều đó.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/mep_ifc2x3.ifc -t IfcDuctSegment -s id,type,name,type_name
+{"id":100,"type":"IFCFLOWSEGMENT","name":"Supply duct 1","type_name":"Rectangular duct"}
+{"id":110,"type":"IFCFLOWSEGMENT","name":"Supply duct 2","type_name":"Rectangular duct"}</code></pre>
+<p>Đối tượng không có type, hoặc có type khác, sẽ không được chọn: hãy hỏi <code>IfcFlowSegment</code>
+để lấy mọi flow segment.</p>
 
 <h2 id="filters">Bộ lọc</h2>
 <p>Mỗi <code>-w</code> thêm một điều kiện. Một bản ghi phải thỏa mãn tất cả (AND logic). Hãy đặt bộ lọc trong dấu nháy khi dùng

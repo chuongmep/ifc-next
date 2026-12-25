@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="b5b46d2bf730">
+<meta name="ifcnext-source" content="11c0b3bf3efa">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>要素のクエリ · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext elements で IFC オブジェクトをフィルター、選択、グループ化、合計、カウントします。">
@@ -46,6 +46,18 @@
 <strong>ヒント：サブタイプは明示的に指定します</strong>
 IFC2X3 ファイルでは <code>IfcWallStandardCase</code>、IFC4 ファイルでは <code>IfcWall</code> がよく使われます。両方に一致させるには <code>-t "IfcWall*"</code> と書きます。
 </div>
+<h3 id="ifc2x3-classes">IFC2X3 ファイルでの IFC4 クラス</h3>
+<p>IFC2X3 には <code>IfcDuctSegment</code>、<code>IfcPipeSegment</code>、<code>IfcAirTerminal</code> など、多くの建築設備クラスがありません。
+IFC2X3 ファイルは代わりに汎用のオカレンス（<code>IfcFlowSegment</code>、<code>IfcFlowTerminal</code> など）を書き込み、
+それが何であるかはタイプオブジェクト（<code>IfcDuctSegmentType</code>）が示します。IFC4 のクラスを指定すると、
+そのタイプを持つオカレンスも選択されるので、1 つのクエリで両方のスキーマに対応できます。これは
+buildingSMART の IDS にある IFC2X3 の対応表に従い、<code>elements</code>、<code>convert</code>、<code>clash</code>、<code>validate</code> のルールで同じように動作します。
+レコードの <code>type</code> にはファイルに書かれたクラスがそのまま残り、<code>count</code> と <code>group</code> の応答にはその旨の警告が付きます。</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/mep_ifc2x3.ifc -t IfcDuctSegment -s id,type,name,type_name
+{"id":100,"type":"IFCFLOWSEGMENT","name":"Supply duct 1","type_name":"Rectangular duct"}
+{"id":110,"type":"IFCFLOWSEGMENT","name":"Supply duct 2","type_name":"Rectangular duct"}</code></pre>
+<p>タイプオブジェクトがないオカレンスや、別のタイプを持つオカレンスは選択されません。すべてのフローセグメントを
+取得するには <code>IfcFlowSegment</code> を指定してください。</p>
 
 <h2 id="filters">フィルター</h2>
 <p><code>-w</code> ごとに条件が 1 つ加わります。レコードはそのすべてを満たす必要があります（論理 AND）。シェルでは

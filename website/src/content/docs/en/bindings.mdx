@@ -97,6 +97,6 @@ You install a package and use it: the native library for Windows x64/ARM64, Linu
 
 Every package contains `COPYING`, `COPYING.LESSER` and `THIRD-PARTY-LICENSES.txt` (see [Licence](introduction.html#licence)).
 
-`packaging/build.py` builds every package from the CI-built libraries and `packaging/test_packages.py` installs each one in an empty project, with nothing from the repository on the path, runs the documented example and compares its output. CI (`.github/workflows/ci.yml`) does this on Windows, Linux and macOS for every commit; a version tag attaches the packages to a GitHub Release and publishes them to PyPI, npm, NuGet, Maven Central, RubyGems and crates.io (see [CI/CD & releasing](releasing.html)).
+`packaging/build.py` builds every package from the CI-built libraries and `packaging/test_packages.py` installs each one in an empty project, with nothing from the repository on the path, runs the documented example and compares its output. CI (`.github/workflows/ci.yml`) does this on Windows, Linux and macOS for every commit; a version tag attaches the packages to a GitHub Release and publishes them to PyPI, npm, NuGet, RubyGems and crates.io; Maven Central is not set up yet (see [CI/CD & releasing](releasing.html)).
 
 The install command for each language is on [Installation](installation.html#packages).

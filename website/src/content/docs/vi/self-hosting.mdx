@@ -3,7 +3,7 @@ title: "Tự triển khai (self-hosting)"
 badge: "mới"
 description: "Chạy server ifcnext của riêng bạn cho cả nhóm: một binary hoặc Docker, HTTP API và MCP trên cùng một cổng, xác thực bằng token, TLS qua reverse proxy."
 updated: "2026-12-10"
-source: "1ca670751a87"
+source: "39c62936b821"
 ---
 
 <p class="lead">Bạn có thể chạy ifcnext trên máy hoặc server của mình. Mô hình của bạn không bao giờ rời khỏi hạ tầng của bạn. Một binary duy nhất phục vụ cả [HTTP API](http-api.html) lẫn [MCP server](mcp.html) trên cùng một cổng. Không có cơ sở dữ liệu, không cần tài khoản và không có telemetry.</p>
@@ -80,7 +80,7 @@ Mọi thiết lập đều nằm trong `.env` (xem [`.env.example`](https://gith
 | `IFCNEXT_ADMIN_USER` | không có | Tên đăng nhập của admin, dùng với `POST /api/v1/auth/login` ([Đăng nhập admin](http-api.html#login)) |
 | `IFCNEXT_ADMIN_PASSWORD` | không có | Mật khẩu của admin, ít nhất 12 ký tự. Đăng nhập và link tải được ký bằng `.ifcnext/login/secret.json` trong kho. Nếu server báo file này bị hỏng, hãy xóa nó rồi khởi động lại: mọi người đăng nhập lại, và các link đã tạo hết hiệu lực. |
 | `IFCNEXT_VERSION` | `latest` | Tag image |
-| `IFCNEXT_PORT` | `8080` | Cổng trên host |
+| `IFCNEXT_PORT` | `8080` | Cổng trên host. Khi có `IFCNEXT_DOMAIN`, mặc định là `127.0.0.1:8080`: chỉ máy này truy cập được cổng đó mà không qua HTTPS. Giá trị bạn đặt được dùng nguyên như vậy |
 | `IFCNEXT_MODELS` | `./models` | Thư mục chứa các file `.ifc`, được phục vụ dưới dạng `/data` |
 | `IFCNEXT_STORE` | `/data` | Dùng bucket thay thế: `s3://bucket/prefix`, `gs://…`, `az://account/container/…`, kèm thông tin xác thực trong `.env` (`AWS_*`, `GCS_HMAC_*`, `AZURE_STORAGE_*`; từng bước cho mỗi nhà cung cấp: [Nhà cung cấp lưu trữ](#storage)) |
 | `IFCNEXT_MEMORY_MB` | 40% bộ nhớ của container | Bộ nhớ mà các mô hình đang mở được dùng ([Bộ nhớ](#memory)) |

@@ -3,7 +3,7 @@ title: "语言绑定"
 badge: "beta"
 description: "在 Rust、C、C++、Python、Node.js、Bun、TypeScript、WebAssembly、.NET、Java、Kotlin、Go、Swift、Ruby 和 PHP 中使用 ifcnext。"
 updated: "2026-12-08"
-source: "54c91dc026dd"
+source: "07d16c160610"
 ---
 
 <p class="lead">ifcnext 可在 12 个语言家族中使用。每个绑定都封装同一套[包含 8 个函数的 C ABI](c-abi.html)。每个绑定只有几百行代码，新增功能时也无需修改。选择你的团队 已在使用的语言即可。</p>
@@ -98,6 +98,6 @@ source: "54c91dc026dd"
 
 每个包都包含 `COPYING`、`COPYING.LESSER` 和 `THIRD-PARTY-LICENSES.txt` （见[许可证](introduction.html#licence)）。
 
-`packaging/build.py` 用 CI 构建的库生成所有包， `packaging/test_packages.py` 则把每个包安装到一个空项目中（路径上没有任何来自仓库的内容）， 运行文档中的示例并比对输出。CI（`.github/workflows/ci.yml`）在每次提交时于 Windows、Linux 和 macOS 上执行这些步骤；版本标签会把这些包附加到 GitHub Release，并发布 到 PyPI、npm、NuGet、Maven Central、RubyGems 和 crates.io（见[CI/CD 与发布](releasing.html)）。
+`packaging/build.py` 用 CI 构建的库生成所有包， `packaging/test_packages.py` 则把每个包安装到一个空项目中（路径上没有任何来自仓库的内容）， 运行文档中的示例并比对输出。CI（`.github/workflows/ci.yml`）在每次提交时于 Windows、Linux 和 macOS 上执行这些步骤；版本标签会把这些包附加到 GitHub Release，并发布 到 PyPI、npm、NuGet、RubyGems 和 crates.io；Maven Central 尚未配置（见[CI/CD 与发布](releasing.html)）。
 
 各语言的安装命令见[安装](installation.html#packages)。
