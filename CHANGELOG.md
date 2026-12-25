@@ -10,6 +10,10 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- `ifcnext fields FILE` lists the properties and quantities the elements have, as `-s`, `-w` and `-g` name
+  them, and how many have each; `-t` and `-w` choose the elements, `--search` the names.
+- MCP tools `ifc_fields` (the same list, with units) and `ifc_tree` (project, buildings and storeys, with the
+  elements of each counted per type). `ifc_info` also gives the name and the units of the project.
 - A link to the ifcnext YouTube channel ([@ifcnext](https://www.youtube.com/@ifcnext)): a
   badge and a line in the README, and a YouTube button next to GitHub in the docs site's top bar.
 - The complete schemas of IFC2X3 TC1, IFC4 ADD2 TC1 and IFC4X3 ADD2 (every entity, attribute,
@@ -62,6 +66,12 @@ when the minor version goes up, and each one is listed here.
 
 ### Changed
 
+- MCP replies stay small. `ifc_elements` gives a page: `total` is the number of all records that match,
+  `offset` and `next_offset` get the next ones, and without `select` a record has its fields but not its
+  properties (`"props"` in `select` adds them). `ifc_group` returns at most `limit` groups (100 by default),
+  the largest first when it leaves some out, with their number in `groups`; grouping a 143 MB model by name
+  gave 5.4 million characters. A reply has about 60,000 characters of records at most, and a `limit` that is
+  not a positive number is an error instead of the default.
 - Predefined types are checked. The writer writes a value the schema does not have as `USERDEFINED`
   with the value in `ObjectType` (`ElementType` of a type) and a warning; `set_attribute` refuses it
   and lists the values. Both wrote it as given, which made the file invalid.
@@ -78,7 +88,7 @@ when the minor version goes up, and each one is listed here.
   show them. The contents are the same. Rust: `Query::run_batches`.
 - `ifcnext --help` fits one screen. Every command and option has one short line in plain words, and every
   command has examples; `--help` after a command tells the rest. Common mistakes (`-t Wall`, a field that does
-  not exist, a file without a command) get a tip on stderr, in text output only. `describe` has `details` and
+  not exist, a file without a command) get a tip on stderr. `describe` has `details` and
   `env` for each argument. `index` is no longer listed, as large files are indexed by themselves; it still works.
 - **Queries answer from a saved table.** After the first `elements`, `count` or `group` on a file of 8 MB to
   2 GB its objects and their properties are saved as a table in the cache; the next ones read that and give
@@ -118,6 +128,14 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
+- MCP: the instructions of the server and the description of `ifc_validate` were longer than the 2,048
+  characters some agents read, so the end was lost to them. All are shorter now; the syntax of formulas is with
+  the argument `rules`, and the important advice comes first.
+- A type, field or property the model does not have is said so, with the name that was probably meant:
+  `the model has no Wall. Did you mean IFCWALL?`. Such a request answered 0 or an empty column, which reads
+  like a fact about the building. So is asking for `IfcWall` or `IfcBuildingElement` when the model only has
+  subtypes of it, such as `IfcWallStandardCase`. In `warnings` of `count`, `group` and `convert` (every SDK, HTTP, MCP) and of
+  `ifc_elements`; the command line prints it on stderr with every `--format`, where only text had it.
 - MCP: an argument a tool does not have is refused, with the name that was probably meant. It was ignored, so
   `ifc_count` with `type` instead of `types` counted every element of the model. The tests of `ifc_clash` are
   checked too, down to the fields of `a`, `b` and `ignore`.

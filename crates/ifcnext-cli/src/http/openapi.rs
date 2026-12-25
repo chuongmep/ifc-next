@@ -179,6 +179,7 @@ const IDS: Field = takes("ids", Kind::Integers, "These objects (#number)");
 
 /// The operations no MCP tool describes as the HTTP API has them: name, title, arguments.
 const OPERATIONS: &[(&str, &str, &[Field])] = &[
+    ("info", "Schema, entity count, file size and the number of entities of each IFC type", &[MODEL, takes("top", Kind::Integer, "Only the N most frequent types (default: all)")]),
     ("tree", "The spatial structure: projects, sites, buildings, storeys, spaces and their elements", &[MODEL]),
     ("props", "Every property and quantity set of each object", &[MODEL, IDS, TYPES, WHERE, takes("limit", Kind::Integer, "Objects: 100 by default, at most 1000")]),
     ("fields", "What select and where can name for these objects", &[MODEL, TYPES, WHERE]),
@@ -224,8 +225,8 @@ impl Operation {
             about = format!("Without `output` the reply is the file, in `format`; with it: {about}");
             arguments["required"] = json!(["model"]);
         }
-        if name == "clash" {
-            // each test has its own
+        if matches!(name, "clash" | "group") {
+            // each clash test has its own; groups all come
             arguments["properties"].as_object_mut().map(|p| p.remove("limit"));
         }
         Operation { name: name.into(), title: text("title"), about, arguments }

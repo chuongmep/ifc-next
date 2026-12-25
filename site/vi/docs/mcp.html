@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="7dc93993130e">
+<meta name="ifcnext-source" content="0bce5fd80c38">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MCP server cho AI agent · Tài liệu ifcnext</title>
 <meta name="description" content="Cho Claude và các AI agent khác quyền đọc mô hình IFC qua MCP server (Model Context Protocol) của ifcnext, bằng stdio hoặc HTTP.">
@@ -86,10 +86,12 @@ mới) và <code>ifc_convert</code> ghi các bản sao đã chuyển đổi. Cá
 <div class="table-wrap"><table>
 <tr><th>Tool</th><th>Tham số</th><th>Trả về</th></tr>
 <tr><td><code>ifc_list_models</code></td><td>không có</td><td>Đường dẫn mô hình, kích thước, và mỗi mô hình đã có chỉ mục lưu sẵn hay chưa</td></tr>
-<tr><td><code>ifc_info</code></td><td><code>model</code></td><td>Schema, số entity, số lượng theo từng kiểu IFC</td></tr>
+<tr><td><code>ifc_info</code></td><td><code>model</code></td><td>Schema, tên dự án, đơn vị, số entity, số lượng theo từng kiểu IFC</td></tr>
+<tr><td><code>ifc_tree</code></td><td><code>model</code>, <code>spaces</code></td><td>Dự án, khu đất, tòa nhà và các tầng, kèm số phần tử theo từng kiểu trên mỗi tầng; <code>spaces: true</code> liệt kê thêm các không gian</td></tr>
+<tr><td><code>ifc_fields</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>search</code>, <code>limit</code></td><td>Các thuộc tính và khối lượng mà phần tử khớp đang có, viết đúng như trong <code>where</code> và <code>select</code>: bao nhiêu phần tử có mỗi thuộc tính, và đơn vị của nó. <code>search</code> chỉ giữ các tên chứa một đoạn chữ</td></tr>
 <tr><td><code>ifc_count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count": n}</code>; có bộ lọc tầng hoặc container thì thêm <code>spatial</code> và <code>warnings</code>: bao nhiêu phần tử không có tầng nên không thể được đếm, cửa đi và cửa sổ nào nằm khác tầng với tường của nó, và file có vẻ bị cắt hay không (<a href="querying.html#storey-coverage">đếm theo tầng</a>)</td></tr>
-<tr><td><code>ifc_group</code></td><td><code>model</code>, <code>by</code>, <code>types</code>, <code>where</code>, <code>sum</code></td><td>Số lượng và tổng theo nhóm (ví dụ theo tầng, theo kiểu)</td></tr>
-<tr><td><code>ifc_elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code></td><td>Tối đa <code>limit</code> bản ghi (mặc định 100, tối đa 5000) và cờ <code>truncated</code></td></tr>
+<tr><td><code>ifc_group</code></td><td><code>model</code>, <code>by</code>, <code>types</code>, <code>where</code>, <code>sum</code>, <code>limit</code></td><td>Số lượng và tổng theo nhóm (ví dụ theo tầng, theo kiểu): tối đa <code>limit</code> nhóm (mặc định 100), lấy các nhóm lớn nhất khi có nhiều hơn, và tổng số nhóm trong <code>groups</code></td></tr>
+<tr><td><code>ifc_elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code>, <code>offset</code></td><td>Một trang tối đa <code>limit</code> bản ghi (mặc định 100, tối đa 5000), tổng số khớp trong <code>total</code>, và <code>next_offset</code> cho trang tiếp theo khi <code>truncated</code> là true. Không có <code>select</code> thì bản ghi có các trường nhưng không có thuộc tính; <code>"props"</code> thêm tất cả thuộc tính</td></tr>
 <tr><td><code>ifc_clash</code></td><td><code>model</code> hoặc <code>models</code>, <code>tests</code>, <code>limit</code></td><td>Phát hiện va chạm (hard, clearance, trùng lặp) trong một mô hình hoặc giữa nhiều mô hình, như <a href="cli.html#clash">ifcnext clash</a>: mọi va chạm đều được đếm, <code>limit</code> va chạm đầu tiên của mỗi test (mặc định 50) được liệt kê kèm cả hai phần tử, khoảng cách và một khóa ổn định</td></tr>
 <tr><td><code>ifc_get</code></td><td><code>model</code>, <code>ids</code></td><td>Entity STEP thô, để lần theo các tham chiếu</td></tr>
 <tr><td><code>ifc_create</code></td><td><code>path</code>, <code>ops</code>, <code>units</code>, <code>schema</code>, <code>project</code>, <code>overwrite</code>, ...</td><td>Ghi một file <code>.ifc</code> mới (tường có cửa đi và cửa sổ, sàn, không gian, cột, dầm, đồ nội thất) và trả về bản tóm tắt; xem <a href="create-ifc.html">Tạo file IFC</a></td></tr>
@@ -110,7 +112,7 @@ ifcnext 0.6.0 MCP server on stdio, serving …
 {"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}</code></pre>
 <p>Dòng đầu tiên là log khởi động trên stderr; stdout chỉ chứa JSON-RPC. Các thông điệp tương tự cũng dùng được qua HTTP:</p>
 <pre data-lang="sh" data-verify><code>$ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'
-{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"…","type":"text"}],"isError":false,"structuredContent":{"count":1,"records":[{"id":100,"name":"Wall 'A'"}],"truncated":true}}}</code></pre>
+{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"…","type":"text"}],"isError":false,"structuredContent":{"count":1,"next_offset":1,"records":[{"id":100,"name":"Wall 'A'"}],"total":2,"truncated":true}}}</code></pre>
 
 <h2 id="what-agents-can-answer">Agent có thể trả lời những gì</h2>
 <ul>

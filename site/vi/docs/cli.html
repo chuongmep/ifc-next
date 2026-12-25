@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="73b4bbfc9baa">
+<meta name="ifcnext-source" content="bdd2dee75135">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tham chiếu CLI · Tài liệu ifcnext</title>
 <meta name="description" content="Tham chiếu đầy đủ cho công cụ dòng lệnh ifcnext: tùy chọn toàn cục, mọi lệnh, đối số, dạng đầu ra và ví dụ.">
@@ -180,6 +180,14 @@ Entity có đối số không giải mã được là một lỗi <code>ifc</cod
 <p>Thoát với mã 1 khi không có gì khớp. Hướng dẫn đầy đủ, với mọi toán tử, ở <a href="querying.html">Truy vấn phần tử</a>.</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey
 100	Wall 'A'	Level 1</code></pre>
+
+<h2 id="fields">fields</h2>
+<pre data-lang="sh"><code>ifcnext fields FILE [-t TYPES] [-w FILTER]... [--search TEXT]</code></pre>
+<p>Liệt kê các thuộc tính và khối lượng mà phần tử có, đúng tên dùng cho <code>-s</code>, <code>-w</code> và <code>-g</code>, và bao nhiêu phần tử có mỗi thuộc tính. <code>-t</code> và <code>-w</code> chọn phần tử như trong <a href="#elements">elements</a>; <code>--search TEXT</code> chỉ giữ các tên chứa đoạn chữ đó. Thoát với mã 1 khi không có gì.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext fields crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
+Pset_WallCommon.FireRating	1
+Pset_WallCommon.IsExternal	1
+Qto_WallBaseQuantities.Length	1</code></pre>
 
 <h2 id="tree">tree</h2>
 <pre data-lang="sh"><code>ifcnext tree FILE</code></pre>

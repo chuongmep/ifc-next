@@ -2,7 +2,7 @@
 title: "CLI 参考"
 description: "ifcnext 命令行完整参考：全局选项、所有命令、参数、输出结构和示例。"
 updated: "2026-12-13"
-source: "5a86a7bb151b"
+source: "a9401d481cff"
 ---
 
 <p class="lead">这是 `ifcnext` 命令的完整参考。要从程序本身获取相同信息，可运行 `ifcnext --help`、`ifcnext <command> --help`，或用 `ifcnext describe` 获取 JSON。</p>
@@ -193,6 +193,21 @@ ifcnext elements FILE [-t TYPES] [-w FILTER]... [-s FIELDS] [-g FIELDS [--sum FI
 ```sh verify
 $ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey
 100	Wall 'A'	Level 1
+```
+
+## fields
+
+```sh
+ifcnext fields FILE [-t TYPES] [-w FILTER]... [--search TEXT]
+```
+
+列出构件所具有的属性和工程量，名称即 `-s`、`-w` 和 `-g` 所用的名称，并给出具有该项的构件数量。`-t` 和 `-w` 按 [elements](#elements) 中的方式选择构件；`--search TEXT` 只保留包含该文字的名称。没有结果时以代码 1 退出。
+
+```sh verify
+$ ifcnext fields crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
+Pset_WallCommon.FireRating	1
+Pset_WallCommon.IsExternal	1
+Qto_WallBaseQuantities.Length	1
 ```
 
 ## tree

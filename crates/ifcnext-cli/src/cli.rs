@@ -220,6 +220,11 @@ pub enum Cmd {
     #[command(alias = "select")]
     #[command(after_help = "Examples:\n  ifcnext elements house.ifc -t IfcDoor --count\n  ifcnext elements house.ifc -t IfcWall -s name,storey\n  ifcnext elements house.ifc -w \"storey=Level 1\"\n  ifcnext elements house.ifc -g storey\n  ifcnext elements house.ifc -f csv")]
     Elements(ElementsArgs),
+    /// List the properties elements have, for -s, -w and -g
+    ///
+    /// Each property or quantity as SET.NAME, and how many of the elements have it.
+    #[command(after_help = "Examples:\n  ifcnext fields house.ifc\n  ifcnext fields house.ifc -t IfcDoor\n  ifcnext fields house.ifc --search fire")]
+    Fields(FieldsArgs),
     /// Show the project, buildings, storeys and their elements
     #[command(after_help = "Examples:\n  ifcnext tree house.ifc")]
     Tree {
@@ -398,6 +403,26 @@ pub struct CacheArgs {
     /// Only show what would be deleted
     #[arg(long)]
     pub dry_run: bool,
+}
+
+// `ifcnext fields` (help: on `Cmd::Fields`)
+#[derive(Args)]
+pub struct FieldsArgs {
+    /// The IFC file
+    ///
+    /// Also a .ifc.gz, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
+    /// az://account/container/blob. Credentials for these come from the environment (AWS_*, GCS_HMAC_*,
+    /// AZURE_STORAGE_*).
+    pub file: PathBuf,
+    /// Only of these types, e.g. IfcWall,IfcDoor or "IfcWall*"
+    #[arg(short = 't', long = "type", value_delimiter = ',', value_name = "TYPES")]
+    pub types: Vec<String>,
+    /// Only of elements that match, e.g. "storey=Level 1"
+    #[arg(short = 'w', long = "where", value_name = "FILTER")]
+    pub filters: Vec<String>,
+    /// Only names with this text, e.g. fire
+    #[arg(long, value_name = "TEXT")]
+    pub search: Option<String>,
 }
 
 // `ifcnext elements` (help: on `Cmd::Elements`)

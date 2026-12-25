@@ -29,6 +29,7 @@ mod later;
 mod login;
 mod mcp;
 mod mcp_args;
+mod mcp_lists;
 mod output;
 mod records;
 mod registry;
@@ -93,6 +94,7 @@ fn main() -> ExitCode {
         Cmd::MakeTable { file } => Ok(later::make_table(&file)),
         Cmd::Query { file, selectors, json } => cmd::query::run(&cx, &file, &selectors, json),
         Cmd::Elements(a) => cmd::elements::run(&cx, a),
+        Cmd::Fields(a) => cmd::fields::run(&cx, a),
         Cmd::Tree { file } => cmd::tree::run(&cx, &file),
         Cmd::Props { file, ids, output } => cmd::props::run(&cx, &file, &ids, output.as_deref()),
         Cmd::Convert(a) => cmd::convert::run(&cx, a),

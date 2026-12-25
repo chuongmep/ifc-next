@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="73b4bbfc9baa">
+<meta name="ifcnext-source" content="bdd2dee75135">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI リファレンス · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。">
@@ -180,6 +180,14 @@ IFC スキーマと WHERE ルールは検証しません。それには <a href=
 <p>何も一致しない場合は終了コード 1 で終了します。すべての演算子を含む完全なガイドは<a href="querying.html">要素のクエリ</a>にあります。</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey
 100	Wall 'A'	Level 1</code></pre>
+
+<h2 id="fields">fields</h2>
+<pre data-lang="sh"><code>ifcnext fields FILE [-t TYPES] [-w FILTER]... [--search TEXT]</code></pre>
+<p>要素が持つプロパティと数量を、<code>-s</code>、<code>-w</code>、<code>-g</code> で使う名前で一覧表示し、それぞれを持つ要素の数を示します。<code>-t</code> と <code>-w</code> は <a href="#elements">elements</a> と同じように要素を選び、<code>--search TEXT</code> はその文字を含む名前だけを残します。該当がなければコード 1 で終了します。</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext fields crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
+Pset_WallCommon.FireRating	1
+Pset_WallCommon.IsExternal	1
+Qto_WallBaseQuantities.Length	1</code></pre>
 
 <h2 id="tree">tree</h2>
 <pre data-lang="sh"><code>ifcnext tree FILE</code></pre>

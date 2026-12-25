@@ -5,6 +5,7 @@
 //! a model in the served folder, so agents get the same answers as the CLI,
 //! the HTTP API and the language SDKs.
 
+use crate::mcp_lists;
 use crate::workspace::{explain_write_error, Session};
 use ifcnext_ops::{ErrorCode, OpError};
 use serde_json::{json, Map, Value as Json};
@@ -12,24 +13,31 @@ use std::io::{self, BufRead, Write};
 
 /// Protocol revisions this server speaks (newest first).
 const PROTOCOLS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-/// Default and maximum number of records `ifc_elements` returns.
-const DEFAULT_LIMIT: u64 = 100;
+/// Default and maximum number of records `ifc_elements` returns, and of groups `ifc_group` does.
+pub(crate) const DEFAULT_LIMIT: u64 = 100;
 const MAX_LIMIT: u64 = 5000;
 /// Default number of clashes `ifc_clash` lists per test (all are counted).
 const CLASH_LIMIT: u64 = 50;
 /// Default number of failures `ifc_validate` lists per rule (all are counted).
 const VALIDATE_LIMIT: u64 = 20;
 
+/// The longest description of a tool, and instructions, in characters: Claude
+/// Code cuts them there, others have limits near it. What is longer goes into
+/// the descriptions of the arguments.
+#[cfg(test)]
+const DESCRIPTION_CHARS: usize = 2048;
+
 const INSTRUCTIONS: &str = "ifcnext answers questions about IFC (BIM) models in a served folder. \
-Start with ifc_list_models, then ifc_info for the schema and the entity types. \
-Use ifc_count and ifc_group for totals (they are fast, even on huge models), \
-and ifc_elements for records (it returns at most `limit` records and says when it truncated). \
-Filters (`where`) are FIELD OP VALUE, e.g. `storey=Level 1`, `name~door`, \
-`Pset_WallCommon.IsExternal=true`, `Qto_WallBaseQuantities.NetVolume>2.5`; all must match. \
-Storey and container come from the model's containment relationships, not from geometry: an element the model does not place on a storey has none and matches no storey filter. \
-So when a count or group filters or groups by storey / container, its reply carries `spatial` (candidates, unassigned) and `warnings`: \
-report a count together with its unassigned remainder and the warnings, and do not present it as complete while `unassigned` or `host_mismatch` (doors, windows, ... on another storey than the wall whose opening they fill) is above 0. \
-Any ifc_info, ifc_count or ifc_group reply can carry `warnings`, for example when the file is cut off (no END-ISO-10303-21; trailer): pass them on with the answer. When ifc_create is listed, it builds new IFC files (walls with doors and windows, slabs, spaces, columns, beams, furniture) from a list of operations; query the result with the other tools. When ifc_convert is listed, it writes a model as CSV, Excel, SQLite, Parquet, DuckDB, Primavera P6 XER, OBJ, STL, glTF/GLB or USD into the served folder. When ifc_edit is listed, it changes an existing model (attributes, properties, quantities, deleting elements, adding elements to its storeys) and saves the result as a new version of the model (or of `output`); every model has an id (in ifc_list_models), and a model can be named by its path (its latest version) or its id (one version); find ids and GlobalIds with ifc_elements first. The tools that write take dry_run=true: use it first, show the user what would change, and write only when they agree; a server without --allow-write only does dry runs. ifc_clash finds clashes in one model or between several (hard overlaps, clearance, duplicates); narrow each test with `a` / `b` selections (types, where, models) and read `count` for the totals. ifc_validate checks data against rules (formulas over attributes, properties and relations, with regex): try a formula on a few elements with ifc_evaluate first, and read each rule's counts and failures.";
+Start with ifc_list_models, then ifc_info for the schema, units and entity types, ifc_tree for the storeys, and ifc_fields for the names of properties (do not guess them). \
+Use ifc_count and ifc_group for totals (they are fast, even on huge models), and ifc_elements for records (a page at a time, with the total). \
+Filters (`where`) are FIELD OP VALUE, e.g. `storey=Level 1`, `name~door`, `Pset_WallCommon.IsExternal=true`, `Qto_WallBaseQuantities.NetVolume>2.5`; all must match. \
+Pass the `warnings` of a reply on with the answer: a name the model does not have, or a file that is cut off. \
+Storey and container come from the model's relationships, not from geometry: an element the model does not place on a storey matches no storey filter. \
+So a count or group by storey / container carries `spatial`: report the count together with its `unassigned` remainder, and do not present it as complete while `unassigned` or `host_mismatch` (doors, windows, ... on another storey than the wall whose opening they fill) is above 0. \
+ifc_clash finds clashes in one model or between several: narrow each test with `a` / `b` and read `count` for the totals. \
+ifc_validate checks data against rules: try a formula on a few elements with ifc_evaluate first. \
+When listed, ifc_create builds a new IFC file, ifc_edit changes a model and saves a new version of it (find the ids with ifc_elements first), and ifc_convert writes a model as Excel, CSV, SQLite, Parquet, glTF, OBJ and more. \
+These three take dry_run=true: use it first, show the user what would change, and write only when they agree; a server without --allow-write only does dry runs.";
 
 /// What ifc_convert does (the tool description).
 const CONVERT_HELP: &str = "Convert a model in the served folder to another format, written to `output` (relative to the served folder; the extension gives the format). Tables: .csv .tsv .json .ndjson .xlsx (Excel) .sqlite .parquet .duckdb hold the tables `elements` (one row per object: id, type, guid, name, storey, type_name, material, ...; with `wide` also one column per Pset.Property), `properties` (one row per property value: element_id, pset, name, value, number, unit), `tree` (spatial structure) and `model` (schema, units, project). Schedule: .xer (Primavera P6) from the model's IfcTasks, or with activities=\"elements\" one activity per element. 3D: .obj .stl .glb .gltf .usda. `types` and `where` choose the objects, as in ifc_elements. The reply lists the files, the rows of each table (or products and triangles) and any warnings. Existing files are kept unless overwrite=true.";
@@ -41,13 +49,16 @@ const EDIT_HELP: &str = "Edit an existing IFC model in the served folder with a 
 const CLASH_HELP: &str = "Clash detection in one model (`model`) or between several checked together (`models`: paths, or {path, name} to name them; a model's name is its file name without .ifc). Each test: {name?, kind: \"hard\" (solids overlap; tolerance = the overlap ignored, default 0.001 m) | \"clearance\" (closer than tolerance metres, overlaps included; default 0.05) | \"duplicate\" (same box and volume), a?: {models?, types?, where?} (default: every element), b?: {..} (default: same as a), ignore?: {same?: [fields, e.g. \"storey\", \"type\"], related?: bool (default true: a door and its wall...), same_model?: bool}, limit?}. Distances are metres: negative = overlap depth, positive = gap. Each clash has both elements (model, id, guid, type, name, storey), distance, point, box and a stable key. Every clash is counted (`count`), only the first `limit` per test are listed (`listed`). Example: tests=[{name:\"walls x beams\",kind:\"hard\",a:{types:[\"IfcWall*\"]},b:{types:[\"IfcBeam\"]}},{kind:\"clearance\",tolerance:0.05,a:{types:[\"IfcPipe*\",\"IfcDuct*\"]},b:{types:[\"IfcBeam\",\"IfcColumn\"]}}]";
 
 /// How to write rules for ifc_validate (the tool description).
-const VALIDATE_HELP: &str = "Check a model's data against rules. `rules` is a list (or {name, rules}); a rule is a string \"IfcDoor, IfcWindow: FORMULA\" or {id?, name?, types?: [globs], where?: [filters], if?: FORMULA (rule applies only where true), check: FORMULA, severity?: error|warning|info, message?: \"text with {FORMULA} parts\"}; {scope: \"model\", check} runs once. Without a formula, check and if also take conditions, one object or a list that must all hold: {property: \"OverallWidth\" | \"Pset_DoorCommon.FireRating\" | \"@host.Name\" | \"@materials.Name\", op: exists|not exists|equals|not equals|greater than|at least|less than|at most|between|in list|not in list|contains|starts with|ends with|matches|like|equals property|unique|formula, value?, unit?: \"mm\", tolerance?}; the failure message then says what was asked and what the element has. Formula: fields [Name] [Tag] [GlobalId] [Class] [OverallWidth]; properties [Pset_WallCommon.FireRating], [Identity Data].[Mark], or just [Mark]; relations [Type] [Host] [Openings] [Fillings] [Storey] [Space] [System] [Ports] [ConnectedTo] [Materials] [Classification] [Parent] [Parts] and their fields ([Host].[Name], [Type].[Type Mark]); operators + - * / % ^ & (join text) == != < <= > >= =~ !~ (regex, case-sensitive; use (?i)) and or not xor implies, x in (a, b), x between a and b, x is null / is empty; functions exists(x), len, upper, lower, trim, contains, startswith, replace, split, join, num, round, abs, min, max, if(c, a, b), ifs, switch, coalesce, matches(x, pattern, 'i'), capture(x, pattern, group), regex_replace, count(list, test), any, all, none, first, filter, map, sum, avg (test on `it` or the fields of each element; `outer` is the element checked), rank(x, 'EI30,EI60,EI90'), convert(x, 'm'), is_a('IfcWall'), has_pset('Pset_*'), elements('IfcSpace', test) in model rules; over the rule's elements count_of(x), is_unique(x), distinct_of, sum_of, min_of, max_of, avg_of. A missing value is null: a check that is null counts as `missing`, not passed. Each rule reports scope, applicable, passed, failed, missing, errors, the first failures (id, guid, name, message, the values read) and fields_without_value (often a misspelt property). Example: rules=[\"IfcDoor: exists([Identity Data].[Mark]) and is_unique([Identity Data].[Mark])\", {types:[\"IfcDoor\"], if:\"exists([Host])\", check:\"[Host].[Pset_WallCommon.FireRating] is null or exists([Pset_DoorCommon.FireRating])\", message:\"{[Name]} in {[Host].[Name]}\"}]";
+const VALIDATE_HELP: &str = "Check a model's data against rules. `rules` is a list (or {name, rules}); a rule is a string \"IfcDoor, IfcWindow: FORMULA\" or {id?, name?, types?: [globs], where?: [filters], if?: FORMULA (rule applies only where true), check: FORMULA, severity?: error|warning|info, message?: \"text with {FORMULA} parts\"}; {scope: \"model\", check} runs once. Without a formula, check and if also take conditions, one object or a list that must all hold: {property: \"OverallWidth\" | \"Pset_DoorCommon.FireRating\" | \"@host.Name\" | \"@materials.Name\", op: exists|not exists|equals|not equals|greater than|at least|less than|at most|between|in list|not in list|contains|starts with|ends with|matches|like|equals property|unique|formula, value?, unit?: \"mm\", tolerance?}; the failure message then says what was asked and what the element has. The syntax of formulas is with the argument `rules`; ifc_validate_check tests one and lists the functions. A missing value is null: a check that is null counts as `missing`, not passed. Each rule reports scope, applicable, passed, failed, missing, errors, the first failures (id, guid, name, message, the values read) and fields_without_value (often a misspelt property). Example: rules=[\"IfcDoor: exists([Identity Data].[Mark]) and is_unique([Identity Data].[Mark])\", {types:[\"IfcDoor\"], if:\"exists([Host])\", check:\"[Host].[Pset_WallCommon.FireRating] is null or exists([Pset_DoorCommon.FireRating])\", message:\"{[Name]} in {[Host].[Name]}\"}]";
+
+/// The language of the formulas (in the description of `rules`).
+const FORMULA_HELP: &str = "Formula: fields [Name] [Tag] [GlobalId] [Class] [OverallWidth]; properties [Pset_WallCommon.FireRating], [Identity Data].[Mark], or just [Mark]; relations [Type] [Host] [Openings] [Fillings] [Storey] [Space] [System] [Ports] [ConnectedTo] [Materials] [Classification] [Parent] [Parts] and their fields ([Host].[Name], [Type].[Type Mark]); operators + - * / % ^ & (join text) == != < <= > >= =~ !~ (regex, case-sensitive; use (?i)) and or not xor implies, x in (a, b), x between a and b, x is null / is empty; functions exists(x), len, upper, lower, trim, contains, startswith, replace, split, join, num, round, abs, min, max, if(c, a, b), ifs, switch, coalesce, matches(x, pattern, 'i'), capture(x, pattern, group), regex_replace, count(list, test), any, all, none, first, filter, map, sum, avg (test on `it` or the fields of each element; `outer` is the element checked), rank(x, 'EI30,EI60,EI90'), convert(x, 'm'), is_a('IfcWall'), has_pset('Pset_*'), elements('IfcSpace', test) in model rules; over the rule's elements count_of(x), is_unique(x), distinct_of, sum_of, min_of, max_of, avg_of.";
 
 /// How to write `ops` for ifc_create (the tool description).
 const CREATE_HELP: &str = "Create a new IFC file in the served folder from a list of operations, run in order. Lengths are in `units` (default m); heights (base, elevation, sill, z of beam/box) are relative to the storey; operations go to the last storey unless `storey` names another. Every element op also accepts name, description, tag, material (name), type (name), color (\"#RRGGBB[AA]\"), psets {Pset:{Prop:value}}, quantities, attributes {Name:value} (of that class only, e.g. NominalDiameter of IfcReinforcingBar), key (stable GlobalId). Base quantities (Qto_*) and Pset_WallCommon are filled in automatically. Ops: {op:\"storey\",name,elevation} | {op:\"material\",name,color} | {op:\"type\",class:\"IfcWallType\",name,material,psets} | {op:\"wall\",start:[x,y],end:[x,y],thickness,height,base?,external?,load_bearing?,extend_start?,extend_end?,openings:[{offset (from start to the near edge),width,height,sill? (0 = door, else window),kind? door|window|opening,name?,fill? false|{element fields}}]} | {op:\"slab\",rect:[x0,y0,x1,y1] or outline:[[x,y],...],thickness,elevation? (top),holes?,class? (IfcSlab, IfcRoof, IfcCovering)} | {op:\"space\",rect or outline,height,name (number),long_name} | {op:\"column\",at:[x,y],width,depth? or diameter,height,rotation? (deg)} | {op:\"beam\",start:[x,y,z],end:[x,y,z],width,height,justify? center|top|bottom} | {op:\"box\",class (IfcFurniture, IfcSanitaryTerminal, ...),min:[x,y,z],max:[x,y,z]} | {op:\"element\",class,extrusions:[{profile:{type:rectangle,x,y}|{type:circle,radius}|{type:polygon,points,holes?},depth,position?:{origin,x_axis,z_axis}}],...} (world coordinates). Example: [{op:storey,name:\"Level 1\",elevation:0},{op:wall,start:[0,0],end:[6,0],thickness:0.2,height:3,external:true,openings:[{offset:1,width:0.9,height:2.1},{offset:3,width:1.5,height:1.2,sill:0.9}]},{op:slab,rect:[0,0,6,4],thickness:0.2}]";
 
 /// Before the description of a tool that writes, on a server that does not.
-const DRY_ONLY: &str = "DRY RUN ONLY: this server writes nothing. The call is checked and carried out in memory, and the reply says what would change; show that to the user. To save it, the user has to start the server with --allow-write (`ifcnext mcp --allow-write`). ";
+const DRY_ONLY: &str = "DRY RUN ONLY: this server writes nothing, the reply says what would change; show that to the user. To save it, the user has to start `ifcnext mcp --allow-write`. ";
 /// …and on one that does.
 const DRY_FIRST: &str = "Call it with dry_run=true first: the reply says what would change and nothing is written. Show that to the user, then call it again without dry_run. ";
 /// In the reply of a dry run.
@@ -92,8 +103,26 @@ pub fn tools(writes: Writes) -> Json {
         {
             "name": "ifc_info",
             "title": "Model summary",
-            "description": "Schema, entity count, file size and the number of entities of each IFC type.",
+            "description": "Schema, project name, units of the project, entity count, file size and the number of entities of each IFC type.",
             "inputSchema": {"type": "object", "properties": {"model": model, "top": {"type": "integer", "minimum": 0, "description": "Only the N most frequent types (default: all)"}}, "required": ["model"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false},
+        },
+        {
+            "name": "ifc_tree",
+            "title": "Spatial structure",
+            "description": "The project, sites, buildings and storeys as a tree. `elements` counts, per IFC type, what is directly on each of them (parts of an element included). List the elements of a storey with ifc_elements and where=[\"storey=NAME\"].",
+            "inputSchema": {"type": "object", "properties": {"model": model, "spaces": {"type": "boolean", "description": "List each space too, with its elements (default false: spaces are counted, and what is in them counts for their storey)"}}, "required": ["model"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false},
+        },
+        {
+            "name": "ifc_fields",
+            "title": "Fields and properties",
+            "description": "The properties and quantities the matching elements have, as `select`, `where`, `by` and `sum` name them (Pset.Property): how many of the elements have each, and its unit. Look here first when you do not know a property's exact name.",
+            "inputSchema": {"type": "object", "properties": {
+                "model": model, "types": types, "where": filters,
+                "search": {"type": "string", "description": "Only names with this text, e.g. \"fire\""},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "description": format!("Properties to return (default {DEFAULT_LIMIT}): the most common ones when there are more")},
+            }, "required": ["model"], "additionalProperties": false},
             "annotations": {"readOnlyHint": true, "openWorldHint": false},
         },
         {
@@ -106,22 +135,24 @@ pub fn tools(writes: Writes) -> Json {
         {
             "name": "ifc_group",
             "title": "Group and sum",
-            "description": "Group matching elements by one or more fields and count them; optionally sum numeric properties or quantities per group (e.g. by=[\"storey\"], sum=[\"Qto_WallBaseQuantities.NetVolume\"]). Elements without a storey / container form the group with an empty key; grouping by those fields adds `warnings` about them and about storey names several storeys share.",
+            "description": "Group matching elements by one or more fields and count them; optionally sum numeric properties or quantities per group (e.g. by=[\"storey\"], sum=[\"Qto_WallBaseQuantities.NetVolume\"]). Elements without a storey / container form the group with an empty key; grouping by those fields adds `warnings` about them and about storey names several storeys share. `groups` is the number of groups; when they do not all fit in the reply, it has the largest ones and `truncated` is true.",
             "inputSchema": {"type": "object", "properties": {
                 "model": model, "types": types, "where": filters,
                 "by": {"type": "array", "items": {"type": "string"}, "description": format!("Fields to group by: {fields}, or Pset.Property")},
                 "sum": {"type": "array", "items": {"type": "string"}, "description": "Numeric fields to sum per group"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "description": format!("Groups to return (default {DEFAULT_LIMIT})")},
             }, "required": ["model", "by"], "additionalProperties": false},
             "annotations": {"readOnlyHint": true, "openWorldHint": false},
         },
         {
             "name": "ifc_elements",
             "title": "Element records",
-            "description": format!("Element records (one flat object per element) matching the types and filters. Record fields: {fields}, plus any Pset.Property / Qto.Quantity. Returns at most `limit` records (default {DEFAULT_LIMIT}, max {MAX_LIMIT}); `truncated` tells whether there are more. Use `select` to keep answers small."),
+            "description": format!("Element records (one flat object per element) matching the types and filters. Record fields: {fields}, plus any Pset.Property / Qto.Quantity. Returns a page of at most `limit` records (default {DEFAULT_LIMIT}, max {MAX_LIMIT}, fewer when they are long); `total` is the number of all that match, and while `truncated` is true, `offset`=`next_offset` gets the next page. Use `select` to keep answers small."),
             "inputSchema": {"type": "object", "properties": {
                 "model": model, "types": types, "where": filters,
-                "select": {"type": "array", "items": {"type": "string"}, "description": "Fields to return (default: all fields and properties)"},
+                "select": {"type": "array", "items": {"type": "string"}, "description": "Fields to return, e.g. [\"id\", \"name\", \"Pset_WallCommon.FireRating\"]; \"props\" for all property and quantity sets (default: the record fields that have a value)"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT},
+                "offset": {"type": "integer", "minimum": 0, "description": "Records to skip (default 0)"},
             }, "required": ["model"], "additionalProperties": false},
             "annotations": {"readOnlyHint": true, "openWorldHint": false},
         },
@@ -153,7 +184,7 @@ pub fn tools(writes: Writes) -> Json {
             "description": VALIDATE_HELP,
             "inputSchema": {"type": "object", "properties": {
                 "model": model,
-                "rules": {"description": "Rules: a list of rules (strings \"TYPES: FORMULA\" or objects), {name, rules}, text with one formula per line, a check table (CSV header Rule ID,Logic,Property,Predicate,Value,Unit; rows WHERE/AND/CHECK), or the XML of a buildingSMART IDS file; or \"schema\" to check the file against its IFC schema (attributes, types, WHERE rules)", "anyOf": [
+                "rules": {"description": format!("Rules: a list of rules (strings \"TYPES: FORMULA\" or objects), {{name, rules}}, text with one formula per line, a check table (CSV header Rule ID,Logic,Property,Predicate,Value,Unit; rows WHERE/AND/CHECK), or the XML of a buildingSMART IDS file; or \"schema\" to check the file against its IFC schema (attributes, types, WHERE rules). {FORMULA_HELP}"), "anyOf": [
                     {"type": "array", "items": {"anyOf": [{"type": "string"}, {"type": "object", "properties": {"check": {"type": "string"}}}]}},
                     {"type": "object", "properties": {"rules": {"type": "array"}}, "required": ["rules"]},
                     {"type": "string"},
@@ -172,7 +203,7 @@ pub fn tools(writes: Writes) -> Json {
             "description": "The value of one formula (the syntax of ifc_validate) on each element of `types` / `where`, or once for a model formula such as count(elements('IfcDoor')). Use it to see what a field or relation holds before writing a rule: [Host].[Name], [Identity Data].[Mark], map([Materials], [Name]). Errors are per element.",
             "inputSchema": {"type": "object", "properties": {
                 "model": model, "types": types, "where": filters,
-                "formula": {"type": "string"},
+                "formula": {"type": "string", "description": "Syntax: see `rules` of ifc_validate"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "description": format!("Elements to evaluate (default {DEFAULT_LIMIT})")},
             }, "required": ["model", "formula"], "additionalProperties": false},
             "annotations": {"readOnlyHint": true, "openWorldHint": false},
@@ -276,12 +307,14 @@ fn call_tool(ws: &Session, name: &str, args: &Map<String, Json>) -> Result<Json,
     };
     match name {
         "ifc_list_models" => ws.call("models", &req("models")),
-        "ifc_info" => ws.call("info", &req("info")),
+        "ifc_info" => mcp_lists::info(ws, req("info")),
+        "ifc_tree" => mcp_lists::tree(ws, args),
+        "ifc_fields" => mcp_lists::fields(ws, req("fields")),
         "ifc_count" => ws.call("count", &req("count")),
-        "ifc_group" => ws.call("group", &req("group")),
+        "ifc_group" => mcp_lists::groups(ws, req("group")),
         "ifc_get" => Ok(json!({"entities": ws.call("get", &req("get"))?})),
         "ifc_clash" => {
-            let limit = limit_arg(args, CLASH_LIMIT);
+            let limit = limit_arg(args, CLASH_LIMIT)?;
             let mut r = req("clash");
             r.as_object_mut().expect("object").remove("limit");
             // a test without its own limit lists `limit` clashes; the counts stay complete
@@ -295,12 +328,12 @@ fn call_tool(ws: &Session, name: &str, args: &Map<String, Json>) -> Result<Json,
         "ifc_validate" => {
             let mut r = req("validate");
             let o = r.as_object_mut().expect("object");
-            let limit = o.get("max_failures").and_then(Json::as_u64).unwrap_or(VALIDATE_LIMIT).min(MAX_LIMIT);
+            let limit = number_arg(o, "max_failures", 0)?.unwrap_or(VALIDATE_LIMIT).min(MAX_LIMIT);
             o.insert("max_failures".into(), json!(limit));
             ws.call("validate", &r)
         }
         "ifc_evaluate" => {
-            let limit = limit_arg(args, DEFAULT_LIMIT);
+            let limit = limit_arg(args, DEFAULT_LIMIT)?;
             let mut r = req("evaluate");
             r["limit"] = json!(limit);
             ws.call("evaluate", &r)
@@ -330,7 +363,7 @@ fn call_tool(ws: &Session, name: &str, args: &Map<String, Json>) -> Result<Json,
             note_dry_run(&out.clone(), &mut out);
             Ok(out)
         }
-        "ifc_elements" => list_elements(ws, req("elements")),
+        "ifc_elements" => mcp_lists::elements(ws, req("elements")),
         _ => Err(OpError::new(ErrorCode::UnknownTool, format!("unknown tool {name:?}"))),
     }
 }
@@ -343,23 +376,17 @@ fn note_dry_run(r: &Json, out: &mut Json) {
     }
 }
 
-/// How many results the tool may list: its argument `limit`, else `default`.
-fn limit_arg(args: &Map<String, Json>, default: u64) -> u64 {
-    args.get("limit").and_then(Json::as_u64).unwrap_or(default).clamp(1, MAX_LIMIT)
+/// The whole number `name` of the arguments, at least `min`; None when it is not given.
+pub(crate) fn number_arg(args: &Map<String, Json>, name: &str, min: u64) -> Result<Option<u64>, OpError> {
+    match args.get(name) {
+        None | Some(Json::Null) => Ok(None),
+        Some(v) => v.as_u64().filter(|n| *n >= min).map(Some).ok_or_else(|| OpError::new(ErrorCode::BadRequest, format!("{name:?} must be a whole number of at least {min}, not {v}"))),
+    }
 }
 
-/// `ifc_elements`: the records of `req`, and whether there are more.
-fn list_elements(ws: &Session, mut req: Json) -> Result<Json, OpError> {
-    let limit = req.as_object().map_or(DEFAULT_LIMIT, |args| limit_arg(args, DEFAULT_LIMIT));
-    req["limit"] = json!(limit + 1); // one more, to know whether there are more
-    let mut records = Vec::new();
-    for rec in ws.stream("elements", &req)? {
-        let out = rec?;
-        records.push(serde_json::from_slice::<Json>(&out.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?);
-    }
-    let truncated = records.len() as u64 > limit;
-    records.truncate(limit as usize);
-    Ok(json!({"count": records.len(), "truncated": truncated, "records": records}))
+/// How many results the tool may list: its argument `limit`, else `default`.
+pub(crate) fn limit_arg(args: &Map<String, Json>, default: u64) -> Result<u64, OpError> {
+    Ok(number_arg(args, "limit", 1)?.unwrap_or(default).min(MAX_LIMIT))
 }
 
 fn reply(id: &Json, result: Json) -> Json {
@@ -456,6 +483,26 @@ pub fn run_stdio(ws: &Session) -> io::Result<()> {
         if let Some(r) = handle_bytes(ws, &line) {
             writeln!(out, "{r}")?;
             out.flush()?;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Text after the limit never reaches the agent.
+    #[test]
+    fn descriptions_are_not_cut_off() {
+        assert!(INSTRUCTIONS.chars().count() <= DESCRIPTION_CHARS);
+        for writes in [Writes::No, Writes::DryRun, Writes::Yes] {
+            for t in tools(writes).as_array().unwrap() {
+                let arguments = t["inputSchema"]["properties"].as_object().unwrap().iter().map(|(name, a)| (name.as_str(), &a["description"]));
+                for (what, text) in arguments.chain([("", &t["description"])]) {
+                    let n = text.as_str().unwrap_or_default().chars().count();
+                    assert!(n <= DESCRIPTION_CHARS, "{} {what}: {n} characters", t["name"]);
+                }
+            }
         }
     }
 }

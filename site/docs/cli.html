@@ -180,6 +180,14 @@ An entity whose arguments cannot be decoded is an <code>ifc</code> error (exit c
 <pre data-lang="sh" data-verify><code>$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey
 100	Wall 'A'	Level 1</code></pre>
 
+<h2 id="fields">fields</h2>
+<pre data-lang="sh"><code>ifcnext fields FILE [-t TYPES] [-w FILTER]... [--search TEXT]</code></pre>
+<p>Lists the properties and quantities the elements have, with the names that <code>-s</code>, <code>-w</code> and <code>-g</code> take, and how many of the elements have each. <code>-t</code> and <code>-w</code> choose the elements as in <a href="#elements">elements</a>; <code>--search TEXT</code> keeps the names with that text. Exits with code 1 when there are none.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext fields crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
+Pset_WallCommon.FireRating	1
+Pset_WallCommon.IsExternal	1
+Qto_WallBaseQuantities.Length	1</code></pre>
+
 <h2 id="tree">tree</h2>
 <pre data-lang="sh"><code>ifcnext tree FILE</code></pre>
 <p>Prints the spatial decomposition, following <code>IfcRelAggregates</code>, <code>IfcRelNests</code> and

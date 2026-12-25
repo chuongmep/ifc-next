@@ -66,9 +66,13 @@ impl Session {
             if overwrites && req.get("overwrite").and_then(Json::as_bool) != Some(true) {
                 return Err(OpError::new(ErrorCode::Exists, format!("{} exists (pass \"overwrite\": true to replace it)", client_path(&out_rel))));
             }
-            let count = obj.call("count", &json!({"types": req.get("types"), "where": req.get("where")}), &[]).map_err(|e| self.hide_server_paths(e))?;
+            let count = obj.call("count", &json!({"types": req.get("types"), "where": req.get("where"), "select": req.get("select")}), &[]).map_err(|e| self.hide_server_paths(e))?;
             let count: Json = serde_json::from_slice(&count.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?;
-            return Ok(ifcnext_ops::Out::json(json!({"dry_run": true, "model": client_path(&model), "files": [client_path(&out_rel)], "replaces": overwrites, "elements": count["count"]})));
+            let mut reply = json!({"dry_run": true, "model": client_path(&model), "files": [client_path(&out_rel)], "replaces": overwrites, "elements": count["count"]});
+            if let Some(w) = count.get("warnings") {
+                reply["warnings"] = w.clone();
+            }
+            return Ok(ifcnext_ops::Out::json(reply));
         }
         let dest = self.root.make_parent(&out_rel, &self.root.folder().join(&relp))?.join(relp.file_name().unwrap_or_default());
         self.root.refuse_link_out(&out_rel, &dest)?;

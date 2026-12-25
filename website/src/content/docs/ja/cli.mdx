@@ -2,7 +2,7 @@
 title: "CLI リファレンス"
 description: "ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。"
 updated: "2026-12-13"
-source: "5a86a7bb151b"
+source: "a9401d481cff"
 ---
 
 <p class="lead">`ifcnext` コマンドの完全なリファレンスです。同じ情報はバイナリからも得られます。 `ifcnext --help`、`ifcnext <command> --help`、JSON なら `ifcnext describe` を実行してください。</p>
@@ -193,6 +193,21 @@ ifcnext elements FILE [-t TYPES] [-w FILTER]... [-s FIELDS] [-g FIELDS [--sum FI
 ```sh verify
 $ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey
 100	Wall 'A'	Level 1
+```
+
+## fields
+
+```sh
+ifcnext fields FILE [-t TYPES] [-w FILTER]... [--search TEXT]
+```
+
+要素が持つプロパティと数量を、`-s`、`-w`、`-g` で使う名前で一覧表示し、それぞれを持つ要素の数を示します。`-t` と `-w` は [elements](#elements) と同じように要素を選び、`--search TEXT` はその文字を含む名前だけを残します。該当がなければコード 1 で終了します。
+
+```sh verify
+$ ifcnext fields crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
+Pset_WallCommon.FireRating	1
+Pset_WallCommon.IsExternal	1
+Qto_WallBaseQuantities.Length	1
 ```
 
 ## tree

@@ -222,7 +222,7 @@ fn machine_formats_and_describe() {
     assert_eq!(stdout(&q).lines().count(), 3);
     let d = json(&run(&["describe"]));
     let names: Vec<&str> = d["commands"].as_array().unwrap().iter().map(|c| c["name"].as_str().unwrap()).collect();
-    for c in ["info", "validate", "index", "query", "elements", "tree", "props", "convert", "describe", "doctor"] {
+    for c in ["info", "validate", "index", "query", "elements", "fields", "tree", "props", "convert", "describe", "doctor"] {
         assert!(names.contains(&c), "{c} missing from describe");
     }
     let globals: Vec<&str> = d["global_args"].as_array().unwrap().iter().map(|a| a["long"].as_str().unwrap_or_default()).collect();
@@ -686,11 +686,11 @@ fn the_first_help_is_short() {
         let o = common::ifcnext().args(args).output().unwrap();
         let text = String::from_utf8([o.stdout, o.stderr].concat()).unwrap();
         assert!(text.contains("\n  info ") && text.contains("\nExamples:\n"), "{text}");
-        assert!(text.lines().count() <= 42 && text.lines().all(|l| l.len() <= 80), "{args:?}:\n{text}");
+        assert!(text.lines().count() <= 43 && text.lines().all(|l| l.len() <= 80), "{args:?}:\n{text}");
     }
 }
 
-/// Mistakes that are often made get a tip; programs (other formats) get none.
+/// Mistakes that are often made get a tip; a name the model does not have is a warning in every format.
 #[test]
 fn common_mistakes_get_a_tip() {
     let file = data("wall_opening.ifc");
@@ -710,7 +710,14 @@ fn common_mistakes_get_a_tip() {
         assert!(text.contains(tip), "{args:?}: {text}");
     }
     assert_eq!(says(&[&file]).0, Some(2));
-    assert_eq!(says(&["-f", "json", "elements", &file, "-t", "Wall", "-s", "nam"]).1, "");
+    for args in [&["-f", "json", "elements", &file, "-t", "Wall"][..], &["-f", "json", "elements", &file, "-t", "Wall", "--count"], &["-f", "ndjson", "query", &file, "IfcWal"]] {
+        let (code, text) = says(args);
+        assert!(code == Some(1) && text.starts_with("warning: the model has no") && text.contains("Did you mean IFCWALL"), "{args:?}: {text}");
+    }
+    let (_, text) = says(&["-f", "csv", "elements", &file, "-t", "IfcWall", "-s", "name,Pset_WallCommon.IsExternl"]);
+    assert!(text.contains("Did you mean Pset_WallCommon.IsExternal?"), "{text}");
+    // a column that is empty for good reason gets none: only a name nothing has
+    assert_eq!(says(&["elements", &file, "-t", "IfcWall", "-w", "name=nobody"]).1, "");
     assert_eq!(says(&["elements", &file, "-t", "ifcwall", "-s", "name,Pset_WallCommon.IsExternal,props"]).1, "");
 }
 
@@ -735,6 +742,10 @@ fn results_as_a_table() {
     assert!(t.contains("│ IFCWALL") && t.contains("│ arguments") && t.ends_with("\n2 rows\n"), "{t}");
     assert_eq!(run(&["-f", "table", "elements", &file, "-t", "IfcRoof"]), (Some(1), "0 rows\n".into()));
     assert_eq!(run(&["-f", "table", "elements", &file, "--count"]).1, "7\n");
+    let (_, t) = run(&["-f", "table", "fields", &file]);
+    assert!(t.contains("│ field") && t.contains("│ Pset_WallCommon.IsExternal"), "{t}");
+    assert_eq!(run(&["fields", &file, "--search", "isext"]), (Some(0), "Pset_WallCommon.IsExternal\t1\n".into()));
+    assert_eq!(run(&["fields", &file, "--search", "nothing"]), (Some(1), String::new()));
     // read by a program, and not asked for: text, as before
     assert_eq!(run(&["elements", &file]), run(&["-f", "text", "elements", &file]));
     assert!(!run(&["elements", &file]).1.contains('│'));
