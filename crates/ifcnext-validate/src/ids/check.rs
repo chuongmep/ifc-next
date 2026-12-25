@@ -791,30 +791,29 @@ impl Eval<'_, '_> {
 
     // ------------------------------------------------------------ classification
 
-    /// `(system, code)` of an associated classification or reference.
-    fn class_entry(&self, id: u64) -> (Option<String>, Option<String>) {
-        let mut code = None;
+    /// The system of an associated classification or reference, and the codes
+    /// it stands for: its own, then those of the references it is a part of.
+    fn class_entry(&self, id: u64) -> (Option<String>, Vec<String>) {
+        let mut codes = Vec::new();
         let mut cur = id;
-        for depth in 0..MAX_DEPTH {
+        for _ in 0..MAX_DEPTH {
             let ty = self.ty(cur);
             if ty == "IFCCLASSIFICATION" {
-                return (self.text_named(cur, "Name"), code);
+                return (self.text_named(cur, "Name"), codes);
             }
             if ty != "IFCCLASSIFICATIONREFERENCE" {
                 break;
             }
-            if depth == 0 {
-                code = self.text_named(cur, "Identification").or_else(|| self.text_named(cur, "ItemReference"));
-            }
+            codes.extend(self.text_named(cur, "Identification").or_else(|| self.text_named(cur, "ItemReference")));
             match self.arg_named(cur, "ReferencedSource").and_then(|v| v.as_ref()) {
                 Some(n) => cur = n,
                 None => break,
             }
         }
-        (None, code)
+        (None, codes)
     }
 
-    fn classifications(&self, id: u64) -> Vec<(Option<String>, Option<String>)> {
+    fn classifications(&self, id: u64) -> Vec<(Option<String>, Vec<String>)> {
         let own: Vec<_> = self.index.classes(id).map(|c| self.class_entry(c)).collect();
         let mut out = own.clone();
         if let Some(t) = self.index.type_of(id) {
@@ -834,7 +833,7 @@ impl Eval<'_, '_> {
         let sys_ok = |s: &Option<String>| system.is_none_or(|v| s.as_deref().is_some_and(|s| v.matches_name(s)));
         // optional: any classification at all must then match
         let present = !all.is_empty();
-        let ok = all.iter().any(|(s, c)| sys_ok(s) && value.is_none_or(|v| c.as_deref().is_some_and(|c| v.matches_name(c))));
+        let ok = all.iter().any(|(s, c)| sys_ok(s) && value.is_none_or(|v| c.iter().any(|c| v.matches_name(c))));
         (present, ok)
     }
 
