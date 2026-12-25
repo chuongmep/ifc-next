@@ -251,6 +251,8 @@ pub(crate) struct ItemContext {
     welded: Option<Welded>,
     /// A face on a free-form surface may have more points on its edges than the face across.
     divided: bool,
+    /// The first operand of a boolean is an open surface, not a solid.
+    open_operand: bool,
 }
 
 /// What welding a representation item's faces found.
@@ -274,6 +276,7 @@ impl ItemContext {
             warnings: vec![],
             welded: None,
             divided: false,
+            open_operand: false,
         }
     }
 

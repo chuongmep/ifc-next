@@ -8,6 +8,11 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Openings in walls that were cut before (by a roof, another wall) are cut out in full, with their inner
+  faces, also where rounding left a crack in the wall. A body with a tiny crack can be subtracted too.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added
