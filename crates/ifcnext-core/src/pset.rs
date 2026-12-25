@@ -11,8 +11,12 @@
 //!   single item standing for that item; list values from attribute 2;
 //!   bounded values from attributes 2 (upper), 3 (lower) and 5 (set point,
 //!   kept only when it has a value); quantities
-//!   (`IfcQuantity*`) from attribute 3. Other property kinds are skipped.
-//! * An unknown logical (`.U.` / `.UNKNOWN.`) reads as `$` (null).
+//!   (`IfcQuantity*`) from attribute 3; the two columns of a table value; a
+//!   reference value as the entity it names (`#12`).
+//! * The predefined sets (`IfcDoorLiningProperties`, `IfcWindowPanelProperties`,
+//!   ...) are sets too: their attributes with a value are the properties. One
+//!   without a name is called after its type.
+//! * An unknown logical (`.U.` / `.UNKNOWN.`) reads as the text `UNKNOWN`.
 //! * Later sets override earlier ones property by property (occurrence over
 //!   type), keeping the order in which sets and properties first appear.
 
@@ -25,17 +29,25 @@ pub(crate) enum PropValue<'a> {
     One(Value<'a>),
     /// `IfcPropertyBoundedValue`: upper and lower bound, and the set point.
     Bounded { upper: Option<Value<'a>>, lower: Option<Value<'a>>, set_point: Option<Value<'a>> },
-}
-
-/// A bounded value as JSON, each value written by `json`: `{"upper":3,"lower":1,"set_point":2}`.
-/// A missing bound is null; a missing set point is left out.
-pub(crate) fn bounded_json<'a>(upper: Option<Value<'a>>, lower: Option<Value<'a>>, set_point: Option<Value<'a>>, json: impl Fn(&Value<'a>) -> String) -> String {
-    let bound = |v: Option<Value<'a>>| v.as_ref().map_or("null".into(), &json);
-    let set_point = set_point.map(|v| format!(",\"set_point\":{}", json(&v))).unwrap_or_default();
-    format!("{{\"upper\":{},\"lower\":{}{set_point}}}", bound(upper), bound(lower))
+    /// `IfcPropertyTableValue`: the defining values and the values defined by them.
+    Table { defining: Option<Value<'a>>, defined: Option<Value<'a>> },
 }
 
 impl<'a> PropValue<'a> {
+    /// As JSON, each value written by `json`. A bounded value is
+    /// `{"upper":3,"lower":1,"set_point":2}` (a missing bound is null, a missing
+    /// set point is left out), a table `{"defining":[1,2],"defined":[3,4]}`.
+    pub(crate) fn to_json(&self, json: impl Fn(&Value<'a>) -> String) -> String {
+        let or_null = |v: &Option<Value<'a>>| v.as_ref().map_or("null".into(), &json);
+        match self {
+            PropValue::One(v) => json(v),
+            PropValue::Bounded { upper, lower, set_point } => {
+                let set_point = set_point.as_ref().map(|v| format!(",\"set_point\":{}", json(v))).unwrap_or_default();
+                format!("{{\"upper\":{},\"lower\":{}{set_point}}}", or_null(upper), or_null(lower))
+            }
+            PropValue::Table { defining, defined } => format!("{{\"defining\":{},\"defined\":{}}}", or_null(defining), or_null(defined)),
+        }
+    }
     /// The value with every number in it changed by `f`.
     pub(crate) fn map_numbers(self, f: &impl Fn(f64) -> f64) -> PropValue<'a> {
         fn map<'a>(v: Value<'a>, f: &impl Fn(f64) -> f64) -> Value<'a> {
@@ -50,6 +62,8 @@ impl<'a> PropValue<'a> {
         match self {
             PropValue::One(v) => PropValue::One(map(v, f)),
             PropValue::Bounded { upper, lower, set_point } => PropValue::Bounded { upper: upper.map(|v| map(v, f)), lower: lower.map(|v| map(v, f)), set_point: set_point.map(|v| map(v, f)) },
+            // its columns have units of their own
+            table @ PropValue::Table { .. } => table,
         }
     }
 }
@@ -77,17 +91,9 @@ pub(crate) fn sets_of(m: &Model, index: &crate::FxMap<u64, Vec<u64>>, id: u64) -
     }
 }
 
-/// An unknown logical reads as null.
-fn known(v: Value<'_>) -> Value<'_> {
-    match v.as_enum() {
-        Some("U" | "UNKNOWN") => Value::Null,
-        _ => v,
-    }
-}
-
 /// Move attribute `i` out of `a`.
 fn take<'a>(a: &mut [Value<'a>], i: usize) -> Option<Value<'a>> {
-    a.get_mut(i).map(|v| known(std::mem::replace(v, Value::Null)))
+    a.get_mut(i).map(|v| std::mem::replace(v, Value::Null))
 }
 
 /// Read the property set or element quantity `id`; `None` if it is neither
@@ -95,6 +101,9 @@ fn take<'a>(a: &mut [Value<'a>], i: usize) -> Option<Value<'a>> {
 pub(crate) fn read_pset(m: &Model, id: u64) -> Option<PsetView<'_>> {
     let e = m.get(id)?;
     let a = e.args().ok()?;
+    if let Some((ty, names)) = predefined(e.type_name()) {
+        return Some(predefined_set(ty, names, &a));
+    }
     let list = match e.type_name() {
         "IFCPROPERTYSET" => a.get(attr::PSET_PROPS),
         "IFCELEMENTQUANTITY" => a.get(attr::QTO_QUANTITIES),
@@ -108,6 +117,74 @@ pub(crate) fn read_pset(m: &Model, id: u64) -> Option<PsetView<'_>> {
         log::warn!("#{id}: property set with more than {MAX_ENTRIES_PER_SET} properties (complex ones included), the rest are skipped");
     }
     Some(PsetView { name, props })
+}
+
+/// The types [`predefined`] knows.
+pub(crate) const PREDEFINED: [&str; 6] =
+    ["IFCDOORLININGPROPERTIES", "IFCDOORPANELPROPERTIES", "IFCWINDOWLININGPROPERTIES", "IFCWINDOWPANELPROPERTIES", "IFCPERMEABLECOVERINGPROPERTIES", "IFCREINFORCEMENTDEFINITIONPROPERTIES"];
+
+/// The name of the predefined property set type `ty` and its own attributes:
+/// they begin after those of `IfcRoot`. A `*` marks a length.
+fn predefined(ty: &str) -> Option<(&'static str, &'static [&'static str])> {
+    Some(match ty {
+        "IFCDOORLININGPROPERTIES" => (
+            "IfcDoorLiningProperties",
+            &[
+                "*LiningDepth",
+                "*LiningThickness",
+                "*ThresholdDepth",
+                "*ThresholdThickness",
+                "*TransomThickness",
+                "*TransomOffset",
+                "*LiningOffset",
+                "*ThresholdOffset",
+                "*CasingThickness",
+                "*CasingDepth",
+                "ShapeAspectStyle",
+                "*LiningToPanelOffsetX",
+                "*LiningToPanelOffsetY",
+            ],
+        ),
+        "IFCDOORPANELPROPERTIES" => ("IfcDoorPanelProperties", &["*PanelDepth", "PanelOperation", "PanelWidth", "PanelPosition", "ShapeAspectStyle"]),
+        "IFCWINDOWLININGPROPERTIES" => (
+            "IfcWindowLiningProperties",
+            &[
+                "*LiningDepth",
+                "*LiningThickness",
+                "*TransomThickness",
+                "*MullionThickness",
+                "FirstTransomOffset",
+                "SecondTransomOffset",
+                "FirstMullionOffset",
+                "SecondMullionOffset",
+                "ShapeAspectStyle",
+                "*LiningOffset",
+                "*LiningToPanelOffsetX",
+                "*LiningToPanelOffsetY",
+            ],
+        ),
+        "IFCWINDOWPANELPROPERTIES" => ("IfcWindowPanelProperties", &["OperationType", "PanelPosition", "*FrameDepth", "*FrameThickness", "ShapeAspectStyle"]),
+        "IFCPERMEABLECOVERINGPROPERTIES" => ("IfcPermeableCoveringProperties", &["OperationType", "PanelPosition", "*FrameDepth", "*FrameThickness", "ShapeAspectStyle"]),
+        "IFCREINFORCEMENTDEFINITIONPROPERTIES" => ("IfcReinforcementDefinitionProperties", &["DefinitionType", "ReinforcementSectionDefinitions"]),
+        _ => return None,
+    })
+}
+
+/// The predefined set with arguments `a`, of the type `ty` with the attributes `names`.
+fn predefined_set<'a>(ty: &str, names: &[&str], a: &[Value<'a>]) -> PsetView<'a> {
+    let given = names.iter().zip(a.iter().skip(attr::ROOT_ATTRIBUTES)).filter(|(_, v)| !v.is_null());
+    let props: Vec<_> = given
+        .map(|(n, v)| match n.strip_prefix('*') {
+            Some(length) => (length.to_string(), PropValue::One(v.clone()), UnitOf::Type("LENGTHUNIT".into())),
+            None => (n.to_string(), PropValue::One(v.clone()), UnitOf::None),
+        })
+        .collect();
+    let name = attr::text(a, attr::NAME).filter(|n| !n.is_empty()).unwrap_or_else(|| {
+        // a door may have one for each of its panels
+        let panel = names.iter().position(|n| *n == "PanelPosition").and_then(|i| a.get(attr::ROOT_ATTRIBUTES + i)?.as_enum());
+        panel.map_or_else(|| ty.to_string(), |p| format!("{ty} {p}"))
+    });
+    PsetView { name, props }
 }
 
 /// Deepest nesting of complex properties / quantities that is flattened.
@@ -189,7 +266,7 @@ fn unit_of(ty: &str, a: &[Value]) -> UnitOf {
 fn take_value<'a>(ty: &str, a: &mut [Value<'a>]) -> Option<PropValue<'a>> {
     match ty {
         "IFCPROPERTYSINGLEVALUE" | "IFCPROPERTYENUMERATEDVALUE" => take(a, attr::PROP_VALUE).map(|v| match v.as_list() {
-            Some([one]) => PropValue::One(known(one.clone())),
+            Some([one]) => PropValue::One(one.clone()),
             _ => PropValue::One(v),
         }),
         "IFCPROPERTYLISTVALUE" => take(a, attr::PROP_VALUE).map(PropValue::One),
@@ -198,6 +275,8 @@ fn take_value<'a>(ty: &str, a: &mut [Value<'a>]) -> Option<PropValue<'a>> {
             lower: take(a, attr::BOUNDED_LOWER),
             set_point: take(a, attr::BOUNDED_SET_POINT).filter(|v| !v.is_null()),
         }),
+        "IFCPROPERTYTABLEVALUE" => Some(PropValue::Table { defining: take(a, attr::PROP_VALUE), defined: take(a, attr::TABLE_DEFINED) }),
+        "IFCPROPERTYREFERENCEVALUE" => take(a, attr::PROP_REFERENCE).map(PropValue::One),
         t if t.starts_with("IFCQUANTITY") => take(a, attr::QUANTITY_VALUE).map(PropValue::One),
         _ => None,
     }

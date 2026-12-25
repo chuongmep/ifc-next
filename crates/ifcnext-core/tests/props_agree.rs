@@ -27,7 +27,7 @@ const DATA: &str = "#10=IFCWALL('4aS3BCk291UvhgP2a6eflL',$,'W1',$,$,$,$,$,$);
 #34=IFCELEMENTQUANTITY('3aS3BCk291UvhgP2a6eflL',$,'Qto',$,$,(#33));
 #40=IFCRELDEFINESBYPROPERTIES('5aS3BCk291UvhgP2a6eflL',$,$,$,(#10),(#30,#31,#34,#32));";
 
-const EXPECTED: &str = r#"{"Pset_A":{"Label":"y","Status":"NEW","Modes":["A","B"],"Known":null,"Flag":null,"Range":{"upper":2.5,"lower":null},"SetPoint":{"upper":3,"lower":1,"set_point":2},"One":[7]},"":{"Label":"x"},"Qto":{"Width":200}}"#;
+const EXPECTED: &str = r#"{"Pset_A":{"Label":"y","Status":"NEW","Modes":["A","B"],"Known":"UNKNOWN","Flag":"UNKNOWN","Range":{"upper":2.5,"lower":"UNKNOWN"},"SetPoint":{"upper":3,"lower":1,"set_point":2},"One":[7],"Ref":null},"":{"Label":"x"},"Qto":{"Width":200}}"#;
 
 #[test]
 fn properties_json_and_query_records_agree() {
@@ -40,7 +40,7 @@ fn properties_json_and_query_records_agree() {
     let r = ix.record(&m.get(10).unwrap());
     assert_eq!(r.to_json(Some(&["props".into()])), format!(r#"{{"props":{EXPECTED}}}"#));
     assert_eq!(r.get("Pset_A.Status"), Some(&FieldValue::Str("NEW".into())));
-    assert_eq!(r.get("Pset_A.Known"), Some(&FieldValue::Null));
+    assert_eq!(r.get("Pset_A.Known"), Some(&FieldValue::Str("UNKNOWN".into())));
     assert_eq!(r.get("Pset_A.Label"), Some(&FieldValue::Str("y".into())), "later set overrides");
     assert_eq!(r.get(".Label"), Some(&FieldValue::Str("x".into())), "nameless set kept as \"\"");
 }
