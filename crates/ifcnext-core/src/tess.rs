@@ -388,9 +388,11 @@ pub fn delaunay_flip(pts: &[P2], tris: &mut [[u32; 3]]) {
     };
     let p = |i: u32| pts[i as usize];
     let edges_of = |t: [u32; 3]| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])];
-    let third = |t: [u32; 3], a: u32, b: u32| t.into_iter().find(|&x| x != a && x != b);
+    // the third corner of `t`, if it has the edge from `a` to `b`
+    let apex = |t: [u32; 3], a: u32, b: u32| (0..3).find(|&k| t[k] == a && t[(k + 1) % 3] == b).map(|k| t[(k + 2) % 3]);
     // the triangle to the left of each directed edge
     let mut left: crate::FxMap<(u32, u32), usize> = crate::FxMap::default();
+    left.reserve(3 * tris.len());
     for (ti, t) in tris.iter().enumerate() {
         left.extend(edges_of(*t).map(|e| (e, ti)));
     }
@@ -401,23 +403,23 @@ pub fn delaunay_flip(pts: &[P2], tris: &mut [[u32; 3]]) {
     let mut flips = tris.len().saturating_mul(tris.len()).max(64);
     while let Some((a, b)) = todo.pop() {
         let (Some(&ti), Some(&tj)) = (left.get(&(a, b)), left.get(&(b, a))) else { continue };
-        let (Some(c), Some(d)) = (third(tris[ti], a, b), third(tris[tj], a, b)) else { continue };
+        // an edge that was flipped away is still in `left`
+        let (Some(c), Some(d)) = (apex(tris[ti], a, b), apex(tris[tj], b, a)) else { continue };
         if ti == tj || c == d {
             continue;
         }
         let scale = (p(a)[0] - p(b)[0]).abs() + (p(a)[1] - p(b)[1]).abs();
-        if incircle(p(a), p(b), p(c), p(d)) > 1e-12 * scale.powi(4).max(1e-300) && cross(p(a), p(d), p(c)) > 0.0 && cross(p(d), p(b), p(c)) > 0.0 {
-            flips -= 1;
+        if incircle(p(a), p(b), p(c), p(d)) > 1e-12 * scale.powi(4).max(1e-300)
+            && cross(p(a), p(d), p(c)) > 0.0
+            && cross(p(d), p(b), p(c)) > 0.0
+        {
             if flips == 0 {
                 break;
             }
+            flips -= 1;
             tris[ti] = [a, d, c];
             tris[tj] = [d, b, c];
-            left.remove(&(a, b));
-            left.remove(&(b, a));
-            for t in [ti, tj] {
-                left.extend(edges_of(tris[t]).map(|e| (e, t)));
-            }
+            left.extend([((a, d), ti), ((d, c), ti), ((c, a), ti), ((d, b), tj), ((b, c), tj), ((c, d), tj)]);
             todo.extend([(a, d), (d, b), (b, c), (c, a)]);
         }
     }
