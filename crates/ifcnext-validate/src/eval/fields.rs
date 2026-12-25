@@ -106,8 +106,8 @@ fn from_val(v: &FieldValue) -> Value {
         FieldValue::Null => Value::Null,
         FieldValue::Bool(b) => Value::Bool(*b),
         FieldValue::Num(n) => Value::Num(*n),
-        // rules reckon in reals
-        FieldValue::Int(i) => Value::Num(*i as f64),
+        // more digits than a number has: text keeps them all, and still counts as a number
+        FieldValue::Int(i) => Value::str(i.to_string()),
         FieldValue::Str(s) => Value::str(s.as_str()),
         FieldValue::Json(j) => match serde_json::from_str::<serde_json::Value>(j) {
             Ok(serde_json::Value::Object(o)) if o.contains_key("upper") || o.contains_key("lower") => {

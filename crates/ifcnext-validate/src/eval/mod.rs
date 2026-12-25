@@ -25,7 +25,7 @@ pub(crate) use fields::known_attrs;
 use crate::compile::{Agg, AggKind, Expr, Function, Pattern};
 use crate::function::Kind;
 use crate::syntax::{BinOp, UnOp};
-use crate::value::{num_cmp, num_eq, parse_bool, parse_num, Key, Value};
+use crate::value::{cmp_long, num_cmp, num_eq, parse_bool, parse_num, Key, Value};
 use ifcnext::FxMap;
 use logic::{and_nullable, nullable_bool, or_nullable, xor_nullable};
 use math::finite_number;
@@ -159,9 +159,10 @@ impl<'a, 'm> Env<'a, 'm> {
                 Value::Str(s) => parse_bool(s) == Some(*x),
                 _ => false,
             },
+            (Value::Str(x), Value::Str(y)) => x == y,
+            (x, y) if cmp_long(x, y).is_some() => cmp_long(x, y) == Some(Ordering::Equal),
             (Value::Num(x), Value::Num(y)) => num_eq(*x, *y),
             (Value::Num(x), Value::Str(s)) | (Value::Str(s), Value::Num(x)) => parse_num(s).is_some_and(|y| num_eq(*x, y)),
-            (Value::Str(x), Value::Str(y)) => x == y,
             _ => false,
         }))
     }
@@ -172,6 +173,9 @@ impl<'a, 'm> Env<'a, 'm> {
         let (a, b) = (self.named(a.clone()), self.named(b.clone()));
         if a.is_null() || b.is_null() {
             return Ok(None);
+        }
+        if let Some(order) = cmp_long(&a, &b) {
+            return Ok(Some(order));
         }
         if let (Some(x), Some(y)) = (a.as_num(), b.as_num()) {
             if !matches!((&a, &b), (Value::Str(_), Value::Str(_))) || (parse_num(&a.to_string()).is_some() && parse_num(&b.to_string()).is_some()) {
