@@ -128,6 +128,30 @@ fn issue_9334_relations_that_run_in_a_circle() {
     assert_eq!(out.matches("IFCWALL").count(), 1, "{out}");
 }
 
+/// A product without a GlobalId is an element like the others.
+#[test]
+fn issues_9600_9830_products_without_a_valid_guid() {
+    let d = Dir::new("guid");
+    let f = d.file("m.ifc");
+    for guid in ["$", "''", "'short'", "'*vctVUKr0kugbFTf53P60'"] {
+        let text = std::fs::read_to_string(data("9600_blank_guid_product")).unwrap().replace("PROXY($,", &format!("PROXY({guid},"));
+        std::fs::write(&f, text).unwrap();
+        let (_, out, _) = on("elements", &f, &["-t", "IfcBuildingElementProxy", "-f", "json"]);
+        assert!(out.contains("\"id\":60"), "{guid}: {out}");
+        let (_, _, err) = on("convert", &f, &[d.file("o.glb").to_str().unwrap()]);
+        assert!(err.starts_with("1 products"), "{guid}: {err}");
+        // rules see its attributes too
+        let (code, out, err) = on("validate", &f, &["--rule", "IfcBuildingElementProxy: [Name]='x'"]);
+        assert!(code == 0 && out.contains("1/1 passed"), "{guid}: {out}{err}");
+    }
+    // and it can be repaired, and given properties
+    let after = edited(
+        "9600_blank_guid_product",
+        &json!([{"op": "set_property", "element": 60, "pset": "PX", "name": "A", "value": 1}, {"op": "set_attribute", "element": 60, "attribute": "GlobalId", "value": "0YvctVUKr0kugbFTf53P60"}]),
+    );
+    assert!(after.contains("PROXY('0YvctVUKr0kugbFTf53P60'") && after.contains("IFCPROPERTYSET("), "{after}");
+}
+
 #[test]
 #[ignore = "known bug: IfcLogical UNKNOWN is shown as no value"]
 fn issue_10307_unknown_is_a_value() {
