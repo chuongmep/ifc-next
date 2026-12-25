@@ -53,7 +53,10 @@ internal static unsafe class Native
             if (!string.IsNullOrEmpty(env)) return NativeLibrary.Load(env);
             // NuGet's runtimes/<rid>/native/ next to this assembly: also found when a host
             // (Revit, Navisworks, a plug-in loader) does not read the add-in's deps.json
-            var dir = Path.GetDirectoryName(asm.Location) ?? "";
+            // An assembly inside a single-file app has no location: then next to the app. An empty
+            // folder would make the paths below relative, looked up in the current directory
+            var dir = Path.GetDirectoryName(asm.Location);
+            if (string.IsNullOrEmpty(dir)) dir = AppContext.BaseDirectory;
             var file = OperatingSystem.IsWindows() ? "ifcnext.dll" : OperatingSystem.IsMacOS() ? "libifcnext.dylib" : "libifcnext.so";
             var rid = Rid();
             var packaged = Path.Combine(dir, "runtimes", rid, "native", file);
@@ -63,7 +66,7 @@ internal static unsafe class Native
                 throw new DllNotFoundException($"ifcnext: no native library for {rid} (musl Linux, e.g. Alpine) is packaged; " +
                                                "build libifcnext.so for musl and set IFCNEXT_LIB to its path");
             var local = Path.Combine(dir, file);
-            if (dir.Length > 0 && File.Exists(local)) return NativeLibrary.Load(local);
+            if (File.Exists(local)) return NativeLibrary.Load(local);
             // deps.json probing and the assembly's directory only: never the current directory
             // or the OS search path (DLL planting)
             if (NativeLibrary.TryLoad(name, asm, DllImportSearchPath.AssemblyDirectory, out var h)) return h;
