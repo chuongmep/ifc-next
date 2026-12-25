@@ -109,6 +109,53 @@ regressions that upstream fixed; they are kept as regression tests here.
 | [#9294](https://github.com/IfcOpenShell/IfcOpenShell/issues/9294) (open) | An IfcProjectLibrary breaks unit detection, so a mm model comes out 1000× too large. | already correct | `project_library_does_not_hide_project_units` |
 | [#9278](https://github.com/IfcOpenShell/IfcOpenShell/issues/9278) (closed) | The SI prefix is applied linearly to VOLUMEUNIT and AREAUNIT. | not applicable: the kernel only reads length and plane-angle units, and those prefixes are linear | — |
 
+## Second study, 2026-12-25
+
+All issues that were opened, closed or updated in the 12 months before this
+date were read, not only those about geometry. The cases that apply to ifcnext
+are kept as tests, so that nobody has to write them again:
+
+- geometry: `crates/ifcnext-core/tests/ifcopenshell_issues.rs`
+- properties, filters, edits, colours, clashes, schedules, validation and IDS:
+  `crates/ifcnext-cli/tests/ifcopenshell_issues.rs`
+- fixtures, written by hand: `crates/ifcnext-core/tests/fixtures/ifcopenshell/`
+
+The name of a test starts with the number of its issue. A test marked
+`#[ignore = "known bug: ..."]` or `"missing feature: ..."` describes the right
+result and fails today. The change that fixes the bug removes that line. To run
+them:
+
+```
+cargo test -p ifcnext-core -p ifcnext-cli --test ifcopenshell_issues -- --ignored
+```
+
+What fails today (a dash: found in a sample file, no issue):
+
+| Issue | What is wrong here | Test |
+|---|---|---|
+| [#602](https://github.com/IfcOpenShell/IfcOpenShell/issues/602), [#380](https://github.com/IfcOpenShell/IfcOpenShell/issues/380), [#474](https://github.com/IfcOpenShell/IfcOpenShell/issues/474), [#1948](https://github.com/IfcOpenShell/IfcOpenShell/issues/1948) | An opening in a body that a cut left a few micrometres open is only trimmed: the hole has no reveals. | `issue_602_380_474_1948_opening_after_a_rough_cut` |
+| [#471](https://github.com/IfcOpenShell/IfcOpenShell/issues/471), [#678](https://github.com/IfcOpenShell/IfcOpenShell/issues/678), [#546](https://github.com/IfcOpenShell/IfcOpenShell/issues/546), [#349](https://github.com/IfcOpenShell/IfcOpenShell/issues/349) | Sheets without thickness stay after a cut, and the area is too large. | `issue_471_sheets_after_a_cut` |
+| [#330](https://github.com/IfcOpenShell/IfcOpenShell/issues/330), [#358](https://github.com/IfcOpenShell/IfcOpenShell/issues/358), [#1001](https://github.com/IfcOpenShell/IfcOpenShell/issues/1001) | A swept disk whose directrix turns back by micrometres, or by nearly 180°, gets spikes. | `issue_330_358_1001_directrix_turns_back_a_little`, `issue_330_hairpin` |
+| [#762](https://github.com/IfcOpenShell/IfcOpenShell/issues/762) | A half space whose plane has its origin far away is built too large, and the cut loses its precision. | `issue_762_half_space_with_a_far_origin` |
+| [#9570](https://github.com/IfcOpenShell/IfcOpenShell/issues/9570), [#7728](https://github.com/IfcOpenShell/IfcOpenShell/issues/7728) | The wall of a large cylinder in an IfcAdvancedBrep caves in. | `issue_9570_large_cylinder_brep`, `issue_7728_cylinder_brep_with_rational_bspline_edges` |
+| [#9600](https://github.com/IfcOpenShell/IfcOpenShell/issues/9600), [#9830](https://github.com/IfcOpenShell/IfcOpenShell/issues/9830) | A product without a valid GlobalId is left out without a warning. | `issue_9600_product_with_a_blank_guid` |
+| — | IfcProductRepresentation of IFC2X3 is not read, so the product has no shape. | `sample_acad2010_product_representation` |
+| [#452](https://github.com/IfcOpenShell/IfcOpenShell/issues/452) | A set of curves only is counted as a failure. | `issue_452_set_of_curves` |
+| [#10359](https://github.com/IfcOpenShell/IfcOpenShell/issues/10359) | A profile that crosses itself gives an open body without a warning. | `issue_10359_profile_that_crosses_itself` |
+| — | IfcTrapeziumProfileDef is centred on its bottom line, not on its box (the text of the standard allows both). | `sample_trapezium_is_centred_on_its_box` |
+| [#5093](https://github.com/IfcOpenShell/IfcOpenShell/issues/5093) | The colour of the material of a type is not used. | `issue_5093_colour_of_the_material_of_the_type` |
+| [#2824](https://github.com/IfcOpenShell/IfcOpenShell/issues/2824) | IfcIndexedColourMap is not read. | `issue_2824_indexed_colour_map` |
+| [#6702](https://github.com/IfcOpenShell/IfcOpenShell/issues/6702) | Textures are not exported. | `issue_6702_texture` |
+| [#5195](https://github.com/IfcOpenShell/IfcOpenShell/issues/5195) | A list given to `set_property` is written as one text. | `issue_5195_set_a_property_with_a_list` |
+| [#10307](https://github.com/IfcOpenShell/IfcOpenShell/issues/10307) | IfcLogical UNKNOWN is shown as no value. | `issue_10307_unknown_is_a_value` |
+| [#9583](https://github.com/IfcOpenShell/IfcOpenShell/issues/9583) | Lining and panel properties of doors and windows, table values and reference values are left out. | `issue_9583_lining_and_panel_properties`, `property_kinds_that_are_left_out` |
+| [#10523](https://github.com/IfcOpenShell/IfcOpenShell/issues/10523) | There is no filter by classification. | `issue_10523_filter_by_classification` |
+| [#9831](https://github.com/IfcOpenShell/IfcOpenShell/issues/9831) | An IDS file that breaks its own schema is used all the same. | `issue_9831_ids_without_a_property_name` |
+| [#10434](https://github.com/IfcOpenShell/IfcOpenShell/issues/10434) | IDS: the parents of a classification reference are not looked at. | `issue_10434_ids_classification_sub_reference` |
+| [#10595](https://github.com/IfcOpenShell/IfcOpenShell/issues/10595) | `validate` without `--schema` says nothing about two objects with one GlobalId. | `issue_10595_duplicate_guid_in_a_plain_check` |
+| [#8245](https://github.com/IfcOpenShell/IfcOpenShell/issues/8245), [#9128](https://github.com/IfcOpenShell/IfcOpenShell/issues/9128), [#9134](https://github.com/IfcOpenShell/IfcOpenShell/issues/9134) | The work calendar of the model is not written to XER. | `issues_9128_9134_8245_work_calendar` |
+| [#6498](https://github.com/IfcOpenShell/IfcOpenShell/issues/6498) | `.ifczip` cannot be read. | `issue_6498_ifczip` |
+
 ## Not fixed
 
 These upstream bugs are in areas the kernel does not cover yet:
