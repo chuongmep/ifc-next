@@ -48,9 +48,10 @@ ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType</code><
 <tr><td><code>schema.inverses</code></td><td>As many instances refer to an instance as the schema allows</td></tr>
 <tr><td><code>schema.unique</code></td><td>Values that must be unique, such as <code>GlobalId</code></td></tr>
 <tr><td><code>schema.where</code></td><td>The WHERE rules of entities and types, and the rules on the whole file (one <code>IfcProject</code>), with the functions they call</td></tr>
+<tr><td><code>schema.psets</code></td><td>Property and quantity sets called <code>Pset_...</code> or <code>Qto_...</code> are the ones buildingSMART defines: the name, the class, and the names, types and values of the properties. These are warnings, so the file still passes</td></tr>
 </table></div>
 <p>A group that holds is one line. A rule that does not is listed by its name in the standard, <code>IFCWALL.CorrectPredefinedType</code>, with the instances that break it. A rule that reads a missing value is not broken, as EXPRESS defines it.</p>
-<p>For IFC2X3 the entities, the values and <code>GlobalId</code> are checked. The WHERE rules, inverse attributes and list sizes are not, and the report says that the first two were not checked.</p>
+<p>For IFC2X3 the entities, the values, <code>GlobalId</code> and the standard sets are checked. The WHERE rules, inverse attributes and list sizes are not, and the report says that the first two were not checked.</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/mep_ifc4.ifc --schema
 PASS error   schema.entities  Entities the schema has, with all their attributes  (111/111 passed)
 PASS error   schema.attributes  Attribute values of the declared type  (111/111 passed)
@@ -58,7 +59,8 @@ PASS error   schema.inverses  Number of instances of inverse attributes  (111/11
 PASS error   schema.unique  Values no two instances share  (111/111 passed)
 FAIL error   IFCOWNERHISTORY.CorrectChangeAction  WHERE rules  (0/1 passed)
        #2 IFCOWNERHISTORY "": breaks (EXISTS(LastModifiedDate) OR …
-5 rules: 4 passed, 1 failed (1 issues), 0 not checked, over 111 elements in … ms</code></pre>
+PASS warning schema.psets  Standard property and quantity sets  (111/111 passed)
+6 rules: 5 passed, 1 failed (1 issues), 0 not checked, over 111 elements in … ms</code></pre>
 <p>In the SDKs, over HTTP and for MCP, give the text <code>"schema"</code> as the rules: <code>m.validate("schema")</code>. The report is <a href="#report">the same</a>.</p>
 
 <h2 id="rules">Rules</h2>

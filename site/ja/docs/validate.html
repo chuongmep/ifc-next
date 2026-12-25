@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="ad93603209e4">
+<meta name="ifcnext-source" content="cfd57bf870b4">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>検証：ルールでデータをチェック · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext で IFC モデルのデータをルールでチェックする：属性、プロパティ、リレーションに対する式、正規表現、集計、重大度とメッセージ。CLI、SDK、HTTP、MCP、ブラウザーから。">
@@ -49,9 +49,10 @@ ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType</code><
 <tr><td><code>schema.inverses</code></td><td>あるインスタンスを参照するインスタンスの数がスキーマの範囲内である</td></tr>
 <tr><td><code>schema.unique</code></td><td><code>GlobalId</code> など、一意でなければならない値</td></tr>
 <tr><td><code>schema.where</code></td><td>エンティティと型の WHERE ルール、ファイル全体のルール（<code>IfcProject</code> は 1 つ）と、それらが呼ぶ関数</td></tr>
+<tr><td><code>schema.psets</code></td><td><code>Pset_...</code> や <code>Qto_...</code> という名前のプロパティセットと数量セットが buildingSMART の定義どおりである：セットの名前、対象のクラス、プロパティの名前、型、値。これは警告なので、ファイルは合格のままです</td></tr>
 </table></div>
 <p>合格したグループは 1 行で表示されます。不合格のルールは、<code>IFCWALL.CorrectPredefinedType</code> のように標準での名前と、違反しているインスタンスとともに表示されます。値がないために判定できないルールは、EXPRESS の定義どおり違反とはしません。</p>
-<p>IFC2X3 では、エンティティ、値、<code>GlobalId</code> をチェックします。WHERE ルール、inverse 属性、リストの長さはチェックせず、最初の 2 つは未チェックであるとレポートに表示されます。</p>
+<p>IFC2X3 では、エンティティ、値、<code>GlobalId</code>、標準のプロパティセットをチェックします。WHERE ルール、inverse 属性、リストの長さはチェックせず、最初の 2 つは未チェックであるとレポートに表示されます。</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/mep_ifc4.ifc --schema
 PASS error   schema.entities  Entities the schema has, with all their attributes  (111/111 passed)
 PASS error   schema.attributes  Attribute values of the declared type  (111/111 passed)
@@ -59,7 +60,8 @@ PASS error   schema.inverses  Number of instances of inverse attributes  (111/11
 PASS error   schema.unique  Values no two instances share  (111/111 passed)
 FAIL error   IFCOWNERHISTORY.CorrectChangeAction  WHERE rules  (0/1 passed)
        #2 IFCOWNERHISTORY "": breaks (EXISTS(LastModifiedDate) OR …
-5 rules: 4 passed, 1 failed (1 issues), 0 not checked, over 111 elements in … ms</code></pre>
+PASS warning schema.psets  Standard property and quantity sets  (111/111 passed)
+6 rules: 5 passed, 1 failed (1 issues), 0 not checked, over 111 elements in … ms</code></pre>
 <p>SDK、HTTP、MCP では、ルールとして文字列 <code>"schema"</code> を渡します：<code>m.validate("schema")</code>。レポートは<a href="#report">同じ形</a>です。</p>
 
 <h2 id="rules">ルール</h2>
