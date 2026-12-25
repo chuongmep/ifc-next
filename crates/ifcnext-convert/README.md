@@ -74,7 +74,9 @@ Parquet file's key-value metadata (`ifcnext.units`).
 
 ### Format notes
 
-- **CSV / TSV**: RFC 4180 quoting, CRLF line ends, UTF-8 without a BOM. Excel opens them as they are.
+- **CSV / TSV**: RFC 4180 quoting, CRLF line ends, UTF-8 without a BOM. For a file to open in
+  Excel, `for_excel` adds the BOM (without it Excel can show accented letters wrong) and puts a `'`
+  before text that would run as a formula.
 - **JSON / NDJSON**: an array of records, or one record per line; a missing value is `null`.
 - **Excel**: Office Open XML. The header row is bold, frozen and has a filter. A table longer than
   Excel's 1,048,576 rows continues on another sheet (`elements 2`, ...), and text longer than a cell
@@ -166,6 +168,7 @@ HTTP, MCP, SDKs):
 | `center` | `center` | `false` | geometry: move the bounding-box centre to the origin |
 | `split_bytes` | `split_mb` | 1.5 GiB | GLB: start a new part file when the buffer passes this size |
 | `embed` | `embed` | `false` | glTF: the buffer as a `data:` URI inside the `.gltf` |
+| `for_excel` | `for_excel` | `false` | CSV / TSV: a file to open in Excel, see [Format notes](#format-notes) |
 | `activities` | `activities` | `tasks` | XER: `tasks` (the model's schedule) or `elements` (one per element) |
 | `duckdb` | `duckdb` | `IFCNEXT_DUCKDB`, else `duckdb` | DuckDB: the program |
 

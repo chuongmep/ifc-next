@@ -51,6 +51,9 @@ when the minor version goes up, and each one is listed here.
   products share (`IfcRepresentationMap`) once and places it with node transforms, instead of a
   copy per product. The RME MEP sample shrinks from 15.6 MB to 7.8 MB, a model of 20,000 rooms
   from 118 MB to 61 MB. The default (0) is unchanged.
+- `convert --for-excel` (JSON option `for_excel`): a CSV or TSV to open in Excel. It starts with a byte
+  order mark, so accented letters show right, and text Excel would run as a formula gets a `'` in front.
+  Off by default, so files for other programs stay as they are.
 - `serve --trusted-proxies` (`IFCNEXT_TRUSTED_PROXIES`, `trusted_proxies` in `ifcnext.toml`): the
   addresses or networks of reverse proxies on other machines or containers whose `X-Forwarded-For`
   names the client.

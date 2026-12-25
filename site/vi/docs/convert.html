@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="73ba2589787a">
+<meta name="ifcnext-source" content="c30a2760631b">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chuyển đổi: bảng, tiến độ, 3D · Tài liệu ifcnext</title>
 <meta name="description" content="Chuyển mô hình IFC sang CSV, Excel, SQLite, Parquet, DuckDB, JSON, Primavera P6 XER, GLB, glTF, OBJ, STL và USD bằng ifcnext, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt.">
@@ -176,6 +176,7 @@ gốc tọa độ. Mọi tùy chọn hình học và phạm vi hỗ trợ hình 
 <tr><td><code>--glb-split-mb N</code></td><td><code>split_mb</code></td><td>1536</td><td>GLB: bắt đầu một file <code>.partN.glb</code> mới khi vượt kích thước này (GLB bị giới hạn 4 GiB)</td></tr>
 <tr><td><code>--embed</code></td><td><code>embed</code></td><td>tắt</td><td>glTF: buffer nằm bên trong <code>.gltf</code></td></tr>
 <tr><td><code>--instances N</code></td><td><code>instances</code></td><td>0</td><td>GLB / glTF: hình mà ít nhất N sản phẩm dùng chung (<code>IfcRepresentationMap</code>) được ghi một lần, đặt bằng phép biến đổi của node, thay vì một bản sao cho mỗi sản phẩm. 0: mỗi sản phẩm một bản sao</td></tr>
+<tr><td><code>--for-excel</code></td><td><code>for_excel</code></td><td>tắt</td><td>CSV / TSV: file để mở bằng Excel. Thêm byte order mark để chữ có dấu hiện đúng, và thêm <code>&#39;</code> trước chữ mà Excel sẽ chạy như công thức</td></tr>
 <tr><td><code>--duckdb P</code></td><td>(chỉ CLI và SDK)</td><td><code>IFCNEXT_DUCKDB</code>, <code>duckdb</code></td><td>DuckDB: chương trình</td></tr>
 </table></div>
 <p>Tùy chọn không áp dụng cho định dạng sẽ bị bỏ qua. Tùy chọn sai sẽ báo lỗi trước khi mô hình được đọc.</p>

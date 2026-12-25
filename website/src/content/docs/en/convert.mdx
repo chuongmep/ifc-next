@@ -157,6 +157,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
 | `--center` | `center` | off | 3D: move the model's centre to the origin |
 | `--glb-split-mb N` | `split_mb` | 1536 | GLB: start a new `.partN.glb` past this size (a GLB is limited to 4 GiB) |
 | `--embed` | `embed` | off | glTF: the buffer inside the `.gltf` |
+| `--for-excel` | `for_excel` | off | CSV / TSV: for a file to open in Excel. Adds a byte order mark, so accented letters show right, and a `'` before text that would run as a formula |
 | `--duckdb P` | (CLI and SDKs only) | `IFCNEXT_DUCKDB`, `duckdb` | DuckDB: the program |
 
 Options that do not apply to the format are ignored. A bad option fails before the model is read.

@@ -2,7 +2,7 @@
 title: "Chuyển đổi: bảng, tiến độ, 3D"
 description: "Chuyển mô hình IFC sang CSV, Excel, SQLite, Parquet, DuckDB, JSON, Primavera P6 XER, GLB, glTF, OBJ, STL và USD bằng ifcnext, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt."
 updated: "2026-12-13"
-source: "a0ec6c4e83a2"
+source: "17418a6168b7"
 ---
 
 <p class="lead">`ifcnext convert` ghi một mô hình IFC sang định dạng khác: **bảng** cho bảng tính và cơ sở dữ liệu, **tiến độ Primavera P6**, hoặc **3D** cho trình xem và game engine. Định dạng được xác định theo phần mở rộng của file đầu ra. Cùng phép chuyển đổi này có trong mọi SDK, qua HTTP, cho AI agent qua MCP, và trong trình duyệt.</p>
@@ -158,6 +158,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
 | `--center` | `center` | tắt | 3D: dời tâm mô hình về gốc tọa độ |
 | `--glb-split-mb N` | `split_mb` | 1536 | GLB: bắt đầu một file `.partN.glb` mới khi vượt kích thước này (GLB bị giới hạn 4 GiB) |
 | `--embed` | `embed` | tắt | glTF: buffer nằm bên trong `.gltf` |
+| `--for-excel` | `for_excel` | tắt | CSV / TSV: file để mở bằng Excel. Thêm byte order mark để chữ có dấu hiện đúng, và thêm `'` trước chữ mà Excel sẽ chạy như công thức |
 | `--duckdb P` | (chỉ CLI và SDK) | `IFCNEXT_DUCKDB`, `duckdb` | DuckDB: chương trình |
 
 Tùy chọn không áp dụng cho định dạng sẽ bị bỏ qua. Tùy chọn sai sẽ báo lỗi trước khi mô hình được đọc.

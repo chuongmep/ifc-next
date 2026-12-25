@@ -1833,6 +1833,8 @@ public sealed class ConvertOptions : RequestFields
     public int? SplitMb { get; set; }
     /// <summary>glTF: the buffer inside the .gltf (base64) instead of a .bin next to it.</summary>
     public bool? Embed { get; set; }
+    /// <summary>CSV / TSV: for a file to open in Excel. Adds a byte order mark, and a ' before text that would run as a formula.</summary>
+    public bool? ForExcel { get; set; }
 }
 
 /// <summary>Options of <see cref="Model.Validate"/> and <see cref="Ifc.Validate"/>; null properties are left out.</summary>

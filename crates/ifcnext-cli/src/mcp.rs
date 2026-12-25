@@ -236,6 +236,7 @@ pub fn tools(writes: Writes) -> Json {
                 "segments": {"type": "integer", "minimum": 3, "maximum": 1024, "description": "Geometry: fewest segments per full circle (default 24); large radii get more, to stay within 1 mm of the arc"},
                 "split_mb": {"type": "integer", "minimum": 1, "maximum": 4095, "description": "GLB: start a new part file after this many MB of geometry"},
                 "embed": {"type": "boolean", "description": "glTF: put the buffer in the .gltf file (default false: a .bin next to it)"},
+                "for_excel": {"type": "boolean", "description": "CSV / TSV: for a file to open in Excel; adds a byte order mark and a ' before text that would run as a formula (default false)"},
                 "instances": {"type": "integer", "minimum": 0, "description": "GLB / glTF: write geometry that at least this many products share (IfcRepresentationMap) once, placed by node transforms (default 0: a copy per product)"},
                 "source": {"type": "string", "description": "Data formats: the source file name written in the model table"},
                 "overwrite": {"type": "boolean", "description": "Replace an existing file (default false)"},

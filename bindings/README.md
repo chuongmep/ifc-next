@@ -87,7 +87,7 @@ options say `format`.
 | `convert_formats()` | the static `convert` with `{"formats": true}` |
 
 Options are the JSON names of the operation (`types`, `where`, `tables`, `wide`,
-`select`, `properties`, `activities`, `y_up`, `center`, `split_mb`, `overwrite`, ...);
+`select`, `properties`, `activities`, `y_up`, `center`, `split_mb`, `for_excel`, `overwrite`, ...);
 keyword arguments in Python and Ruby, a map or dictionary elsewhere. An existing output
 is the error `exists` unless `overwrite` is set. Each binding has a `convert_test`
 (Go: `convert_test.go`, .NET: `Tests/ConvertTests.cs`), run by `test_all.ps1`.

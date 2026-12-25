@@ -2190,7 +2190,8 @@ public:
     /// a Primavera P6 schedule (.xer) or 3D (.obj .stl .glb .gltf .usda). The file appears only when complete.
     /// @param output The file to write.
     /// @param options JSON object text: format, overwrite, types, where, tables, wide, select, properties,
-    ///        activities, exclude, openings, segments, y_up, center, split_mb, embed (see docs/ABI.md, "convert").
+    ///        activities, exclude, openings, segments, y_up, center, split_mb, embed,
+    ///        for_excel (see docs/ABI.md, "convert").
     ConvertReport convert(const std::string& output, const std::string& options = "{}") const {
         return ConvertReport(call(detail::merge_last("{\"op\":\"convert\"", options, ",\"output\":" + detail::quote(output))));
     }

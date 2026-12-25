@@ -6,7 +6,7 @@ use serde_json::{json, Map, Value as Json};
 
 /// Every option key [`Options::from_json`] reads.
 pub const OPTION_KEYS: &[&str] = &[
-    "format", "overwrite", "types", "where", "tables", "wide", "select", "properties", "source", "exclude", "openings", "segments", "y_up", "center", "split_mb", "embed", "instances", "activities", "duckdb",
+    "format", "overwrite", "types", "where", "tables", "wide", "select", "properties", "source", "exclude", "openings", "segments", "y_up", "center", "split_mb", "embed", "instances", "for_excel", "activities", "duckdb",
 ];
 
 fn wrong_type(key: &str, what: &str) -> Error {
@@ -46,7 +46,8 @@ impl Options {
     /// `overwrite`, `types`, `where`, `tables`, `wide`, `select`, `properties`,
     /// `source`, `exclude`, `openings`, `segments`, `y_up`, `center`,
     /// `split_mb` (GLB part size in MB), `embed`, `instances` (GLB / glTF:
-    /// shared geometry written once, see [`Options::instances`]), `activities` (`tasks` or
+    /// shared geometry written once, see [`Options::instances`]), `for_excel` (CSV / TSV, see
+    /// [`Options::for_excel`]), `activities` (`tasks` or
     /// `elements`), `duckdb` (the program). Other keys are left alone (the
     /// request's `op`, `path`, `output`, ...); a known key with a wrong type
     /// is an error.
@@ -93,6 +94,7 @@ impl Options {
         if let Some(v) = r.get("instances").filter(|v| !v.is_null()) {
             o.instances = v.as_u64().ok_or_else(|| wrong_type("instances", "an integer (0: a copy per product)"))? as usize;
         }
+        o.for_excel = boolean(r, "for_excel")?.unwrap_or(false);
         if let Some(a) = string(r, "activities")? {
             o.activities = match a.to_ascii_lowercase().as_str() {
                 "tasks" => Activities::Tasks,
