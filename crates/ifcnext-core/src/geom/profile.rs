@@ -424,7 +424,9 @@ impl Kernel<'_> {
             "IFCTRAPEZIUMPROFILEDEF" => {
                 let (bx, tx, y, off) = (a.number(3)?, a.number(4)?, a.number(5)?, a.opt_number(6).unwrap_or(0.0));
                 let (b2, y2) = (bx / 2.0, y / 2.0);
-                Profile::new(vec![[-b2, -y2], [b2, -y2], [-b2 + off + tx, y2], [-b2 + off, y2]])
+                // the middle of its bounding box, not of its bottom line, is at the origin
+                let middle = ((-b2).min(-b2 + off) + b2.max(-b2 + off + tx)) / 2.0;
+                Profile::new([[-b2, -y2], [b2, -y2], [-b2 + off + tx, y2], [-b2 + off, y2]].map(|p| [p[0] - middle, p[1]]).to_vec())
             }
             "IFCOPENCROSSPROFILEDEF" => return Ok(vec![Profile { outer: self.cross_profile(&a)?, holes: vec![], open: true }]),
             // IFC2X3: rails as in DIN 536, the head rounded at the top
