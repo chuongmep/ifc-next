@@ -312,7 +312,7 @@ impl Kernel<'_> {
                 for (i, (w, mesh)) in m.parts.iter().zip(meshes).enumerate() {
                     if !mesh.tri.is_empty() {
                         let instance = Instance { key: rep << 16 | i as u64, mesh: mesh.clone(), transform: t };
-                        let part = Part { mesh: Mesh::default(), color: w.part.color.or(color), instance: Some(instance) };
+                        let part = Part { mesh: Mesh::default(), color: w.part.color.or(color), instance: Some(instance), faces: w.part.faces.as_ref().map(|f| f.placed(&t)) };
                         out.push(WorkPart { of_solids: w.of_solids, ..WorkPart::new(part, None) });
                     }
                 }
@@ -320,7 +320,7 @@ impl Kernel<'_> {
             }
             for WorkPart { part: p, of_solids, .. } in &m.parts {
                 // placed elsewhere on the weld grid: it is welded again
-                let part = Part { mesh: p.mesh.clone().transformed(&t), color: p.color.or(color), instance: None };
+                let part = Part { mesh: p.mesh.clone().transformed(&t), color: p.color.or(color), instance: None, faces: p.faces.as_ref().map(|f| f.placed(&t)) };
                 out.push(WorkPart { of_solids: *of_solids, ..WorkPart::new(part, None) });
             }
             return Ok(());
@@ -348,7 +348,7 @@ impl Kernel<'_> {
         budget.take(m.tri.len())?;
         m.transform(tf);
         let closed = closed.filter(|_| tf.is_identity());
-        out.push(WorkPart { of_solids, ..WorkPart::new(Part { mesh: m, color, instance: None }, closed) });
+        out.push(WorkPart { of_solids, ..WorkPart::new(Part { mesh: m, color, instance: None, faces: self.face_colours(id).map(|f| f.placed(tf)) }, closed) });
         Ok(())
     }
 

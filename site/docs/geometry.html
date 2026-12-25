@@ -62,7 +62,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no
 <tr><td>STL</td><td>One binary triangle soup</td><td>None</td><td>For 3D printing and mesh tools; the triangle count is patched at the end of the stream</td></tr>
 <tr><td>USD (<code>.usda</code>)</td><td>One <code>Xform</code> per product under <code>/Model</code>, a <code>Mesh</code> per colour</td><td>Attributes <code>ifc:globalId</code>, <code>ifc:class</code>, <code>ifc:name</code>, <code>ifc:id</code></td><td>Omniverse, Reality Composer, USD pipelines; <code>metersPerUnit = 1</code></td></tr>
 </table></div>
-<p>Colours come from styled items on the representation, then from material styles, then from per-type defaults. For
+<p>Colours come from the faces of a face set (<code>IfcIndexedColourMap</code>), then from styled items on the representation, then from material styles, then from per-type defaults. For
 example, windows are glass-like and slabs are grey.</p>
 
 <h2 id="units">Units and coordinates</h2>
@@ -131,7 +131,7 @@ points (see <a href="large-models.html#limits">limits</a>), so a small file cann
 <tr><td>Instancing</td><td>Mapped items with uniform and non-uniform transformation operators, mirroring</td></tr>
 <tr><td>Units</td><td>SI prefixes and conversion-based units (feet, inches, degrees)</td></tr>
 </table></div>
-<p>Not yet supported: <code>IfcIndexedColourMap</code>. See the
+<p>Not yet supported: <code>IfcSurfaceStyleWithTextures</code>. See the
 <a href="roadmap.html">roadmap</a>.</p>
 
 <h2>Robustness</h2>
