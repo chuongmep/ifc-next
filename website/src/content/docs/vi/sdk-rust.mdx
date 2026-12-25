@@ -13,7 +13,7 @@ source: "b7643aa32b74"
 cargo add ifcnext
 ```
 
-Một crate không có phụ thuộc native: không cần cài gì thêm. Ở gốc crate có trình đọc, truy vấn và hình học, còn `ifcnext::write` (file mới), `ifcnext::edit` (file có sẵn), `ifcnext::clash` (phát hiện va chạm), `ifcnext::convert` (định dạng khác) và `ifcnext::validate` (kiểm tra dữ liệu) là các module, mỗi module là một feature bật sẵn theo mặc định. Chỉ dùng trình đọc: `ifcnext = { version = "0.6", default-features = false }`. Mỗi phần cũng được phát hành riêng (`ifcnext-core`, `ifcnext-write`, `ifcnext-edit`, `ifcnext-clash`, `ifcnext-convert`, `ifcnext-validate`), còn công cụ dòng lệnh cài bằng `cargo install ifcnext-cli`.
+Một crate không có phụ thuộc native: không cần cài gì thêm. Ở gốc crate có trình đọc, truy vấn và hình học, còn `ifcnext::write` (file mới), `ifcnext::edit` (file có sẵn), `ifcnext::clash` (phát hiện va chạm), `ifcnext::convert` (định dạng khác) và `ifcnext::validate` (kiểm tra dữ liệu) là các module, mỗi module là một feature bật sẵn theo mặc định. Chỉ dùng trình đọc: `ifcnext = { version = "0.7", default-features = false }`. Mỗi phần cũng được phát hành riêng (`ifcnext-core`, `ifcnext-write`, `ifcnext-edit`, `ifcnext-clash`, `ifcnext-convert`, `ifcnext-validate`), còn công cụ dòng lệnh cài bằng `cargo install ifcnext-cli`.
 
 Yêu cầu: Rust 1.88+.
 

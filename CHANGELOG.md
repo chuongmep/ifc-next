@@ -8,6 +8,8 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-25
+
 ### Added
 
 - `ifcnext fields FILE` lists the properties and quantities the elements have, as `-s`, `-w` and `-g` name

@@ -19,7 +19,7 @@ IfcOpenShell or buildingSMART.
 
 ```toml
 [dependencies]
-ifcnext-write = "0.6"
+ifcnext-write = "0.7"
 ```
 
 Rust 1.88 or newer.

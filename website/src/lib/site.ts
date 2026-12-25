@@ -3,7 +3,7 @@
 import navData from "../data/nav.json";
 import i18n from "../data/i18n.json";
 
-export const VERSION = "0.6.0";
+export const VERSION = "0.7.0";
 export const REPO = "https://github.com/chuongmep/ifc-next";
 export const LANGS = [
   { code: "en", name: "English", short: "EN" },

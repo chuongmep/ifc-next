@@ -20,7 +20,7 @@ IfcOpenShell or buildingSMART.
 
 ```toml
 [dependencies]
-ifcnext = "0.6"
+ifcnext = "0.7"
 ```
 
 Rust 1.88 or newer.
@@ -154,7 +154,7 @@ the other parts are modules behind features:
 | `ifcnext::convert` | `convert` | tables, P6 schedules, OBJ, STL, glTF, USD | [`ifcnext-convert`](https://crates.io/crates/ifcnext-convert) |
 | `ifcnext::validate` | `validate` | data checks: rules and IDS | [`ifcnext-validate`](https://crates.io/crates/ifcnext-validate) |
 
-Only the reader: `ifcnext = { version = "0.6", default-features = false }`. The command line,
+Only the reader: `ifcnext = { version = "0.7", default-features = false }`. The command line,
 HTTP API and MCP server: `cargo install ifcnext-cli`.
 
 ```rust

@@ -20,12 +20,12 @@ source: "33250d084d9d"
 <dependency>
   <groupId>io.github.chuongmep</groupId>
   <artifactId>ifcnext</artifactId>
-  <version>0.6.0</version>
+  <version>0.7.0</version>
 </dependency>
 ```
 
 ```kotlin
-implementation("io.github.chuongmep:ifcnext:0.6.0")   // Gradle
+implementation("io.github.chuongmep:ifcnext:0.7.0")   // Gradle
 ```
 
 1 つの jar に Windows x64・ARM64、Linux x64・ARM64（glibc 2.17+）、macOS x64・ARM64 用のネイティブライブラリが入っており、初回使用時に一時ファイルへ展開されます。Java 22+（ Foreign Function & Memory API）が必要で、`--enable-native-access=ALL-UNNAMED` を付けて実行します。
@@ -35,8 +35,8 @@ implementation("io.github.chuongmep:ifcnext:0.6.0")   // Gradle
 **Maven Central にはまだありません** 公開されるまでは、[GitHub Releases](https://github.com/chuongmep/ifc-next/releases)（毎リリースに添付されています）からファイルをダウンロードし、次のようにインストールしてください。
 
 ```sh
-mvn install:install-file -Dfile=ifcnext-0.6.0.jar -DpomFile=ifcnext-0.6.0.pom
-# Gradle without Maven: implementation(files("libs/ifcnext-0.6.0.jar"))
+mvn install:install-file -Dfile=ifcnext-0.7.0.jar -DpomFile=ifcnext-0.7.0.pom
+# Gradle without Maven: implementation(files("libs/ifcnext-0.7.0.jar"))
 ```
 
 </Callout>
@@ -88,16 +88,16 @@ public class Example {
 <Tab label="Windows (PowerShell)">
 
 ```powershell
-javac -cp ifcnext-0.6.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.6.0.jar;." Example C:\models\model.ifc
+javac -cp ifcnext-0.7.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.7.0.jar;." Example C:\models\model.ifc
 ```
 
 </Tab>
 <Tab label="Linux / macOS">
 
 ```sh
-javac -cp ifcnext-0.6.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.6.0.jar:. Example ./model.ifc
+javac -cp ifcnext-0.7.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.7.0.jar:. Example ./model.ifc
 ```
 
 </Tab>

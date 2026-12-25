@@ -50,7 +50,7 @@ source: "f40dcbb6c279"
 ## Rust からライターを使う {#using-the-writer-from-rust}
 
 ```rust
-use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.6"
+use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.7"
 
 let mut w = Writer::create("out.ifc", Options::default())?;
 let l1 = w.add_storey(&StoreyDef { name: "Level 1".into(), elevation: 0.0, ..Default::default() })?;

@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="ce35444f8270">
+<meta name="ifcnext-source" content="f4b70c16a47b">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tự triển khai (self-hosting) · Tài liệu ifcnext</title>
 <meta name="description" content="Chạy server ifcnext của riêng bạn cho cả nhóm: một binary hoặc Docker, HTTP API và MCP trên cùng một cổng, xác thực bằng token, TLS qua reverse proxy.">
@@ -41,7 +41,7 @@ ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine
 
 <h2 id="docker">Docker</h2>
 <p>Mỗi release phát hành một image cho <code>linux/amd64</code> và <code>linux/arm64</code> lên GitHub Container Registry,
-gắn tag theo phiên bản (ví dụ <code>0.6.0</code>), minor version của nó và <code>latest</code>:</p>
+gắn tag theo phiên bản (ví dụ <code>0.7.0</code>), minor version của nó và <code>latest</code>:</p>
 <pre data-lang="sh"><code>docker pull ghcr.io/chuongmep/ifc-next:latest</code></pre>
 <p>Hoặc tự build từ bản clone: <code>docker build -t ghcr.io/chuongmep/ifc-next:latest .</code></p>
 <p>Sau đó bạn chỉ cần file

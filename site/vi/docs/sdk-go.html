@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="85b1c7d6a29d">
+<meta name="ifcnext-source" content="6fa38ca777d7">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn Go SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Go: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -28,10 +28,10 @@ hãy <a href="https://github.com/chuongmep/ifc-next/issues/new/choose">mở mộ
 </div>
 
 <h2 id="1-install">1. Cài đặt</h2>
-<p>Mỗi release gắn tag cho module (<code>bindings/go/v0.6.0</code>):</p>
-<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.6.0</code></pre>
+<p>Mỗi release gắn tag cho module (<code>bindings/go/v0.7.0</code>):</p>
+<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.7.0</code></pre>
 <p>Module có kèm header C (<code>ifcnext.h</code>) nhưng không kèm thư viện native: giải nén
-<code>ifcnext-c-0.6.0-&lt;platform&gt;.zip</code> từ <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> rồi trỏ cgo tới thư mục <code>lib/</code> của nó
+<code>ifcnext-c-0.7.0-&lt;platform&gt;.zip</code> từ <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> rồi trỏ cgo tới thư mục <code>lib/</code> của nó
 (<code>CGO_LDFLAGS="-L&lt;lib dir&gt;"</code>), như trong ví dụ bên dưới.</p>
 <h3 id="where-the-library-goes">Đặt thư viện ở đâu</h3>
 <p>Binding này link thư viện lúc build (<code>-lifcnext</code>), nên không có
@@ -120,14 +120,14 @@ func main() {
 <h3 id="run-it">Chạy ví dụ</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code># ifcnext-c-0.6.0-win-x64.zip unzipped to C:\ifcnext-c
+<pre data-lang="ps1"><code># ifcnext-c-0.7.0-win-x64.zip unzipped to C:\ifcnext-c
 $env:CGO_ENABLED = "1"
 $env:CGO_LDFLAGS = "-LC:\ifcnext-c\lib"
 $env:PATH = "C:\ifcnext-c\lib;$env:PATH"
 go run . C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code># ifcnext-c-0.6.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
+<pre data-lang="sh"><code># ifcnext-c-0.7.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
 export CGO_LDFLAGS="-L$HOME/ifcnext-c/lib"
 export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
 go run . ./model.ifc</code></pre>

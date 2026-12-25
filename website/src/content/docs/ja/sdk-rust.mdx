@@ -13,7 +13,7 @@ source: "b7643aa32b74"
 cargo add ifcnext
 ```
 
-ネイティブ依存のない 1 つのクレートで、ほかにインストールするものはありません。ルートにリーダー、クエリ、ジオメトリがあり、 `ifcnext::write`（新規ファイル）、`ifcnext::edit`（既存ファイル）、`ifcnext::clash` （干渉チェック）、`ifcnext::convert`（ほかの形式）、`ifcnext::validate`（データチェック）がモジュールとして入っています。それぞれデフォルトで有効な feature です。リーダーだけにするには `ifcnext = { version = "0.6", default-features = false }` とします。各部分は個別にも公開されており （`ifcnext-core`、`ifcnext-write`、`ifcnext-edit`、`ifcnext-clash`、`ifcnext-convert`、`ifcnext-validate`）、コマンド ラインは `cargo install ifcnext-cli` で入ります。
+ネイティブ依存のない 1 つのクレートで、ほかにインストールするものはありません。ルートにリーダー、クエリ、ジオメトリがあり、 `ifcnext::write`（新規ファイル）、`ifcnext::edit`（既存ファイル）、`ifcnext::clash` （干渉チェック）、`ifcnext::convert`（ほかの形式）、`ifcnext::validate`（データチェック）がモジュールとして入っています。それぞれデフォルトで有効な feature です。リーダーだけにするには `ifcnext = { version = "0.7", default-features = false }` とします。各部分は個別にも公開されており （`ifcnext-core`、`ifcnext-write`、`ifcnext-edit`、`ifcnext-clash`、`ifcnext-convert`、`ifcnext-validate`）、コマンド ラインは `cargo install ifcnext-cli` で入ります。
 
 要件：Rust 1.88+。
 

@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d8b9d0af4bd0">
+<meta name="ifcnext-source" content="d98df57880df">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Web 查看器与 UI 框架 · ifcnext 文档</title>
 <meta name="description" content="基于 ifcnext WebAssembly 的现成浏览器 IFC 查看器：工具栏、面板、右键菜单、导航立方体、属性、剖切、设置、流式几何的加载界面、主题、多语言和扩展系统。">
@@ -40,7 +40,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 
 &lt;script type="importmap"&gt;
 { "imports": {
-  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.6.0/ifcnext-viewer.js",
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.7.0/ifcnext-viewer.js",
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
 } }
 &lt;/script&gt;
@@ -54,7 +54,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 <code>ifcnext-embed.js</code> 从自身所在位置加载查看器，从 jsDelivr 加载 three.js，然后打开所有带
 <code>data-ifcnext</code> 的元素；<code>IfcNext.create(container, options)</code> 接受 <code>Viewer.create</code>
 的选项以及要打开的模型 <code>src</code>，并返回查看器的 promise：</p>
-<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.6"&gt;&lt;/script&gt;
+<pre data-lang="html"><code>&lt;script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.7"&gt;&lt;/script&gt;
 
 &lt;!-- opened on its own --&gt;
 &lt;div data-ifcnext="models/house.ifc" style="height: 480px"&gt;&lt;/div&gt;

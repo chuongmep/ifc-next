@@ -12,7 +12,7 @@ updated: "2026-12-11"
 cargo add ifcnext
 ```
 
-One crate with no native dependencies: nothing else to install. It holds the reader, queries and geometry at its root, and `ifcnext::write` (new files), `ifcnext::edit` (existing files), `ifcnext::clash` (clash detection), `ifcnext::convert` (other formats) and `ifcnext::validate` (data checks) as modules, each a feature that is on by default. Only the reader: `ifcnext = { version = "0.6", default-features = false }`. Each part is also published on its own (`ifcnext-core`, `ifcnext-write`, `ifcnext-edit`, `ifcnext-clash`, `ifcnext-convert`, `ifcnext-validate`), and the command line with `cargo install ifcnext-cli`.
+One crate with no native dependencies: nothing else to install. It holds the reader, queries and geometry at its root, and `ifcnext::write` (new files), `ifcnext::edit` (existing files), `ifcnext::clash` (clash detection), `ifcnext::convert` (other formats) and `ifcnext::validate` (data checks) as modules, each a feature that is on by default. Only the reader: `ifcnext = { version = "0.7", default-features = false }`. Each part is also published on its own (`ifcnext-core`, `ifcnext-write`, `ifcnext-edit`, `ifcnext-clash`, `ifcnext-convert`, `ifcnext-validate`), and the command line with `cargo install ifcnext-cli`.
 
 Requirements: Rust 1.88+.
 

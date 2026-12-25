@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="3d776dabeb7a">
+<meta name="ifcnext-source" content="dc4aa8011a7e">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ソースからビルド · ifcnext ドキュメント</title>
 <meta name="description" content="コントリビューター向け: リポジトリから ifcnext のコマンドラインとネイティブライブラリをビルドし、チェックアウトから各言語のバインディングを使います。">
@@ -320,10 +320,10 @@ java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out Exampl
 <h2 id="go">Go</h2>
 <p>バインディングのソース: bindings/go（モジュール <code>github.com/chuongmep/ifc-next/bindings/go</code>）。先にネイティブライブラリをビルドしてください（上記）。</p>
 <h3 id="use-the-binding-from-the-repository">リポジトリのバインディングを使う</h3>
-<p>リリースごとにモジュールにタグが付きます（<code>bindings/go/v0.6.0</code>）:</p>
-<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.6.0</code></pre>
+<p>リリースごとにモジュールにタグが付きます（<code>bindings/go/v0.7.0</code>）:</p>
+<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.7.0</code></pre>
 <p>モジュールには C ヘッダー（<code>ifcnext.h</code>）は含まれますが、ネイティブライブラリは含まれません。<a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> から
-<code>ifcnext-c-0.6.0-&lt;platform&gt;.zip</code> を展開し、下の例のように cgo にその <code>lib/</code> フォルダーを指定してください
+<code>ifcnext-c-0.7.0-&lt;platform&gt;.zip</code> を展開し、下の例のように cgo にその <code>lib/</code> フォルダーを指定してください
 （<code>CGO_LDFLAGS="-L&lt;lib dir&gt;"</code>）。</p>
 <h3 id="how-the-library-is-found">ライブラリの検索方法</h3>
 <p>このバインディングはビルド時にライブラリをリンクする（<code>-lifcnext</code>）ため、
@@ -348,7 +348,7 @@ cd bindings/go &amp;&amp; go run ./example ./model.ifc</code></pre>
 <p>バインディングのソース: bindings/swift（<code>Ifcnext</code> ライブラリプロダクトを持つパッケージ）。先にネイティブライブラリをビルドしてください（上記）。</p>
 <h3 id="use-the-binding-from-the-repository">リポジトリのバインディングを使う</h3>
 <p>SwiftPM はリポジトリのサブフォルダーにあるパッケージを扱えないため、リリースのソースをダウンロードし
-（<code>git clone --depth 1 --branch v0.6.0 https://github.com/chuongmep/ifc-next</code>、または
+（<code>git clone --depth 1 --branch v0.7.0 https://github.com/chuongmep/ifc-next</code>、または
 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> のソースアーカイブ）、<code>Package.swift</code> で <code>bindings/swift</code> をローカル依存として追加します:</p>
 <pre data-lang="swift"><code>.package(path: "../ifc-next/bindings/swift"),
 // target dependency:

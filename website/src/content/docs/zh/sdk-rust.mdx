@@ -13,7 +13,7 @@ source: "b7643aa32b74"
 cargo add ifcnext
 ```
 
-一个没有原生依赖的 crate：无需安装其他任何东西。读取器、查询和几何位于其 根模块，`ifcnext::write`（新文件）、`ifcnext::edit`（已有文件）、`ifcnext::clash` （碰撞检测）、`ifcnext::convert`（其他格式）和 `ifcnext::validate`（数据检查）则是模块，每个都是默认开启的 feature。只要读取器： `ifcnext = { version = "0.6", default-features = false }`。各部分也单独发布 （`ifcnext-core`、`ifcnext-write`、`ifcnext-edit`、`ifcnext-clash`、`ifcnext-convert`、`ifcnext-validate`），命令 行工具用 `cargo install ifcnext-cli` 安装。
+一个没有原生依赖的 crate：无需安装其他任何东西。读取器、查询和几何位于其 根模块，`ifcnext::write`（新文件）、`ifcnext::edit`（已有文件）、`ifcnext::clash` （碰撞检测）、`ifcnext::convert`（其他格式）和 `ifcnext::validate`（数据检查）则是模块，每个都是默认开启的 feature。只要读取器： `ifcnext = { version = "0.7", default-features = false }`。各部分也单独发布 （`ifcnext-core`、`ifcnext-write`、`ifcnext-edit`、`ifcnext-clash`、`ifcnext-convert`、`ifcnext-validate`），命令 行工具用 `cargo install ifcnext-cli` 安装。
 
 环境要求：Rust 1.88+。
 

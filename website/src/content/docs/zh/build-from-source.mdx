@@ -463,13 +463,13 @@ java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out Exampl
 
 ### 从仓库使用绑定 {#use-the-binding-from-the-repository}
 
-每次发布都会为该模块打标签（`bindings/go/v0.6.0`）：
+每次发布都会为该模块打标签（`bindings/go/v0.7.0`）：
 
 ```sh
-go get github.com/chuongmep/ifc-next/bindings/go@v0.6.0
+go get github.com/chuongmep/ifc-next/bindings/go@v0.7.0
 ```
 
-该模块包含 C 头文件（`ifcnext.h`），但不包含原生库：从 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 下载并解压 `ifcnext-c-0.6.0-<platform>.zip`，然后让 cgo 指向其中的 `lib/` 文件夹（`CGO_LDFLAGS="-L<lib dir>"`），如下例所示。
+该模块包含 C 头文件（`ifcnext.h`），但不包含原生库：从 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 下载并解压 `ifcnext-c-0.7.0-<platform>.zip`，然后让 cgo 指向其中的 `lib/` 文件夹（`CGO_LDFLAGS="-L<lib dir>"`），如下例所示。
 
 ### 库的查找方式 {#how-the-library-is-found}
 
@@ -505,7 +505,7 @@ cd bindings/go && go run ./example ./model.ifc
 
 ### 从仓库使用绑定 {#use-the-binding-from-the-repository}
 
-SwiftPM 无法从仓库的子文件夹获取包，因此请下载该发布版本的源码（`git clone --depth 1 --branch v0.6.0 https://github.com/chuongmep/ifc-next`，或 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 上的源码压缩包），并在 `Package.swift` 中把 `bindings/swift` 添加为本地依赖：
+SwiftPM 无法从仓库的子文件夹获取包，因此请下载该发布版本的源码（`git clone --depth 1 --branch v0.7.0 https://github.com/chuongmep/ifc-next`，或 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 上的源码压缩包），并在 `Package.swift` 中把 `bindings/swift` 添加为本地依赖：
 
 ```swift
 .package(path: "../ifc-next/bindings/swift"),

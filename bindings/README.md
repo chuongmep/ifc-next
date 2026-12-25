@@ -187,7 +187,7 @@ Examples for S3, Azure Blob and HTTP: `site/docs/cloud-storage.html`.
 ## Per-language notes
 
 ### Rust — [`rust/`](rust/)
-Rust uses the engine directly; no binding is involved. Add `ifcnext = "0.6"` (or
+Rust uses the engine directly; no binding is involved. Add `ifcnext = "0.7"` (or
 `ifcnext = { path = "<repo>/crates/ifcnext" }`) and use `ifcnext::Model::open`,
 `Model::{schema, len, get, by_type, type_counts}`, and `ifcnext::query::{Query, Filter}`.
 `Query::count` and `Query::run` return the same records as the `elements` operation.

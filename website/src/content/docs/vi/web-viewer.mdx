@@ -67,7 +67,7 @@ Hoặc trong một trang HTML thuần, không cần bước build, từ CDN:
 
 <script type="importmap">
 { "imports": {
-  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.6.0/ifcnext-viewer.js",
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.7.0/ifcnext-viewer.js",
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
 } }
 </script>
@@ -82,7 +82,7 @@ Hoặc trong một trang HTML thuần, không cần bước build, từ CDN:
 <p id="embed">Hoặc chỉ với một thẻ `<script>` thông thường, giống jQuery: không cần import map, không cần `type="module"`. `ifcnext-embed.js` nạp trình xem từ chính nơi nó nằm và three.js từ jsDelivr, rồi mở mọi phần tử có `data-ifcnext`; `IfcNext.create(container, options)` nhận các tùy chọn của `Viewer.create` cùng `src` là mô hình cần mở, và trả về một promise của trình xem:</p>
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.6"></script>
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.7"></script>
 
 <!-- opened on its own -->
 <div data-ifcnext="models/house.ifc" style="height: 480px"></div>

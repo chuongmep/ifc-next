@@ -462,13 +462,13 @@ Binding source: bindings/go (module `github.com/chuongmep/ifc-next/bindings/go`)
 
 ### Use the binding from the repository
 
-Each release tags the module (`bindings/go/v0.6.0`):
+Each release tags the module (`bindings/go/v0.7.0`):
 
 ```sh
-go get github.com/chuongmep/ifc-next/bindings/go@v0.6.0
+go get github.com/chuongmep/ifc-next/bindings/go@v0.7.0
 ```
 
-The module carries the C header (`ifcnext.h`) but not the native library: unzip `ifcnext-c-0.6.0-<platform>.zip` from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) and point cgo at its `lib/` folder (`CGO_LDFLAGS="-L<lib dir>"`), as in the example below.
+The module carries the C header (`ifcnext.h`) but not the native library: unzip `ifcnext-c-0.7.0-<platform>.zip` from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) and point cgo at its `lib/` folder (`CGO_LDFLAGS="-L<lib dir>"`), as in the example below.
 
 ### How the library is found
 
@@ -504,7 +504,7 @@ Binding source: bindings/swift (package with the `Ifcnext` library product). Bui
 
 ### Use the binding from the repository
 
-SwiftPM cannot take a package from a subfolder of a repository, so download the release's source (`git clone --depth 1 --branch v0.6.0 https://github.com/chuongmep/ifc-next`, or the source archive on [GitHub Releases](https://github.com/chuongmep/ifc-next/releases)) and add `bindings/swift` as a local dependency in `Package.swift`:
+SwiftPM cannot take a package from a subfolder of a repository, so download the release's source (`git clone --depth 1 --branch v0.7.0 https://github.com/chuongmep/ifc-next`, or the source archive on [GitHub Releases](https://github.com/chuongmep/ifc-next/releases)) and add `bindings/swift` as a local dependency in `Package.swift`:
 
 ```swift
 .package(path: "../ifc-next/bindings/swift"),

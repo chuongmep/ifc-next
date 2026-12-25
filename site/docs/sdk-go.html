@@ -27,10 +27,10 @@ The Go SDK is new and has had less use than the others. If something does not wo
 </div>
 
 <h2>1. Install</h2>
-<p>Each release tags the module (<code>bindings/go/v0.6.0</code>):</p>
-<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.6.0</code></pre>
+<p>Each release tags the module (<code>bindings/go/v0.7.0</code>):</p>
+<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.7.0</code></pre>
 <p>The module carries the C header (<code>ifcnext.h</code>) but not the native library: unzip
-<code>ifcnext-c-0.6.0-&lt;platform&gt;.zip</code> from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> and point cgo at its <code>lib/</code> folder
+<code>ifcnext-c-0.7.0-&lt;platform&gt;.zip</code> from <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> and point cgo at its <code>lib/</code> folder
 (<code>CGO_LDFLAGS="-L&lt;lib dir&gt;"</code>), as in the example below.</p>
 <h3>Where the library goes</h3>
 <p>This binding links the library at build time (<code>-lifcnext</code>), so there is no
@@ -119,14 +119,14 @@ func main() {
 <h3>Run it</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code># ifcnext-c-0.6.0-win-x64.zip unzipped to C:\ifcnext-c
+<pre data-lang="ps1"><code># ifcnext-c-0.7.0-win-x64.zip unzipped to C:\ifcnext-c
 $env:CGO_ENABLED = "1"
 $env:CGO_LDFLAGS = "-LC:\ifcnext-c\lib"
 $env:PATH = "C:\ifcnext-c\lib;$env:PATH"
 go run . C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code># ifcnext-c-0.6.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
+<pre data-lang="sh"><code># ifcnext-c-0.7.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
 export CGO_LDFLAGS="-L$HOME/ifcnext-c/lib"
 export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
 go run . ./model.ifc</code></pre>

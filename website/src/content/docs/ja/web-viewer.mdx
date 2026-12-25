@@ -67,7 +67,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 
 <script type="importmap">
 { "imports": {
-  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.6.0/ifcnext-viewer.js",
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.7.0/ifcnext-viewer.js",
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
 } }
 </script>
@@ -82,7 +82,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 <p id="embed">jQuery のように、普通の `<script>` タグ 1 つでも使えます。import map も `type="module"` も不要です。 `ifcnext-embed.js` は自分と同じ場所からビューアーを、jsDelivr から three.js を読み込み、 `data-ifcnext` を持つすべての要素を開きます。`IfcNext.create(container, options)` は `Viewer.create` のオプションに加えて、開くモデル `src` を受け取り、ビューアーの promise を返します:</p>
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.6"></script>
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.7"></script>
 
 <!-- opened on its own -->
 <div data-ifcnext="models/house.ifc" style="height: 480px"></div>
