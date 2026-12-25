@@ -43,6 +43,7 @@ fn encode(v: &FieldValue) -> (u32, Vec<u8>) {
         FieldValue::Null => (0, vec![]),
         FieldValue::Bool(b) => (1 + *b as u32, vec![]),
         FieldValue::Num(n) => (3, n.to_bits().to_le_bytes().to_vec()),
+        FieldValue::Int(i) => (6, i.to_le_bytes().to_vec()),
         FieldValue::Str(s) => (4, s.as_bytes().to_vec()),
         FieldValue::Json(s) => (5, s.as_bytes().to_vec()),
     }
@@ -276,7 +277,7 @@ mod tests {
                 _ => format!("'W {}'", k % 7),
             };
             d += &format!("#{i}=IFCWALL('{}',$,{name},$,$,$,$,'T{k}',.STANDARD.);\n", guid(0));
-            d += &format!("#{}=IFCPROPERTYSINGLEVALUE('{}',$,{},$);\n", i + 1, ["A", "a", "B.c", "A"][k % 4], ["IFCREAL(0.1)", "IFCBOOLEAN(.T.)", "$", "IFCLABEL('0.1')", "IFCINTEGER(3)"][k % 5]);
+            d += &format!("#{}=IFCPROPERTYSINGLEVALUE('{}',$,{},$);\n", i + 1, ["A", "a", "B.c", "A"][k % 4], ["IFCREAL(0.1)", "IFCBOOLEAN(.T.)", "$", "IFCLABEL('0.1')", "IFCINTEGER(9007199254740993)"][k % 5]);
             d += &format!("#{}=IFCPROPERTYSET('{}',$,'{}',$,(#{}));\n", i + 2, guid(2), ["Set", "set", "Set.B"][k % 3], i + 1);
             d += &format!("#{}=IFCRELDEFINESBYPROPERTIES('{}',$,$,$,(#{i}),#{});\n", i + 3, guid(3), i + 2);
             d += &format!("#{}=IFCRELCONTAINEDINSPATIALSTRUCTURE('{}',$,$,$,(#{i}),#{});\n", i + 4, guid(4), 2 + k % 2);
