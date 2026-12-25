@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="fde89c6ac2f3">
+<meta name="ifcnext-source" content="76c07d99d9b1">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>几何与转换 · ifcnext 文档</title>
 <meta name="description" content="用 ifcnext 将 IFC 几何转换为 GLB、glTF、OBJ、STL 和 USD：选项、坐标系、支持范围与性能。">
@@ -63,7 +63,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no
 <tr><td>STL</td><td>一个二进制三角形集合</td><td>无</td><td>用于 3D 打印和网格工具；三角形数量在流的末尾回填</td></tr>
 <tr><td>USD (<code>.usda</code>)</td><td><code>/Model</code> 下每个产品一个 <code>Xform</code>，每种颜色一个 <code>Mesh</code></td><td>属性 <code>ifc:globalId</code>、<code>ifc:class</code>、<code>ifc:name</code>、<code>ifc:id</code></td><td>Omniverse、Reality Composer、USD 管线；<code>metersPerUnit = 1</code></td></tr>
 </table></div>
-<p>颜色依次取自表示上的样式项、材质样式和按类型设定的默认值。例如，
+<p>颜色依次取自面集的逐面颜色（<code>IfcIndexedColourMap</code>）、表示上的样式项、材质样式和按类型设定的默认值。例如，
 窗呈玻璃质感，楼板为灰色。</p>
 
 <h2 id="units">单位与坐标</h2>
@@ -131,7 +131,7 @@ WebAssembly 对 IFC 文件生成网格，无需转换步骤。要检查几何之
 <tr><td>实例化</td><td>带均匀和非均匀变换算子的映射项、镜像</td></tr>
 <tr><td>单位</td><td>SI 词头和基于换算的单位（英尺、英寸、度）</td></tr>
 </table></div>
-<p>尚不支持：<code>IfcIndexedColourMap</code>。详见
+<p>尚不支持：<code>IfcSurfaceStyleWithTextures</code>。详见
 <a href="roadmap.html">路线图</a>。</p>
 
 <h2 id="robustness">健壮性</h2>

@@ -10,6 +10,7 @@ mod csg;
 mod cut;
 mod curve;
 mod delaunay;
+mod face_colours;
 mod opening;
 mod placement;
 mod profile;
@@ -22,6 +23,7 @@ mod style;
 mod surface;
 pub(crate) mod tol;
 
+pub use face_colours::FaceColours;
 pub use csg::{boolean, repair, trim, BooleanOp};
 pub use profile::Profile;
 pub use solid::{extrude, loft, sweep};
@@ -90,6 +92,8 @@ pub struct Part {
     pub color: Option<Rgba>,
     /// Geometry shared with other products (see [`Settings::min_uses_to_share`]).
     pub instance: Option<Instance>,
+    /// Faces with colours of their own (IfcIndexedColourMap): see [`Shape::by_colour`].
+    pub faces: Option<FaceColours>,
 }
 
 /// A part drawn from a shared mesh: the mesh of a mapped representation,
@@ -123,7 +127,7 @@ impl Part {
     /// The same part with its own copy of the triangles (no `instance`).
     pub fn materialized(self) -> Part {
         match self.instance {
-            Some(ref i) => Part { mesh: i.mesh.as_ref().clone().transformed(&i.transform), color: self.color, instance: None },
+            Some(ref i) => Part { mesh: i.mesh.as_ref().clone().transformed(&i.transform), color: self.color, instance: None, faces: self.faces },
             None => self,
         }
     }
@@ -200,6 +204,8 @@ pub struct Kernel<'m> {
     pub eps: f64,
     placements: Placements,
     styles: FxMap<u64, Rgba>,
+    /// The IfcIndexedColourMap of a face set.
+    colour_maps: FxMap<u64, u64>,
     product_colors: FxMap<u64, Rgba>,
     openings: FxMap<u64, Vec<u64>>,
     /// Openings that cut the parts of their host, built on first use.
@@ -352,6 +358,7 @@ impl<'m> Kernel<'m> {
             eps: tol::EPS_M,
             placements: Placements::default(),
             styles: FxMap::default(),
+            colour_maps: FxMap::default(),
             product_colors: FxMap::default(),
             openings: FxMap::default(),
             shared_openings: FxMap::default(),
@@ -369,6 +376,7 @@ impl<'m> Kernel<'m> {
         k.eps = tol::model_eps(k.length_unit);
         k.read_placements();
         k.read_styles();
+        k.read_colour_maps();
         k.read_openings();
         k.read_shared_reps();
         log::debug!(target: "ifcnext::geom", "geometry kernel ready: length unit {} m, {} products with openings, {} shared representations, {t}", k.length_unit, k.openings.len(), k.shared_reps.len());
