@@ -523,8 +523,8 @@ pub(crate) enum PostProcess {
 impl Kernel<'_> {
     /// Mesh of a solid / surface item; what had to be left out of it goes to
     /// `warnings`. With it whether it is closed, if it is welded with the
-    /// part tolerance already.
-    pub(crate) fn solid(&self, id: u64, warnings: &mut Vec<String>) -> Result<(Mesh, Option<bool>)> {
+    /// part tolerance already, and whether it is the result of a boolean of solids.
+    pub(crate) fn solid(&self, id: u64, warnings: &mut Vec<String>) -> Result<(Mesh, Option<bool>, bool)> {
         let mut cx = ItemContext::new(self.sampling());
         let (mut m, post) = self.solid_nested(id, 0, &mut cx)?;
         warnings.append(&mut cx.warnings);
@@ -534,7 +534,7 @@ impl Kernel<'_> {
         if cx.welded.is_some_and(|w| w.turned) {
             m.renumber();
         }
-        Ok((m, cx.welded.map(|w| w.closed)))
+        Ok((m, cx.welded.map(|w| w.closed), post == PostProcess::Repair && !cx.open_operand))
     }
 
     /// Angle in radians, guarding against degree values in radian models.
@@ -800,7 +800,9 @@ impl Kernel<'_> {
         // the first operand may be a chain of earlier booleans: it is
         // used as-is (T-junctions do not disturb the BSP) and the whole
         // chain is repaired once in `solid`
-        let (first, _) = self.solid_nested(a.reference(1)?, depth + 1, cx)?;
+        let (first, post) = self.solid_nested(a.reference(1)?, depth + 1, cx)?;
+        // faces as an exporter wrote them: everything else is a solid by its type
+        cx.open_operand |= post == PostProcess::Orient && !first.is_solid(tol::crack(tol::item_weld_eps(self.eps)));
         let second_id = a.reference(2)?;
         // what is taken away from a solid that is itself taken away is put back
         let outer = cx.subtracted;
@@ -809,7 +811,7 @@ impl Kernel<'_> {
         cx.subtracted = outer;
         let problem = match second {
             // an open cutter cannot be classified
-            Ok(m) if op == BooleanOp::Difference && !m.is_closed() => format!("#{id}: operand #{second_id} is not a closed solid; not subtracted"),
+            Ok(m) if op == BooleanOp::Difference && !m.is_solid(tol::crack(tol::item_weld_eps(self.eps))) => format!("#{id}: operand #{second_id} is not a closed solid; not subtracted"),
             Ok(m) => return Ok((boolean(&first, &m, op), PostProcess::Repair)),
             // what both operands share is not known without one of them
             Err(e) if op == BooleanOp::Intersection => return Err(e),

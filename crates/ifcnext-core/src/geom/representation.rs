@@ -312,14 +312,16 @@ impl Kernel<'_> {
                 for (i, (w, mesh)) in m.parts.iter().zip(meshes).enumerate() {
                     if !mesh.tri.is_empty() {
                         let instance = Instance { key: rep << 16 | i as u64, mesh: mesh.clone(), transform: t };
-                        out.push(WorkPart::new(Part { mesh: Mesh::default(), color: w.part.color.or(color), instance: Some(instance) }, None));
+                        let part = Part { mesh: Mesh::default(), color: w.part.color.or(color), instance: Some(instance) };
+                        out.push(WorkPart { of_solids: w.of_solids, ..WorkPart::new(part, None) });
                     }
                 }
                 return Ok(());
             }
-            for WorkPart { part: p, .. } in &m.parts {
+            for WorkPart { part: p, of_solids, .. } in &m.parts {
                 // placed elsewhere on the weld grid: it is welded again
-                out.push(WorkPart::new(Part { mesh: p.mesh.clone().transformed(&t), color: p.color.or(color), instance: None }, None));
+                let part = Part { mesh: p.mesh.clone().transformed(&t), color: p.color.or(color), instance: None };
+                out.push(WorkPart { of_solids: *of_solids, ..WorkPart::new(part, None) });
             }
             return Ok(());
         }
@@ -339,13 +341,14 @@ impl Kernel<'_> {
             }
             return Ok(());
         }
-        let (mut m, closed) = self.solid(id, warnings)?;
+        let (mut m, closed, of_solids) = self.solid(id, warnings)?;
         if m.is_empty() {
             bail!("nothing is left of it: it has no volume or area");
         }
         budget.take(m.tri.len())?;
         m.transform(tf);
-        out.push(WorkPart::new(Part { mesh: m, color, instance: None }, closed.filter(|_| tf.is_identity())));
+        let closed = closed.filter(|_| tf.is_identity());
+        out.push(WorkPart { of_solids, ..WorkPart::new(Part { mesh: m, color, instance: None }, closed) });
         Ok(())
     }
 
