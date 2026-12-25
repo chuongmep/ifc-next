@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="fde89c6ac2f3">
+<meta name="ifcnext-source" content="76c07d99d9b1">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hình học &amp; chuyển đổi · Tài liệu ifcnext</title>
 <meta name="description" content="Chuyển hình học IFC sang GLB, glTF, OBJ, STL và USD bằng ifcnext: tùy chọn, hệ tọa độ, phạm vi hỗ trợ và hiệu năng.">
@@ -63,7 +63,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no
 <tr><td>STL</td><td>Một tập tam giác nhị phân không cấu trúc</td><td>Không có</td><td>Cho in 3D và công cụ xử lý mesh; số tam giác được ghi bù vào cuối stream</td></tr>
 <tr><td>USD (<code>.usda</code>)</td><td>Mỗi product một <code>Xform</code> dưới <code>/Model</code>, mỗi màu một <code>Mesh</code></td><td>Thuộc tính <code>ifc:globalId</code>, <code>ifc:class</code>, <code>ifc:name</code>, <code>ifc:id</code></td><td>Omniverse, Reality Composer, pipeline USD; <code>metersPerUnit = 1</code></td></tr>
 </table></div>
-<p>Màu lấy từ styled item trên representation, rồi từ style của vật liệu, rồi từ mặc định theo từng kiểu. Ví
+<p>Màu lấy từ từng mặt của face set (<code>IfcIndexedColourMap</code>), rồi từ styled item trên representation, rồi từ style của vật liệu, rồi từ mặc định theo từng kiểu. Ví
 dụ, cửa sổ trông như kính còn sàn có màu xám.</p>
 
 <h2 id="units">Đơn vị và tọa độ</h2>
@@ -132,7 +132,7 @@ product giới hạn khoảng 16.8 triệu tam giác, và mỗi representation i
 <tr><td>Instancing</td><td>Mapped item với toán tử biến đổi đều và không đều, đối xứng gương</td></tr>
 <tr><td>Đơn vị</td><td>Tiền tố SI và đơn vị quy đổi (feet, inch, độ)</td></tr>
 </table></div>
-<p>Chưa hỗ trợ: <code>IfcIndexedColourMap</code>. Xem
+<p>Chưa hỗ trợ: <code>IfcSurfaceStyleWithTextures</code>. Xem
 <a href="roadmap.html">lộ trình</a>.</p>
 
 <h2 id="robustness">Độ bền vững</h2>

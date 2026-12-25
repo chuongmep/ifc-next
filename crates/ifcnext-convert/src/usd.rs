@@ -96,6 +96,7 @@ impl<W: Write> UsdWriter<W> {
 
     /// One product: an Xform with a Mesh per colour, in world coordinates.
     pub fn add(&mut self, s: &Shape) -> io::Result<()> {
+        let s = &*s.by_colour();
         let tf = self.o.world(s);
         // parts merged by colour (to 8 bits per channel, like the OBJ and glTF writers)
         let mut groups: Vec<([u8; 4], [f32; 4], Mesh)> = Vec::new();
