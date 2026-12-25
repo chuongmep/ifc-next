@@ -287,7 +287,6 @@ fn issue_5093_colour_of_the_material_of_the_type() {
 }
 
 #[test]
-#[ignore = "missing feature: IfcIndexedColourMap"]
 fn issue_2824_indexed_colour_map() {
     let g = glb("2824_indexed_colour_map");
     let coloured = &g["meshes"][0]["primitives"][0]["attributes"]["COLOR_0"];
