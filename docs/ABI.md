@@ -467,7 +467,7 @@ ifcnext_close(h)   // unsaved edits are dropped
 | `set_attribute` | call | `id` (or `element`), `attribute` (name or 0-based index), `value`; or `attributes` `{name: value}` | `{"id","set":{name: index}}` |
 | `set_property` | call | `element`, `pset`, `name` + `value`, or `properties` `{name: value}` | `{"element","pset","created"}` |
 | `set_quantity` | call | `element`, `qto`, `name` + `value` + `kind`?, or `quantities` `{name: value or {"type","value"}}` | `{"element","qto","created"}` |
-| `delete_element` | call | `id` or `ids` | `{"deleted":[ids],"relationships","property_sets","updated"}` |
+| `delete_element` | call | `id` or `ids` | `{"deleted":[ids],"relationships","property_sets","updated"}`, and `"without_place":[ids]` when elements stay that are in no storey, building or site any more |
 | `storey`, `material`, `type`, `mesh`, `extrusion`, `element`, `opening`, `pset`, `wall`, `slab`, `space`, `column`, `beam`, `box` | call | as for [writers](#writer) | as for writers |
 | `get` | call | `ids` | entity records after the edits (`null` for deleted ids) |
 | `status` | call | | `{"path","schema","entities","changed","added","deleted","next_id","warnings"}` |

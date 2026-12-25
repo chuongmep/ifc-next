@@ -121,6 +121,7 @@ bun run check --no-run       # without running the examples
 sidebar (or the sidebar names a missing page), a ```` ```sh verify ```` block's output differs
 from what the real binary prints (`…` matches anything), a `source=` block differs from its file,
 or an up-to-date translation lost the English page's code, heading ids or links.
+`.github/workflows/website.yml` runs it, and builds the site, on every pull request.
 
 ## Translations
 

@@ -186,7 +186,7 @@ left. Each clash also has both elements' <code>id</code>, <code>guid</code>, <co
 
 <h2>6. Streaming and cleanup</h2>
 <p>Each item of <code>Records</code> is a <code>Result</code>, so an error in the middle of a stream surfaces on that item (<code>try item.get()</code>). The stream closes at its end or when <code>Records</code> is released.</p>
-<p>Open a model once and reuse it: with a saved index (<code>ifcnext index model.ifc</code>) opening takes milliseconds even
+<p>Open a model once and reuse it: with a saved index opening takes milliseconds even
 for very large files (see <a href="large-models.html">large models</a>).</p>
 
 <h2>7. Errors</h2>

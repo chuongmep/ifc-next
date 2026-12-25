@@ -3,7 +3,7 @@ title: "CI/CD & phát hành"
 badge: "mới"
 description: "Cách ifcnext được kiểm thử ở mỗi commit, cách package cho mọi ngôn ngữ được build và phát hành, và cách tài liệu được đưa lên Cloudflare Pages."
 updated: "2026-12-08"
-source: "fe0ab5cd638f"
+source: "3ee65d5a446a"
 ---
 
 <p class="lead">Mỗi commit đều được kiểm thử bằng Rust và bằng từng ngôn ngữ. Mỗi package được build cho sáu nền tảng rồi cài vào một project sạch trên Windows, Linux và macOS. Một release là một tag: CI phát hành lên mọi registry. Nếu một registry lỗi, các registry khác không bị chặn, và lần chạy lại sẽ bỏ qua những gì đã phát hành.</p>
@@ -105,16 +105,14 @@ Package mới trên GitHub Container Registry mặc định là private, bất k
 
 ## Tài liệu trên Cloudflare Pages {#docs-site}
 
-Site trong `site/` là site tĩnh. Cloudflare Pages được kết nối với GitHub repository: nó tự lấy mọi lần push, nên việc xuất bản không tốn phút GitHub Actions nào và dùng được với repository private.
+Site trong `website/` là site tĩnh sau khi build (Astro). Cloudflare Pages được kết nối với GitHub repository: nó tự lấy mọi lần push, nên việc xuất bản không tốn phút GitHub Actions nào và dùng được với repository private. Thư mục `site/` chứa các trang của site trước đó; nó vẫn được kiểm tra nhưng không được xuất bản.
 
 | Push lên | Kết quả |
 |---|---|
 | `main` (một pull request đã merge) | Site chính thức được build và thay thế trong vòng một đến hai phút |
 | bất kỳ nhánh nào khác | Một bản preview ở địa chỉ riêng (`<branch>.<project>.pages.dev`); site chính thức không thay đổi |
 
-Bước build chạy `node site/tools/check.mjs --no-run` trước: một link hỏng, một anchor bị thiếu hay một trang bị bỏ sót khỏi sidebar sẽ làm build thất bại, và site chính thức giữ nguyên như cũ. Các ví dụ không được chạy ở đó (chúng cần binary `ifcnext`); hãy chạy `node site/tools/check.mjs` ở local, hoặc để `docs.yml` chạy, trước khi merge.
-
-`site/tools/build-demo.sh` build engine cho trình duyệt (tự cài Rust nếu máy chưa có) và đặt trình xem web vào `site/demo/`, thư mục nằm trong `.gitignore`. Nó chưa thuộc quá trình deploy. Để xuất bản bản demo, thêm `sh site/tools/build-demo.sh &&` trước `rm -rf site/tools` trong build command; nó tốn thêm khoảng một phút rưỡi, và rule `/demo/*` trong `site/_headers` đã đặt trang ở chế độ cross-origin isolated để engine dùng được mọi core.
+Bước build chạy `sh website/tools/build-pages.sh`: nó build engine cho trình duyệt dùng trong các khung nhìn 3D (tự cài Rust nếu máy chưa có), rồi build các trang. Khi một bước thất bại, site chính thức giữ nguyên như cũ. Link, anchor, sidebar và các ví dụ không được kiểm tra ở đó: hãy chạy `bun tools/check.mjs` trong `website/` ở local, hoặc để `website.yml` chạy, trước khi merge.
 
 Thiết lập một lần, trong Cloudflare dashboard: Workers & Pages \> Create \> Pages \> **Import an existing Git repository**, chọn repository (GitHub app của Cloudflare cần quyền truy cập nó), rồi:
 
@@ -122,11 +120,11 @@ Thiết lập một lần, trong Cloudflare dashboard: Workers & Pages \> Create
 |---|---|
 | Production branch | `main` |
 | Framework preset | None |
-| Build command | `node site/tools/check.mjs --no-run && rm -rf site/tools` |
-| Build output directory | `site` |
-| Environment variable | `NODE_VERSION` = `22` |
+| Build command | `sh website/tools/build-pages.sh` |
+| Build output directory | `website/dist` |
+| Environment variable | `BUN_VERSION` = `1.5.0` |
 
-`site/_headers` đặt các security header cho mọi trang và `site/404.html` là trang cho địa chỉ không tồn tại. Để rollback, mở Deployments của project trong dashboard và chọn **Rollback** trên một bản trước đó. Custom domain được thêm trong mục Custom domains của project. Project tên là `ifc-next`: site chính thức là [ifcnext.org](https://ifcnext.org), custom domain của project (địa chỉ Pages `ifc-next.pages.dev` vẫn phục vụ cùng site).
+`website/public/_headers` đặt các security header cho mọi trang và `website/src/pages/404.astro` là trang cho địa chỉ không tồn tại. Để rollback, mở Deployments của project trong dashboard và chọn **Rollback** trên một bản trước đó. Custom domain được thêm trong mục Custom domains của project. Project tên là `ifc-next`: site chính thức là [ifcnext.org](https://ifcnext.org), custom domain của project (địa chỉ Pages `ifc-next.pages.dev` vẫn phục vụ cùng site).
 
 ## Bảo vệ main (khuyến nghị) {#protect-main-recommended}
 

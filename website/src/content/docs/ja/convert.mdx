@@ -2,7 +2,7 @@
 title: "変換：テーブル、スケジュール、3D"
 description: "ifcnext で IFC モデルを CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL、USD に変換する：CLI、SDK、HTTP、MCP、ブラウザーから。"
 updated: "2026-12-13"
-source: "a0ce6e21cde4"
+source: "76f1ffe51064"
 ---
 
 <p class="lead">`ifcnext convert` は IFC モデルを別の形式で書き出します：スプレッドシートやデータベース向けの**テーブル**、 **Primavera P6 スケジュール**、ビューアーやゲームエンジン向けの **3D** です。形式は出力の拡張子で決まります。 同じ変換は、すべての SDK、HTTP、MCP 経由の AI エージェント、ブラウザーでも使えます。</p>
@@ -126,7 +126,7 @@ TASKPRED: 0 rows, 11 columns
 
 | 形式 | 構造 | 要素への対応 |
 |---|---|---|
-| GLB, glTF | プロダクトごとに 1 ノード、繰り返しのアイテムはインスタンス化されたメッシュ、マテリアルは IFC スタイルから。 `.gltf` には隣に `.bin` が付きます（`--embed` ならバッファーは中に入ります）。 | ノード名 = GlobalId。`extras`：`id`、`type`、`name` |
+| GLB, glTF | プロダクトごとに 1 ノード、繰り返しのアイテムはインスタンス化されたメッシュ、マテリアルは IFC スタイルから（名前と粗さを含む）。 `.gltf` には隣に `.bin` が付きます（`--embed` ならバッファーは中に入ります）。 | ノード名 = GlobalId。`extras`：`id`、`type`、`name` |
 | OBJ + MTL | プロダクトごとに 1 グループ | グループ名 = GlobalId |
 | STL | 1 つのバイナリの三角形の集まり | なし |
 | USD | `/Model` の下にプロダクトごとに 1 つの `Xform`、色ごとに 1 つの `Mesh` | `ifc:globalId`、`ifc:class`、`ifc:name`、`ifc:id` |
@@ -135,7 +135,7 @@ TASKPRED: 0 rows, 11 columns
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
-19 products, 7060 triangles, 0 failed, 0 warnings
+19 products, 7056 triangles, 0 failed, 0 warnings
 … bytes in model.usda | parse …
 ```
 

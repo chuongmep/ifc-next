@@ -1,9 +1,10 @@
 //! Colours: styles of representation items, material colours of products and
 //! the default per entity type.
 
-use super::{ArgsExt, Kernel, Rgba};
-use crate::{attr, FxMap, FxSet};
+use super::{ArgsExt, Kernel, Part, Rgba};
+use crate::{attr, FxMap, FxSet, Value};
 use rayon::prelude::*;
+use std::sync::Arc;
 
 /// Default colours per entity type (used when no style is assigned).
 pub fn default_color(ty: &str) -> Rgba {
@@ -26,17 +27,71 @@ pub fn default_color(ty: &str) -> Rgba {
     }
 }
 
+/// What a surface style says beside its colour.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Finish {
+    /// Name of the IfcSurfaceStyle.
+    pub name: Option<String>,
+    /// How rough the surface is, from 0 (a mirror) to 1 (matt).
+    pub roughness: Option<f32>,
+}
+
+/// How a part is drawn.
+#[derive(Clone, Debug)]
+pub(super) struct Look {
+    color: Rgba,
+    finish: Option<Arc<Finish>>,
+}
+
+impl Part {
+    /// The part, drawn with `look` unless it has a colour of its own.
+    pub(super) fn drawn_with(mut self, look: Option<&Look>) -> Part {
+        if let (None, Some(look)) = (self.color, look) {
+            self.color = Some(look.color);
+            self.finish.clone_from(&look.finish);
+        }
+        self
+    }
+}
+
+/// Roughness of an IfcSpecularHighlightSelect. A Phong exponent becomes the
+/// roughness with a highlight of the same size.
+fn roughness(highlight: Option<&Value>) -> Option<f32> {
+    let Some(Value::Typed(ty, v)) = highlight else { return None };
+    let x = v.as_f64().filter(|x| *x >= 0.0)?;
+    match *ty {
+        b"IFCSPECULARROUGHNESS" => Some(x.min(1.0) as f32),
+        // 0 is what programs write that have no value
+        b"IFCSPECULAREXPONENT" if x > 0.0 => Some((2.0 / (x + 2.0)).powf(0.25) as f32),
+        _ => None,
+    }
+}
+
+/// Gives equal finishes one place in memory.
+#[derive(Default)]
+struct Finishes(FxMap<(Option<String>, Option<u32>), Arc<Finish>>);
+
+impl Finishes {
+    fn look(&mut self, (color, finish): (Rgba, Finish)) -> Look {
+        let finish = (finish != Finish::default()).then(|| self.0.entry((finish.name.clone(), finish.roughness.map(f32::to_bits))).or_insert_with(|| Arc::new(finish)).clone());
+        Look { color, finish }
+    }
+}
+
 impl Kernel<'_> {
-    /// The first colour found under style `id`. `seen`: the styles already
+    /// The first colour found under style `id`, with the finish of its style. `seen`: the styles already
     /// looked into, so that one listed many times is read once.
-    fn colour_of_style(&self, id: u64, depth: usize, seen: &mut FxSet<u64>) -> Option<Rgba> {
+    fn colour_of_style(&self, id: u64, depth: usize, seen: &mut FxSet<u64>) -> Option<(Rgba, Finish)> {
         if depth > 6 || !seen.insert(id) {
             return None;
         }
         let (ty, a) = self.type_and_args(id).ok()?;
         match ty {
             "IFCPRESENTATIONSTYLEASSIGNMENT" => a.at(0).as_refs().into_iter().find_map(|s| self.colour_of_style(s, depth + 1, seen)),
-            "IFCSURFACESTYLE" => a.at(2).as_refs().into_iter().find_map(|s| self.colour_of_style(s, depth + 1, seen)),
+            "IFCSURFACESTYLE" => {
+                let (colour, finish) = a.at(2).as_refs().into_iter().find_map(|s| self.colour_of_style(s, depth + 1, seen))?;
+                Some((colour, Finish { name: attr::text(&a, 0).filter(|n| !n.is_empty()), ..finish }))
+            }
             "IFCSURFACESTYLESHADING" | "IFCSURFACESTYLERENDERING" => {
                 let (cty, c) = self.type_and_args(a.opt_reference(0)?).ok()?;
                 if cty != "IFCCOLOURRGB" {
@@ -44,7 +99,8 @@ impl Kernel<'_> {
                 }
                 let t = a.opt_number(1).unwrap_or(0.0).clamp(0.0, 1.0);
                 let ch = |i: usize| c.opt_number(i).unwrap_or(0.8).clamp(0.0, 1.0) as f32;
-                Some([ch(1), ch(2), ch(3), (1.0 - t) as f32])
+                // (SurfaceColour, Transparency, .., SpecularHighlight, ReflectanceMethod): the shading ends at 1
+                Some(([ch(1), ch(2), ch(3), (1.0 - t) as f32], Finish { name: None, roughness: roughness(a.get(7)) }))
             }
             "IFCSTYLEDITEM" => a.at(1).as_refs().into_iter().find_map(|s| self.colour_of_style(s, depth + 1, seen)),
             _ => None,
@@ -53,7 +109,7 @@ impl Kernel<'_> {
 
     pub(super) fn read_styles(&mut self) {
         let m = self.model;
-        let styled: Vec<(u64, Rgba)> = m
+        let styled: Vec<(u64, (Rgba, Finish))> = m
             .by_type("IFCSTYLEDITEM")
             .collect::<Vec<_>>()
             .par_iter()
@@ -62,9 +118,10 @@ impl Kernel<'_> {
                 Some((a.opt_reference(0)?, self.colour_of_style(e.id(), 0, &mut FxSet::default())?))
             })
             .collect();
-        self.styles = styled.into_iter().collect();
+        let mut finishes = Finishes::default();
+        self.styles = styled.into_iter().map(|(item, style)| (item, finishes.look(style))).collect();
         // material colours (IfcMaterialDefinitionRepresentation)
-        let mut mat: FxMap<u64, Rgba> = FxMap::default();
+        let mut mat: FxMap<u64, Look> = FxMap::default();
         for e in m.by_type("IFCMATERIALDEFINITIONREPRESENTATION") {
             let Ok(a) = e.args() else { continue };
             let Some(mid) = a.opt_reference(3) else { continue };
@@ -73,7 +130,7 @@ impl Kernel<'_> {
                 ra.at(3).as_refs().into_iter().find_map(|si| self.colour_of_style(si, 0, &mut FxSet::default()))
             });
             if let Some(c) = c {
-                mat.insert(mid, c);
+                mat.insert(mid, finishes.look(c));
             }
         }
         if mat.is_empty() {
@@ -89,7 +146,7 @@ impl Kernel<'_> {
             for o in a.at(4).as_refs() {
                 own.insert(o);
                 if let Some(c) = colour {
-                    self.product_colors.entry(o).or_insert(*c);
+                    self.product_colors.entry(o).or_insert_with(|| c.clone());
                 }
             }
         }
@@ -97,9 +154,9 @@ impl Kernel<'_> {
         let rel = attr::DEFINES_BY_TYPE;
         for e in m.by_type(rel.ty) {
             let Ok(a) = e.args() else { continue };
-            let Some(c) = a.opt_reference(rel.parent).and_then(|t| self.product_colors.get(&t)).copied() else { continue };
+            let Some(c) = a.opt_reference(rel.parent).and_then(|t| self.product_colors.get(&t)).cloned() else { continue };
             for o in a.at(rel.children).as_refs().into_iter().filter(|o| !own.contains(o)) {
-                self.product_colors.entry(o).or_insert(c);
+                self.product_colors.entry(o).or_insert_with(|| c.clone());
             }
         }
     }

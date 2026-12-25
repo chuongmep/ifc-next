@@ -220,6 +220,8 @@ pub(crate) fn agent(proxy_from_env: bool) -> ureq::Agent {
         .timeout_connect(Some(CONNECT_TIMEOUT))
         .timeout_per_read(Some(READ_TIMEOUT))
         .timeout_per_write(Some(READ_TIMEOUT))
+        // the records of a bucket are read side by side: keep their connections
+        .max_idle_connections_per_host(crate::records::READS_AT_ONCE)
         .proxy(if proxy_from_env { ureq::Proxy::try_from_env() } else { None })
         .tls_config(tls)
         // error statuses and redirects are responses here: their body and headers are read

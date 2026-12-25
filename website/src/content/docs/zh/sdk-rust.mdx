@@ -2,7 +2,7 @@
 title: "Rust SDK 指南"
 description: "在 Rust 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "b7643aa32b74"
+source: "b06535c65446"
 ---
 
 <p class="lead">在 Rust 中打开 IFC 模型，统计和筛选构件，读取属性并写出新文件。用 `cargo add ifcnext` 安装。</p>
@@ -246,8 +246,8 @@ Rust 程序通过 `log` crate 获取库的日志记录：安装任意 logger （
 | `ifcnext::convert::convert_bytes(&m, &opts)` | Result\<(Vec\<u8\>, Report)\> | 在内存中转换（除 OBJ 和 DuckDB 外的所有格式） |
 | `ifcnext::validate::validate(&m, &rules, &opts)` | Report | 按 `RuleSet` 检查数据（`RuleSet::parse` 读取 JSON、规则文本或 IDS 文件；feature `validate`，默认开启）；选项与 [校验](validate.html) 相同 |
 | `ifcnext::validate::evaluate(&m, &formula, types, filters, limit)` | Vec\<Evaluation\> | `Formula` 在每个构件上的值 |
-| `ifcnext::meta::field_units(&m, &units, &fields)` | Vec\<(String, String)\> | [属性值与单位](#units) |
 | `Filter::parse(text)` | Result\<Filter\> | 与 CLI `--where` 相同的筛选语法 |
+| `ifcnext::meta::field_units(&m, &units, &fields)` | Vec\<(String, String)\> | [属性值与单位](#units) |
 | `m.tree()` | Vec\<meta::Node\> | [空间树](#tree) |
 
 ## 9. 创建 IFC 文件 {#writing}

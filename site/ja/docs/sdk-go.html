@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="6fa38ca777d7">
+<meta name="ifcnext-source" content="7236b2f194ab">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Go SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="Go から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -253,7 +253,7 @@ rail near wall: 2 clashes
 
 <h2 id="6-streaming-and-cleanup">6. ストリーミングと後片付け</h2>
 <p><code>for it.Next()</code> でループし、その後 <code>it.Err()</code> を確認します。途中でやめる場合は <code>defer it.Close()</code> がストリームを解放します。<code>Records</code> の値は 1 つの goroutine の中で使ってください。別々のモデルなら別々の goroutine から使えます。</p>
-<p>モデルは一度開いて再利用してください。保存済みのインデックス（<code>ifcnext index model.ifc</code>）があれば、非常に大きなファイルでも
+<p>モデルは一度開いて再利用してください。保存済みのインデックスがあれば、非常に大きなファイルでも
 数ミリ秒で開けます（<a href="large-models.html">大規模モデル</a>を参照）。</p>
 
 <h2 id="7-errors">7. エラー</h2>

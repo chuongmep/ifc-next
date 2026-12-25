@@ -2,7 +2,7 @@
 //! once and placed many times.
 
 use super::opening::WorkPart;
-use super::{ArgsExt, Instance, Kernel, Part, Rgba, TRIANGLES_MAX, WARNINGS_MAX};
+use super::{ArgsExt, Instance, Kernel, Look, Part, TRIANGLES_MAX, WARNINGS_MAX};
 use crate::math::Transform;
 use crate::mesh::Mesh;
 use crate::{bail, FxMap, Result, Value};
@@ -276,13 +276,13 @@ impl Kernel<'_> {
     /// Tessellate one representation item into `out` (transformed by `tf`),
     /// taking its triangles from `budget`.
     #[allow(clippy::too_many_arguments)]
-    fn item(&self, id: u64, tf: &Transform, color: Option<Rgba>, out: &mut Vec<WorkPart>, warnings: &mut Vec<String>, depth: usize, budget: &mut Budget) -> Result<()> {
+    fn item(&self, id: u64, tf: &Transform, look: Option<&Look>, out: &mut Vec<WorkPart>, warnings: &mut Vec<String>, depth: usize, budget: &mut Budget) -> Result<()> {
         if depth > 16 {
             budget.too_deep = true;
             bail!("mapped item nesting too deep");
         }
         let (ty, a) = self.type_and_args(id)?;
-        let color = self.styles.get(&id).copied().or(color);
+        let look = self.styles.get(&id).or(look);
         if ty == "IFCMAPPEDITEM" {
             let (_, ma) = self.type_and_args(a.reference(0)?)?;
             let origin = self.placement(ma.at(0))?;
@@ -315,7 +315,7 @@ impl Kernel<'_> {
                 for (i, (w, mesh)) in m.parts.iter().zip(meshes).enumerate() {
                     if !mesh.tri.is_empty() {
                         let instance = Instance { key: rep << 16 | i as u64, mesh: mesh.clone(), transform: t };
-                        let part = Part { mesh: Mesh::default(), color: w.part.color.or(color), instance: Some(instance), faces: w.part.faces.as_ref().map(|f| f.placed(&t)) };
+                        let part = w.part.placed(Mesh::default(), Some(instance), &t).drawn_with(look);
                         out.push(WorkPart { of_solids: w.of_solids, ..WorkPart::new(part, None) });
                     }
                 }
@@ -323,7 +323,7 @@ impl Kernel<'_> {
             }
             for WorkPart { part: p, of_solids, .. } in &m.parts {
                 // placed elsewhere on the weld grid: it is welded again
-                let part = Part { mesh: p.mesh.clone().transformed(&t), color: p.color.or(color), instance: None, faces: p.faces.as_ref().map(|f| f.placed(&t)) };
+                let part = p.placed(p.mesh.clone().transformed(&t), None, &t).drawn_with(look);
                 out.push(WorkPart { of_solids: *of_solids, ..WorkPart::new(part, None) });
             }
             return Ok(());
@@ -335,7 +335,7 @@ impl Kernel<'_> {
             // its surfaces; its points and curves have nothing to draw, which is no failure
             let faces: Vec<u64> = a.at(0).as_refs().into_iter().filter(|e| self.model.type_of(*e).is_some_and(|t| t.contains("SURFACE") || t == "IFCPLANE" || t == "IFCCURVEBOUNDEDPLANE")).collect();
             for e in faces {
-                if let Err(err) = self.item(e, tf, color, out, warnings, depth + 1, budget) {
+                if let Err(err) = self.item(e, tf, look, out, warnings, depth + 1, budget) {
                     if budget.fatal() {
                         return Err(err);
                     }
@@ -351,7 +351,7 @@ impl Kernel<'_> {
         budget.take(m.tri.len())?;
         m.transform(tf);
         let closed = closed.filter(|_| tf.is_identity());
-        out.push(WorkPart { of_solids, ..WorkPart::new(Part { mesh: m, color, instance: None, faces: self.face_colours(id).map(|f| f.placed(tf)) }, closed) });
+        out.push(WorkPart { of_solids, ..WorkPart::new(Part { mesh: m, faces: self.face_colours(id).map(|f| f.placed(tf)), ..Part::default() }.drawn_with(look), closed) });
         Ok(())
     }
 

@@ -142,11 +142,28 @@ fn extent_along(points: &[V3], direction: V3) -> f64 {
     hi - lo
 }
 
+/// The same shape in the same place: the same box and volume, and the surface
+/// of each follows the other's (two ramps that rise in opposite directions
+/// also have the same box and volume).
 fn is_duplicate(a: &ElementGeometry, b: &ElementGeometry, tol: f64) -> bool {
     let close = |p: V3, q: V3| (p.x - q.x).abs() <= tol && (p.y - q.y).abs() <= tol && (p.z - q.z).abs() <= tol;
     if !close(a.bounds.lo, b.bounds.lo) || !close(a.bounds.hi, b.bounds.hi) {
         return false;
     }
     let (va, vb) = (a.volume, b.volume);
-    (va - vb).abs() <= 0.01 * va.max(vb) + 1e-9
+    if (va - vb).abs() > 0.01 * va.max(vb) + 1e-9 {
+        return false;
+    }
+    // two copies may have a different number of segments along their curves: allow
+    // what that changes, 1 % of the middle side (the thickness of a slab says
+    // nothing of the curves in it, nor does the length of a pipe)
+    let size = a.bounds.size();
+    let mut sides = [size.x, size.y, size.z];
+    sides.sort_by(f64::total_cmp);
+    let limit = tol + 0.01 * sides[1];
+    let follows = |from: &ElementGeometry, to: &ElementGeometry| {
+        let step = (from.vertices.len() / 256).max(1);
+        from.vertices.iter().step_by(step).all(|&v| to.bvh.is_near(v, limit))
+    };
+    follows(a, b) && follows(b, a)
 }

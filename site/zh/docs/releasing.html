@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="9f402388d135">
+<meta name="ifcnext-source" content="1780ee7e556a">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CI/CD 与发布 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 如何在每次提交时测试，如何构建并发布各语言的包，以及文档如何部署到 Cloudflare Pages。">
@@ -113,31 +113,24 @@ Package settings &gt; Change visibility &gt; Public。在此之前，<code>docke
 镜像在 <code>/usr/share/licenses/ifcnext/</code> 中附带许可证。</p>
 
 <h2 id="docs-site">Cloudflare Pages 上的文档</h2>
-<p><code>site/</code> 中的站点是静态的。Cloudflare Pages 已连接到 GitHub 仓库：它会自行拉取每次推送，
-因此发布不消耗 GitHub Actions 分钟数，私有仓库也能使用。</p>
+<p><code>website/</code> 中的站点构建后是静态的（Astro）。Cloudflare Pages 已连接到 GitHub 仓库：它会自行拉取每次推送，因此发布不消耗 GitHub Actions 分钟数，私有仓库也能使用。<code>site/</code> 文件夹保存的是之前站点的页面，仍会检查，但不再发布。</p>
 <div class="table-wrap"><table>
 <tr><th>推送到</th><th>结果</th></tr>
 <tr><td><code>main</code>（合并后的 pull request）</td><td>线上站点在一两分钟内构建并替换</td></tr>
 <tr><td>其他任意分支</td><td>在独立地址上生成预览（<code>&lt;branch&gt;.&lt;project&gt;.pages.dev</code>）；线上站点不变</td></tr>
 </table></div>
-<p>构建会先运行 <code>node site/tools/check.mjs --no-run</code>：失效的链接、缺失的锚点或未加入侧边栏的页面都会让构建失败，
-线上站点保持原样。这里不会运行示例（它们需要 <code>ifcnext</code> 可执行文件）；合并前请在本地运行
-<code>node site/tools/check.mjs</code>，或交给 <code>docs.yml</code> 运行。</p>
-<p><code>site/tools/build-demo.sh</code> 构建浏览器引擎（机器上没有 Rust 时会自动安装），并把 Web 查看器放到
-<code>site/demo/</code>，该目录已列入 <code>.gitignore</code>。它目前还不是部署的一部分。要发布演示，在构建命令中
-<code>rm -rf site/tools</code> 之前加上 <code>sh site/tools/build-demo.sh &amp;&amp;</code>；这会增加约一分半钟，
-而 <code>site/_headers</code> 中的 <code>/demo/*</code> 规则已经让该页面实现跨源隔离，引擎因此可以使用所有核心。</p>
+<p>构建会运行 <code>sh website/tools/build-pages.sh</code>：先构建 3D 视图所用的浏览器引擎（机器上没有 Rust 时会自动安装），再构建页面。任何一步失败时，线上站点保持原样。这里不检查链接、锚点、侧边栏和示例：合并前请在本地的 <code>website/</code> 中运行 <code>bun tools/check.mjs</code>，或交给 <code>website.yml</code> 运行。</p>
 <p>在 Cloudflare 控制台中一次性设置：Workers &amp; Pages &gt; Create &gt; Pages &gt; <b>Import an existing Git
 repository</b>，选择仓库（Cloudflare 的 GitHub 应用需要有该仓库的访问权限），然后填写：</p>
 <div class="table-wrap"><table>
 <tr><th>设置项</th><th>值</th></tr>
 <tr><td>Production branch</td><td><code>main</code></td></tr>
 <tr><td>Framework preset</td><td>None</td></tr>
-<tr><td>Build command</td><td><code>node site/tools/check.mjs --no-run &amp;&amp; rm -rf site/tools</code></td></tr>
-<tr><td>Build output directory</td><td><code>site</code></td></tr>
-<tr><td>Environment variable</td><td><code>NODE_VERSION</code> = <code>22</code></td></tr>
+<tr><td>Build command</td><td><code>sh website/tools/build-pages.sh</code></td></tr>
+<tr><td>Build output directory</td><td><code>website/dist</code></td></tr>
+<tr><td>Environment variable</td><td><code>BUN_VERSION</code> = <code>1.5.0</code></td></tr>
 </table></div>
-<p><code>site/_headers</code> 设置每个页面的安全头，<code>site/404.html</code> 是地址不存在时显示的页面。如需回滚，
+<p><code>website/public/_headers</code> 设置每个页面的安全头，<code>website/src/pages/404.astro</code> 是地址不存在时显示的页面。如需回滚，
 在控制台打开项目的 Deployments，在较早的部署上选择 <b>Rollback</b>。自定义域名在项目的 Custom domains 中添加。
 项目名为 <code>ifc-next</code>：线上站点是 <a href="https://ifcnext.org">ifcnext.org</a>，即项目的自定义域名（Pages 地址 <code>ifc-next.pages.dev</code> 提供同一站点）。</p>
 

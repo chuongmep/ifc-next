@@ -10,10 +10,15 @@ use serde_json::Value as Json;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 /// Largest record read.
 const MAX_RECORD: u64 = 1 << 20;
+
+/// Records of a bucket read at the same time: each is a request that mostly
+/// waits, so thousands of them read in turn would hold up the server's start.
+pub const READS_AT_ONCE: usize = 32;
 
 /// How long the records read from `st` are trusted before they are read
 /// again: another server of the store may have added or deleted some.
@@ -93,6 +98,32 @@ impl RecordFolder {
         Ok(serde_json::from_slice(&bytes).ok())
     }
 
+    /// The records `ids` (see [`RecordFolder::read`]), in any order. In a bucket
+    /// several are read at once, and none more after the first error: the
+    /// bucket does not answer, and the caller gives up.
+    pub fn read_all(&self, st: Store, ids: &[String]) -> Vec<(String, OpResult<Option<Json>>)> {
+        if matches!(st, Store::Local(_)) {
+            return ids.iter().map(|id| (id.clone(), self.read(st, id))).collect();
+        }
+        let (next, failed) = (AtomicUsize::new(0), AtomicBool::new(false));
+        let read_some = || {
+            let mut out = Vec::new();
+            while !failed.load(Ordering::Relaxed) {
+                let Some(id) = ids.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+                let record = self.read(st, id);
+                if record.is_err() {
+                    failed.store(true, Ordering::Relaxed);
+                }
+                out.push((id.clone(), record));
+            }
+            out
+        };
+        std::thread::scope(|s| {
+            let readers: Vec<_> = (0..READS_AT_ONCE.min(ids.len())).map(|_| s.spawn(read_some)).collect();
+            readers.into_iter().flat_map(|r| r.join().expect("reading a record does not panic")).collect()
+        })
+    }
+
     /// Write the record `id`: in a folder, under another name first, so it is never seen half written.
     pub fn write(&self, st: Store, id: &str, v: &Json, if_exists: IfExists) -> OpResult<()> {
         let rel = self.path_of(id);
@@ -150,6 +181,46 @@ fn io_error(e: std::io::Error) -> OpError {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A bucket's records are read side by side, and an error stops the rest.
+    #[test]
+    fn a_bucket_reads_many_records_at_once() {
+        use crate::remote::{test_bucket, Location, Remote};
+        use std::sync::{Arc, Condvar, Mutex};
+        let ids: Vec<String> = (0..200).map(|i| format!("r{i}")).collect();
+        // (requests now open, all requests): the first four are held until all four are there
+        let seen = Arc::new((Mutex::new(0usize), Condvar::new()));
+        let count = seen.clone();
+        let vars = test_bucket(move |_, url| {
+            let (n, more) = &*count;
+            let mut n = n.lock().unwrap();
+            *n += 1;
+            more.notify_all();
+            let (_n, late) = more.wait_timeout_while(n, Duration::from_secs(20), |n| *n < 4).unwrap();
+            match url {
+                _ if late.timed_out() => (404, String::new()),
+                u if u.starts_with("/closed") => (403, String::new()),
+                u if u.contains("r7.json") => (404, String::new()),
+                u => (200, json!({"url": u}).to_string()),
+            }
+        });
+        let client = Remote::from_vars(|k| vars.get(k).cloned()).unwrap();
+        let records = RecordFolder { dir: ".ifcnext/projects", is_id: |_| true, private: false };
+
+        let root = Location::parse("s3://bkt/p").unwrap();
+        let read = records.read_all(Store::Remote(&root, &client), &ids);
+        assert_eq!(read.len(), ids.len());
+        for (id, record) in read {
+            let url = record.unwrap().map(|r| r["url"].as_str().unwrap().to_string());
+            assert_eq!(url.is_some(), id != "r7");
+            assert!(url.is_none_or(|u| u.contains(&format!("/{id}.json"))));
+        }
+
+        *seen.0.lock().unwrap() = 0;
+        let root = Location::parse("s3://closed/p").unwrap();
+        let read = records.read_all(Store::Remote(&root, &client), &ids);
+        assert!(read.iter().any(|(_, r)| r.is_err()) && read.len() <= READS_AT_ONCE);
+    }
 
     #[test]
     fn records_are_written_read_and_removed() {

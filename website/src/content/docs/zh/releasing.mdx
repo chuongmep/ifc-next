@@ -3,7 +3,7 @@ title: "CI/CD 与发布"
 badge: "新"
 description: "ifcnext 如何在每次提交时测试，如何构建并发布各语言的包，以及文档如何部署到 Cloudflare Pages。"
 updated: "2026-12-08"
-source: "fe0ab5cd638f"
+source: "3ee65d5a446a"
 ---
 
 <p class="lead">每次提交都会在 Rust 和每种语言中测试。每个包都为六个平台构建，然后在 Windows、Linux 和 macOS 的干净项目中安装验证。 发布只需一个 tag：CI 会发布到所有包仓库。某个仓库失败不会阻塞其他仓库，重新运行时会跳过已发布的内容。</p>
@@ -105,16 +105,14 @@ GitHub Container Registry 上的新包默认是私有的，与仓库的可见性
 
 ## Cloudflare Pages 上的文档 {#docs-site}
 
-`site/` 中的站点是静态的。Cloudflare Pages 已连接到 GitHub 仓库：它会自行拉取每次推送， 因此发布不消耗 GitHub Actions 分钟数，私有仓库也能使用。
+`website/` 中的站点构建后是静态的（Astro）。Cloudflare Pages 已连接到 GitHub 仓库：它会自行拉取每次推送，因此发布不消耗 GitHub Actions 分钟数，私有仓库也能使用。`site/` 文件夹保存的是之前站点的页面，仍会检查，但不再发布。
 
 | 推送到 | 结果 |
 |---|---|
 | `main`（合并后的 pull request） | 线上站点在一两分钟内构建并替换 |
 | 其他任意分支 | 在独立地址上生成预览（`<branch>.<project>.pages.dev`）；线上站点不变 |
 
-构建会先运行 `node site/tools/check.mjs --no-run`：失效的链接、缺失的锚点或未加入侧边栏的页面都会让构建失败， 线上站点保持原样。这里不会运行示例（它们需要 `ifcnext` 可执行文件）；合并前请在本地运行 `node site/tools/check.mjs`，或交给 `docs.yml` 运行。
-
-`site/tools/build-demo.sh` 构建浏览器引擎（机器上没有 Rust 时会自动安装），并把 Web 查看器放到 `site/demo/`，该目录已列入 `.gitignore`。它目前还不是部署的一部分。要发布演示，在构建命令中 `rm -rf site/tools` 之前加上 `sh site/tools/build-demo.sh &&`；这会增加约一分半钟， 而 `site/_headers` 中的 `/demo/*` 规则已经让该页面实现跨源隔离，引擎因此可以使用所有核心。
+构建会运行 `sh website/tools/build-pages.sh`：先构建 3D 视图所用的浏览器引擎（机器上没有 Rust 时会自动安装），再构建页面。任何一步失败时，线上站点保持原样。这里不检查链接、锚点、侧边栏和示例：合并前请在本地的 `website/` 中运行 `bun tools/check.mjs`，或交给 `website.yml` 运行。
 
 在 Cloudflare 控制台中一次性设置：Workers & Pages \> Create \> Pages \> **Import an existing Git repository**，选择仓库（Cloudflare 的 GitHub 应用需要有该仓库的访问权限），然后填写：
 
@@ -122,11 +120,11 @@ GitHub Container Registry 上的新包默认是私有的，与仓库的可见性
 |---|---|
 | Production branch | `main` |
 | Framework preset | None |
-| Build command | `node site/tools/check.mjs --no-run && rm -rf site/tools` |
-| Build output directory | `site` |
-| Environment variable | `NODE_VERSION` = `22` |
+| Build command | `sh website/tools/build-pages.sh` |
+| Build output directory | `website/dist` |
+| Environment variable | `BUN_VERSION` = `1.5.0` |
 
-`site/_headers` 设置每个页面的安全头，`site/404.html` 是地址不存在时显示的页面。如需回滚， 在控制台打开项目的 Deployments，在较早的部署上选择 **Rollback**。自定义域名在项目的 Custom domains 中添加。 项目名为 `ifc-next`：线上站点是 [ifcnext.org](https://ifcnext.org)，即项目的自定义域名（Pages 地址 `ifc-next.pages.dev` 提供同一站点）。
+`website/public/_headers` 设置每个页面的安全头，`website/src/pages/404.astro` 是地址不存在时显示的页面。如需回滚， 在控制台打开项目的 Deployments，在较早的部署上选择 **Rollback**。自定义域名在项目的 Custom domains 中添加。 项目名为 `ifc-next`：线上站点是 [ifcnext.org](https://ifcnext.org)，即项目的自定义域名（Pages 地址 `ifc-next.pages.dev` 提供同一站点）。
 
 ## 保护 main 分支（推荐） {#protect-main-recommended}
 

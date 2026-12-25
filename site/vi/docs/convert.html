@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="86c0ffcdb228">
+<meta name="ifcnext-source" content="cd5e71837840">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chuyển đổi: bảng, tiến độ, 3D · Tài liệu ifcnext</title>
 <meta name="description" content="Chuyển mô hình IFC sang CSV, Excel, SQLite, Parquet, DuckDB, JSON, Primavera P6 XER, GLB, glTF, OBJ, STL và USD bằng ifcnext, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt.">
@@ -144,7 +144,7 @@ Mặc định giống <code>IfcConvert</code> của IfcOpenShell: <code>IfcOpeni
 và lỗ mở được trừ khỏi tường và sàn.</p>
 <div class="table-wrap"><table>
 <tr><th>Định dạng</th><th>Cấu trúc</th><th>Liên kết về element</th></tr>
-<tr><td>GLB, glTF</td><td>Mỗi product một node, mesh dùng instancing cho các item lặp lại, vật liệu lấy từ style IFC. File
+<tr><td>GLB, glTF</td><td>Mỗi product một node, mesh dùng instancing cho các item lặp lại, vật liệu lấy từ style IFC, kèm tên và độ nhám. File
 <code>.gltf</code> có một file <code>.bin</code> bên cạnh, hoặc buffer nằm bên trong khi dùng <code>--embed</code>.</td><td>Tên node = GlobalId; <code>extras</code>: <code>id</code>, <code>type</code>, <code>name</code></td></tr>
 <tr><td>OBJ + MTL</td><td>Mỗi product một group</td><td>Tên group = GlobalId</td></tr>
 <tr><td>STL</td><td>Một khối tam giác nhị phân duy nhất</td><td>không có</td></tr>

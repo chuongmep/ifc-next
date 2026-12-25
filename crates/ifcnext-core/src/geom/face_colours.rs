@@ -110,7 +110,10 @@ impl Shape {
                 parts.push(p.clone());
                 continue;
             };
-            parts.extend(faces.split(&p.resolved()).into_iter().map(|(c, mesh)| Part { mesh, color: c.or(p.color), ..Part::default() }));
+            parts.extend(faces.split(&p.resolved()).into_iter().map(|(c, mesh)| match c {
+                Some(_) => Part { mesh, color: c, ..Part::default() },
+                None => Part { mesh, color: p.color, finish: p.finish.clone(), ..Part::default() },
+            }));
         }
         Cow::Owned(Shape { parts, ..self.clone() })
     }

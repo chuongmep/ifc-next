@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="fd7804175b0a">
+<meta name="ifcnext-source" content="5942f57202a0">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI リファレンス · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。">
@@ -237,7 +237,7 @@ elements: 1 rows, 14 columns
               [-a TYPES] [-b TYPES] [--a-where F] [--b-where F] [--ignore-same FIELD] [--cross] [-l N]</code></pre>
 <p>互いにぶつかっている要素を見つけます。<strong>hard</strong> テストは許容値より深い重なりを報告します
 （深さは、一方の要素がもう一方から離れるために動く必要のある距離です。壁を貫通する配管なら壁の厚さになります）。<strong>clearance</strong> テストは許容値より近い要素を、<strong>duplicate</strong> テストは
-ボックスと体積が同じ要素を報告します。距離はメートル単位で、負の値は重なり、正の値は残っている隙間です。</p>
+同じ場所にある同じ形状の要素を報告します。距離はメートル単位で、負の値は重なり、正の値は残っている隙間です。</p>
 <p>テストの各側は、タイプ（glob: <code>IfcDuct*</code>）、<a href="#elements">フィルター</a>
 （<code>--a-where 'storey=Level 1'</code>）、複数ファイルの場合はモデルで要素を選びます。B 側の既定値は A 側と同じです。ペアは、
 一体のもの（壁の中のドア、アセンブリの部品）、<code>--ignore-same</code> のフィールドが共通のもの、

@@ -27,7 +27,8 @@ pub use face_colours::FaceColours;
 pub use csg::{boolean, repair, trim, BooleanOp};
 pub use profile::Profile;
 pub use solid::{extrude, loft, sweep};
-pub use style::default_color;
+pub use style::{default_color, Finish};
+use style::Look;
 
 use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
@@ -90,6 +91,8 @@ pub struct Part {
     pub mesh: Mesh,
     /// Style colour, or `None` to use the entity type's [`default_color`].
     pub color: Option<Rgba>,
+    /// Name and roughness of that style, if it has them.
+    pub finish: Option<Arc<Finish>>,
     /// Geometry shared with other products (see [`Settings::min_uses_to_share`]).
     pub instance: Option<Instance>,
     /// Faces with colours of their own (IfcIndexedColourMap): see [`Shape::by_colour`].
@@ -116,6 +119,10 @@ impl Part {
             None => Cow::Borrowed(&self.mesh),
         }
     }
+    /// A copy placed by `t`, with `mesh` or `instance` for its triangles.
+    fn placed(&self, mesh: Mesh, instance: Option<Instance>, t: &Transform) -> Part {
+        Part { mesh, color: self.color, finish: self.finish.clone(), instance, faces: self.faces.as_ref().map(|f| f.placed(t)) }
+    }
     /// Number of triangles, shared ones included.
     pub fn triangle_count(&self) -> usize {
         self.instance.as_ref().map_or(self.mesh.tri.len(), |i| i.mesh.tri.len())
@@ -127,7 +134,7 @@ impl Part {
     /// The same part with its own copy of the triangles (no `instance`).
     pub fn materialized(self) -> Part {
         match self.instance {
-            Some(ref i) => Part { mesh: i.mesh.as_ref().clone().transformed(&i.transform), color: self.color, instance: None, faces: self.faces },
+            Some(ref i) => Part { mesh: i.mesh.as_ref().clone().transformed(&i.transform), instance: None, ..self },
             None => self,
         }
     }
@@ -203,10 +210,10 @@ pub struct Kernel<'m> {
     /// Geometric tolerance in model units.
     pub eps: f64,
     placements: Placements,
-    styles: FxMap<u64, Rgba>,
+    styles: FxMap<u64, Look>,
     /// The IfcIndexedColourMap of a face set.
     colour_maps: FxMap<u64, u64>,
-    product_colors: FxMap<u64, Rgba>,
+    product_colors: FxMap<u64, Look>,
     openings: FxMap<u64, Vec<u64>>,
     /// Openings that cut the parts of their host, built on first use.
     shared_openings: FxMap<u64, OnceLock<Arc<opening::SharedOpening>>>,
@@ -538,7 +545,7 @@ impl<'m> Kernel<'m> {
         if self.settings.openings {
             self.subtract_openings(id, &placement, &mut parts, weld_eps, &mut warnings);
         }
-        let fallback = self.product_colors.get(&id).copied();
+        let fallback = self.product_colors.get(&id);
         let cut = parts.iter().any(|w| w.cut);
         let finish = |w| {
             let p = self.finalize_part(w, weld_eps, fallback);
@@ -571,12 +578,11 @@ impl<'m> Kernel<'m> {
     }
 
     /// Final clean-up of a part and its fallback (material) colour.
-    fn finalize_part(&self, w: WorkPart, weld_eps: f64, fallback: Option<Rgba>) -> Part {
+    fn finalize_part(&self, w: WorkPart, weld_eps: f64, fallback: Option<&Look>) -> Part {
         let mut p = w.part;
         if p.instance.is_some() {
             // the shared mesh was cleaned once, in `clean`
-            p.color = p.color.or(fallback);
-            return p;
+            return p.drawn_with(fallback);
         }
         // boolean results are already cleaned at rounding tolerance;
         // re-welding them coarsely would collapse slivers and open them
@@ -585,8 +591,7 @@ impl<'m> Kernel<'m> {
         } else if self.settings.weld {
             clean(&mut p.mesh, w.closed, w.of_solids, weld_eps);
         }
-        p.color = p.color.or(fallback);
-        p
+        p.drawn_with(fallback)
     }
 
     /// The clean-up [`finalize_part`](Kernel::finalize_part) does to an uncut part.

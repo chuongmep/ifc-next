@@ -3,7 +3,7 @@ title: "Hướng dẫn PHP SDK"
 badge: "bản nháp"
 description: "Dùng ifcnext từ PHP: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "d7ab63dd61a9"
+source: "5e67eb74a9ca"
 ---
 
 <p class="lead">Dùng ifcnext từ PHP 8.1+: tham số đặt tên, bản ghi lấy từ generator và lỗi là exception.</p>
@@ -247,8 +247,8 @@ echo json_encode($report, JSON_PRETTY_PRINT), "\n";
 | `Ifcnext\validate($path, $rules, $options = [])` | array (ValidationReport) | Kiểm tra một file mà không giữ nó mở; `Ifcnext\checkFormula($formula)` biên dịch một công thức |
 | `$m->call($op, $args), $m->stream($op, $args)` | mixed, Records | Mọi operation |
 | `Ifcnext\call($op, $args)` | mixed | Operation không cần trạng thái, như `version` |
-| `$m->units($fields)` | array | [Giá trị thuộc tính và đơn vị](#units) |
 | `Ifcnext\IfcException` | RuntimeException | `->errorCode`, `->detail` |
+| `$m->units($fields)` | array | [Giá trị thuộc tính và đơn vị](#units) |
 | `$m->tree()` | list\<array\> | [Cây không gian](#tree) |
 
 ## 9. Tạo file IFC {#writing}
