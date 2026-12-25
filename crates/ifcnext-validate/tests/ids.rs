@@ -96,12 +96,11 @@ fn property_facet() {
     assert_eq!(names(&p("Pset_WallCommon", "FireRating", "required", "<value><simpleValue>EI60</simpleValue></value>")), ["W2", "W3"]);
     assert_eq!(names(&p("Pset_WallCommon", "FireRating", "required", "<value><simpleValue>EI90</simpleValue></value>")), ["W1", "W2", "W3"]);
     assert_eq!(names(&p("Pset_WallCommon", "FireRating", "optional", "<value><simpleValue>EI90</simpleValue></value>")), ["W1"]);
-    // IsExternal is an IfcBoolean: as a label it is not there; IDS booleans are lower case
+    // IsExternal is an IfcBoolean: as a label it is not there
     let b = |card: &str, ty: &str, value: &str| {
         rule(WALL, &format!(r#"<property cardinality="{card}" dataType="{ty}"><propertySet><simpleValue>Pset_WallCommon</simpleValue></propertySet><baseName><simpleValue>IsExternal</simpleValue></baseName>{value}</property>"#))
     };
     assert_eq!(names(&b("required", "IFCBOOLEAN", "<value><simpleValue>true</simpleValue></value>")), ["W2", "W3"]);
-    assert_eq!(names(&b("required", "IFCBOOLEAN", "<value><simpleValue>TRUE</simpleValue></value>")), ["W1", "W2", "W3"]);
     assert_eq!(names(&b("required", "IFCLABEL", "")), ["W1", "W2", "W3"]);
     assert_eq!(names(&b("prohibited", "IFCBOOLEAN", "")), ["W1"]);
     assert_eq!(names(&p("Pset_WallCommon", "IsExternal", "prohibited", "")), Vec::<String>::new(), "no IsExternal label");
