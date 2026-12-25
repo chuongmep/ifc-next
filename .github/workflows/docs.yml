@@ -1,10 +1,8 @@
 # Docs: check the site on every change (links, anchors, navigation, generated SDK pages
 # up to date, and every command example run against the real binary).
 #
-# Publishing is not done here: Cloudflare Pages is connected to the repository and builds
-# and deploys site/ on every push to main (build command
-# `node site/tools/check.mjs --no-run && rm -rf site/tools`, output directory `site`),
-# and makes a preview for every other branch. See site/docs/releasing.html.
+# Nothing is published from here. ifcnext.org is built by Cloudflare Pages from website/ (see
+# website/README.md, "Deploy", and the page "CI/CD & releasing"); website.yml checks that one.
 name: docs
 
 on:

@@ -104,16 +104,14 @@ A new package on GitHub Container Registry starts private, whatever the reposito
 
 ## Docs on Cloudflare Pages {#docs-site}
 
-The site in `site/` is static. Cloudflare Pages is connected to the GitHub repository: it fetches every push itself, so publishing needs no GitHub Actions minutes and works for a private repository.
+The site in `website/` is static once built (Astro). Cloudflare Pages is connected to the GitHub repository: it fetches every push itself, so publishing needs no GitHub Actions minutes and works for a private repository. The folder `site/` holds the pages of the site before it; it is still checked, but not published.
 
 | Push to | Result |
 |---|---|
 | `main` (a merged pull request) | The live site is built and replaced within a minute or two |
 | any other branch | A preview at its own address (`<branch>.<project>.pages.dev`); the live site does not change |
 
-The build runs `node site/tools/check.mjs --no-run` first: a broken link, a missing anchor or a page left out of the sidebar fails the build, and the live site stays as it was. The examples are not run there (they need the `ifcnext` binary); run `node site/tools/check.mjs` locally, or let `docs.yml` run it, before merging.
-
-`site/tools/build-demo.sh` builds the browser engine (installing Rust when the machine has none) and puts the web viewer at `site/demo/`, which is in `.gitignore`. It is not part of the deploy yet. To publish the demo, add `sh site/tools/build-demo.sh &&` before `rm -rf site/tools` in the build command; it adds about a minute and a half, and the `/demo/*` rule in `site/_headers` already makes the page cross-origin isolated so the engine can use every core.
+The build runs `sh website/tools/build-pages.sh`: it builds the browser engine behind the 3D views (installing Rust when the machine has none), then the pages. When a step fails, the live site stays as it was. Links, anchors, the sidebar and the examples are not checked there: run `bun tools/check.mjs` in `website/` locally, or let `website.yml` run it, before merging.
 
 Set up once, in the Cloudflare dashboard: Workers & Pages \> Create \> Pages \> **Import an existing Git repository**, pick the repository (Cloudflare's GitHub app needs access to it), then:
 
@@ -121,11 +119,11 @@ Set up once, in the Cloudflare dashboard: Workers & Pages \> Create \> Pages \> 
 |---|---|
 | Production branch | `main` |
 | Framework preset | None |
-| Build command | `node site/tools/check.mjs --no-run && rm -rf site/tools` |
-| Build output directory | `site` |
-| Environment variable | `NODE_VERSION` = `22` |
+| Build command | `sh website/tools/build-pages.sh` |
+| Build output directory | `website/dist` |
+| Environment variable | `BUN_VERSION` = `1.5.0` |
 
-`site/_headers` sets the security headers of every page and `site/404.html` is the page for a missing address. To roll back, open the project's Deployments in the dashboard and choose **Rollback** on an earlier one. A custom domain is added under the project's Custom domains. The project is `ifc-next`: the live site is [ifcnext.org](https://ifcnext.org), its custom domain (the Pages address `ifc-next.pages.dev` serves the same site).
+`website/public/_headers` sets the security headers of every page and `website/src/pages/404.astro` is the page for a missing address. To roll back, open the project's Deployments in the dashboard and choose **Rollback** on an earlier one. A custom domain is added under the project's Custom domains. The project is `ifc-next`: the live site is [ifcnext.org](https://ifcnext.org), its custom domain (the Pages address `ifc-next.pages.dev` serves the same site).
 
 ## Protect main (recommended)
 

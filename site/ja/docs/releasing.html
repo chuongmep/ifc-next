@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="9f402388d135">
+<meta name="ifcnext-source" content="1780ee7e556a">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CI/CD とリリース · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext がコミットごとにどうテストされ、各言語のパッケージがどうビルド・公開され、ドキュメントがどう Cloudflare Pages に届くか。">
@@ -117,32 +117,24 @@ github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z</code> にはこれが必要で
 <code>/usr/share/licenses/ifcnext/</code> に含まれています。</p>
 
 <h2 id="docs-site">Cloudflare Pages のドキュメント</h2>
-<p><code>site/</code> のサイトは静的です。Cloudflare Pages は GitHub リポジトリに接続されていて、すべてのプッシュを自分で取得するので、
-公開に GitHub Actions の実行時間は不要で、プライベートリポジトリでも動作します。</p>
+<p><code>website/</code> のサイトは、ビルド後は静的です（Astro）。Cloudflare Pages は GitHub リポジトリに接続されていて、すべてのプッシュを自分で取得するので、公開に GitHub Actions の実行時間は不要で、プライベートリポジトリでも動作します。<code>site/</code> フォルダーには以前のサイトのページがあります。検査は続けていますが、公開はされません。</p>
 <div class="table-wrap"><table>
 <tr><th>プッシュ先</th><th>結果</th></tr>
 <tr><td><code>main</code>（マージされたプルリクエスト）</td><td>1〜2 分以内に本番サイトがビルドされ、置き換わります</td></tr>
 <tr><td>その他のブランチ</td><td>専用のアドレス（<code>&lt;branch&gt;.&lt;project&gt;.pages.dev</code>）にプレビューが作られます。本番サイトは変わりません</td></tr>
 </table></div>
-<p>ビルドではまず <code>node site/tools/check.mjs --no-run</code> を実行します。リンク切れ、アンカーの欠落、サイドバーに載っていないページがあると
-ビルドは失敗し、本番サイトは元のままです。例はそこでは実行されません（<code>ifcnext</code> バイナリが必要なため）。マージ前に
-ローカルで <code>node site/tools/check.mjs</code> を実行するか、<code>docs.yml</code> に実行させてください。</p>
-<p><code>site/tools/build-demo.sh</code> はブラウザー用エンジンをビルドし（マシンに Rust がなければインストールします）、Web ビューアーを
-<code>.gitignore</code> 対象の <code>site/demo/</code> に配置します。これはまだデプロイには含まれていません。デモを公開するには、ビルドコマンドの
-<code>rm -rf site/tools</code> の前に <code>sh site/tools/build-demo.sh &amp;&amp;</code> を追加します。所要時間は約 1 分半増えます。
-<code>site/_headers</code> の <code>/demo/*</code> ルールですでにページはクロスオリジン分離されているので、エンジンはすべてのコアを使えます。</p>
+<p>ビルドでは <code>sh website/tools/build-pages.sh</code> を実行します。3D ビューで使うブラウザー用エンジンをビルドし（マシンに Rust がなければインストールします）、続いてページをビルドします。途中で失敗すると、本番サイトは元のままです。リンク、アンカー、サイドバー、例はそこでは検査されません。マージ前にローカルの <code>website/</code> で <code>bun tools/check.mjs</code> を実行するか、<code>website.yml</code> に実行させてください。</p>
 <p>初回のみ、Cloudflare のダッシュボードで設定します：Workers &amp; Pages &gt; Create &gt; Pages &gt; <b>Import an existing Git
 repository</b> でリポジトリを選び（Cloudflare の GitHub アプリにそのリポジトリへのアクセス権が必要です）、次のように設定します。</p>
 <div class="table-wrap"><table>
 <tr><th>設定</th><th>値</th></tr>
 <tr><td>Production branch</td><td><code>main</code></td></tr>
 <tr><td>Framework preset</td><td>None</td></tr>
-<tr><td>Build command</td><td><code>node site/tools/check.mjs --no-run &amp;&amp; rm -rf site/tools</code></td></tr>
-<tr><td>Build output directory</td><td><code>site</code></td></tr>
-<tr><td>Environment variable</td><td><code>NODE_VERSION</code> = <code>22</code></td></tr>
+<tr><td>Build command</td><td><code>sh website/tools/build-pages.sh</code></td></tr>
+<tr><td>Build output directory</td><td><code>website/dist</code></td></tr>
+<tr><td>Environment variable</td><td><code>BUN_VERSION</code> = <code>1.5.0</code></td></tr>
 </table></div>
-<p><code>site/_headers</code> が全ページのセキュリティヘッダーを設定し、<code>site/404.html</code> は存在しないアドレス用のページです。
-ロールバックするには、ダッシュボードでプロジェクトの Deployments を開き、以前のデプロイで <b>Rollback</b> を選びます。
+<p><code>website/public/_headers</code> が全ページのセキュリティヘッダーを設定し、<code>website/src/pages/404.astro</code> は存在しないアドレス用のページです。ロールバックするには、ダッシュボードでプロジェクトの Deployments を開き、以前のデプロイで <b>Rollback</b> を選びます。
 カスタムドメインはプロジェクトの Custom domains で追加します。プロジェクト名は <code>ifc-next</code> で、本番サイトはカスタムドメインの <a href="https://ifcnext.org">ifcnext.org</a> です（Pages のアドレス <code>ifc-next.pages.dev</code> でも同じサイトが表示されます）。</p>
 
 <h2 id="protect-main-recommended">main の保護（推奨）</h2>

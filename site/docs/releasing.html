@@ -118,34 +118,24 @@ image push, make it public once: the package's Package settings &gt; Change visi
 <code>/usr/share/licenses/ifcnext/</code>.</p>
 
 <h2 id="docs-site">Docs on Cloudflare Pages</h2>
-<p>The site in <code>site/</code> is static. Cloudflare Pages is connected to the GitHub repository: it fetches every push
-itself, so publishing needs no GitHub Actions minutes and works for a private repository.</p>
+<p>The site in <code>website/</code> is static once built (Astro). Cloudflare Pages is connected to the GitHub repository: it fetches every push itself, so publishing needs no GitHub Actions minutes and works for a private repository. The folder <code>site/</code> holds the pages of the site before it; it is still checked, but not published.</p>
 <div class="table-wrap"><table>
 <tr><th>Push to</th><th>Result</th></tr>
 <tr><td><code>main</code> (a merged pull request)</td><td>The live site is built and replaced within a minute or two</td></tr>
 <tr><td>any other branch</td><td>A preview at its own address (<code>&lt;branch&gt;.&lt;project&gt;.pages.dev</code>); the live site does not change</td></tr>
 </table></div>
-<p>The build runs <code>node site/tools/check.mjs --no-run</code> first: a broken link, a missing anchor or a page left out
-of the sidebar fails the build, and the live site stays as it was. The examples are not run there (they need the
-<code>ifcnext</code> binary); run <code>node site/tools/check.mjs</code> locally, or let <code>docs.yml</code> run it, before
-merging.</p>
-<p><code>site/tools/build-demo.sh</code> builds the browser engine (installing Rust when the machine has none) and puts
-the web viewer at <code>site/demo/</code>, which is in <code>.gitignore</code>. It is not part of the deploy yet. To
-publish the demo, add <code>sh site/tools/build-demo.sh &amp;&amp;</code> before <code>rm -rf site/tools</code> in the
-build command; it adds about a minute and a half, and the <code>/demo/*</code> rule in <code>site/_headers</code>
-already makes the page cross-origin isolated so the engine can use every core.</p>
+<p>The build runs <code>sh website/tools/build-pages.sh</code>: it builds the browser engine behind the 3D views (installing Rust when the machine has none), then the pages. When a step fails, the live site stays as it was. Links, anchors, the sidebar and the examples are not checked there: run <code>bun tools/check.mjs</code> in <code>website/</code> locally, or let <code>website.yml</code> run it, before merging.</p>
 <p>Set up once, in the Cloudflare dashboard: Workers &amp; Pages &gt; Create &gt; Pages &gt; <b>Import an existing Git
 repository</b>, pick the repository (Cloudflare's GitHub app needs access to it), then:</p>
 <div class="table-wrap"><table>
 <tr><th>Setting</th><th>Value</th></tr>
 <tr><td>Production branch</td><td><code>main</code></td></tr>
 <tr><td>Framework preset</td><td>None</td></tr>
-<tr><td>Build command</td><td><code>node site/tools/check.mjs --no-run &amp;&amp; rm -rf site/tools</code></td></tr>
-<tr><td>Build output directory</td><td><code>site</code></td></tr>
-<tr><td>Environment variable</td><td><code>NODE_VERSION</code> = <code>22</code></td></tr>
+<tr><td>Build command</td><td><code>sh website/tools/build-pages.sh</code></td></tr>
+<tr><td>Build output directory</td><td><code>website/dist</code></td></tr>
+<tr><td>Environment variable</td><td><code>BUN_VERSION</code> = <code>1.5.0</code></td></tr>
 </table></div>
-<p><code>site/_headers</code> sets the security headers of every page and <code>site/404.html</code> is the page for a
-missing address. To roll back, open the project's Deployments in the dashboard and choose <b>Rollback</b> on an earlier
+<p><code>website/public/_headers</code> sets the security headers of every page and <code>website/src/pages/404.astro</code> is the page for a missing address. To roll back, open the project's Deployments in the dashboard and choose <b>Rollback</b> on an earlier
 one. A custom domain is added under the project's Custom domains. The project is <code>ifc-next</code>: the live site is <a href="https://ifcnext.org">ifcnext.org</a>, its custom domain (the Pages address <code>ifc-next.pages.dev</code> serves the same site).</p>
 
 <h2>Protect main (recommended)</h2>

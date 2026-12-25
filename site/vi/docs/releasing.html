@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="9f402388d135">
+<meta name="ifcnext-source" content="1780ee7e556a">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CI/CD &amp; phát hành · Tài liệu ifcnext</title>
 <meta name="description" content="Cách ifcnext được kiểm thử ở mỗi commit, cách package cho mọi ngôn ngữ được build và phát hành, và cách tài liệu được đưa lên Cloudflare Pages.">
@@ -119,34 +119,24 @@ lỗi thời, nên hãy chạy lệnh này và commit sau mỗi lần thay đổ
 <code>/usr/share/licenses/ifcnext/</code>.</p>
 
 <h2 id="docs-site">Tài liệu trên Cloudflare Pages</h2>
-<p>Site trong <code>site/</code> là site tĩnh. Cloudflare Pages được kết nối với GitHub repository: nó tự lấy mọi lần push,
-nên việc xuất bản không tốn phút GitHub Actions nào và dùng được với repository private.</p>
+<p>Site trong <code>website/</code> là site tĩnh sau khi build (Astro). Cloudflare Pages được kết nối với GitHub repository: nó tự lấy mọi lần push, nên việc xuất bản không tốn phút GitHub Actions nào và dùng được với repository private. Thư mục <code>site/</code> chứa các trang của site trước đó; nó vẫn được kiểm tra nhưng không được xuất bản.</p>
 <div class="table-wrap"><table>
 <tr><th>Push lên</th><th>Kết quả</th></tr>
 <tr><td><code>main</code> (một pull request đã merge)</td><td>Site chính thức được build và thay thế trong vòng một đến hai phút</td></tr>
 <tr><td>bất kỳ nhánh nào khác</td><td>Một bản preview ở địa chỉ riêng (<code>&lt;branch&gt;.&lt;project&gt;.pages.dev</code>); site chính thức không thay đổi</td></tr>
 </table></div>
-<p>Bước build chạy <code>node site/tools/check.mjs --no-run</code> trước: một link hỏng, một anchor bị thiếu hay một trang bị bỏ sót
-khỏi sidebar sẽ làm build thất bại, và site chính thức giữ nguyên như cũ. Các ví dụ không được chạy ở đó (chúng cần
-binary <code>ifcnext</code>); hãy chạy <code>node site/tools/check.mjs</code> ở local, hoặc để <code>docs.yml</code> chạy, trước khi
-merge.</p>
-<p><code>site/tools/build-demo.sh</code> build engine cho trình duyệt (tự cài Rust nếu máy chưa có) và đặt
-trình xem web vào <code>site/demo/</code>, thư mục nằm trong <code>.gitignore</code>. Nó chưa thuộc quá trình deploy. Để
-xuất bản bản demo, thêm <code>sh site/tools/build-demo.sh &amp;&amp;</code> trước <code>rm -rf site/tools</code> trong
-build command; nó tốn thêm khoảng một phút rưỡi, và rule <code>/demo/*</code> trong <code>site/_headers</code>
-đã đặt trang ở chế độ cross-origin isolated để engine dùng được mọi core.</p>
+<p>Bước build chạy <code>sh website/tools/build-pages.sh</code>: nó build engine cho trình duyệt dùng trong các khung nhìn 3D (tự cài Rust nếu máy chưa có), rồi build các trang. Khi một bước thất bại, site chính thức giữ nguyên như cũ. Link, anchor, sidebar và các ví dụ không được kiểm tra ở đó: hãy chạy <code>bun tools/check.mjs</code> trong <code>website/</code> ở local, hoặc để <code>website.yml</code> chạy, trước khi merge.</p>
 <p>Thiết lập một lần, trong Cloudflare dashboard: Workers &amp; Pages &gt; Create &gt; Pages &gt; <b>Import an existing Git
 repository</b>, chọn repository (GitHub app của Cloudflare cần quyền truy cập nó), rồi:</p>
 <div class="table-wrap"><table>
 <tr><th>Thiết lập</th><th>Giá trị</th></tr>
 <tr><td>Production branch</td><td><code>main</code></td></tr>
 <tr><td>Framework preset</td><td>None</td></tr>
-<tr><td>Build command</td><td><code>node site/tools/check.mjs --no-run &amp;&amp; rm -rf site/tools</code></td></tr>
-<tr><td>Build output directory</td><td><code>site</code></td></tr>
-<tr><td>Environment variable</td><td><code>NODE_VERSION</code> = <code>22</code></td></tr>
+<tr><td>Build command</td><td><code>sh website/tools/build-pages.sh</code></td></tr>
+<tr><td>Build output directory</td><td><code>website/dist</code></td></tr>
+<tr><td>Environment variable</td><td><code>BUN_VERSION</code> = <code>1.5.0</code></td></tr>
 </table></div>
-<p><code>site/_headers</code> đặt các security header cho mọi trang và <code>site/404.html</code> là trang cho
-địa chỉ không tồn tại. Để rollback, mở Deployments của project trong dashboard và chọn <b>Rollback</b> trên một bản
+<p><code>website/public/_headers</code> đặt các security header cho mọi trang và <code>website/src/pages/404.astro</code> là trang cho địa chỉ không tồn tại. Để rollback, mở Deployments của project trong dashboard và chọn <b>Rollback</b> trên một bản
 trước đó. Custom domain được thêm trong mục Custom domains của project. Project tên là <code>ifc-next</code>: site chính thức là <a href="https://ifcnext.org">ifcnext.org</a>, custom domain của project (địa chỉ Pages <code>ifc-next.pages.dev</code> vẫn phục vụ cùng site).</p>
 
 <h2 id="protect-main-recommended">Bảo vệ main (khuyến nghị)</h2>
