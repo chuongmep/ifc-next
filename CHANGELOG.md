@@ -147,6 +147,8 @@ when the minor version goes up, and each one is listed here.
   model in millimetres was 3 mm, and failed or passed wrongly. Rules, check tables and IDS checks now
   convert it first. In rules `[Set.Property]` is then in the project's unit. Rust:
   `RecordBuilder::in_project_units`, `Units::in_project_unit`, `units::unit_symbol`.
+- Java and Kotlin: an error with a long message (about 3,000 characters, such as a long filter it
+  quotes) ended in a `StackOverflowError` instead of an `IfcException`.
 - In IFC2X3 models, asking for an IFC4 building service class (`IfcDuctSegment`, `IfcPipeSegment`,
   `IfcAirTerminal`, ...) found nothing, since IFC2X3 writes a generic `IfcFlowSegment`,
   `IfcFlowTerminal`, ... typed by `IfcDuctSegmentType`, ... It now selects those occurrences, as the

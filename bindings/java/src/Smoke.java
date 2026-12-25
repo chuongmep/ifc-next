@@ -50,6 +50,14 @@ public class Smoke {
             } catch (IfcException e) {
                 check(e.code.equals("bad_request"), "error code " + e.code);
             }
+            // a long message (it quotes the filter) with escapes; it ended in a StackOverflowError
+            String filter = "\"\\\u00e9\n".repeat(20_000);
+            try {
+                m.count(List.of("IfcWall"), List.of(filter));
+                check(false, "long bad filter accepted");
+            } catch (IfcException e) {
+                check(e.code.equals("bad_request") && e.detail.length() > filter.length() / 2 && e.detail.contains("\u00e9"), "long error " + e.code + " " + e.detail.length());
+            }
         }
         try {
             Ifcnext.open(file + ".missing");
