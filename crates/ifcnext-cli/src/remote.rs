@@ -987,16 +987,45 @@ fn unescape_xml(s: &str) -> String {
 /// status and body of each request, several at once. Returns the credentials to use it.
 #[cfg(test)]
 pub(crate) fn test_bucket(answer: impl Fn(&str, &str) -> (u16, String) + Send + Sync + 'static) -> std::collections::HashMap<String, String> {
-    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-    let address = format!("http://{}", server.server_addr().to_ip().unwrap());
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::{TcpListener, TcpStream};
+    // One thread for each connection. tiny_http shares its threads, and now and
+    // then leaves a connection waiting for one that a kept connection holds.
+    fn serve(stream: TcpStream, answer: impl Fn(&str, &str) -> (u16, String)) -> std::io::Result<()> {
+        let mut reader = BufReader::new(stream);
+        loop {
+            let mut first = String::new();
+            if reader.read_line(&mut first)? == 0 {
+                return Ok(()); // closed by the client
+            }
+            let mut words = first.split_whitespace();
+            let (method, url) = (words.next().unwrap_or_default(), words.next().unwrap_or_default());
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line)? == 0 || line.trim().is_empty() {
+                    break;
+                }
+                if let Some((_, v)) = line.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("content-length")) {
+                    length = v.trim().parse().expect("a length");
+                }
+            }
+            std::io::copy(&mut (&mut reader).take(length), &mut std::io::sink())?;
+            let (status, body) = answer(method, url);
+            let mut out = format!("HTTP/1.1 {status} -\r\ncontent-length: {}\r\n\r\n", body.len());
+            if method != "HEAD" {
+                out.push_str(&body);
+            }
+            reader.get_mut().write_all(out.as_bytes())?;
+        }
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
     let answer = Arc::new(answer);
     std::thread::spawn(move || {
-        for request in server.incoming_requests() {
+        for stream in listener.incoming().map_while(Result::ok) {
             let answer = answer.clone();
-            std::thread::spawn(move || {
-                let (status, body) = answer(&request.method().to_string(), request.url());
-                let _ = request.respond(tiny_http::Response::from_string(body).with_status_code(status));
-            });
+            std::thread::spawn(move || serve(stream, &*answer));
         }
     });
     [("AWS_ACCESS_KEY_ID", "id"), ("AWS_SECRET_ACCESS_KEY", "secret"), ("AWS_ENDPOINT_URL_S3", address.as_str())].map(|(k, v)| (k.to_string(), v.to_string())).into()
