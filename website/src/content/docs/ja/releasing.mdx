@@ -3,7 +3,7 @@ title: "CI/CD とリリース"
 badge: "new"
 description: "ifcnext がコミットごとにどうテストされ、各言語のパッケージがどうビルド・公開され、ドキュメントがどう Cloudflare Pages に届くか。"
 updated: "2026-12-08"
-source: "fe0ab5cd638f"
+source: "3ee65d5a446a"
 ---
 
 <p class="lead">すべてのコミットは Rust と各言語でテストされます。どのパッケージも 6 つのプラットフォーム向けにビルドされ、 Windows、Linux、macOS のクリーンなプロジェクトにインストールして確認されます。リリースはタグ 1 つで行い、CI がすべてのレジストリに公開します。 あるレジストリが失敗してもほかはブロックされず、再実行時には公開済みのものはスキップされます。</p>
@@ -105,16 +105,14 @@ GitHub Container Registry の新しいパッケージは、リポジトリの公
 
 ## Cloudflare Pages のドキュメント {#docs-site}
 
-`site/` のサイトは静的です。Cloudflare Pages は GitHub リポジトリに接続されていて、すべてのプッシュを自分で取得するので、 公開に GitHub Actions の実行時間は不要で、プライベートリポジトリでも動作します。
+`website/` のサイトは、ビルド後は静的です（Astro）。Cloudflare Pages は GitHub リポジトリに接続されていて、すべてのプッシュを自分で取得するので、公開に GitHub Actions の実行時間は不要で、プライベートリポジトリでも動作します。`site/` フォルダーには以前のサイトのページがあります。検査は続けていますが、公開はされません。
 
 | プッシュ先 | 結果 |
 |---|---|
 | `main`（マージされたプルリクエスト） | 1〜2 分以内に本番サイトがビルドされ、置き換わります |
 | その他のブランチ | 専用のアドレス（`<branch>.<project>.pages.dev`）にプレビューが作られます。本番サイトは変わりません |
 
-ビルドではまず `node site/tools/check.mjs --no-run` を実行します。リンク切れ、アンカーの欠落、サイドバーに載っていないページがあると ビルドは失敗し、本番サイトは元のままです。例はそこでは実行されません（`ifcnext` バイナリが必要なため）。マージ前に ローカルで `node site/tools/check.mjs` を実行するか、`docs.yml` に実行させてください。
-
-`site/tools/build-demo.sh` はブラウザー用エンジンをビルドし（マシンに Rust がなければインストールします）、Web ビューアーを `.gitignore` 対象の `site/demo/` に配置します。これはまだデプロイには含まれていません。デモを公開するには、ビルドコマンドの `rm -rf site/tools` の前に `sh site/tools/build-demo.sh &&` を追加します。所要時間は約 1 分半増えます。 `site/_headers` の `/demo/*` ルールですでにページはクロスオリジン分離されているので、エンジンはすべてのコアを使えます。
+ビルドでは `sh website/tools/build-pages.sh` を実行します。3D ビューで使うブラウザー用エンジンをビルドし（マシンに Rust がなければインストールします）、続いてページをビルドします。途中で失敗すると、本番サイトは元のままです。リンク、アンカー、サイドバー、例はそこでは検査されません。マージ前にローカルの `website/` で `bun tools/check.mjs` を実行するか、`website.yml` に実行させてください。
 
 初回のみ、Cloudflare のダッシュボードで設定します：Workers & Pages \> Create \> Pages \> **Import an existing Git repository** でリポジトリを選び（Cloudflare の GitHub アプリにそのリポジトリへのアクセス権が必要です）、次のように設定します。
 
@@ -122,11 +120,11 @@ GitHub Container Registry の新しいパッケージは、リポジトリの公
 |---|---|
 | Production branch | `main` |
 | Framework preset | None |
-| Build command | `node site/tools/check.mjs --no-run && rm -rf site/tools` |
-| Build output directory | `site` |
-| Environment variable | `NODE_VERSION` = `22` |
+| Build command | `sh website/tools/build-pages.sh` |
+| Build output directory | `website/dist` |
+| Environment variable | `BUN_VERSION` = `1.5.0` |
 
-`site/_headers` が全ページのセキュリティヘッダーを設定し、`site/404.html` は存在しないアドレス用のページです。 ロールバックするには、ダッシュボードでプロジェクトの Deployments を開き、以前のデプロイで **Rollback** を選びます。 カスタムドメインはプロジェクトの Custom domains で追加します。プロジェクト名は `ifc-next` で、本番サイトはカスタムドメインの [ifcnext.org](https://ifcnext.org) です（Pages のアドレス `ifc-next.pages.dev` でも同じサイトが表示されます）。
+`website/public/_headers` が全ページのセキュリティヘッダーを設定し、`website/src/pages/404.astro` は存在しないアドレス用のページです。ロールバックするには、ダッシュボードでプロジェクトの Deployments を開き、以前のデプロイで **Rollback** を選びます。 カスタムドメインはプロジェクトの Custom domains で追加します。プロジェクト名は `ifc-next` で、本番サイトはカスタムドメインの [ifcnext.org](https://ifcnext.org) です（Pages のアドレス `ifc-next.pages.dev` でも同じサイトが表示されます）。
 
 ## main の保護（推奨） {#protect-main-recommended}
 
