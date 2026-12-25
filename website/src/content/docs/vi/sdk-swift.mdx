@@ -3,7 +3,7 @@ title: "Hướng dẫn Swift SDK"
 badge: "bản nháp"
 description: "Dùng ifcnext từ Swift: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "31db291f9d98"
+source: "9b6a345e30e6"
 ---
 
 <p class="lead">Dùng ifcnext từ Swift: lỗi được throw và bản ghi đến dưới dạng một sequence để bạn lặp qua.</p>
@@ -35,7 +35,7 @@ Yêu cầu: Swift 5.9+ (macOS, Linux, Windows).
 Ví dụ mở một mô hình, in schema, đếm số tường, đọc dạng stream các bản ghi tường và sàn, nhóm chúng theo tầng và cho thấy lỗi được trả về thế nào. Các phần sau giải thích từng bước.
 
 ```swift source="bindings/swift/Sources/Example/main.swift"
-// ifcnext from Swift: the example used in the docs (site/docs/sdk-swift.html).
+// ifcnext from Swift: the example used in the docs (ifcnext.org/docs/sdk-swift.html).
 // swift run -Xlinker -L<dir with the library> Example <model.ifc>
 import Foundation
 import Ifcnext
@@ -247,8 +247,8 @@ print(try diagnostics(recent: 200))                 // attach this to bug report
 | `try validate(path:rules:options:)` | ValidationReport | Kiểm tra một file mà không giữ nó mở; `checkFormula(_:)` biên dịch một công thức |
 | `try m.call(op, args), try m.stream(op, args)` | Any?, Records | Mọi operation |
 | `try call(op, args)` | Any? | Operation không cần trạng thái, như `version` |
-| `try m.units(fields)` | UnitsResult | [Giá trị thuộc tính và đơn vị](#units) |
 | `IfcError` | Error | `.code`, `.message` |
+| `try m.units(fields)` | UnitsResult | [Giá trị thuộc tính và đơn vị](#units) |
 | `try m.tree()` | \[TreeNode\] | [Cây không gian](#tree) |
 
 ## 9. Tạo file IFC {#writing}

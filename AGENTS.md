@@ -33,6 +33,6 @@ Every pull request description follows
 ## Before you say a change is done
 
 - `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`.
-- Site changed: `node site/tools/gen-sdk.mjs` (SDK pages) and `node site/tools/check.mjs`.
+- Site changed: `bun run gen-sdk` (SDK pages) and `bun run check`, in `website/`.
 - User-visible changes go in `CHANGELOG.md` under "Unreleased".
 - Do not run `cargo fmt` over the whole workspace. Commit only the files of your change.

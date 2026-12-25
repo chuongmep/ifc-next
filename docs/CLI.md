@@ -171,7 +171,7 @@ Nothing is logged by default, and standard output never changes. `-v`, `-vv`,
 global options, so `convert -v` is the same `-v`. `serve -v` logs one line per
 request (`GET /api/v1/count 200 1.2 ms 345 bytes`: no query, no headers, no token).
 The log never contains model contents, environment values, tokens or URL queries;
-see `site/docs/logging.html`.
+see `ifcnext.org/docs/logging.html`.
 
 ## Element records
 
@@ -342,7 +342,7 @@ let only the proxy reach ifcnext's port, and always set a token. `serve` prints
 a warning when `--bind` is not a loopback address. The server has bounds of its
 own (request and header lines of 8 KiB, 100 headers, 30 seconds to send them),
 but no TLS.
-See `site/docs/self-hosting.html`.
+See `ifcnext.org/docs/self-hosting.html`.
 
 Uploads are atomic: a version is recorded only for a complete body. A body
 shorter than its `Content-Length` (or a broken chunked body; without a length

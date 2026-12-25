@@ -1,4 +1,4 @@
-// ifcnext from Java (JDK 22+): the example used in the docs (site/docs/sdk-java.html).
+// ifcnext from Java (JDK 22+): the example used in the docs (ifcnext.org/docs/sdk-java.html).
 // javac -d out src/dev/ifcnext/Ifcnext.java src/Example.java
 // java --enable-native-access=ALL-UNNAMED -cp out Example <model.ifc>      (IFCNEXT_LIB=<library>)
 import dev.ifcnext.Ifcnext;

@@ -17,11 +17,11 @@
 
 .PARAMETER Examples
   Run each language's documented example (bindings/<lang>/example.*, the code shown on
-  site/docs/sdk-<lang>.html) instead of the smoke test, and compare its output with
+  ifcnext.org/docs/sdk-<lang>.html) instead of the smoke test, and compare its output with
   bindings/<lang>/example.out if present, else bindings/example_output.txt.
 
 .PARAMETER Snippets
-  Run the code snippets of the SDK pages (site/tools/snippets/<set>/<lang>.*: clash on
+  Run the code snippets of the SDK pages (website/tools/snippets/<set>/<lang>.*: clash on
   clash.ifc, units on wall_opening.ifc), each wrapped in a small program that opens the model,
   and compare the output with <lang>.out if present, else output.txt; a <lang>.contains file
   instead lists text the output must contain.
@@ -295,7 +295,7 @@ $validateTests = @{
 
 # Snippets of the SDK pages (-Snippets): each set's code wrapped in a program that opens the model
 # as `m` (`$m` in PHP); same plan shape. $code is the snippet, $dir a fresh folder for the program.
-$Snip = Join-Path $Root 'site\tools\snippets'
+$Snip = Join-Path $Root 'website\tools\snippets'
 function Write-File([string]$path, [string]$text) {
     New-Item -ItemType Directory -Force (Split-Path -Parent $path) | Out-Null
     [IO.File]::WriteAllText($path, $text.Replace("`r`n", "`n"))

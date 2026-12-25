@@ -9,7 +9,7 @@
 #   bindings     each language's unit tests + smoke tests + documented examples, from source
 #   build        natives for 6 platforms -> packages -> clean installs on 3 OSes, and the
 #                arm64 / Intel-mac natives tested on native runners (build.yml)
-# Docs have their own workflow (docs.yml); publishing is release.yml.
+# Docs have their own workflow (website.yml); publishing is release.yml.
 name: ci
 
 on:
@@ -61,10 +61,6 @@ jobs:
           toolchain: "1.97.1" # = rust-toolchain.toml
       - name: THIRD-PARTY-LICENSES.txt matches Cargo.lock
         run: python packaging/third_party.py --check
-      - name: generated SDK pages are committed
-        run: |
-          node site/tools/gen-sdk.mjs > /dev/null
-          git diff --exit-code -- site/docs || { echo "::error::site/docs is out of date: run node site/tools/gen-sdk.mjs and commit"; exit 1; }
 
   rust:
     name: rust (${{ matrix.os }})

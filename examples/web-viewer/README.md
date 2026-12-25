@@ -72,7 +72,7 @@ await viewer.load(file);
 ```
 
 Themes, texts, the toolbar, panels, the context menu and your own extensions:
-see the [web viewer guide](../../site/docs/web-viewer.html).
+see the [web viewer guide](https://ifcnext.org/docs/web-viewer.html).
 
 ### A model of an `ifcnext serve` with a token
 
@@ -86,7 +86,7 @@ const r = await fetch(`${server}/api/v1/projects/hospital/models/ARC.ifc/link`, 
 await viewer.load((await r.json()).url);
 ```
 
-See [For a viewer](../../site/docs/http-api.html#links).
+See [For a viewer](https://ifcnext.org/docs/http-api.html#links).
 
 Or, with your own UI, use the engine and the tile scene directly:
 

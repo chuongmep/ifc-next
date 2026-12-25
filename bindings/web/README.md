@@ -188,7 +188,7 @@ write several files or need a program, so they are not offered here (`bad_reques
 `tables`, `wide`, `select`, `properties`, `activities`, `y_up`, `center`, ...);
 `report` is its report (`format`, `bytes`, `tables`, `geometry`, `warnings`).
 `IfcEngine` does it in its worker with `engine.exportModel(format, options)`,
-and the bytes are moved to the page, not copied. Details: `site/docs/convert.html`.
+and the bytes are moved to the page, not copied. Details: `ifcnext.org/docs/convert.html`.
 
 ### Logging and diagnostics
 
@@ -207,7 +207,7 @@ when the level asks). `load(src, { log, onLog })` forwards new records to `onLog
 (the console by default). `diagnostics()` returns the version, platform, log
 settings, recent records and the last error, with no model contents and no
 secrets. The log stays in memory: there is no file or stderr here. `IfcEngine`
-(`ifcnext-worker.js`) has no diagnostics yet. Details: `site/docs/logging.html`.
+(`ifcnext-worker.js`) has no diagnostics yet. Details: `ifcnext.org/docs/logging.html`.
 
 ## Large models: tiles, budgets, cache
 

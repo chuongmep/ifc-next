@@ -176,7 +176,7 @@ Editing (`ifcnext::edit::Editor`), clash detection (`ifcnext::clash::run`), conv
 ## Documentation
 
 - API reference: [docs.rs/ifcnext](https://docs.rs/ifcnext)
-- Rust guide: [site/docs/sdk-rust.html](https://github.com/chuongmep/ifc-next/blob/main/site/docs/sdk-rust.html)
+- Rust guide: [ifcnext.org/docs/sdk-rust.html](https://ifcnext.org/docs/sdk-rust.html)
 - Design and geometry coverage: [docs/DESIGN.md](https://github.com/chuongmep/ifc-next/blob/main/docs/DESIGN.md)
 - The same engine from 12 other languages, a CLI, an HTTP API and an MCP server:
   [github.com/chuongmep/ifc-next](https://github.com/chuongmep/ifc-next)

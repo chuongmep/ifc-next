@@ -277,17 +277,15 @@ impl Files {
         let listed: HashSet<String> = RECORDS.ids(st)?.into_iter().collect();
         let mut new = Vec::new();
         let mut failed = None;
-        for id in listed.iter().filter(|id| !known.contains(*id)) {
+        let unknown: Vec<String> = listed.difference(&known).cloned().collect();
+        for (id, record) in RECORDS.read_all(st, &unknown) {
             // a .json that is damaged or being written is skipped
-            match (read_record(st, id), st) {
-                (Ok(m), _) => new.extend(m),
+            match (record, st) {
+                (Ok(v), _) => new.extend(file_record(&id, v)),
                 (Err(e), Store::Local(_)) => log::warn!(target: "ifcnext::http", "the record of file {id} cannot be read, the file is not listed: {}", e.message),
                 // the bucket has it but does not answer now: without it a file
                 // would be missing and the next version of its path numbered 1
-                (Err(e), Store::Remote(..)) => {
-                    failed = Some(e);
-                    break;
-                }
+                (Err(e), Store::Remote(..)) => failed = Some(e),
             }
         }
         let mut ix = self.lock();
@@ -663,9 +661,9 @@ fn unpack(st: Store, m: &FileRecord, tmp: &Path, path: &Path) -> OpResult<()> {
     }
 }
 
-/// The record of the file `id`; `None` when there is none, or it is not one this server reads.
-fn read_record(st: Store, id: &str) -> OpResult<Option<FileRecord>> {
-    Ok(RECORDS.read(st, id)?.as_ref().and_then(FileRecord::from_json).filter(|m| m.id == id))
+/// The record `v` of the file `id`; `None` when there is none, or it is not one this server reads.
+fn file_record(id: &str, v: Option<Json>) -> Option<FileRecord> {
+    v.as_ref().and_then(FileRecord::from_json).filter(|m| m.id == id)
 }
 
 /// Delete the files of `dir` older than [`STALE_TMP`].

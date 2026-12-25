@@ -3,7 +3,7 @@ title: "Hướng dẫn Kotlin SDK"
 badge: "bản nháp"
 description: "Dùng ifcnext từ Kotlin: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "e24f193b27c7"
+source: "0e3566a70e43"
 ---
 
 <p class="lead">Dùng ifcnext từ Kotlin với tham số đặt tên, `use { }` để đóng mô hình và sequence cho các bản ghi.</p>
@@ -39,7 +39,7 @@ Yêu cầu: Kotlin 1.9+ trên JDK 22+.
 Ví dụ mở một mô hình, in schema, đếm số tường, đọc dạng stream các bản ghi tường và sàn, nhóm chúng theo tầng và cho thấy lỗi được trả về thế nào. Các phần sau giải thích từng bước.
 
 ```kotlin source="bindings/kotlin/src/Example.kt"
-// ifcnext from Kotlin/JVM (JDK 22+): the example used in the docs (site/docs/sdk-kotlin.html).
+// ifcnext from Kotlin/JVM (JDK 22+): the example used in the docs (ifcnext.org/docs/sdk-kotlin.html).
 // kotlinc -cp ../java/out src/Ifcnext.kt src/Example.kt -d out
 // java --enable-native-access=ALL-UNNAMED -cp "out;../java/out;<kotlin-stdlib.jar>" ExampleKt <model.ifc>
 import dev.ifcnext.kotlin.IfcException
@@ -242,8 +242,8 @@ println(IfcModel.diagnostics(recent = 200).json())    // attach this to bug repo
 | `IfcModel.validate(path, rules, options)` | ValidationReport | Kiểm tra một file mà không giữ nó mở; `IfcModel.checkFormula(formula)` biên dịch một công thức |
 | `m.call(request), m.stream(request)` | String, Sequence\<String\> | Mọi operation |
 | `IfcModel.version()` | String |   |
-| `m.units(fields)` | UnitsResult | [Giá trị thuộc tính và đơn vị](#units) |
 | `IfcException` | typealias của exception Java | `.code` |
+| `m.units(fields)` | UnitsResult | [Giá trị thuộc tính và đơn vị](#units) |
 | `m.tree()` | List\<TreeNode\> | [Cây không gian](#tree) |
 
 ## 9. Tạo file IFC {#writing}
