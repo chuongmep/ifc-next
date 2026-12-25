@@ -106,8 +106,12 @@ tables, ready to import into Primavera P6.
   the end of that working day (17:00).
 - `IfcRelSequence` gives the relationships (FS, SS, FF, SF) and their lags. A ratio lag
   (`IfcRatioMeasure`) is that share of the predecessor's duration (0.5 of 16 hours is 8 hours).
-- Durations are work hours on one 5-day, 8-hour calendar (Monday to Friday, 08:00 to 12:00 and
-  13:00 to 17:00; a day is 8 hours, a week 40, a month 172, as in P6). A start outside working time
+- A work calendar (`IfcWorkCalendar`, IFC4 and IFC4X3) becomes a P6 calendar, with its weekly working
+  times and its exceptions (holidays). It counts for what it is assigned to (`IfcRelAssignsToControl`):
+  a task, the tasks nested in it, or the tasks of a work schedule. Other tasks are on P6's standard
+  calendar (Monday to Friday, 08:00 to 12:00 and 13:00 to 17:00).
+- Durations are work hours on the calendar of the task. A day is its most common working day (8 hours on
+  the standard calendar, where a week is 40 and a month 172, as in P6). A start outside working time
   moves to the next working hour, and the time of day counts: 8 hours from 13:00 end at 12:00 the
   next day. An elapsed duration (IFC4 `ELAPSEDTIME`) runs on the wall clock: its finish is the start
   plus 24 hours a day, and the activity's duration is the work hours in between.

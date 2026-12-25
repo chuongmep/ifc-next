@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="a6d10b273902">
+<meta name="ifcnext-source" content="86c0ffcdb228">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>変換：テーブル、スケジュール、3D · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext で IFC モデルを CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL、USD に変換する：CLI、SDK、HTTP、MCP、ブラウザーから。">
@@ -119,7 +119,8 @@ WBS ノードになります。</li>
 <li>入れ子のタスクを持つタスクは WBS ノードになります。持たないタスクはアクティビティ、またはマイルストーンになります。</li>
 <li>日付、期間、進捗は <code>IfcTaskTime</code>（IFC4）または <code>IfcScheduleTimeControl</code>（IFC2X3）から取られ、
 関係とそのラグは <code>IfcRelSequence</code>（FS、SS、FF、SF）から取られます。</li>
-<li>期間は P6 の数え方どおり、週 5 日・1 日 8 時間のカレンダー（08:00〜12:00 と 13:00〜17:00）での作業時間で、時刻も保たれます：13:00 から 8 時間の作業は翌日 12:00 に終わります。経過時間（elapsed）の期間は実時間で数えます。</li>
+<li>作業カレンダー（<code>IfcWorkCalendar</code>）は、稼働時間と休日を持つ P6 カレンダーになり、割り当てられたタスクまたは作業スケジュールに使われます。それ以外のタスクは P6 の標準カレンダー（週 5 日、08:00〜12:00 と 13:00〜17:00）を使います。</li>
+<li>期間は P6 の数え方どおり、タスクのカレンダーでの作業時間で、時刻も保たれます：13:00 から 8 時間の作業は翌日 12:00 に終わります。経過時間（elapsed）の期間は実時間で数えます。</li>
 <li>P6 が受け付けないものは警告付きで整理されます：重複したアクティビティコードには接尾辞（<code>-2</code>）が付き、自分自身へのリンク、重複したリンク、ループを作るリンクは省かれます。</li>
 </ul>
 <p>タスクのないモデルには書き出すスケジュールがありません。その場合は <code>--activities elements</code> を指定すると、要素ごとに

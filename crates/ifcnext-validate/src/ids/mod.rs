@@ -14,10 +14,12 @@
 //! matches), `optional` (if it is there, it matches) or `prohibited` (it is
 //! not there, or with a value: it does not match). A mistake in the IDS
 //! (an entity name that is no IFC class, a pattern that is no regular
-//! expression, an unknown facet) is a problem of the import, reported with
-//! the specification, never silently dropped.
+//! expression, an unknown facet, an empty name, an attribute the class does
+//! not have, a value of the wrong type) is a problem of the import, reported
+//! with the specification, never silently dropped.
 
 pub mod check;
+mod valid;
 pub mod value;
 
 use ifcnext_write::schema::tables;
@@ -91,7 +93,7 @@ fn specification(spec: Node, id: &str) -> Result<Vec<J>, String> {
     let name = spec.attribute("name").unwrap_or(id);
     let app = child(spec, "applicability").ok_or("no <applicability>")?;
     let applicability = applicability(app)?;
-    let requirements = requirements(spec)?;
+    let requirements = requirements(spec, applicability.entity.as_ref())?;
     let mut rule = Map::new();
     rule.insert("id".into(), J::from(id));
     rule.insert("name".into(), J::from(name));
@@ -113,6 +115,9 @@ fn specification(spec: Node, id: &str) -> Result<Vec<J>, String> {
     // minOccurs="1" (required, the IDS default), "0" (optional), maxOccurs="0" (prohibited)
     let min = app.attribute("minOccurs").or_else(|| spec.attribute("minOccurs")).unwrap_or("1");
     let max = app.attribute("maxOccurs").or_else(|| spec.attribute("maxOccurs")).unwrap_or("unbounded");
+    if max == "0" && child(spec, "requirements").is_some_and(|r| r.children().any(|c| c.is_element())) {
+        return Err("a prohibited specification (maxOccurs=\"0\") cannot have requirements: no element may match it".into());
+    }
     let (test, what) = match (min, max) {
         (_, "0") => ("== 0", "no element may match it"),
         ("0", _) => return Ok(out),
@@ -132,6 +137,8 @@ fn specification(spec: Node, id: &str) -> Result<Vec<J>, String> {
 
 /// The elements a specification is about.
 struct Applicability {
+    /// The entity facet.
+    entity: Option<EntitySpec>,
     types: Vec<String>,
     /// Formula of what the types leave to check; may be empty.
     condition: String,
@@ -149,8 +156,13 @@ impl Applicability {
 fn applicability(app: Node) -> Result<Applicability, String> {
     let mut types: Vec<String> = Vec::new();
     let mut conditions: Vec<String> = Vec::new();
-    for f in app.children().filter(Node::is_element) {
-        let facet = facet(f)?;
+    let facets: Vec<Facet> = app.children().filter(Node::is_element).map(facet).collect::<Result<_, _>>()?;
+    let entity = facets.iter().find_map(|f| match f {
+        Facet::Entity(e) => Some(e.clone()),
+        _ => None,
+    });
+    for facet in facets {
+        valid::facet(&facet, entity.as_ref())?;
         if let Facet::Entity(e) = &facet {
             types = entity_types(e);
             // the class itself is the rule's types; the facet checks the rest
@@ -164,7 +176,7 @@ fn applicability(app: Node) -> Result<Applicability, String> {
         }
         conditions.push(formula(&Check { facet, card: Card::Required }));
     }
-    Ok(Applicability { types, condition: conditions.join(" and ") })
+    Ok(Applicability { entity, types, condition: conditions.join(" and ") })
 }
 
 /// What the elements must have.
@@ -174,13 +186,14 @@ struct Requirements {
     message: Option<String>,
 }
 
-fn requirements(spec: Node) -> Result<Requirements, String> {
+fn requirements(spec: Node, classes: Option<&EntitySpec>) -> Result<Requirements, String> {
     let mut checks = Vec::new();
     let mut says = Vec::new();
     let mut texts = Vec::new();
     for f in child(spec, "requirements").iter().flat_map(|r| r.children()).filter(Node::is_element) {
         let card = card(f)?;
         let c = Check { facet: facet(f)?, card };
+        valid::facet(&c.facet, classes)?;
         let check = formula(&c);
         let (text, shown) = describe(&c);
         let text = shortened(&text);

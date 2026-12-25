@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="a6d10b273902">
+<meta name="ifcnext-source" content="86c0ffcdb228">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>转换：表格、进度计划、3D · ifcnext 文档</title>
 <meta name="description" content="用 ifcnext 将 IFC 模型转换为 CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL 和 USD，可通过命令行、SDK、HTTP、MCP 或浏览器完成。">
@@ -117,7 +117,8 @@ WBS 节点。</li>
 <li>包含子任务的任务是一个 WBS 节点；没有子任务的任务是一个作业或里程碑。</li>
 <li>日期、工期和进度取自 <code>IfcTaskTime</code>（IFC4）或 <code>IfcScheduleTimeControl</code>（IFC2X3），
 逻辑关系及其延时取自 <code>IfcRelSequence</code>（FS、SS、FF、SF）。</li>
-<li>工期按 P6 的计法，以每周 5 天、每天 8 小时日历（08:00 至 12:00、13:00 至 17:00）下的工时表示，并保留一天中的时刻：从 13:00 开始的 8 小时在次日 12:00 结束。日历工期（elapsed）按实际钟点计算。</li>
+<li>工作日历（<code>IfcWorkCalendar</code>）写成 P6 日历，包含其工作时间和节假日，用于它所分配到的任务或工作进度计划。其他任务使用 P6 标准日历：每周 5 天，08:00 至 12:00、13:00 至 17:00。</li>
+<li>工期按 P6 的计法，以任务所用日历的工时表示，并保留一天中的时刻：从 13:00 开始的 8 小时在次日 12:00 结束。日历工期（elapsed）按实际钟点计算。</li>
 <li>P6 不接受的内容会被清理并给出警告：重复的作业代码加上后缀（<code>-2</code>），任务与自身的关联、重复的关联以及构成循环的关联会被省略。</li>
 </ul>
 <p>没有任务的模型就没有可写出的进度计划。此时可用 <code>--activities elements</code> 为每个构件生成一个作业，
