@@ -289,15 +289,16 @@ impl Builder {
     /// The relationships P6 accepts; the others are left out with a warning.
     fn add_links(&mut self, sequences: &[Sequence], report: &mut Report) {
         let (mut not_activities, mut refused) = (0, 0);
-        let mut seen: FxSet<(u64, u64)> = FxSet::default();
+        let mut seen: FxSet<(u64, u64, &str)> = FxSet::default();
         let mut links: Vec<Link> = Vec::new();
         for (i, sequence) in sequences.iter().enumerate() {
             let (Some(&predecessor), Some(&successor)) = (self.ids.get(&sequence.predecessor), self.ids.get(&sequence.successor)) else {
                 not_activities += 1;
                 continue;
             };
-            // P6 rejects self links, repeats and loops
-            if predecessor == successor || !seen.insert((predecessor, successor)) {
+            // P6 rejects self links, repeats and loops; two activities may have
+            // one link of each type (SS and FF: work that overlaps)
+            if predecessor == successor || !seen.insert((predecessor, successor, sequence.kind)) {
                 refused += 1;
                 continue;
             }
@@ -315,7 +316,7 @@ impl Builder {
             report.warnings.push(format!("{not_activities} task relationships were left out: P6 links activities, not WBS nodes (summary tasks), and both tasks must be in the model"));
         }
         if refused > 0 {
-            report.warnings.push(format!("{refused} task relationships were left out: a task linked to itself, a second link between the same two tasks, or a link that closes a loop"));
+            report.warnings.push(format!("{refused} task relationships were left out: a task linked to itself, a second link of the same type between the same two tasks, or a link that closes a loop"));
         }
     }
 

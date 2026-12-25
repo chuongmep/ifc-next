@@ -13,6 +13,7 @@ mod delaunay;
 mod opening;
 mod placement;
 mod profile;
+mod region;
 mod representation;
 mod route;
 mod sectioned;
@@ -209,6 +210,10 @@ pub struct Kernel<'m> {
     /// Mapped representations shared as [`Instance`]s (see [`Settings::min_uses_to_share`]).
     shared_reps: crate::FxSet<u64>,
 }
+
+/// Triangles of a product's parts past which they are finished in parallel:
+/// below it, splitting the work costs more than it saves.
+const PARALLEL_PARTS_TRIANGLES: usize = 20_000;
 
 /// Triangles one product, one mapped representation or one solid may have
 /// (about 16.8 million, several hundred MB of mesh). Far beyond real products,
@@ -521,13 +526,18 @@ impl<'m> Kernel<'m> {
         }
         let fallback = self.product_colors.get(&id).copied();
         let cut = parts.iter().any(|w| w.cut);
-        let parts: Vec<Part> = parts
-            .into_iter()
-            .map(|w| self.finalize_part(w, weld_eps, fallback))
-            .filter(|p| !p.is_empty())
+        let finish = |w| {
+            let p = self.finalize_part(w, weld_eps, fallback);
             // a representation that is not shared was only cleaned up once: the product gets its copy
-            .map(|p| if p.instance.as_ref().is_some_and(|i| !self.shared_reps.contains(&(i.key >> 16))) { p.materialized() } else { p })
-            .collect();
+            if p.instance.as_ref().is_some_and(|i| !self.shared_reps.contains(&(i.key >> 16))) {
+                p.materialized()
+            } else {
+                p
+            }
+        };
+        // the parts are independent: in parallel when there are several big ones
+        let parts: Vec<Part> = if !representation::in_one_thread() && parts.len() > 1 && parts.iter().map(|w| w.part.triangle_count()).sum::<usize>() >= PARALLEL_PARTS_TRIANGLES { parts.into_par_iter().map(finish).collect() } else { parts.into_iter().map(finish).collect() };
+        let parts: Vec<Part> = parts.into_iter().filter(|p| !p.is_empty()).collect();
         if parts.is_empty() {
             // openings may take all of a product away; nothing else may do so in silence
             if !cut {

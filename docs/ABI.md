@@ -71,7 +71,7 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | model | `tree` | call | `{}` → `[{"id","type","name","guid","children":[..]}]`: the spatial structure, one root per `IfcProject` (aggregated, nested and contained objects, each once) |
 | model | `clash` | call | `{"tests":[..],"name"?}`: clash tests on this model (see the static `clash`) |
 | — | `clash` | call | `{"models":[{"path","name"?}\|path,..],"tests":[..]}`: opens the files and checks them together; a test is `{"name"?,"kind":"hard"\|"clearance"\|"duplicate","tolerance"?,"a"?,"b"?,"ignore"?,"limit"?}`. At most 1000 tests; one with over 20 million pairs of elements near each other is not run, and `errors` then has an entry with id 0 |
-| model | `convert` | call | `{"output"?,"format"?,"overwrite"?,"types"?,"where"?,"tables"?,"wide"?,"select"?,"properties"?,"source"?,"exclude"?,"openings"?,"segments"?,"y_up"?,"center"?,"split_mb"?,"embed"?,"activities"?,"duckdb"?}`: convert to tables, a schedule or 3D, see [Conversion](#conversion). With `output`: the report; without: the report, and the file in the binary reply |
+| model | `convert` | call | `{"output"?,"format"?,"overwrite"?,"types"?,"where"?,"tables"?,"wide"?,"select"?,"properties"?,"source"?,"exclude"?,"openings"?,"segments"?,"y_up"?,"center"?,"split_mb"?,"embed"?,"for_excel"?,"activities"?,"duckdb"?}`: convert to tables, a schedule or 3D, see [Conversion](#conversion). With `output`: the report; without: the report, and the file in the binary reply |
 | — | `convert` | call | `{"path", ..}` as the model's `convert`, opening the file; `{"formats":true}` → `{"formats":[{"name","extensions","kind","multi_table","bytes","description"}]}` |
 | model | `validate` | call | `{"rules","max_failures"?,"values"?,"ids"?,"only"?,"severity"?,"format"?}`: check the data against rules, see [Validation](#validation) |
 | model | `evaluate` | call | `{"formula","types"?,"where"?,"limit"?}` → `{"formula","values":[{"id","type","name","value"\|"error"}]}`: a formula's value per element (once, `id` 0, for a model formula) |
@@ -85,6 +85,10 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | — | `edit` | call | open, edit and save in one call: see [Editor](#editing-in-one-call) |
 
 Entity record: `{"id":12,"type":"IFCWALL","args":[...]}`. References are strings `"#12"`.
+
+Property values (`properties`, `elements`, the JSON formats of `convert`): text, numbers and booleans as
+they are; lists as arrays; an `IfcPropertyBoundedValue` as `{"upper":3,"lower":1,"set_point":2}`, where a
+missing bound is null and `set_point` is there only when the property has one.
 
 `max_bytes` (`open`, `open.stream`, and the static `validate`, `clash` and `convert`): the largest model to accept, in bytes. For gzip it counts
 the unpacked data, so a small `.ifc.gz` that unpacks to gigabytes is refused as soon as that many
@@ -118,7 +122,7 @@ that takes the file's bytes in order:
   with the same code and a message starting "loading the model failed: ..."; close the
   handle and open the data again.
 - The whole file is held in memory once (it is not memory-mapped), and a saved
-  index (`.ifcx`) is not used.
+  index is not used, nor one saved.
 
 The CLI exposes the same operations (`ifcnext ... --json`/NDJSON), so agents can
 use either the CLI or a binding with identical data shapes.
@@ -221,6 +225,14 @@ functions and the aggregates `count_of`, `is_unique`, ...).
   `{"id"?,"name"?,"description"?,"severity"?:"error"|"warning"|"info","scope"?:"elements"|"model","types"?,"where"?,"if"?,"check","message"?,"tags"?,"enabled"?}`.
   An unknown key, a misspelt function or a bad regular expression is a `bad_request` that names the
   rule, the line and column, with a caret under the mistake; every problem is reported at once.
+- `"rules":"schema"`: check the model against its IFC schema (IFC2X3 TC1, IFC4 ADD2 TC1 or IFC4X3 ADD2)
+  instead: entities, attribute types, list sizes, inverse and unique constraints, WHERE rules. For
+  IFC2X3 the WHERE rules and inverse attributes are not checked: `schema.where` and `schema.inverses` are
+  `not_applicable`, with a hint, and list sizes are not looked at. The report has a rule for each group that holds (`schema.entities`, `schema.attributes`,
+  `schema.inverses`, `schema.unique`, `schema.where`, `schema.psets`) and one for each rule of the schema that does not,
+  such as `IFCWALL.CorrectPredefinedType`. A set called `Pset_...` or `Qto_...` that is not as
+  buildingSMART defines it is a `warning` (`Pset_WallCommon.FireRating`). `elements` counts every instance. A model of another
+  schema is a `bad_request`.
 - `rules_file`: read the rules from a file (instead of `rules`): any of the text forms, or an Excel
   workbook (`.xlsx`) of check tables; CSV in UTF-8, UTF-16 or Windows-1252. Over HTTP the path is under
   the served folder. A mistake in a table names its row and column (and sheet), with "did you mean".
@@ -250,7 +262,7 @@ severity `error` did not pass. `fields_without_value` lists the fields no elemen
 
 ## Writer
 
-A writer object streams an IFC4 (default) or IFC2X3 file to disk: every
+A writer object streams an IFC4 (default), IFC2X3 or IFC4X3 file to disk: every
 operation writes its entities immediately, so memory stays bounded no matter
 how large the export is (the writer keeps 8 bytes per element for the
 relationships written by `finish`). Implementation: `crates/ifcnext-write`
@@ -306,13 +318,13 @@ file atomically), so a file at `path` is always complete:
 
 | Operation | Kind | Request | Reply |
 |---|---|---|---|
-| `writer.new` | new | `path`, `overwrite`? (default `true`: `finish` replaces an existing file), `schema`? (`IFC4`, `IFC2X3`), `units`? (`m` default, `cm`, `mm`, `ft`, `in`), `project`?, `site`?, `building`?, `author`?, `organization`?, `application`?, `application_version`?, `timestamp`? (Unix s), `seed`? (reproducible GlobalIds), `project_key`? | `{"kind":"writer","path","schema","ops"}` |
+| `writer.new` | new | `path`, `overwrite`? (default `true`: `finish` replaces an existing file), `schema`? (`IFC4`, `IFC2X3`, `IFC4X3`), `units`? (`m` default, `cm`, `mm`, `ft`, `in`), `project`?, `site`?, `building`?, `author`?, `organization`?, `application`?, `application_version`?, `timestamp`? (Unix s), `seed`? (reproducible GlobalIds), `project_key`? | `{"kind":"writer","path","schema","ops"}` |
 | `storey` | call | `name`, `elevation`?, `long_name`?, `guid`?, `key`?, `psets`? | `{"id"}`; the same name returns the existing storey |
 | `material` | call | `name`, `color`?, `category`? | `{"id"}`; the same name returns the existing material |
-| `type` | call | `class` (`IfcWall` or `IfcWallType`), `name`?, `predefined_type`?, `element_type`?, `tag`?, `material`?, `psets`?, `guid`?, `key`? | `{"id"}` |
+| `type` | call | `class` (`IfcWall` or `IfcWallType`), `name`?, `predefined_type`?, `element_type`?, `tag`?, `material`?, `attributes`?, `psets`?, `guid`?, `key`? | `{"id"}` |
 | `mesh` | call | binary: `vertices`, `triangles`, `float`? (`f64` default, `f32`), `offset`?; or JSON `positions`, `indices`; `color`? | `{"item"}` |
 | `extrusion` | call | `profile`, `depth`, `position`?, `direction`?, `color`? | `{"item"}` |
-| `element` | call | `class`, `name`?, `description`?, `object_type`?, `tag`?, `predefined_type`?, `long_name`? (spaces), `guid`? / `key`?, `storey`?, `placement`?, `items`?, `mesh`?, `meshes`?, `extrusion`?, `extrusions`?, `type`?, `material`?, `color`?, `overall_height`?, `overall_width`?, `psets`?, `quantities`? | `{"id","guid"}` |
+| `element` | call | `class`, `name`?, `description`?, `object_type`?, `tag`?, `predefined_type`?, `long_name`? (spaces), `guid`? / `key`?, `storey`?, `placement`?, `items`?, `mesh`?, `meshes`?, `extrusion`?, `extrusions`?, `type`?, `material`?, `color`?, `overall_height`?, `overall_width`?, `attributes`? (below), `psets`?, `quantities`? | `{"id","guid"}` |
 | `opening` | call | `host` (element id), geometry as for `element` (world coordinates), `name`?, `guid`? / `key`?, `fill`? (an element id, or an element request that is created and placed in the opening) | `{"id","guid","fill"?}` |
 | `wall` | call | `start` [x,y], `end` [x,y], `thickness`, `height`, `base`?, `external`?, `load_bearing`?, `extend_start`?, `extend_end`?, `openings`? (below), plus any `element` field | `{"id","guid","openings":[{"id","fill"?}]}` |
 | `slab` | call | `rect` [x0,y0,x1,y1] or `outline` [[x,y],..], `thickness`, `elevation`? (top, default 0), `holes`?, `class`? (`IfcSlab`, `IfcRoof`, `IfcCovering`, ...) | as `element` |
@@ -351,13 +363,24 @@ Values and conventions:
   (by an earlier object, by another object of the same request such as two fills, or,
   when editing, by the file) is refused with `bad_request` ("duplicate GlobalId ...")
   before anything is written.
-- **Classes.** Wall, curtain wall, slab, beam, column, member, plate, covering, railing,
-  roof, stair, stair flight, ramp, ramp flight, footing, pile, building element proxy, door,
-  window, furniture, furnishing element, flow / sanitary / air terminal, light fixture,
-  discrete accessory, transport element, chimney, shading device, and `IfcSpace`.
-  Attribute lists follow the chosen schema (e.g. `IfcFurniture` becomes
-  `IfcFurnishingElement` in IFC2X3, door/window types become styles). Other classes are
-  written as `IfcBuildingElementProxy` with the class name in `ObjectType`, and a warning.
+- **Classes.** Every element class of the chosen schema (`IfcWall`, `IfcDuctSegment`,
+  `IfcReinforcingBar`, in IFC4X3 `IfcPavement`, `IfcRail`, ...) and `IfcSpace`, each with its
+  type object. The attribute lists come from the EXPRESS files of buildingSMART. A class that
+  only another schema has is written as its nearest supertype, typed where the schema can name
+  it (in IFC2X3 `IfcDuctSegment` becomes an `IfcFlowSegment` typed by `IfcDuctSegmentType`,
+  and door / window types become styles). Any other class is written as
+  `IfcBuildingElementProxy`. When the file cannot keep the class, `ObjectType` holds its name
+  and there is a warning. IFC2X3 `IfcReinforcingBar`, `IfcReinforcingMesh` and `IfcTendon` need
+  their diameter and area (the mesh also its spacing) in `attributes`; without them they are
+  proxies too, and the warning names what is missing.
+- **Attributes.** `attributes` gives the attributes only one class has, by the name the schema
+  uses (any case): `{"NominalDiameter":0.016,"CrossSectionArea":0.000201,"SteelGrade":"B500B"}` for
+  a bar, `{"OperationType":"SINGLE_SWING_LEFT"}` for an IFC4 door. Values are strings, numbers,
+  booleans and enumeration values, checked against the schema; references and lists are refused.
+  An attribute only another class or schema has is left out with a warning, an unknown one is
+  refused. Name, Tag, PredefinedType and the others with a field of their own are given there.
+- **Predefined types** are checked against the schema. A value it does not have is written as
+  `USERDEFINED` with the value in `ObjectType` (`ElementType` of a type), and a warning.
 - **Properties.** `{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"}}`: strings →
   `IfcLabel` (`IfcText` over 255 chars), booleans → `IfcBoolean`, integers → `IfcInteger`,
   other numbers → `IfcReal`, `{"type":"IfcLengthMeasure","value":2.5}` for explicit types
@@ -452,25 +475,14 @@ Values and conventions:
 
 - **Objects** are named by id (`123`, or `"#123"`) or by GlobalId (`"2O2Fr$t4X7Zf8NOew3FLOH"`).
   The GlobalId index is built on first use.
-- **Attributes by name** are resolved per entity type from the schema (IFC2X3,
-  IFC4, IFC4X3), and a name the entity does not have is refused (`bad_request`,
-  "has no attribute ..."; the message lists the names it knows):
-  `GlobalId`, `OwnerHistory`, `Name`, `Description` (every rooted entity:
-  objects, types, relationships, property sets); `ObjectType` (objects: elements,
-  spatial elements, the project, grids, ports, groups, ... — not relationships or
-  property sets); `Tag` (elements and element types only — not grids, ports,
-  annotations or spatial elements); `LongName` (project, spatial elements),
-  `Phase` (project); `CompositionType`, `Elevation` (storeys),
-  `ElevationOfRefHeight`, `ElevationOfTerrain` (buildings), `RefElevation`,
-  `LandTitleNumber` (sites), `ElevationWithFlooring`, `PredefinedType` (IFC4
-  spaces) / `InteriorOrExteriorSpace` (IFC2X3 spaces); `ApplicableOccurrence`,
-  `ElementType` (element types — not IFC2X3 `IfcDoorStyle` / `IfcWindowStyle`,
-  which have `OperationType`, `ConstructionType`); `PredefinedType`,
-  `OverallHeight`, `OverallWidth` for the element classes the writer knows;
-  `Name`, `Description` of properties (+ `NominalValue` of single values) and
-  quantities; `Name` (+ IFC4 `Description`, `Category`) of materials; `Source`,
-  `Edition`, `Name` of classifications. Any other attribute is set by its
-  0-based index. Values: string, number, boolean, `null` (`$`),
+- **Attributes by name** are resolved per entity type from the complete schema (IFC2X3,
+  IFC4, IFC4X3): every attribute of every entity, with inherited ones (`Name`, `Tag`,
+  `PredefinedType`, `NumberOfRisers`, `IsMilestone`, ...). A name the entity does not have is
+  refused (`bad_request`, "has no attribute ..."; the message lists the names it has), and so
+  is a value of the wrong kind: an enumeration takes only the values its schema has, a whole
+  number no fraction, a reference or a list only raw STEP. `PredefinedType` also finds the
+  IFC2X3 `ShapeType` of stairs, ramps and roofs. An attribute can also be set by its 0-based
+  index. Values: string, number, boolean, `null` (`$`),
   `{"type":"IfcLabel","value":"x"}` for a typed value, or `{"step":"#12"}` for raw STEP
   (exactly one complete value). A GlobalId cannot be `null`.
   A number given for a text attribute is written as text (`2.5` → `'2.5'`); numbers
@@ -505,13 +517,18 @@ Values and conventions:
   `weight` or `time`. It comes from the existing quantity, else it is guessed from the
   name (`*Area*`, `*Volume*`, ...). Lengths are in the file's unit.
 - **Deleting** an element also deletes its openings (`IfcRelVoidsElement`), the doors and
-  windows that fill them (`IfcRelFillsElement`) and its aggregated or nested parts
-  (not for spatial elements: deleting a storey leaves its contents). Every `IfcRel*`
+  windows that fill them (`IfcRelFillsElement`), its aggregated or nested parts, the
+  features added to it (`IfcRelProjectsElement`, `IfcRelAdheresToElement`) and its ports
+  (`IfcRelConnectsPortToElement`). What a spatial element holds stays: the storeys, spaces
+  and elements of a deleted building, storey, ... move up to its parent (elements only when
+  that is not the project, which cannot contain any). Every `IfcRel*`
   that names a deleted element loses it. A relationship whose list becomes empty, or
   whose single reference was deleted, is deleted too, and so is a property set that
-  nothing uses any more, with its properties. The element's `IfcProductDefinitionShape`
-  and `IfcLocalPlacement` go when nothing else uses them; other geometry entities stay,
-  unreferenced. Only objects can be deleted: elements, spatial elements, types and
+  nothing uses any more, with its properties, and a material layer or profile set usage
+  (not the layers and materials). The element's `IfcProductDefinitionShape`,
+  the `IfcShapeRepresentation`s in it and its `IfcLocalPlacement` go when nothing else uses
+  them (a presentation layer loses the representations); the geometry items in them (solids,
+  faces, points) stay, unreferenced. Only objects can be deleted: elements, spatial elements, types and
   other `IfcObject`s (grids, groups, ...). The project, relationships and other
   entities (owner histories, property sets, geometry, materials, ...) are refused
   (`bad_request`), and so is a delete that would leave a reference from an entity
@@ -536,7 +553,9 @@ Values and conventions:
   opened file itself excepted); the check is atomic (the file is created without
   replacing anything). A failed save leaves no file behind. If an in-place save
   wrote the file but it cannot be opened again, `save` still succeeds (the file is
-  complete) and every later operation fails ("open the file again").
+  complete) and every later operation fails ("open the file again"). A symbolic link stays
+  one: the file it names is replaced. The new file keeps the permissions of the old one; a
+  read-only file is refused (`io`).
 - **Concurrent edits.** The one-call `edit` locks the file (and `output`) in the
   process from opening to saving, so concurrent `edit`s of one file (e.g. through
   `ifcnext serve`) run one after the other and none is lost.

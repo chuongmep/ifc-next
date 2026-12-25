@@ -1,0 +1,137 @@
+---
+title: "MCP server for AI agents"
+badge: "new"
+description: "Give Claude and other AI agents read access to IFC models with ifcnext's Model Context Protocol server, over stdio or HTTP."
+updated: "2026-12-13"
+---
+
+<p class="lead">ifcnext includes a [Model Context Protocol](https://modelcontextprotocol.io) server. Claude and other MCP clients can list, count, group and read the elements of IFC models directly. Answers come from the index, so an agent gets exact totals from a 1 GB model in milliseconds, instead of guessing from a sample.</p>
+
+<Callout>
+
+**Verified** The official MCP Python SDK (`mcp` 1.28.1) connected to `ifcnext mcp` (stdio) and to `ifcnext serve` (`/mcp`, streamable HTTP), then listed the tools and called them. The Rust tests in `crates/ifcnext-cli/tests/serve.rs` cover both transports, and the stdio example below runs on every docs check.
+
+</Callout>
+
+## Two ways to run it
+
+| Transport | Command | Use it when |
+|---|---|---|
+| stdio | `ifcnext mcp --root DIR` | The agent runs on the same machine as the models (Claude Desktop, Claude Code, VS Code, Cursor…). Nothing listens on the network. |
+| Streamable HTTP | `ifcnext serve --root DIR`, endpoint `/mcp` | The models live on a server you [self-host](self-hosting.html), shared by a team or by remote agents. The [HTTP API](http-api.html) runs on the same port. |
+
+## Connect a client
+
+<Tabs>
+<Tab label="Claude Code">
+
+```sh
+# local models (stdio)
+claude mcp add ifcnext -- ifcnext mcp --root /path/to/models
+
+# a self-hosted server (HTTP)
+claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+</Tab>
+<Tab label="Claude Desktop">
+
+Add this to `claude_desktop_config.json` (Settings → Developer → Edit config), then restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "ifcnext": {
+      "command": "C:\\tools\\ifcnext.exe",
+      "args": ["mcp", "--root", "C:\\Projects\\IFC"]
+    }
+  }
+}
+```
+
+</Tab>
+<Tab label="VS Code">
+
+`.vscode/mcp.json` in your workspace:
+
+```json
+{
+  "servers": {
+    "ifcnext": {
+      "type": "stdio",
+      "command": "ifcnext",
+      "args": ["mcp", "--root", "${workspaceFolder}/models"]
+    }
+  }
+}
+```
+
+</Tab>
+<Tab label="Any client">
+
+stdio: run `ifcnext mcp --root DIR`. The client writes one JSON-RPC message per line to stdin and reads replies from stdout. Logs go to stderr.
+
+HTTP: POST JSON-RPC messages to `https://HOST/mcp` with `Authorization: Bearer TOKEN`. Replies are `application/json`, and notifications get `202 Accepted`.
+
+</Tab>
+</Tabs>
+
+## Tools
+
+The query tools are read-only (`readOnlyHint`) and work on the files under `--root`. `ifc_create` writes new files there, `ifc_edit` changes existing ones (in place, or into a new file) and `ifc_convert` writes converted copies. They write only with `--allow-write`: text inside a model could otherwise steer an agent into changing files.
+
+### Dry runs {#dry-run}
+
+Without `--allow-write`, `ifcnext mcp` offers these three tools as **dry runs**. The call is checked and carried out in memory, and the reply says what would change: how many entities, and the first 50 statements before and after. Nothing is written, and the agent cannot switch writing on. Look at the result, then start the server with `--allow-write` when you want it saved.
+
+With `--allow-write` the tools take `dry_run: true` for the same report, and their descriptions tell the agent to do that first and to show you the changes. `ifcnext serve` without `--allow-write` does not offer the tools.
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `ifc_list_models` | none | Model paths, sizes, and whether each has a saved index |
+| `ifc_info` | `model` | Schema, project name, units, entity count, count per IFC type |
+| `ifc_tree` | `model`, `spaces` | The project, sites, buildings and storeys, with the elements on each counted per type; `spaces: true` lists the spaces too |
+| `ifc_fields` | `model`, `types`, `where`, `search`, `limit` | The properties and quantities the matching elements have, as `where` and `select` name them: how many elements have each, and its unit. `search` keeps the names with a text |
+| `ifc_count` | `model`, `types`, `where` | `{"count": n}`; with a storey or container filter also `spatial` and `warnings`: how many elements have no storey and so cannot be counted, which doors and windows are on another storey than their wall, and whether the file looks cut off ([counts by storey](querying.html#storey-coverage)) |
+| `ifc_group` | `model`, `by`, `types`, `where`, `sum`, `limit` | Counts and sums per group (e.g. per storey, per type): at most `limit` groups (default 100), the largest when there are more, and their number in `groups` |
+| `ifc_elements` | `model`, `types`, `where`, `select`, `limit`, `offset` | A page of at most `limit` records (default 100, max 5000), the `total` that match, and `next_offset` for the next page while `truncated` is true. Without `select` a record has its fields but not its properties; `"props"` adds them all |
+| `ifc_clash` | `model` or `models`, `tests`, `limit` | Clash detection (hard, clearance, duplicates) in one model or between several, as [ifcnext clash](cli.html#clash): every clash is counted, the first `limit` per test (default 50) are listed with both elements, the distance and a stable key |
+| `ifc_get` | `model`, `ids` | Raw STEP entities, for following references |
+| `ifc_create` | `path`, `ops`, `units`, `schema`, `project`, `overwrite`, ... | Writes a new `.ifc` (walls with doors and windows, slabs, spaces, columns, beams, furniture) and returns its summary; see [Create IFC files](create-ifc.html) |
+| `ifc_edit` | `model`, `ops`, `output`, `overwrite` | Edits a model (attributes, properties, quantities, deleting elements, adding elements to its storeys) and saves it atomically in place or to `output`; returns what changed and the per-operation results; see [Edit IFC files](edit-ifc.html) |
+| `ifc_convert` | `model`, `output`, `format`, `types`, `where`, `tables`, `wide`, `select`, `activities`, `overwrite`, ... | Writes the model into the served folder as tables (CSV, Excel, SQLite, Parquet, JSON), a Primavera P6 schedule (XER) or 3D (GLB, glTF, OBJ, STL, USD), the format from `output`'s extension; returns the report (files, tables with their rows, geometry counts); see [Convert](convert.html) |
+
+Each result is returned both as `structuredContent` and as JSON text. Errors in a tool, such as a bad filter or a missing model, come back as a result with `isError: true` and the usual [error code](errors.html), so the agent can read the message and correct itself. The filter syntax is the one in the [querying guide](querying.html). The server's `instructions` and the tool descriptions explain it to the agent.
+
+## Try it by hand
+
+An MCP session is plain JSON-RPC, so you can drive the stdio server with `printf`:
+
+```sh verify
+$ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"wall_opening.ifc","types":["IfcWall"]}}}' | ifcnext mcp --root crates/ifcnext-core/tests/data
+ifcnext 0.7.0 MCP server on stdio, serving …
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.7.0"}}}
+{"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}
+```
+
+The first line is the start-up log on stderr; stdout carries only JSON-RPC. The same messages work over HTTP:
+
+```sh verify
+$ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'
+{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"…","type":"text"}],"isError":false,"structuredContent":{"count":1,"next_offset":1,"records":[{"id":100,"name":"Wall 'A'"}],"total":2,"truncated":true}}}
+```
+
+## What agents can answer
+
+- "How many doors are on each storey?" uses `ifc_group` with `types=["IfcDoor"]` and `by=["storey"]`. Doors the model puts on no storey are the row with an empty key, and a warning says how many, so the agent can answer "42 on Level 3, 17 on no storey" instead of a number that looks complete.
+- "Total net volume of external walls" uses `ifc_group` with `where=["Pset_WallCommon.IsExternal=true"]` and `sum=["Qto_WallBaseQuantities.NetVolume"]`.
+- "Which doors have no fire rating property?" uses `ifc_elements` with `where=["!Pset_DoorCommon.FireRating?"]`.
+- "Compare two versions of the model" calls `ifc_group` on both files and compares the results.
+- "Do any ducts hit the beams, and where?" uses `ifc_clash` with `models=["arch.ifc","mep.ifc"]` and a hard test from `IfcDuct*` to `IfcBeam`, then `ifc_elements` on the ids it returns.
+
+## Protocol details
+
+- Protocol versions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05. The server answers with the version the client asks for when it supports it, and otherwise with the newest.
+- Methods: `initialize`, `ping`, `tools/list`, `tools/call`, plus empty `resources/list` and `prompts/list`. JSON-RPC batches are accepted.
+- A message that is not a JSON-RPC request object (a number, a string, an empty batch `[]`, a non-string `method`, an `id` that is an object or an array) gets error `-32600` Invalid Request; a batch of such messages gets an array of errors. Responses sent by the client are ignored.
+- HTTP: the server never pushes, so `GET /mcp` answers 405 and every reply is a single JSON response. When a token is set, `/mcp` requires it like `/api/v1`.

@@ -1,0 +1,76 @@
+---
+title: "Introduction"
+description: "What ifcnext is, who it is for, and what it can do today."
+updated: "2026-12-22"
+---
+
+<p class="lead">ifcnext is an open-source toolkit for IFC, the open file format of BIM. One small binary reads, validates, queries and converts IFC models of any size. A stable C interface exposes every feature to any programming language and to AI agents.</p>
+
+<Callout type="tip">
+
+**New to ifcnext?** [Start here](start-here.html): short step-by-step guides, no programming needed.
+
+</Callout>
+
+<Cards>
+<Card href="quickstart.html" title="Quickstart">From zero to your first query in five minutes.</Card>
+<Card href="cli.html" title="CLI reference">Every command, option and output format.</Card>
+<Card href="large-models.html" title="Large models">Files of tens or hundreds of GB.</Card>
+<Card href="agents.html" title="AI agents">Typed contracts that let an agent drive ifcnext safely.</Card>
+</Cards>
+
+## Why ifcnext exists
+
+IFC files from real projects are large, inconsistent and slow to work with. A tower or an infrastructure model can reach tens of gigabytes. Common tools load the whole file into memory before they answer a simple question, such as how many doors are on level 3. Exports also carry geometric defects: flipped extrusions, open shells, rings with the wrong orientation, and angles in degrees where radians were declared.
+
+ifcnext is written from scratch in Rust to fix this:
+
+- **Size does not matter.** The file is memory-mapped and indexed in parallel. With a saved index, a 36 GB model reopens in 0.07 seconds. See [benchmarks](benchmarks.html).
+- **Questions are one line.** A small query language filters, projects, groups and sums objects and their properties. See [querying](querying.html).
+- **Machines are first-class users.** Scripts and AI agents get JSON, NDJSON and CSV, typed errors and stable exit codes. `ifcnext describe` prints the whole interface as JSON. See [AI agents](agents.html).
+- **Geometry works.** Defects in real exports are repaired, and the output is watertight and faces outward. See [geometry fixes](geometry-fixes.html).
+- **Any language, written once.** One frozen C ABI of 8 functions carries every feature as a JSON operation. See [C ABI](c-abi.html) and [bindings](bindings.html).
+
+## Who it is for
+
+| You are… | Use ifcnext to… | Start with |
+|---|---|---|
+| BIM coordinator / engineer | Check models, count and list elements, find missing properties, export schedules to CSV | [Start here](start-here.html), [Recipes](recipes.html) |
+| Data / platform engineer | Load IFC into a data lake or database, validate in CI | [Large models](large-models.html), [CLI](cli.html) |
+| Software developer | Read, query and mesh IFC in your app, in any language | [C ABI](c-abi.html), [Bindings](bindings.html) |
+| AI / automation builder | Give an agent a reliable tool for BIM questions | [AI agents](agents.html) |
+| Viewer / visualisation developer | Turn IFC into GLB, OBJ or STL, streamed and split for very large models | [Geometry](geometry.html) |
+
+## What it can do today
+
+| Capability | Status | Details |
+|---|---|---|
+| Read IFC2X3, IFC4, IFC4X3 (STEP physical file) | <span class="badge ok">Stable</span> | Schema-agnostic; no generated code |
+| Validate syntax, duplicate ids, dangling references | <span class="badge ok">Stable</span> | `ifcnext validate` |
+| Saved index, out-of-core access | <span class="badge ok">Stable</span> | Measured on files up to 35.8 GB; format limit 1 TiB |
+| Element queries: filter, select, group, sum | <span class="badge ok">Stable</span> | `ifcnext elements`, ABI `elements` / `count` / `group` |
+| Spatial tree, property sets | <span class="badge ok">Stable</span> | `tree`, `props` |
+| Geometry to GLB / OBJ / STL with booleans | <span class="badge ok">Stable</span> | Streaming; GLB split into parts below 4 GiB |
+| C ABI with JSON operations | <span class="badge ok">Stable v1</span> | 8 functions, versioned |
+| Bindings for 12 languages | <span class="badge wip">Beta</span> | Status per language: [bindings](bindings.html) |
+| Creating and editing IFC, exporters for Revit, ArchiCAD and others | <span class="badge wip">Beta</span> | [Create](create-ifc.html), [edit](edit-ifc.html), [export IFC](ifc-export.html) |
+| Tables, schedules and more 3D formats | <span class="badge wip">Beta</span> | [Convert](convert.html) |
+| Data checks: rules and IDS 1.0 | <span class="badge wip">Beta</span> | [Validate](validate.html) |
+| BCF, the full IfcOpenShell editing API | <span class="badge no">Not planned yet</span> | [Roadmap](roadmap.html) |
+
+## How it relates to IfcOpenShell
+
+[IfcOpenShell](https://github.com/IfcOpenShell/IfcOpenShell) is the reference open-source IFC toolkit, in C++ on OpenCASCADE and CGAL, with a rich Python API. ifcnext is an independent implementation in pure Rust. It covers similar ground for reading, geometry and conversion (what `IfcConvert` does). It shares no code with IfcOpenShell and is not affiliated with it. Its main dependencies are `memchr`, `rayon`, `memmap2`, `clap` and `serde_json`.
+
+ifcnext does not replace the IfcOpenShell Python API. It is a fast engine for reading, querying, converting and exporting, built for automation and very large files.
+
+## Licence
+
+ifcnext is licensed under **LGPL-3.0-or-later**. In short, and not as legal advice:
+
+- **Closed-source apps may use it.** The SDK packages load ifcnext as a separate shared library (`.dll`, `.so`, `.dylib`). Proprietary software may do this.
+- **Changes to ifcnext itself** that you distribute must be under the LGPL.
+- **Static linking** (the Rust crates, the WebAssembly module, the static C library) is allowed. Users must then be able to relink your program with a modified ifcnext (LGPL-3.0 section 4d), for example from your object files.
+- **Ship the notices** with your program: `COPYING`, `COPYING.LESSER` and `THIRD-PARTY-LICENSES.txt`.
+
+Every package (wheel, npm, NuGet, gem, jars, the PHP and C/C++ zips) contains these three files. The Docker image has them in `/usr/share/licenses/ifcnext/`. `THIRD-PARTY-LICENSES.txt` lists the licenses of the Rust crates compiled into the binaries.

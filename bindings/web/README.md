@@ -13,7 +13,7 @@ Without a bundler, one classic script tag is enough, like jQuery (`ifcnext-embed
 viewer and three.js, then opens every element with `data-ifcnext`):
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.6"></script>
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.7"></script>
 <div data-ifcnext="model.ifc" style="height: 480px"></div>
 <script>
   // or: IfcNext.create("#app", { src: "model.ifc" }).then((viewer) => { ... });
@@ -21,7 +21,7 @@ viewer and three.js, then opens every element with `data-ifcnext`):
 ```
 
 With ES modules, use an import map instead:
-`"@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.6.0/ifcnext-viewer.js"`
+`"@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.7.0/ifcnext-viewer.js"`
 and `"three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"`.
 The package entry points are `@chuongmep/ifcnext-web` (`ifcnext.js`), `/viewer`, `/viewer.css`,
 `/worker`, `/three` and `/embed`.
@@ -260,11 +260,24 @@ How it stays fast at any size:
   reads the manifest (a few ms) and then only the tiles in view: the IFC is not
   read again.
 - **Nothing downloaded twice.** A URL's cache key comes from a `HEAD` request
-  (ETag or Last-Modified, and length), so a cached model is not downloaded.
+  (ETag, or Last-Modified and length), so a cached model is not downloaded.
   The `expires` and `sig` of a signed link of `ifcnext serve` are left out
   of the key: a new link to the same version finds the cache. A
   URL is converted while it downloads (`openStream`), and its bytes are
   written to the cache as they arrive, for properties later.
+- **Never an old version.** Another version of a file has another key. The
+  `HEAD` request is not answered by the browser's cache, nor is the download,
+  which must still be the version asked for (else the model is looked up again). A
+  date less than 2 s old does not count as a version: the bytes are hashed. The key of a
+  `File` holds its name, size, date and samples of its contents; `engine.verify()`
+  compares the whole file with what the tiles were made from, and the viewer
+  calls it after showing a cached model: when it says `false`, the model is
+  converted again.
+- **Properties without the IFC.** A conversion also leaves the IFC without its
+  geometry in the cache (`IfcModel.light()`: 1.4 MB of a 23 MB model), and
+  `properties`, `tree`, `elements`, `group`, `units` and `info` are answered from
+  it. What reads geometry (`validate`, `evaluate`, `exportModel`, `clash`) opens
+  the IFC itself.
 - **Gzip on the way.** A `.ifc.gz` (told by its first bytes, not by its name:
   a signed S3 or Azure URL works too) is unpacked by the browser's
   `DecompressionStream` while it downloads, straight into module memory. The
@@ -280,7 +293,7 @@ How it stays fast at any size:
   thread, started only when there is something to convert; when it ends the
   worker is terminated and all of its WebAssembly memory goes with it. A light
   worker reads and writes tiles, so a tile is never kept waiting. `properties()`
-  has a worker of its own, which opens the IFC (about its size in memory) on first
+  has a worker of its own, which opens that small file (or the IFC, about its size in memory, when it is not cached) on first
   use or with `engine.warm()`, and is stopped after 10 minutes unused
   (`engine.idleMs`) or when another model opens. The scene drops every geometry
   array once it is on the GPU and evicts tiles over `memory`, those in view last;
@@ -322,7 +335,14 @@ How it stays fast at any size:
   `Cross-Origin-Embedder-Policy: require-corp` (`node examples/web-viewer/serve.mjs`
   does). Without them the engine uses one thread.
 
-`engine.clearCache()` empties the cache. The chunk format is documented at the
+The cache cleans itself at every conversion: the older versions of a file, what was not opened
+for 90 days, then the longest unused until it is within its limit (10 GB, or half of the storage
+the browser has left). A model open in any tab stays. `engine.cacheInfo()` lists it,
+`engine.trimCache()` cleans it now, `engine.clearCache()` empties it.
+
+A thread of the module that dies (a trap, memory exhausted) cannot be waited for: `IfcEngine` then stops
+the worker and the request fails with the code `panic`. With `load({ threads })` alone, pass `failures`, the
+name of a `BroadcastChannel`, and end the worker that called `load` when a message comes. The chunk format is documented at the
 top of `crates/ifcnext-wasm/src/stream.rs`; `decodeChunk(raw)` turns a raw chunk
 into typed-array views.
 

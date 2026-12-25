@@ -1,0 +1,66 @@
+---
+title: "路线图与限制"
+description: "ifcnext 尚未覆盖的内容、已知限制，以及下一步计划。"
+updated: "2026-12-08"
+source: "f0028c2ef9bc"
+---
+
+<p class="lead">本页列出尚未覆盖的内容，以及我们接下来计划构建的功能。提前了解这些限制可以为你节省时间。</p>
+
+## 0.1 版已发布 {#shipped-in-0-1}
+
+<div class="checks">
+
+- 与 schema 无关的 STEP 读取器，支持 IFC2X3、IFC4 和 IFC4X3
+- 外存引擎：内存映射文件、并行索引、保存的索引（已实测至 35.8 GB）
+- 面向智能体和数据的 CLI：`info`、`validate`、`index`、`query`、`elements`、`tree`、`props`、`convert`、`describe`
+- 构件查询引擎，支持筛选、投影、分组和汇总
+- 带布尔运算和健壮性修复的几何内核；流式输出 GLB、OBJ 和 STL
+- 冻结的 C ABI v1，使用 JSON 操作
+- 已测试的绑定：Rust、C、C++、Python、Node.js、Bun 和 .NET
+- IFC 写入器：库、ABI 操作和 `ifcnext write`（glTF / GLB / OBJ 转 IFC），附往返测试
+- [HTTP API](http-api.html) 和 [MCP 服务器](mcp.html)（`ifcnext serve`、`ifcnext mcp`），已完成端到端测试，并用官方 MCP Python SDK 测试
+
+</div>
+
+## 此后已发布 {#shipped-since}
+
+<div class="checks">
+
+- 编辑任意大小的已有文件（`ifcnext edit`），以及从 JSON 列表创建模型（`ifcnext create`）
+- [转换](convert.html)为表格（CSV、Excel、SQLite、Parquet、DuckDB）、Primavera P6 进度计划、glTF 和 USD
+- 用你自己的规则或 IDS 1.0 文件进行[数据检查](validate.html)，以及碰撞检测
+- [服务器](http-api.html)：项目、API 密钥、每个文件的版本、以存储桶作为存储、OpenAPI 文档，以及 amd64 和 arm64 的 Docker 镜像
+- WebAssembly 包和 [Web 查看器](web-viewer.html)
+- Java、Kotlin、Go、Swift、Ruby 和 PHP 绑定与其他绑定一样在 CI 中运行
+
+</div>
+
+## 进行中 {#in-progress}
+
+| 项目 | 状态 |
+|---|---|
+| Revit、ArchiCAD、Blender、SketchUp、Rhino 和 Tekla 的导出器 | <span class="badge wip">已编写；尚未在宿主应用中运行</span> |
+| 上游长期存在的几何问题，每个都附回归测试 | <span class="badge wip">进行中</span> |
+
+## 下一步 {#next}
+
+1. **更多包仓库。**已发布到 PyPI、npm、NuGet、crates.io、RubyGems、GHCR，并提供 Go 模块标签和命令行压缩包。后续计划：Maven Central、Packagist、SwiftPM 二进制目标，以及命令行工具的包管理器（Homebrew、winget）。参见 [CI/CD 与发布](releasing.html)。
+2. **外存几何。**按需解析定位，使 `convert` 像查询一样可扩展。
+3. **ABI 扩展。**为无法按值传递结构体的 FFI 系统提供 `ifcnext_free_ptr`；为 WASI 提供分配器导出；提供几何操作（以二进制缓冲区传递网格）。
+4. **超过 36 GB 的实测。**在磁盘足够的机器上进行 100+ GB 的测试。
+
+## 尚未覆盖的内容（与 IfcOpenShell 相比） {#not-covered-compared-with-ifcopenshell}
+
+| 领域 | 说明 |
+|---|---|
+| Python 编辑 API（`ifcopenshell.api`） | 编辑功能涵盖属性、属性集和工程量集，以及删除构件和添加建筑构件。它不会移动已有几何或改变其形状。 |
+| BCF | 暂无计划 |
+| SVG、Collada、STEP、IGES 和 HDF5 输出 | 3D 输出为 GLB、glTF、OBJ、STL 和 USD |
+| `IfcIndexedColourMap` | 忽略逐面颜色；使用构件颜色 |
+
+## 已知限制 {#known-limits}
+
+- 文件大小上限 1 TiB，不同类型名称上限 1600 万个（参见[大型模型](large-models.html#limits)）。
+- BSP 布尔运算对常见的墙和洞口是精确的。对于非常复杂的操作对象，可能会比 OpenCASCADE 生成更多三角形。
+-索引文件假定运行在小端 64 位平台上。

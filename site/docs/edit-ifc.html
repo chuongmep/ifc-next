@@ -18,7 +18,7 @@
 <body class="docs" data-root="../" data-page="edit-ifc" data-updated="2026-12-08">
 <main>
 <h1>Edit IFC files <span class="tag">new</span></h1>
-<p class="lead">Open an existing IFC2X3 or IFC4 file, change attribute values, properties and quantities, delete
+<p class="lead">Open an existing IFC2X3, IFC4 or IFC4X3 file, change attribute values, properties and quantities, delete
 elements, add new walls, slabs or columns to its storeys, and save it, in place or to a new file. The file is never
 loaded into memory: every entity you did not touch is copied byte for byte from the original.</p>
 
@@ -40,7 +40,7 @@ loaded into memory: every entity you did not touch is copied byte for byte from 
 <tr><td><code>set_attribute</code></td><td><code>id</code>, <code>attribute</code> (name or index) and <code>value</code>, or <code>attributes</code> {name: value}</td><td>Sets direct attributes (<code>Name</code>, <code>Description</code>, <code>Tag</code>, <code>PredefinedType</code>, …). Strings, numbers, enums (<code>".SOLID."</code>), references (<code>"#12"</code>) and <code>null</code> (<code>$</code>) are accepted.</td></tr>
 <tr><td><code>set_property</code></td><td><code>element</code>, <code>pset</code>, <code>name</code> and <code>value</code>, or <code>properties</code> {name: value}</td><td>Updates a single value, adds it to the element's set, or creates the set. A set shared with other elements is copied first, so they keep their values. <code>null</code> removes a property, and an empty set is removed.</td></tr>
 <tr><td><code>set_quantity</code></td><td><code>element</code>, <code>qto</code>, <code>name</code> and <code>value</code> (<code>kind</code>: length, area, volume, count, weight, time), or <code>quantities</code></td><td>The same for quantity sets (<code>IfcElementQuantity</code>). Without a kind, the existing quantity's kind is kept, or it is guessed from the name (<code>…Area</code> → area).</td></tr>
-<tr><td><code>delete_element</code> (<code>delete</code>)</td><td><code>id</code> or <code>ids</code></td><td>Deletes elements and what belongs only to them: their openings and the doors and windows filling them, parts they aggregate, their placement and shape, and property sets no one else uses. Every relationship that named them is updated, and removed when it becomes empty.</td></tr>
+<tr><td><code>delete_element</code> (<code>delete</code>)</td><td><code>id</code> or <code>ids</code></td><td>Deletes elements and what belongs only to them: their openings and the doors and windows filling them, their parts, added features and ports, their placement and shape, and property sets no one else uses. Every relationship that named them is updated, and removed when it becomes empty. What a deleted storey or building holds moves up to its parent.</td></tr>
 <tr><td><code>wall</code>, <code>slab</code>, <code>space</code>, <code>column</code>, <code>beam</code>, <code>box</code>, <code>element</code>, <code>pset</code>, …</td><td>As in <a href="create-ifc.html">Create IFC files</a>, with <code>storey</code> naming an existing storey</td><td>Adds new elements. Coordinates are relative to the storey's placement, so they line up with the existing model whatever its site coordinates are. The existing owner history, geometry context, storeys, materials and types are reused.</td></tr>
 <tr><td><code>get</code>, <code>status</code></td><td><code>ids</code></td><td>Reads entities as they are now (with your changes), and counts what has changed.</td></tr>
 <tr><td><code>save</code></td><td><code>path</code>?</td><td>Writes the file. Without a path it replaces the original atomically (a temporary file is written, synced and renamed) and you can keep editing.</td></tr>
@@ -64,9 +64,9 @@ column:</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc --overwrite
 wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 401 entities
 $ ifcnext edit flat.ifc crates/ifcnext-edit/examples/renovate.json -o flat2.ifc
-wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 26 deleted; 397 entities, 21183 bytes
+wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 29 deleted; 394 entities, 21000 bytes
 $ ifcnext validate flat2.ifc
-397 entities checked, 0 problem(s)
+394 entities checked, 0 problem(s)
 $ ifcnext elements flat2.ifc -t IfcWall,IfcSlab,IfcColumn,IfcDoor -s type,name,Pset_WallCommon.FireRating
 IFCWALL	South	REI60
 IFCDOOR	Entrance

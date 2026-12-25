@@ -1,0 +1,277 @@
+---
+title: "Java SDK guide"
+badge: "draft"
+description: "Use ifcnext from Java: install, load the library, query elements, stream, handle errors. Complete example with expected output."
+updated: "2026-12-11"
+---
+
+<p class="lead">Use ifcnext from Java 22+: one class, nothing to compile on the native side. Results are JSON text for the JSON library you already use.</p>
+
+<Callout type="warn">
+
+**New SDK** The Java SDK is new and has had less use than the others. If something does not work, [open an issue](https://github.com/chuongmep/ifc-next/issues/new/choose).
+
+</Callout>
+
+## 1. Install
+
+```xml
+<dependency>
+  <groupId>io.github.chuongmep</groupId>
+  <artifactId>ifcnext</artifactId>
+  <version>0.7.0</version>
+</dependency>
+```
+
+```kotlin
+implementation("io.github.chuongmep:ifcnext:0.7.0")   // Gradle
+```
+
+One jar with the native library for Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64, extracted to a temporary file on first use. Java 22+ (the Foreign Function & Memory API); run with `--enable-native-access=ALL-UNNAMED`.
+
+<Callout type="warn">
+
+**Not on Maven Central yet** Until it is, download the files from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) (every release attaches them) and install them like this:
+
+```sh
+mvn install:install-file -Dfile=ifcnext-0.7.0.jar -DpomFile=ifcnext-0.7.0.pom
+# Gradle without Maven: implementation(files("libs/ifcnext-0.7.0.jar"))
+```
+
+</Callout>
+
+Requirements: JDK 22+.
+
+## 2. Complete example
+
+The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey and shows how an error arrives. The sections after it explain each part.
+
+```java source="bindings/java/src/Example.java"
+// ifcnext from Java (JDK 22+): the example used in the docs (site/docs/sdk-java.html).
+// javac -d out src/dev/ifcnext/Ifcnext.java src/Example.java
+// java --enable-native-access=ALL-UNNAMED -cp out Example <model.ifc>      (IFCNEXT_LIB=<library>)
+import dev.ifcnext.Ifcnext;
+import dev.ifcnext.Ifcnext.IfcException;
+
+import java.util.List;
+
+public class Example {
+    public static void main(String[] args) {
+        try (Ifcnext.Model m = Ifcnext.open(args[0])) {         // closed at the end
+            // typed helpers; every reply also keeps its JSON text (json(), toString())
+            System.out.println("walls: " + m.count(List.of("IfcWall"), null));
+
+            // a lazy stream of typed records: rec.id(), rec.name(), rec.storey(); printed as JSON
+            // (closing it frees the native stream early)
+            try (var recs = m.elements(List.of("IfcWall", "IfcSlab"), null, List.of("id", "name", "storey"))) {
+                for (Ifcnext.ElementRecord rec : recs) System.out.println(rec);
+            }
+
+            // group by storey: rows() of keys(), count(), sums(); any other operation by JSON request with m.call(...)
+            System.out.println(m.group(List.of("storey"), List.of("IfcWall", "IfcSlab")));
+
+            // errors are IfcException with a machine-readable code
+            try {
+                m.elements(null, List.of("bad filter"), null);
+            } catch (IfcException e) {
+                System.out.println("error: " + e.code);
+            }
+        }
+    }
+}
+```
+
+### Run it
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+javac -cp ifcnext-0.7.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.7.0.jar;." Example C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+javac -cp ifcnext-0.7.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.7.0.jar:. Example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+### Expected output
+
+For the sample model `crates/ifcnext-core/tests/data/wall_opening.ifc`. Replies are printed as JSON text (Jackson, Gson or org.json can parse them).
+
+```text source="bindings/java/example.out"
+walls: 1
+{"id":100,"name":"Wall 'A'","storey":"Level 1"}
+{"id":300,"name":"Slab","storey":"Level 1"}
+{"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}
+error: bad_request
+```
+
+## 3. Queries
+
+All languages share the query model of the [querying guide](querying.html):
+
+| Argument | Meaning | Example value |
+|---|---|---|
+| `types` | Exact IFC classes; list subtypes yourself ([why](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `where` | Filters, all must match ([syntax](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | Fields of each record (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
+| `limit` | Stop after N records | `100` |
+
+Operations without a typed helper go through the generic call with the operation name and its arguments as in the [operation reference](c-abi.html). The example does this for `group`. New operations added to the library work right away, without updating the binding.
+
+### Property values, with and without units {#units}
+
+Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select `props` for every property set of an element, or one field as `Pset.Property`. To show a number with its unit, ask `m.units(fields)`: it gives the unit of each field that has one (the unit named on the property, else the project's unit for that kind of value). Text, booleans and counts have no unit. Without fields it gives only the project's units.
+
+```java
+List<String> fields = List.of("Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating");
+Map<String, String> unit = m.units(fields).fields(); // {Qto_WallBaseQuantities.Length=mm}: text has no unit
+List<String> select = new ArrayList<>(List.of("name"));
+select.addAll(fields);
+for (Ifcnext.ElementRecord w : m.elements(List.of("IfcWall"), null, select)) {
+    for (String f : fields) {
+        System.out.println(w.name() + " " + f + " = " + w.get(f));                                         // without unit
+        System.out.println((w.name() + " " + f + " = " + w.get(f) + " " + unit.getOrDefault(f, "")).strip()); // with unit
+    }
+}
+
+System.out.println("length unit: " + m.units().project().get("LENGTHUNIT"));
+```
+
+For the sample model it prints:
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+Values are not converted: a length in a model in millimetres is in millimetres. See [Values and units](querying.html#units) for how filters compare values.
+
+## 4. Spatial tree {#tree}
+
+`m.tree()` returns the model's structure as a tree: the project, then site, building, storeys and spaces, then the elements in each. Every node has an `id`, its `type`, `name` and `guid`, and its `children`. Use it to fill a tree view in an app or to walk a model storey by storey.
+
+```java
+static void show(Ifcnext.TreeNode node, int depth) {
+    System.out.println("  ".repeat(depth) + node.type() + " " + node.name());
+    for (Ifcnext.TreeNode child : node.children()) show(child, depth + 1);
+}
+
+for (Ifcnext.TreeNode root : m.tree()) show(root, 0);
+```
+
+For the sample model it prints:
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. Clash detection {#clash}
+
+`m.clash(tests)` checks the elements of a model against each other. Each test has a `kind`: `hard` (elements overlap), `clearance` (closer than `tolerance` metres) or `duplicate` (the same element twice). Its `a` and `b` pick the two sides with `types` and `where`, as in queries; without `b`, every pair within `a` is checked. `Ifcnext.clash(models, tests)` checks several files together, for example architecture against MEP.
+
+```java
+List<Map<String, Object>> tests = List.of(
+    Map.of("name", "beam in wall", "kind", "hard",
+           "a", Map.of("types", List.of("IfcBeam")), "b", Map.of("types", List.of("IfcWall"))),
+    Map.of("name", "rail near wall", "kind", "clearance", "tolerance", 0.05,
+           "a", Map.of("types", List.of("IfcMember")), "b", Map.of("types", List.of("IfcWall"))));
+Ifcnext.ClashReport report = m.clash(tests);
+for (Ifcnext.ClashTestResult t : report.tests()) {
+    System.out.println(t.test().get("name") + ": " + t.count() + " clashes");
+    for (Ifcnext.Clash c : t.clashes())
+        System.out.println("  " + c.a().name() + " x " + c.b().name() + ", distance " + c.distance() + " m");
+}
+```
+
+For the sample model `crates/ifcnext-core/tests/data/clash.ifc` it prints:
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+Distances are in metres whatever the file's units: negative is how deep the elements overlap, positive the gap left. Each clash also has both elements' `id`, `guid`, `type` and `storey`, and a `point` and `box` to zoom to. Every test option is in the [clash reference](cli.html#clash).
+
+## 6. Streaming and cleanup
+
+`Records` is lazy. It closes itself at the end of the stream; use try-with-resources to close it early. try-with-resources on the model closes it.
+
+Open a model once and reuse it: with a saved index opening takes milliseconds even for very large files (see [large models](large-models.html)).
+
+## 7. Errors
+
+Failures throw `IfcException` (unchecked) with the `code` field; request errors throw when the stream is created.
+
+Codes are the same in every language: `bad_request`, `io`, `ifc`, `unknown_op`, … See the [error reference](errors.html).
+
+### Logging and bug reports {#logging}
+
+The library keeps its last 500 log records in memory and can also write them to a file or to stderr, for the whole process; it never logs model contents or secrets. The `IFCNEXT_LOG` and `IFCNEXT_LOG_FILE` environment variables set the same at start-up. The diagnostics report (version, platform, log settings, recent records, last error) is what to attach to a bug report. Details on [Logging and diagnostics](logging.html).
+
+```java
+Ifcnext.setLog("debug", "ifcnext.log", null);       // null keeps a value
+for (Ifcnext.LogRecord r : Ifcnext.logRecords(0)) System.out.println(r.level() + " " + r.message());
+Ifcnext.stopLogFile();
+System.out.println(Ifcnext.diagnostics(200).json()); // attach this to bug reports
+```
+
+## 8. API reference
+
+| Call | Returns | Notes |
+|---|---|---|
+| `Ifcnext.open(path)` | Ifcnext.Model | `AutoCloseable` |
+| `m.info()` | String (JSON) |   |
+| `m.count(types, where)` | long | `null` to omit a list |
+| `m.get(long... ids)` | String (JSON) |   |
+| `m.elements(types, where, select[, limit])` | Records | `Iterable<String>` + `AutoCloseable` |
+| `m.clash(tests), m.clash(tests, name)` | ClashReport | Clash detection: `tests` as in [ifcnext clash](cli.html#clash) |
+| `Ifcnext.clash(models, tests)` | ClashReport | Several files checked together; `models` are paths or `{path, name}` |
+| `m.convert(output), m.convert(output, options)` | ConvertReport | Convert to a file: tables, a P6 schedule or 3D, the format from the extension; options as in [Convert](convert.html) |
+| `m.convertBytes(format, options)` | ConvertedBytes | Convert in memory (every format but obj and duckdb) |
+| `Ifcnext.convert(path, output, options)` | ConvertReport | Convert a file without keeping it open; `Ifcnext.convertFormats()` lists the formats |
+| `m.validate(rules, options)` | ValidationReport | Check the data against rules (formulas, rule objects, a rule set, rule text or an IDS file); options as in [Validate](validate.html) |
+| `m.evaluate(formula, types, where, limit)` | List\<FormulaValue\> | A formula's value on each element |
+| `Ifcnext.validate(path, rules, options)` | ValidationReport | Validate a file without keeping it open; `Ifcnext.checkFormula(formula)` compiles a formula |
+| `m.call(requestJson), m.stream(requestJson)` | String, Records | Any operation |
+| `Ifcnext.version(), Ifcnext.call(requestJson)` | String | Stateless operations |
+| `Ifcnext.IfcException` | RuntimeException | `.code` field |
+| `m.units(fields)` | Ifcnext.UnitsResult | [Property values and units](#units) |
+| `m.tree()` | List\<Ifcnext.TreeNode\> | [Spatial tree](#tree) |
+
+## 9. Create IFC files {#writing}
+
+The binding also writes IFC: a `Writer` with one method per building operation (storey, wall with doors and windows, slab, space, column, beam, box, element, opening, pset) and a one-call `create(path, ops)`. The smoke test of the binding writes a wall with a door and a window plus a slab and reads it back. The Java code and the operation language are on [Create IFC files](create-ifc.html).
+
+## Working on ifcnext itself? {#from-source}
+
+Everything above uses the published packages. To change the engine or the binding, or to target a platform without a prebuilt library, see [Build from source: Java](build-from-source.html#java).
+
+## Next steps
+
+<Cards>
+<Card href="querying.html" title="Querying elements">Filters, fields and grouping in detail.</Card>
+<Card href="create-ifc.html" title="Create IFC files">Walls, doors, windows, slabs and rooms.</Card>
+<Card href="c-abi.html" title="Operations">Every operation and its arguments.</Card>
+<Card href="bindings.html" title="All SDKs">Status of the 12 language bindings.</Card>
+</Cards>

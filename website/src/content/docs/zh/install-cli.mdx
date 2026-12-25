@@ -1,0 +1,93 @@
+---
+title: "安装命令行工具"
+description: "用一条命令在 Windows、macOS 或 Linux 上安装 ifcnext 命令行工具，并检查它能否运行。"
+updated: "2026-12-22"
+source: "59c3682cfb2a"
+---
+
+<p class="lead">一条命令只为你的用户安装一个文件：`ifcnext`。不需要管理员权限，也不需要其他任何东西。</p>
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+<Steps>
+
+1. **打开 PowerShell。** 按开始键，输入 `PowerShell`，然后按 Enter。会打开一个光标闪烁的窗口。
+2. **粘贴这一行并按 Enter：**
+
+   ```powershell
+   $ irm https://ifcnext.org/install.ps1 | iex
+   ```
+
+   你会看到 `Downloading ifcnext …`，然后是 `Installed ifcnext … to …\ifcnext.exe`。
+3. **关闭 PowerShell，再重新打开。** 新窗口能找到 `ifcnext`。
+4. **输入这一行并按 Enter：**
+
+   ```powershell
+   $ ifcnext --version
+   ```
+
+   你会看到版本号，例如 `ifcnext 0.7.0`。
+
+</Steps>
+
+</Tab>
+<Tab label="macOS">
+
+<Steps>
+
+1. **打开“终端”。** 按 <kbd>Cmd</kbd>+<kbd>Space</kbd>，输入 `Terminal`，然后按 Enter。
+2. **粘贴这一行并按 Enter：**
+
+   ```sh
+   $ curl -fsSL https://ifcnext.org/install.sh | sh
+   ```
+
+   你会看到 `Installed ifcnext … to …/.local/bin/ifcnext`。如果还看到 `Add … to your PATH`，运行它显示的那一行，然后打开一个新的终端窗口。
+3. **输入这一行并按 Enter：**
+
+   ```sh
+   $ ifcnext --version
+   ```
+
+   你会看到版本号，例如 `ifcnext 0.7.0`。
+
+</Steps>
+
+</Tab>
+<Tab label="Linux">
+
+<Steps>
+
+1. **打开一个终端。**
+2. **粘贴这一行并按 Enter：**
+
+   ```sh
+   $ curl -fsSL https://ifcnext.org/install.sh | sh
+   ```
+
+   你会看到 `Installed ifcnext … to …/.local/bin/ifcnext`。如果还看到 `Add … to your PATH`，运行它显示的那一行，然后打开一个新的终端。
+3. **输入这一行并按 Enter：**
+
+   ```sh
+   $ ifcnext --version
+   ```
+
+   你会看到版本号，例如 `ifcnext 0.7.0`。
+
+</Steps>
+
+</Tab>
+</Tabs>
+
+<p class="done"><b>完成：</b>你已经有了 ifcnext 命令行工具，终端也能找到它。</p>
+
+## 须知 {#good-to-know}
+
+- **更新：** 再次运行同一条安装命令。
+- **卸载：** 删除这个文件。文件的位置以及其他安装方式，见 [安装](installation.html#more-options)。
+- **无法运行？** 见 [故障排除](troubleshooting.html#not-found)。
+
+<Cards>
+<Card href="first-questions.html" title="下一步：向模型提出你的第一批问题">统计墙、列出门、导出到 Excel。</Card>
+</Cards>

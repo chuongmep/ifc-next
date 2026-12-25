@@ -1,0 +1,268 @@
+---
+title: "Hướng dẫn Rust SDK"
+description: "Dùng ifcnext từ Rust: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
+updated: "2026-12-11"
+source: "b7643aa32b74"
+---
+
+<p class="lead">Mở mô hình IFC từ Rust, đếm và lọc phần tử, đọc thuộc tính và ghi file mới. Cài đặt bằng `cargo add ifcnext`.</p>
+
+## 1. Cài đặt {#1-install}
+
+```sh
+cargo add ifcnext
+```
+
+Một crate không có phụ thuộc native: không cần cài gì thêm. Ở gốc crate có trình đọc, truy vấn và hình học, còn `ifcnext::write` (file mới), `ifcnext::edit` (file có sẵn), `ifcnext::clash` (phát hiện va chạm), `ifcnext::convert` (định dạng khác) và `ifcnext::validate` (kiểm tra dữ liệu) là các module, mỗi module là một feature bật sẵn theo mặc định. Chỉ dùng trình đọc: `ifcnext = { version = "0.7", default-features = false }`. Mỗi phần cũng được phát hành riêng (`ifcnext-core`, `ifcnext-write`, `ifcnext-edit`, `ifcnext-clash`, `ifcnext-convert`, `ifcnext-validate`), còn công cụ dòng lệnh cài bằng `cargo install ifcnext-cli`.
+
+Yêu cầu: Rust 1.88+.
+
+## 2. Ví dụ đầy đủ {#2-complete-example}
+
+Ví dụ mở một mô hình, in schema, đếm số tường, đọc dạng stream các bản ghi tường và sàn, nhóm chúng theo tầng và cho thấy lỗi được trả về thế nào. Các phần sau giải thích từng bước.
+
+```rust source="bindings/rust/example.rs"
+//! ifcnext from Rust: the example used in the docs (site/docs/sdk-rust.html).
+//!
+//! Rust needs no binding. In Cargo.toml:  ifcnext = { path = "<repo>/crates/ifcnext" }
+//! Run: cargo run --manifest-path bindings/rust/Cargo.toml --bin example -- <model.ifc>
+use ifcnext::query::{group, Filter, Query, FieldValue};
+use ifcnext::Model;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let path = std::env::args().nth(1).ok_or("usage: example <model.ifc>")?;
+    let m = Model::open(&path)?; // memory-mapped; uses <file>.ifcx when present
+
+    println!("schema {}, {} entities", m.schema(), m.len());
+
+    let walls = Query { types: vec!["IfcWall".into()], ..Default::default() };
+    println!("walls: {}", walls.count(&m)?); // answered from the index
+
+    // element records, streamed to a closure (return false to stop early)
+    let q = Query {
+        types: vec!["IfcWall".into(), "IfcSlab".into()],
+        select: Some(vec!["id".into(), "name".into(), "storey".into()]),
+        ..Default::default()
+    };
+    q.run(&m, |r| {
+        let text = |f: &str| r.get(f).map(FieldValue::to_text).unwrap_or_default();
+        println!("{} {} {}", r.id, text("name"), text("storey"));
+        true
+    })?;
+
+    // group by storey and count
+    for (keys, count, _sums) in group(&m, &q, &["storey".into()], &[])? {
+        println!("{}: {count} elements", keys[0]);
+    }
+
+    // errors are ordinary Results
+    if let Err(e) = Filter::parse("bad filter") {
+        println!("error: {e}");
+    }
+    Ok(())
+}
+```
+
+### Chạy ví dụ {#run-it}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+cargo run --release -- C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+cargo run --release -- ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+Trong repository này, ví dụ được build với crate của workspace bằng `rustc --edition 2021 bindings/rust/example.rs --extern ifcnext=target/debug/libifcnext.rlib -L target/debug/deps`.
+
+### Kết quả mong đợi {#expected-output}
+
+Với mô hình mẫu `crates/ifcnext-core/tests/data/wall_opening.ifc`. Dòng cuối khác với các ngôn ngữ khác: Rust trả về toàn bộ thông báo của parser thay vì mã lỗi.
+
+```text source="bindings/rust/example.out"
+schema IFC4, 69 entities
+walls: 1
+100 Wall 'A' Level 1
+300 Slab Level 1
+Level 1: 2 elements
+error: filter "bad filter": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?
+```
+
+## 3. Truy vấn {#3-queries}
+
+Mọi ngôn ngữ dùng chung mô hình truy vấn trong [hướng dẫn truy vấn](querying.html):
+
+| Tham số | Ý nghĩa | Giá trị ví dụ |
+|---|---|---|
+| `types` | Đúng các lớp IFC được liệt kê; tự liệt kê các kiểu con ([vì sao](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `where` | Bộ lọc, phải khớp tất cả ([cú pháp](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | Các trường của mỗi bản ghi (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
+| `limit` | Dừng sau N bản ghi | `100` |
+
+Các operation chưa có hàm hỗ trợ riêng được gọi qua lời gọi chung, với tên operation và các tham số như trong [tài liệu tham chiếu operation](c-abi.html). Ví dụ làm vậy với `group`. Operation mới thêm vào thư viện dùng được ngay, không cần cập nhật binding.
+
+### Giá trị thuộc tính, có và không có đơn vị {#units}
+
+Giá trị của property và quantity trả về dạng thô: số theo đơn vị của chính file, chữ và true/false. Chọn `props` để lấy mọi property set của một phần tử, hoặc một trường dạng `Pset.Property`. Muốn hiện số kèm đơn vị, gọi `ifcnext::meta::field_units(&m, &units, &fields)`: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị ghi trên property, nếu không có thì là đơn vị của dự án cho loại giá trị đó). Chữ, true/false và số đếm không có đơn vị. `ifcnext::units::Units::of(&m)` cho biết đơn vị của dự án.
+
+```rust
+use ifcnext::query::{Query, FieldValue};
+
+let fields = vec!["Qto_WallBaseQuantities.Length".to_string(), "Pset_WallCommon.FireRating".to_string()];
+let units = ifcnext::units::Units::of(&m);
+// {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+let unit: std::collections::HashMap<String, String> = ifcnext::meta::field_units(&m, &units, &fields).into_iter().collect();
+let mut select = vec!["name".to_string()];
+select.extend(fields.iter().cloned());
+let q = Query { types: vec!["IfcWall".into()], select: Some(select), ..Default::default() };
+q.run(&m, |w| {
+    let name = w.get("name").map(FieldValue::to_text).unwrap_or_default();
+    for f in &fields {
+        let value = w.get(f).map(FieldValue::to_text).unwrap_or_default();
+        let u = unit.get(f).map(String::as_str).unwrap_or("");
+        println!("{name} {f} = {value}");                                   // without unit
+        println!("{}", format!("{name} {f} = {value} {u}").trim_end());     // with unit
+    }
+    true
+})?;
+
+println!("length unit: {}", units.symbol("LENGTHUNIT").unwrap_or(""));
+```
+
+Với mô hình mẫu, kết quả là:
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+Giá trị không được quy đổi: chiều dài trong mô hình tính bằng milimét thì vẫn là milimét. Xem [Giá trị và đơn vị](querying.html#units) để biết bộ lọc so sánh giá trị thế nào.
+
+## 4. Cây không gian {#tree}
+
+`m.tree()` trả về cấu trúc của mô hình dưới dạng cây: dự án, rồi khu đất, công trình, các tầng và không gian, rồi các phần tử trong từng mục. Mỗi nút có `id`, `type`, `name` và `guid`, cùng `children`. Dùng nó để hiển thị cây trong ứng dụng hoặc duyệt mô hình theo từng tầng.
+
+```rust
+fn show(node: &ifcnext::meta::Node, depth: usize) {
+    println!("{}{} {}", "  ".repeat(depth), node.ty, node.name);
+    for child in &node.children {
+        show(child, depth + 1);
+    }
+}
+
+for root in m.tree() {
+    show(&root, 0);
+}
+```
+
+Với mô hình mẫu, kết quả in ra:
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. Phát hiện va chạm {#clash}
+
+`ifcnext::clash::run(&[(name, &m)], &tests)` kiểm tra các phần tử của một mô hình với nhau. Mỗi test có một `kind`: `hard` (phần tử chồng lên nhau), `clearance` (gần nhau hơn `tolerance` mét) hoặc `duplicate` (cùng một phần tử hai lần). `a` và `b` chọn hai phía bằng `types` và `where`, như trong truy vấn; không có `b` thì mọi cặp trong `a` đều được kiểm tra. `run` với nhiều cặp `(name, &model)` kiểm tra nhiều file cùng lúc, ví dụ kiến trúc với MEP.
+
+```rust
+use serde_json::json;
+
+let tests = ifcnext::clash::tests_from_json(&json!([
+    {"name": "beam in wall", "kind": "hard", "a": {"types": ["IfcBeam"]}, "b": {"types": ["IfcWall"]}},
+    {"name": "rail near wall", "kind": "clearance", "tolerance": 0.05,
+     "a": {"types": ["IfcMember"]}, "b": {"types": ["IfcWall"]}}
+]))?;
+let report = ifcnext::clash::run(&[("model", &m)], &tests);
+for t in &report.tests {
+    println!("{}: {} clashes", t.test.name, t.clashes.len() + t.dropped);
+    for c in &t.clashes {
+        let (a, b) = (&report.items[c.a], &report.items[c.b]);
+        println!("  {} x {}, distance {} m", a.name, b.name, (c.distance * 1e6).round() / 1e6);
+    }
+}
+```
+
+Với mô hình mẫu `crates/ifcnext-core/tests/data/clash.ifc`, kết quả là:
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+Khoảng cách tính bằng mét, bất kể đơn vị của file: số âm là độ sâu hai phần tử chồng lên nhau, số dương là khoảng hở còn lại. Mỗi va chạm còn có `id`, `guid`, `type` và `storey` của cả hai phần tử, cùng `point` và `box` để zoom tới. Mọi tùy chọn của test có trong [tài liệu tham khảo clash](cli.html#clash).
+
+## 6. Stream và giải phóng tài nguyên {#6-streaming-and-cleanup}
+
+Các bản ghi được đưa vào closure của bạn lần lượt từng cái; không có gì được gom lại trừ khi bạn tự gom. Trả về `false` từ closure để dừng sớm. `Model` bỏ ánh xạ file khi bị drop.
+
+Mở mô hình một lần rồi dùng lại: khi có chỉ mục đã lưu, việc mở chỉ mất vài mili giây kể cả với file rất lớn (xem [mô hình lớn](large-models.html)).
+
+## 7. Lỗi {#7-errors}
+
+Mọi lời gọi có thể lỗi đều trả về `Result`. Các kiểu lỗi implement `std::error::Error`, nên `?` dùng được với `Box<dyn Error>`, `anyhow` hoặc `thiserror`.
+
+Mã lỗi giống nhau ở mọi ngôn ngữ: `bad_request`, `io`, `ifc`, `unknown_op`, … Xem [tài liệu tham chiếu lỗi](errors.html).
+
+### Ghi log và báo lỗi {#logging}
+
+Thư viện giữ 500 bản ghi log gần nhất trong bộ nhớ và có thể ghi chúng ra file hoặc stderr, cho toàn bộ tiến trình; nó không bao giờ ghi nội dung mô hình hay thông tin bí mật. Các biến môi trường `IFCNEXT_LOG` và `IFCNEXT_LOG_FILE` đặt cùng các thiết lập đó khi khởi động. Báo cáo chẩn đoán (phiên bản, nền tảng, thiết lập log, các bản ghi gần đây, lỗi cuối cùng) là thứ cần đính kèm khi báo lỗi. Chi tiết tại [Ghi log và chẩn đoán](logging.html).
+
+Chương trình Rust nhận các bản ghi log của thư viện qua crate `log`: cài logger bất kỳ (`env_logger`, cầu nối log của `tracing-subscriber`, …) rồi lọc các target `ifcnext::`. Khi báo lỗi, hãy đính kèm `ifcnext doctor --json model.ifc`.
+
+## 8. Tham chiếu API {#8-api-reference}
+
+| Lời gọi | Trả về | Ghi chú |
+|---|---|---|
+| `Model::open(path)` | Result\<Model\> | Ánh xạ file vào bộ nhớ (memory-map); dùng `<file>.ifcx` nếu có |
+| `m.schema(), m.len()` | &str, usize | Tên schema và số entity |
+| `Query { types, filters, select, limit, .. }` | Query | Tạo bằng `..Default::default()` |
+| `q.count(&m)` | Result\<u64\> | Trả lời từ chỉ mục khi có thể |
+| `q.run(&m, \|r\| -> bool)` | Result\<()\> | Đưa bản ghi vào closure dạng stream; trả về `false` để dừng |
+| `group(&m, &q, &by, &sums)` | Result\<Vec\<(keys, count, sums)\>\> | Nhóm và tổng hợp |
+| `ifcnext::clash::run(&[(name, &m), ..], &tests)` | Report | Phát hiện va chạm (clash) trong một hoặc nhiều mô hình (feature `clash`, bật sẵn); `ifcnext::clash::tests_from_json` đọc các phép kiểm tra, `.to_json()` cho ra báo cáo |
+| `ifcnext::convert::convert_file(&m, path, &opts)` | Result\<Report\> | Chuyển đổi ra file: bảng, tiến độ P6 hoặc 3D (feature `convert`, bật mặc định); `Options::from_json` đọc các tùy chọn JSON của [Chuyển đổi](convert.html) |
+| `ifcnext::convert::convert_bytes(&m, &opts)` | Result\<(Vec\<u8\>, Report)\> | Chuyển đổi trong bộ nhớ (mọi định dạng trừ OBJ và DuckDB) |
+| `ifcnext::validate::validate(&m, &rules, &opts)` | Report | Kiểm tra dữ liệu theo một `RuleSet` (`RuleSet::parse` đọc JSON, văn bản quy tắc hoặc file IDS; feature `validate`, bật mặc định); tùy chọn giống như trong [Kiểm tra](validate.html) |
+| `ifcnext::validate::evaluate(&m, &formula, types, filters, limit)` | Vec\<Evaluation\> | Giá trị của một `Formula` trên từng phần tử |
+| `ifcnext::meta::field_units(&m, &units, &fields)` | Vec\<(String, String)\> | [Giá trị thuộc tính và đơn vị](#units) |
+| `Filter::parse(text)` | Result\<Filter\> | Cùng cú pháp lọc với `--where` của CLI |
+| `m.tree()` | Vec\<meta::Node\> | [Cây không gian](#tree) |
+
+## 9. Tạo file IFC {#writing}
+
+Binding cũng ghi được IFC: một `Writer` với một phương thức cho mỗi thao tác dựng hình (tầng, tường có cửa đi và cửa sổ, sàn, không gian, cột, dầm, khối hộp, phần tử, lỗ mở, pset) và hàm `create(path, ops)` chỉ cần một lời gọi. Smoke test của binding ghi một bức tường có một cửa đi và một cửa sổ cùng một sàn, rồi đọc lại. Mã Rust và ngôn ngữ operation có tại [Tạo file IFC](create-ifc.html).
+
+## Phát triển chính ifcnext? {#from-source}
+
+Mọi thứ ở trên dùng các package đã phát hành. Để sửa engine hoặc binding, hoặc nhắm tới một nền tảng chưa có thư viện build sẵn, xem [Build từ mã nguồn: Rust](build-from-source.html#rust).
+
+## Bước tiếp theo {#next-steps}
+
+<Cards>
+<Card href="querying.html" title="Truy vấn phần tử">Chi tiết về bộ lọc, trường và nhóm.</Card>
+<Card href="create-ifc.html" title="Tạo file IFC">Tường, cửa đi, cửa sổ, sàn và phòng.</Card>
+<Card href="c-abi.html" title="Operation">Mọi operation và tham số của chúng.</Card>
+<Card href="bindings.html" title="Tất cả SDK">Trạng thái của 12 binding ngôn ngữ.</Card>
+</Cards>

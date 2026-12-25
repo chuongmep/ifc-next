@@ -1,0 +1,75 @@
+---
+title: "はじめに"
+description: "ifcnext とは何か、誰のためのものか、現在何ができるか。"
+updated: "2026-12-22"
+source: "f2253397fba3"
+---
+
+<p class="lead">ifcnext は、BIM 業界のオープンなファイル形式である IFC のためのオープンソースのツールキットです。1 つの小さなバイナリで、あらゆるサイズの IFC モデルを読み込み、検証し、クエリし、変換します。すべての機能は安定した C インターフェースからも公開されているため、どのプログラミング言語からも、AI エージェントからも使えます。</p>
+
+<Callout type="tip">
+
+**ifcnext は初めてですか？** [ここから始める](start-here.html)：手順を追った短いガイドです。プログラミングは不要です。
+
+</Callout>
+
+<Cards>
+<Card href="quickstart.html" title="クイックスタート">ゼロから最初のクエリまで 5 分で。</Card>
+<Card href="cli.html" title="CLI リファレンス">すべてのコマンド、オプション、出力形式。</Card>
+<Card href="large-models.html" title="大規模モデル">数十〜数百 GB のファイルの扱い方。</Card>
+<Card href="agents.html" title="AI エージェント">エージェントが ifcnext を安全に操作できる型付きの約束事。</Card>
+</Cards>
+
+## ifcnext が生まれた理由 {#why-ifcnext-exists}
+
+実際のプロジェクトの IFC ファイルは大きく、一貫性がなく、扱うのに時間がかかります。高層ビルやインフラのモデルは数十 GB に達することもあります。一般的なツールは、3 階にドアがいくつあるかといった単純な質問に答える前に、ファイル全体をメモリに読み込みます。オーサリングツールからの書き出しには、ジオメトリの欠陥も含まれます：反転した押し出し、閉じていないシェル、向きの誤ったリング、ラジアンと宣言されているのに度で書かれた単位などです。
+
+ifcnext はこれらの問題を解決するために、Rust でゼロから書かれました。
+
+- **サイズは問題にならないこと。** ファイルはメモリマップされ、並列にインデックス化されます。インデックスは保存でき、36 GB のモデルでも再び開くのに 0.07 秒しかかかりません。[ベンチマーク](benchmarks.html)を参照してください。
+- **質問は 1 行で済むこと。** 小さなクエリ言語で、オブジェクトとそのプロパティのフィルター、射影、グループ化、合計ができます。[クエリ](querying.html)を参照してください。
+- **機械は第一級のユーザーであること。** スクリプトや AI エージェントは JSON、NDJSON、CSV の出力、型付きエラー、安定した終了コードを得られます。`ifcnext describe` はインターフェース全体を JSON で出力します。[AI エージェント](agents.html)を参照してください。
+- **ジオメトリはそのまま動くこと。** 実際の書き出しで見つかる欠陥は自動的に修復され、出力は水密で外向きになります。[ジオメトリの修正](geometry-fixes.html)を参照してください。
+- **どの言語にも、一度書けば済むこと。** 8 関数からなる固定された 1 つの C ABI が、すべての機能を JSON 操作として運びます。 [C ABI](c-abi.html) と[バインディング](bindings.html)を参照してください。
+
+## 対象となる人 {#who-it-is-for}
+
+| あなたが… | ifcnext でできること | 最初に読むページ |
+|---|---|---|
+| BIM コーディネーター／エンジニア | モデルのチェック、要素の集計と一覧、欠けているプロパティの発見、CSV への集計表の書き出し | [ここから始める](start-here.html)、[レシピ](recipes.html) |
+| データ／プラットフォームエンジニア | IFC のデータレイクやデータベースへの取り込み、CI でのバッチ検証 | [大規模モデル](large-models.html)、[CLI](cli.html) |
+| ソフトウェア開発者 | IFC の読み込み、クエリ、ジオメトリをどの言語でもアプリに組み込む | [C ABI](c-abi.html)、[バインディング](bindings.html) |
+| AI／自動化の開発者 | BIM モデルについての質問に答える信頼できるツールをエージェントに与える | [AI エージェント](agents.html) |
+| ビューアー／可視化の開発者 | IFC を GLB、OBJ、STL に変換。非常に大きなモデルにはストリーミングと分割で対応 | [ジオメトリ](geometry.html) |
+
+## 現在できること {#what-it-can-do-today}
+
+| 機能 | 状況 | 詳細 |
+|---|---|---|
+| IFC2X3、IFC4、IFC4X3（STEP 物理ファイル）の読み込み | <span class="badge ok">安定</span> | スキーマに依存せず、生成コードなし |
+| 構文、重複した id、宙に浮いた参照の検証 | <span class="badge ok">安定</span> | `ifcnext validate` |
+| 保存済みインデックス、アウトオブコアのアクセス | <span class="badge ok">安定</span> | 最大 35.8 GB のファイルで計測。形式の上限は 1 TiB |
+| 要素のクエリ：フィルター、選択、グループ化、合計 | <span class="badge ok">安定</span> | `ifcnext elements`、ABI の `elements` / `count` / `group` |
+| 空間ツリー、プロパティセット | <span class="badge ok">安定</span> | `tree`, `props` |
+| ブーリアン演算付きの GLB / OBJ / STL へのジオメトリ変換 | <span class="badge ok">安定</span> | ストリーミング。GLB は 4 GiB 未満のパーツに分割 |
+| JSON 操作を使う C ABI | <span class="badge ok">安定 v1</span> | 8 関数、バージョン管理あり |
+| 12 言語のバインディング | <span class="badge wip">ベータ</span> | 各言語の状況は[バインディング](bindings.html)を参照 |
+| IFC の作成と編集、Revit・ArchiCAD などのエクスポーター | <span class="badge wip">ベータ</span> | [作成](create-ifc.html)、[編集](edit-ifc.html)、[IFC の書き出し](ifc-export.html)を参照 |
+| 表、工程表、その他の 3D 形式 | <span class="badge wip">ベータ</span> | [変換](convert.html)を参照 |
+| データチェック：ルールと IDS 1.0 | <span class="badge wip">ベータ</span> | [検証](validate.html)を参照 |
+| BCF、IfcOpenShell の編集 API 全体 | <span class="badge no">まだ予定なし</span> | [ロードマップ](roadmap.html)を参照 |
+
+## IfcOpenShell との関係 {#how-it-relates-to-ifcopenshell}
+
+[IfcOpenShell](https://github.com/IfcOpenShell/IfcOpenShell) は、OpenCASCADE と CGAL の上に C++ で作られ、充実した Python API を持つ、オープンソースの IFC ツールキットの定番です。ifcnext は純粋な Rust でゼロから書かれた独立した実装で、読み込み、ジオメトリ、変換（`IfcConvert` が行うこと）について同様の範囲をカバーします。 IfcOpenShell とはコードを共有しておらず、提携関係もありません。主な依存関係は `memchr`、`rayon`、`memmap2`、`clap`、`serde_json` です。ifcnext は IfcOpenShell の Python API のそのままの置き換えではありません。自動化と非常に大きなファイルのために設計された、読み込み、クエリ、変換、書き出しのための高速なエンジンです。
+
+## ライセンス {#licence}
+
+ifcnext は **LGPL-3.0-or-later** でライセンスされています。法的な助言ではありませんが、要点は次のとおりです。
+
+- **クローズドソースのアプリでも使えます。** SDK パッケージは ifcnext を独立した共有ライブラリ（`.dll`、 `.so`、`.dylib`）として読み込み、このような使い方はプロプライエタリなソフトウェアでも許可されています。
+- **ifcnext 自体への変更**を配布する場合は、LGPL のもとで公開する必要があります。
+- **静的リンク**（Rust クレート、WebAssembly モジュール、静的 C ライブラリ）も許可されていますが、その場合は、ユーザーが変更した ifcnext でプログラムを再リンクできるようにする必要があります（LGPL-3.0 第 4 条 d 項）。たとえばオブジェクトファイルを提供します。
+- **通知文書を同梱してください**：`COPYING`、`COPYING.LESSER`、 `THIRD-PARTY-LICENSES.txt`。
+
+すべてのパッケージ（wheel、npm、NuGet、gem、jar、PHP と C/C++ の zip）にこの 3 つのファイルが含まれ、Docker イメージでは `/usr/share/licenses/ifcnext/` にあります。`THIRD-PARTY-LICENSES.txt` には、バイナリに組み込まれる Rust クレートのライセンスが一覧されています。

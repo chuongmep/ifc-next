@@ -1,0 +1,66 @@
+---
+title: "ロードマップと制限"
+description: "ifcnext がまだカバーしていないこと、既知の制限、次に予定していること。"
+updated: "2026-12-08"
+source: "f0028c2ef9bc"
+---
+
+<p class="lead">このページでは、まだカバーしていないことと、次に作る予定のものを挙げます。制限を前もって知っておけば時間の節約になります。</p>
+
+## 0.1 でリリース済み {#shipped-in-0-1}
+
+<div class="checks">
+
+- IFC2X3、IFC4、IFC4X3 に対応した、スキーマに依存しない STEP リーダー
+- アウトオブコアのエンジン：メモリマップされたファイル、並列インデックス、保存済みインデックス（35.8 GB まで計測）
+- エージェントとデータ向けの CLI：`info`、`validate`、`index`、`query`、`elements`、`tree`、`props`、`convert`、`describe`
+- フィルター、射影、グループ化、合計を備えた要素クエリエンジン
+- ブーリアン演算と堅牢性のための修復を備えたジオメトリカーネル、GLB・OBJ・STL のストリーミング出力
+- JSON 操作を使う固定された C ABI v1
+- Rust、C、C++、Python、Node.js、Bun、.NET のバインディング（テスト済み）
+- IFC ライター：ライブラリ、ABI 操作、`ifcnext write`（glTF / GLB / OBJ から IFC へ）。往復テスト付き
+- [HTTP API](http-api.html) と [MCP サーバー](mcp.html)（`ifcnext serve`、`ifcnext mcp`）。エンドツーエンドと公式の MCP Python SDK でテスト済み
+
+</div>
+
+## その後のリリース {#shipped-since}
+
+<div class="checks">
+
+- あらゆる大きさの既存ファイルの編集（`ifcnext edit`）と、JSON のリストからのモデル作成（`ifcnext create`）
+- 表（CSV、Excel、SQLite、Parquet、DuckDB）、Primavera P6 の工程表、glTF、USD への[変換](convert.html)
+- 独自のルールまたは IDS 1.0 ファイルによる[データチェック](validate.html)と干渉チェック
+- [サーバー](http-api.html)：プロジェクト、API キー、ファイルごとのバージョン、ストアとしてのバケット、OpenAPI 文書、amd64 と arm64 向けの Docker イメージ
+- WebAssembly パッケージと [Web ビューアー](web-viewer.html)
+- Java、Kotlin、Go、Swift、Ruby、PHP のバインディングも、ほかと同じく CI で実行
+
+</div>
+
+## 進行中 {#in-progress}
+
+| 項目 | 状況 |
+|---|---|
+| Revit、ArchiCAD、Blender、SketchUp、Rhino、Tekla 向けのエクスポーター | <span class="badge wip">実装済み。ホストアプリケーション内ではまだ未実行</span> |
+| 長く未解決だった上流のジオメトリ問題。それぞれ回帰テスト付き | <span class="badge wip">進行中</span> |
+
+## 次の予定 {#next}
+
+1. **レジストリの拡充。** PyPI、npm、NuGet、crates.io、RubyGems、GHCR でリリース済みで、Go モジュールのタグとコマンドラインのアーカイブもあります。今後は Maven Central、Packagist、SwiftPM のバイナリターゲット、コマンドライン用のパッケージマネージャー（Homebrew、winget）を予定しています。[CI/CD とリリース](releasing.html)を参照してください。
+2. **アウトオブコアのジオメトリ。** 配置を必要に応じて解決し、`convert` がクエリと同じようにスケールするようにします。
+3. **ABI の追加。** 構造体を値渡しできない FFI 向けの `ifcnext_free_ptr`、WASI 向けのアロケーターのエクスポート、ジオメトリ操作（バイナリバッファーとしてのメッシュ）。
+4. **36 GB を超える計測。** 十分なディスクを持つマシンで 100 GB 超の計測を行います。
+
+## カバーしていないこと（IfcOpenShell との比較） {#not-covered-compared-with-ifcopenshell}
+
+| 領域 | 備考 |
+|---|---|
+| Python 編集 API（`ifcopenshell.api`） | 編集できるのは属性、プロパティセットと数量セット、要素の削除、建築要素の追加です。既存のジオメトリの移動や変形はしません。 |
+| BCF | まだ予定なし |
+| SVG、Collada、STEP、IGES、HDF5 の出力 | 3D 出力は GLB、glTF、OBJ、STL、USD |
+| `IfcIndexedColourMap` | 面ごとの色は無視され、要素の色が使われます |
+
+## 既知の制限 {#known-limits}
+
+- ファイルサイズは 1 TiB まで、異なるタイプ名は 1600 万個まで（[大規模モデル](large-models.html#limits)を参照）。
+- BSP ブーリアン演算は一般的な壁と開口に対しては正確です。非常に複雑なオペランドでは OpenCASCADE より多くの三角形を生成することがあります。
+-インデックスファイルはリトルエンディアンの 64 ビットプラットフォームを前提としています。

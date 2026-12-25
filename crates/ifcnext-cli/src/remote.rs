@@ -202,13 +202,15 @@ pub const MAX_PUT: u64 = 5000 << 20;
 /// Seconds to connect, and between two reads of a response.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const READ_TIMEOUT: Duration = Duration::from_secs(120);
+/// Waits before a busy store is asked again (requests without a body only).
+const BUSY_WAITS: [Duration; 2] = [Duration::from_millis(200), Duration::from_millis(600)];
 /// Redirects of an `https://` location followed at most.
 const MAX_REDIRECTS: usize = 4;
 /// The longest listing page or error body read.
 const MAX_TEXT: u64 = 10 << 20;
 
 /// The HTTP client of a [`Remote`].
-fn agent(proxy_from_env: bool) -> ureq::Agent {
+pub(crate) fn agent(proxy_from_env: bool) -> ureq::Agent {
     // a store that stops reading an upload fails it, instead of holding the request for ever
     // deprecated for having no post-quantum key exchange: only aws-lc-rs does, a slow C build
     #[allow(deprecated)]
@@ -404,6 +406,7 @@ impl Remote {
     fn request(&self, method: &str, loc: &Location, query: &[(&str, String)], body: Option<&Body>) -> OpResult<Response> {
         let mut region = None;
         let mut retried = false;
+        let mut waits = BUSY_WAITS.iter();
         let mut redirects: Vec<url::Url> = Vec::new();
         let store = !matches!(loc, Location::Http(_));
         loop {
@@ -437,6 +440,13 @@ impl Remote {
             }
             if code < if store { 300 } else { 400 } {
                 return Ok(r);
+            }
+            // a store that is busy for a moment (S3: 503 SlowDown) asks to be asked again
+            if store && body.is_none() && matches!(code, 429 | 500 | 502 | 503 | 504) {
+                if let Some(&wait) = waits.next() {
+                    std::thread::sleep(wait);
+                    continue;
+                }
             }
             // S3 tells the bucket's region when it was asked in another one
             let moved = header(&r, "x-amz-bucket-region").map(str::to_string);
@@ -541,20 +551,21 @@ impl Remote {
         // path-style: /bucket for the bucket itself (a listing), as SDKs send it
         let in_bucket = |b: &str| if key.is_empty() { format!("/{b}") } else { format!("/{b}{path_key}") };
         let Some(endpoint) = endpoint else {
+            // the regions in China have a domain of their own
+            let domain = if region.starts_with("cn-") { "amazonaws.com.cn" } else { "amazonaws.com" };
             if bucket.contains('.') {
-                let host = format!("s3.{region}.amazonaws.com");
+                let host = format!("s3.{region}.{domain}");
                 return S3Address { base: format!("https://{host}"), host, path: in_bucket(bucket), region };
             }
-            let host = format!("{bucket}.s3.{region}.amazonaws.com");
+            let host = format!("{bucket}.s3.{region}.{domain}");
             return S3Address { base: format!("https://{host}"), host, path: path_key, region };
         };
+        let (scheme, host, folder) = endpoint_parts(endpoint);
         if self.s3_virtual && !gcs {
-            let (scheme, h) = endpoint.split_once("://").unwrap_or(("https", endpoint));
-            let host = format!("{bucket}.{h}");
-            return S3Address { base: format!("{scheme}://{host}"), host, path: path_key, region };
+            let host = format!("{bucket}.{host}");
+            return S3Address { base: format!("{scheme}://{host}"), host, path: format!("{folder}{path_key}"), region };
         }
-        let host = endpoint.split_once("://").map_or(endpoint, |x| x.1).to_string();
-        S3Address { base: endpoint.to_string(), host, path: in_bucket(&encode(bucket, false)), region }
+        S3Address { base: format!("{scheme}://{host}"), host, path: format!("{folder}{}", in_bucket(&encode(bucket, false))), region }
     }
 
     /// `path`: the container and the blob, encoded.
@@ -585,12 +596,33 @@ impl Remote {
     }
 }
 
+/// Scheme, host and path of a custom endpoint, as a client sends them: the
+/// host in lower case and without the scheme's own port (`:443`), the path
+/// (Supabase: `/storage/v1/s3`) without a `/` at its end.
+fn endpoint_parts(endpoint: &str) -> (String, String, String) {
+    let whole = if endpoint.contains("://") { endpoint.to_string() } else { format!("https://{endpoint}") };
+    match url::Url::parse(&whole) {
+        Ok(u) if u.has_host() => {
+            let host = u.host_str().unwrap_or_default();
+            let host = u.port().map_or_else(|| host.to_string(), |p| format!("{host}:{p}"));
+            (u.scheme().to_string(), host, u.path().trim_end_matches('/').to_string())
+        }
+        // refused as a bad URL when the request is made
+        _ => {
+            let (scheme, host) = whole.split_once("://").unwrap_or(("https", &whole));
+            (scheme.to_string(), host.to_string(), String::new())
+        }
+    }
+}
+
 /// Where an S3 request goes (see [`Remote::s3_address`]).
 struct S3Address {
-    /// Scheme and host, and the path of a custom endpoint.
+    /// Scheme and host.
     base: String,
+    /// As the client sends it (`Host`): it is signed.
     host: String,
-    /// The bucket (unless the host names it) and the key, encoded.
+    /// The path of a custom endpoint, the bucket (unless the host names it) and
+    /// the key, encoded: signed whole.
     path: String,
     region: String,
 }
@@ -979,6 +1011,30 @@ pub(crate) fn test_listing(keys: &[String]) -> String {
 mod tests {
     use super::*;
 
+    /// A store that answers 503 for a moment is asked again; one that keeps
+    /// doing so, or says no (403), is an error.
+    #[test]
+    fn a_busy_store_is_asked_again() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let seen = Arc::new(AtomicUsize::new(0));
+        let count = seen.clone();
+        let vars = test_bucket(move |_, url| {
+            let n = count.fetch_add(1, SeqCst);
+            match url {
+                u if u.contains("busy") && n < 2 => (503, String::new()),
+                u if u.contains("down") => (503, String::new()),
+                u if u.contains("closed") => (403, String::new()),
+                _ => (200, "x".into()),
+            }
+        });
+        let client = Remote::from_vars(|k| vars.get(k).cloned()).unwrap();
+        for (key, answers, requests) in [("busy", true, 3), ("down", false, 3), ("closed", false, 1)] {
+            seen.store(0, SeqCst);
+            let r = client.open(&Location::parse(&format!("s3://bkt/{key}")).unwrap());
+            assert_eq!((r.is_ok(), seen.load(SeqCst)), (answers, requests), "{key}");
+        }
+    }
+
     #[test]
     fn locations() {
         assert_eq!(Location::parse("model.ifc"), None);
@@ -1112,8 +1168,32 @@ mod tests {
         let oss = [("AWS_ENDPOINT_URL", "https://oss-cn-hangzhou.aliyuncs.com"), ("AWS_S3_ADDRESSING_STYLE", "virtual")];
         assert_eq!(at(&oss, "s3://bkt/a.ifc"), "https://bkt.oss-cn-hangzhou.aliyuncs.com/a.ifc");
         assert!(at(&oss, "s3://bkt/").starts_with("https://bkt.oss-cn-hangzhou.aliyuncs.com/"));
+        let supabase = [("AWS_ENDPOINT_URL", "https://ref.storage.supabase.co/storage/v1/s3/")];
+        assert_eq!(at(&supabase, "s3://bkt/p/a.ifc"), "https://ref.storage.supabase.co/storage/v1/s3/bkt/p/a.ifc");
+        assert_eq!(at(&[("AWS_ENDPOINT_URL", "minio.example.com")], "s3://bkt/a.ifc"), "https://minio.example.com/bkt/a.ifc");
+        assert_eq!(at(&[("AWS_REGION", "cn-north-1")], "s3://bkt/a.ifc"), "https://bkt.s3.cn-north-1.amazonaws.com.cn/a.ifc");
         let bad: std::collections::HashMap<&str, &str> = [("AWS_S3_ADDRESSING_STYLE", "vhost")].into();
         assert!(Remote::from_vars(|k| bad.get(k).map(|v| v.to_string())).is_err());
+    }
+
+    /// The signature covers what is sent: the whole path (that of the endpoint
+    /// too) and the host as the client writes it. Such a store answered 403.
+    #[test]
+    fn the_signed_host_and_path_are_those_sent() {
+        for (endpoint, host, path) in [
+            ("https://ref.storage.supabase.co/storage/v1/s3", "ref.storage.supabase.co", "/storage/v1/s3/bkt/a%20b.ifc"),
+            ("https://minio.example.com:443", "minio.example.com", "/bkt/a%20b.ifc"),
+            ("http://MinIO.example.com:80/", "minio.example.com", "/bkt/a%20b.ifc"),
+            ("http://127.0.0.1:9000", "127.0.0.1:9000", "/bkt/a%20b.ifc"),
+            ("http://[::1]:9000", "[::1]:9000", "/bkt/a%20b.ifc"),
+        ] {
+            let r = Remote::from_vars(|k| (k == "AWS_ENDPOINT_URL").then(|| endpoint.to_string())).unwrap();
+            let a = r.s3_address("bkt", "a b.ifc", false, None);
+            assert_eq!((a.host.as_str(), a.path.as_str()), (host, path), "{endpoint}");
+            let sent = url::Url::parse(&format!("{}{}", a.base, a.path)).unwrap();
+            let port = sent.port().map(|p| format!(":{p}")).unwrap_or_default();
+            assert_eq!((format!("{}{port}", sent.host_str().unwrap()), sent.path()), (a.host, a.path.as_str()), "{endpoint}");
+        }
     }
 
     #[test]

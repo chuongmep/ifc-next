@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="001b504e3052">
+<meta name="ifcnext-source" content="a7aceb19e8ce">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>从任意应用导出 IFC · ifcnext 文档</title>
 <meta name="description" content="ifcnext IFC 写入器，以及面向 Revit、ArchiCAD、Blender、SketchUp、Rhino、Tekla 和任意 glTF/OBJ 来源的导出器。">
@@ -47,7 +47,7 @@
 
 <h2 id="what-the-writer-produces">写入器生成的内容</h2>
 <div class="table-wrap"><table>
-<tr><th>部分</th><th>IFC4</th><th>IFC2X3</th></tr>
+<tr><th>部分</th><th>IFC4, IFC4X3</th><th>IFC2X3</th></tr>
 <tr><td>文件头和单位</td><td colspan="2">FILE_DESCRIPTION / FILE_NAME / FILE_SCHEMA；SI 单位：可配置的长度单位（例如米或毫米）、平方米和立方米、弧度、千克</td></tr>
 <tr><td>空间结构</td><td colspan="2">IfcProject → IfcSite → IfcBuilding → IfcBuildingStorey，以及包含关系</td></tr>
 <tr><td>构件</td><td colspan="2">任意 IfcProduct 类（IfcWall、IfcDoor、IfcBuildingElementProxy…），带 IFC 压缩 base64 形式的 GlobalId、局部定位、名称和标记</td></tr>
@@ -58,7 +58,7 @@
 </table></div>
 
 <h2 id="using-the-writer-from-rust">在 Rust 中使用写入器</h2>
-<pre data-lang="rs"><code>use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.6"
+<pre data-lang="rs"><code>use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.7"
 
 let mut w = Writer::create("out.ifc", Options::default())?;
 let l1 = w.add_storey(&amp;StoreyDef { name: "Level 1".into(), elevation: 0.0, ..Default::default() })?;
@@ -76,7 +76,7 @@ w.finish()?;   // writes the relationships and closes the file</code></pre>
 <p>在其他语言中，写入器是一个用 <code>ifcnext_new</code> 创建的对象。网格以二进制输入传递，因此大量几何数据从不经过 JSON：</p>
 <div class="table-wrap"><table>
 <tr><th>操作</th><th>请求</th><th>用途</th></tr>
-<tr><td><code>writer.new</code></td><td><code>{"op":"writer.new","path","schema":"IFC4"|"IFC2X3","project"?,"site"?,"building"?}</code></td><td>创建文件及其空间根节点</td></tr>
+<tr><td><code>writer.new</code></td><td><code>{"op":"writer.new","path","schema":"IFC4"|"IFC2X3"|"IFC4X3","project"?,"site"?,"building"?}</code></td><td>创建文件及其空间根节点</td></tr>
 <tr><td><code>storey</code></td><td><code>{"op":"storey","name","elevation"}</code></td><td>添加楼层；返回其 id</td></tr>
 <tr><td><code>mesh</code></td><td><code>{"op":"mesh","vertices":n,"triangles":m}</code> + 二进制 <code>f64 xyz…, u32 ijk…</code></td><td>添加三角网格；返回几何 id</td></tr>
 <tr><td><code>element</code></td><td><code>{"op":"element","class","name","storey","items":[…],"placement"?,"type"?,"material"?}</code></td><td>添加一个产品</td></tr>

@@ -5,7 +5,7 @@ use crate::compile::Reads;
 use crate::graph::Graph;
 use crate::value::Value;
 use ifcnext::geom::{Kernel, Settings};
-use ifcnext::query::{wildcard, RecordBuilder, Record};
+use ifcnext::query::{wildcard, RecordBuilder, Record, StandIns};
 use ifcnext::units::Units;
 use ifcnext::{FxMap, Model};
 use std::cell::RefCell;
@@ -21,6 +21,7 @@ pub struct Ctx<'m> {
     kernel: OnceLock<Kernel<'m>>,
     elements: Mutex<FxMap<String, Arc<Vec<u64>>>>,
     object_types: OnceLock<Vec<String>>,
+    stand_ins: OnceLock<StandIns>,
     /// Values of the element-independent parts ([`Expr::Once`]).
     pub(super) once: Mutex<FxMap<usize, Value>>,
     /// The relationships of IDS facets.
@@ -29,7 +30,7 @@ pub struct Ctx<'m> {
 
 impl<'m> Ctx<'m> {
     pub fn new(model: &'m Model, index: RecordBuilder<'m>, graph: Graph) -> Ctx<'m> {
-        Ctx { model, index, graph, units: Units::of(model), schema: model.schema(), kernel: OnceLock::new(), elements: Mutex::new(FxMap::default()), object_types: OnceLock::new(), once: Mutex::new(FxMap::default()), ids: OnceLock::new() }
+        Ctx { model, index, graph, units: Units::of(model), schema: model.schema(), kernel: OnceLock::new(), elements: Mutex::new(FxMap::default()), object_types: OnceLock::new(), stand_ins: OnceLock::new(), once: Mutex::new(FxMap::default()), ids: OnceLock::new() }
     }
 
     pub(super) fn kernel(&self) -> &Kernel<'m> {
@@ -42,6 +43,7 @@ impl<'m> Ctx<'m> {
     /// worker ends up waiting (a deadlock seen with `location()` on ports).
     pub fn warm(&self, reads: Reads) {
         self.object_types();
+        self.stand_ins();
         if reads.ids {
             self.ids_index();
         }
@@ -69,6 +71,27 @@ impl<'m> Ctx<'m> {
         out
     }
 
+    /// IFC2X3: every occurrence typed for an IFC4 class IFC2X3 lacks
+    /// (`IfcFlowSegment` typed by `IfcDuctSegmentType` for `IfcDuctSegment`).
+    pub fn stand_ins(&self) -> &StandIns {
+        self.stand_ins.get_or_init(|| StandIns::find(self.model, &["*".to_string()]))
+    }
+
+    /// Whether element `id`, of entity type `ty`, is of one of `globs` (upper
+    /// case; none: every element is): by its own type, or in IFC2X3 by the
+    /// IFC4 class it stands for.
+    pub fn is_of(&self, id: u64, ty: &str, globs: &[String]) -> bool {
+        globs.is_empty() || globs.iter().any(|g| type_glob(ty, g)) || self.stand_ins().class_of(id).is_some_and(|c| globs.iter().any(|g| type_glob(c, g)))
+    }
+
+    /// The entity types of the stand-ins for classes `globs` match.
+    pub fn stand_in_types(&self, globs: &[String]) -> Vec<&'static str> {
+        let mut out: Vec<&'static str> = self.stand_ins().summary().into_iter().filter(|x| globs.iter().any(|g| type_glob(x.0, g))).map(|x| x.1).collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
     /// Object entity types (rooted, not relationships or property sets).
     pub fn object_types(&self) -> &[String] {
         self.object_types.get_or_init(|| ifcnext::query::object_types(self.model))
@@ -83,7 +106,11 @@ impl<'m> Ctx<'m> {
         }
         let globs: Vec<&str> = key.split(',').map(str::trim).filter(|g| !g.is_empty()).collect();
         let types = self.types_for(globs.iter().copied());
-        let mut ids: Vec<u64> = types.iter().filter(|t| globs.iter().any(|g| type_glob(t, g))).flat_map(|t| self.model.by_type(t).map(|e| e.id())).collect();
+        let chosen: Vec<&String> = types.iter().filter(|t| globs.iter().any(|g| type_glob(t, g))).collect();
+        let mut ids: Vec<u64> = chosen.iter().flat_map(|t| self.model.by_type(t).map(|e| e.id())).collect();
+        // IFC2X3: the occurrences typed for an IFC4 class the globs name (IfcFlowSegment for IfcDuctSegment)
+        let s = self.stand_ins();
+        ids.extend(s.ids().filter(|&id| s.class_of(id).is_some_and(|c| globs.iter().any(|g| type_glob(c, g))) && self.model.type_of(id).is_some_and(|t| !chosen.iter().any(|c| *c == t))));
         ids.sort_unstable();
         let v = Arc::new(ids);
         let mut elements = self.elements.lock().unwrap_or_else(|e| e.into_inner());

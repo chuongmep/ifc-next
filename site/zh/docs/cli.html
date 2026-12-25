@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d57239f59678">
+<meta name="ifcnext-source" content="bdd2dee75135">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI 参考 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 命令行完整参考：全局选项、所有命令、参数、输出结构和示例。">
@@ -129,7 +129,7 @@ duplicate id #1
 #2: dangling reference #99
 #3: syntax error at offset 8 in `((0.,0.)`
 3 entities checked, 3 problem(s)</code></pre>
-<p>JSON 结构：<code>{"entities", "problem_count", "problems": [..], "valid"}</code>。这里检查的是文件结构，不检查 EXPRESS where 规则（见 <a href="roadmap.html">路线图</a>）。</p>
+<p>JSON 结构：<code>{"entities", "problem_count", "problems": [..], "valid"}</code>。这里检查的是文件结构，不检查 IFC schema 及其 WHERE 规则：请用 <a href="validate.html#schema"><code>--schema</code></a>。</p>
 
 <h2 id="index">index</h2>
 <pre data-lang="sh"><code>ifcnext index FILE [-o, --output PATH]</code></pre>
@@ -158,6 +158,14 @@ duplicate id #1
 <pre data-lang="sh" data-verify><code>$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey
 100	Wall 'A'	Level 1</code></pre>
 
+<h2 id="fields">fields</h2>
+<pre data-lang="sh"><code>ifcnext fields FILE [-t TYPES] [-w FILTER]... [--search TEXT]</code></pre>
+<p>列出构件所具有的属性和工程量，名称即 <code>-s</code>、<code>-w</code> 和 <code>-g</code> 所用的名称，并给出具有该项的构件数量。<code>-t</code> 和 <code>-w</code> 按 <a href="#elements">elements</a> 中的方式选择构件；<code>--search TEXT</code> 只保留包含该文字的名称。没有结果时以代码 1 退出。</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext fields crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
+Pset_WallCommon.FireRating	1
+Pset_WallCommon.IsExternal	1
+Qto_WallBaseQuantities.Length	1</code></pre>
+
 <h2 id="tree">tree</h2>
 <pre data-lang="sh"><code>ifcnext tree FILE</code></pre>
 <p>打印空间分解结构，依据 <code>IfcRelAggregates</code>、<code>IfcRelNests</code> 和 <code>IfcRelContainedInSpatialStructure</code>。在 JSON 中，每个节点为 <code>{"id", "type", "guid", "name", "children": [..]}</code>。</p>
@@ -182,7 +190,7 @@ IFCPROJECT #1 "Demo École"
                 [--tables T,..] [--wide | --narrow] [-s COLUMNS] [--no-properties]
                 [--activities tasks|elements] [--duckdb PROGRAM]
                 [--exclude T,..] [--no-openings] [--segments N] [--y-up | --z-up] [--center]
-                [--glb-split-mb N] [--embed]
+                [--glb-split-mb N] [--embed] [--instances N] [--for-excel]
 ifcnext convert --formats</code></pre>
 <p>按输出文件的扩展名（或 <code>--to</code>）指定的格式写出模型：表格、Primavera P6 进度计划或 3D。
 已存在的输出文件会被替换，除非给出 <code>-n</code>；文件只在写完后才出现。摘要输出到 stderr。

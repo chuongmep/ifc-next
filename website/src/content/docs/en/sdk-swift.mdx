@@ -1,0 +1,268 @@
+---
+title: "Swift SDK guide"
+badge: "draft"
+description: "Use ifcnext from Swift: install, load the library, query elements, stream, handle errors. Complete example with expected output."
+updated: "2026-12-11"
+---
+
+<p class="lead">Use ifcnext from Swift: errors are thrown and records come as a sequence you can loop over.</p>
+
+<Callout type="warn">
+
+**New SDK** The Swift SDK is new and has had less use than the others. If something does not work, [open an issue](https://github.com/chuongmep/ifc-next/issues/new/choose).
+
+</Callout>
+
+## 1. Install
+
+SwiftPM cannot take a package from a subfolder of a repository, so download the release's source (`git clone --depth 1 --branch v0.7.0 https://github.com/chuongmep/ifc-next`, or the source archive on [GitHub Releases](https://github.com/chuongmep/ifc-next/releases)) and add `bindings/swift` as a local dependency in `Package.swift`:
+
+```swift
+.package(path: "../ifc-next/bindings/swift"),
+// target dependency:
+.product(name: "Ifcnext", package: "swift")
+```
+
+### Where the library goes
+
+This binding links the library at build time (`-lifcnext`), so there is no `IFCNEXT_LIB`. At run time the operating system loader must find it: put it next to the executable, or add its folder to `PATH` (Windows), `LD_LIBRARY_PATH` (Linux) or `DYLD_LIBRARY_PATH` (macOS). Pass the folder to the linker with `-Xlinker -L<dir>`.
+
+Requirements: Swift 5.9+ (macOS, Linux, Windows).
+
+## 2. Complete example
+
+The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey and shows how an error arrives. The sections after it explain each part.
+
+```swift source="bindings/swift/Sources/Example/main.swift"
+// ifcnext from Swift: the example used in the docs (site/docs/sdk-swift.html).
+// swift run -Xlinker -L<dir with the library> Example <model.ifc>
+import Foundation
+import Ifcnext
+
+do {
+    let m = try Model(path: CommandLine.arguments[1])
+    defer { m.close() }
+
+    let info = try m.info()
+    print("schema \(info.schema ?? ""), \(info.entities) entities")
+
+    print("walls: \(try m.count(types: ["IfcWall"]))")   // answered from the index
+
+    // elements: a lazy sequence of typed records; each item is a Result, so a mid-stream error surfaces per record
+    for item in try m.elements(types: ["IfcWall", "IfcSlab"], select: ["id", "name", "storey"]) {
+        let r = try item.get()
+        print("\(r.id ?? 0) \(r.name ?? "") \(r.storey ?? "")")
+    }
+
+    // group by storey and count
+    let g = try m.group(by: ["storey"], types: ["IfcWall", "IfcSlab"])
+    for row in g.rows {
+        let key: String? = row.keys.first ?? nil
+        print("\(key ?? ""): \(row.count) elements")
+    }
+
+    // errors are IfcError with a machine-readable code
+    do { _ = try m.elements(where: ["bad filter"]) } catch let e as IfcError { print("error: \(e.code)") }
+} catch {
+    print(error)
+    exit(1)
+}
+```
+
+### Run it
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+# ifcnext-c-0.7.0-win-x64.zip unzipped to C:\ifcnext-c
+$env:PATH = "C:\ifcnext-c\lib;$env:PATH"
+swift run -Xlinker -LC:\ifcnext-c\lib Example C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+# ifcnext-c-0.7.0-<platform>.zip unzipped to ~/ifcnext-c
+export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
+swift run -Xlinker -L$HOME/ifcnext-c/lib Example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+### Expected output
+
+For the sample model `crates/ifcnext-core/tests/data/wall_opening.ifc`
+
+```text source="bindings/example_output.txt"
+schema IFC4, 69 entities
+walls: 1
+100 Wall 'A' Level 1
+300 Slab Level 1
+Level 1: 2 elements
+error: bad_request
+```
+
+## 3. Queries
+
+All languages share the query model of the [querying guide](querying.html):
+
+| Argument | Meaning | Example value |
+|---|---|---|
+| `types` | Exact IFC classes; list subtypes yourself ([why](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `where` | Filters, all must match ([syntax](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | Fields of each record (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
+| `limit` | Stop after N records | `100` |
+
+Operations without a typed helper go through the generic call with the operation name and its arguments as in the [operation reference](c-abi.html). The example does this for `group`. New operations added to the library work right away, without updating the binding.
+
+### Property values, with and without units {#units}
+
+Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select `props` for every property set of an element, or one field as `Pset.Property`. To show a number with its unit, ask `try m.units(fields)`: it gives the unit of each field that has one (the unit named on the property, else the project's unit for that kind of value). Text, booleans and counts have no unit. Without fields it gives only the project's units.
+
+```swift
+let fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
+let unit = try m.units(fields).fields // ["Qto_WallBaseQuantities.Length": "mm"]: text has no unit
+for item in try m.elements(types: ["IfcWall"], select: ["name"] + fields) {
+    let w = try item.get() // each item is a Result: a mid-stream error surfaces here
+    for f in fields {
+        let value = w.value(f).map { "\($0)" } ?? ""
+        print("\(w.name ?? "") \(f) = \(value)")                                                        // without unit
+        print("\(w.name ?? "") \(f) = \(value) \(unit[f] ?? "")".trimmingCharacters(in: .whitespaces)) // with unit
+    }
+}
+
+let project = try m.units().project
+print("length unit: \(project["LENGTHUNIT"] ?? "")")
+```
+
+For the sample model it prints:
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+Values are not converted: a length in a model in millimetres is in millimetres. See [Values and units](querying.html#units) for how filters compare values.
+
+## 4. Spatial tree {#tree}
+
+`try m.tree()` returns the model's structure as a tree: the project, then site, building, storeys and spaces, then the elements in each. Every node has an `id`, its `type`, `name` and `guid`, and its `children`. Use it to fill a tree view in an app or to walk a model storey by storey.
+
+```swift
+func show(_ node: TreeNode, _ depth: Int = 0) {
+    print(String(repeating: "  ", count: depth) + "\(node.type) \(node.name)")
+    node.children.forEach { show($0, depth + 1) }
+}
+
+try m.tree().forEach { show($0) }
+```
+
+For the sample model it prints:
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. Clash detection {#clash}
+
+`try m.clash(tests:)` checks the elements of a model against each other. Each test has a `kind`: `hard` (elements overlap), `clearance` (closer than `tolerance` metres) or `duplicate` (the same element twice). Its `a` and `b` pick the two sides with `types` and `where`, as in queries; without `b`, every pair within `a` is checked. `try clash(models:tests:)` checks several files together, for example architecture against MEP.
+
+```swift
+let tests: [[String: Any]] = [
+    ["name": "beam in wall", "kind": "hard", "a": ["types": ["IfcBeam"]], "b": ["types": ["IfcWall"]]],
+    ["name": "rail near wall", "kind": "clearance", "tolerance": 0.05,
+     "a": ["types": ["IfcMember"]], "b": ["types": ["IfcWall"]]],
+]
+let report = try m.clash(tests: tests)
+for t in report.tests {
+    print("\(t.test["name"] as? String ?? ""): \(t.count) clashes")
+    for c in t.clashes { print("  \(c.a.name) x \(c.b.name), distance \(c.distance) m") }
+}
+```
+
+For the sample model `crates/ifcnext-core/tests/data/clash.ifc` it prints:
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+Distances are in metres whatever the file's units: negative is how deep the elements overlap, positive the gap left. Each clash also has both elements' `id`, `guid`, `type` and `storey`, and a `point` and `box` to zoom to. Every test option is in the [clash reference](cli.html#clash).
+
+## 6. Streaming and cleanup
+
+Each item of `Records` is a `Result`, so an error in the middle of a stream surfaces on that item (`try item.get()`). The stream closes at its end or when `Records` is released.
+
+Open a model once and reuse it: with a saved index opening takes milliseconds even for very large files (see [large models](large-models.html)).
+
+## 7. Errors
+
+Functions `throw` `IfcError`; catch it with `catch let e as IfcError` and read `e.code`.
+
+Codes are the same in every language: `bad_request`, `io`, `ifc`, `unknown_op`, … See the [error reference](errors.html).
+
+### Logging and bug reports {#logging}
+
+The library keeps its last 500 log records in memory and can also write them to a file or to stderr, for the whole process; it never logs model contents or secrets. The `IFCNEXT_LOG` and `IFCNEXT_LOG_FILE` environment variables set the same at start-up. The diagnostics report (version, platform, log settings, recent records, last error) is what to attach to a bug report. Details on [Logging and diagnostics](logging.html).
+
+```swift
+_ = try setLog(level: "debug", file: "ifcnext.log") // nil keeps a value
+for r in try logRecords(since: 0) { print(r.level ?? "", r.message ?? "") }
+_ = try stopLogFile()
+print(try diagnostics(recent: 200))                 // attach this to bug reports
+```
+
+## 8. API reference
+
+| Call | Returns | Notes |
+|---|---|---|
+| `try Model(path:)` | Model | Call `close()` (or `defer`) |
+| `try m.info()` | \[String: Any\] |   |
+| `try m.count(types:, where:)` | Int |   |
+| `try m.get([ids])` | \[Any\] |   |
+| `try m.elements(types:, where:, select:, limit:)` | Records | `Sequence` of `Result<Any, Error>` |
+| `try m.clash(tests:name:)` | ClashReport | Clash detection: `tests` as in [ifcnext clash](cli.html#clash) |
+| `try clash(models:tests:)` | ClashReport | Several files checked together; `models` are paths or `{path, name}` |
+| `try m.convert(output, options:)` | ConvertReport | Convert to a file: tables, a P6 schedule or 3D, the format from the extension; options as in [Convert](convert.html) |
+| `try m.convertBytes(format, options:)` | (data: Data, report: ConvertReport) | Convert in memory (every format but obj and duckdb) |
+| `try convert(path:output:options:)` | ConvertReport | Convert a file without keeping it open; `convertFormats()` lists the formats |
+| `try m.validate(_:options:)` | ValidationReport | Check the data against rules (formulas, rule objects, a rule set, rule text or an IDS file); options as in [Validate](validate.html) |
+| `try m.evaluate(_:types:where:limit:)` | \[FormulaValue\] | A formula's value on each element |
+| `try validate(path:rules:options:)` | ValidationReport | Validate a file without keeping it open; `checkFormula(_:)` compiles a formula |
+| `try m.call(op, args), try m.stream(op, args)` | Any?, Records | Any operation |
+| `try call(op, args)` | Any? | Stateless operations such as `version` |
+| `IfcError` | Error | `.code`, `.message` |
+| `try m.units(fields)` | UnitsResult | [Property values and units](#units) |
+| `try m.tree()` | \[TreeNode\] | [Spatial tree](#tree) |
+
+## 9. Create IFC files {#writing}
+
+The binding also writes IFC: a `Writer` with one method per building operation (storey, wall with doors and windows, slab, space, column, beam, box, element, opening, pset) and a one-call `create(path, ops)`. The smoke test of the binding writes a wall with a door and a window plus a slab and reads it back. The Swift code and the operation language are on [Create IFC files](create-ifc.html).
+
+## Working on ifcnext itself? {#from-source}
+
+Everything above uses the published packages. To change the engine or the binding, or to target a platform without a prebuilt library, see [Build from source: Swift](build-from-source.html#swift).
+
+## Next steps
+
+<Cards>
+<Card href="querying.html" title="Querying elements">Filters, fields and grouping in detail.</Card>
+<Card href="create-ifc.html" title="Create IFC files">Walls, doors, windows, slabs and rooms.</Card>
+<Card href="c-abi.html" title="Operations">Every operation and its arguments.</Card>
+<Card href="bindings.html" title="All SDKs">Status of the 12 language bindings.</Card>
+</Cards>

@@ -1,0 +1,325 @@
+---
+title: "Đọc IFC từ S3, Azure Blob hoặc HTTP"
+badge: "mới"
+description: "Mở file IFC từ bộ nhớ hoặc từ bất kỳ stream nào (Amazon S3, Azure Blob Storage, Google Cloud Storage, HTTP, server của riêng bạn) trong mọi SDK và CLI, dạng thường hoặc gzip, không cần ghi ra đĩa."
+updated: "2026-12-11"
+source: "91695726871d"
+---
+
+<p class="lead">Lưu file IFC ở bất cứ đâu rẻ nhất: object storage (Amazon S3, Azure Blob Storage, Google Cloud Storage, MinIO, Cloudflare R2), một web server bình thường, hoặc một cơ sở dữ liệu. Mọi SDK đều mở được mô hình từ byte hoặc từ một stream, từng phần một, nên không có file tạm hay bước tải về nào phải quản lý. File gzip (`.ifc.gz`) được giải nén ngay khi dữ liệu tới.</p>
+
+- **Từ một stream**: mỗi lúc chỉ có một phần (1 MB) nằm trong bộ nhớ chương trình của bạn. Engine giữ mô hình.
+- **Dạng thường hoặc gzip**: nhận biết qua các byte đầu tiên. IFC là văn bản, nên gzip thường làm nó nhỏ đi 5 đến 10 lần, và chi phí lưu trữ lẫn truyền tải cũng giảm theo.
+- **Cùng một mô hình**: khi đã mở, mô hình từ stream có đủ mọi thao tác như mô hình mở từ file: `info`, `count`, `elements`, `group`, `get`, `entities`.
+
+## Trong từng SDK {#in-each-sdk}
+
+<table>
+<tr><th>Ngôn ngữ</th><th>Từ bộ nhớ</th><th>Từ một stream</th></tr>
+<tr><td>Python</td><td>`ifcnext.open_bytes(data)`</td><td>`ifcnext.open_stream(f, size=None)`: bất kỳ thứ gì có `read(n)`, hoặc một iterable các byte</td></tr>
+<tr><td>JavaScript</td><td>`openBytes(buffer)`</td><td>`await openStream(stream, { size })`: một Node Readable, một web ReadableStream, một iterable (async)</td></tr>
+<tr><td>C# / .NET</td><td>`Model.OpenBytes(span)`</td><td>`Model.OpenStream(stream)`, `await Model.OpenStreamAsync(stream)`</td></tr>
+<tr><td>Java</td><td>`Ifcnext.openBytes(bytes)`</td><td>`Ifcnext.openStream(inputStream, size, name)`</td></tr>
+<tr><td>Kotlin</td><td>`IfcModel.openBytes(bytes)`</td><td>`IfcModel.openStream(inputStream, size)`</td></tr>
+<tr><td>Go</td><td>`ifcnext.OpenBytes(data, name)`</td><td>`ifcnext.OpenReader(r, size, name)`: bất kỳ `io.Reader` nào</td></tr>
+<tr><td>Swift</td><td>`Model.open(bytes:)`</td><td>`Model.open(stream:)` (`InputStream`), `Model.open(pieces:)`</td></tr>
+<tr><td>Ruby</td><td>`Ifcnext.open_bytes(data)`</td><td>`Ifcnext.open_stream(io, size: nil)`: `read(n)` hoặc `each`</td></tr>
+<tr><td>PHP</td><td>`Model::openBytes($data)`</td><td>`Model::openStream($stream, $size)`: một stream resource, một PSR-7 stream, một iterable</td></tr>
+<tr><td>C++</td><td>`Model::open_bytes(data, len)`</td><td>`Model::open_stream(istream)`, hoặc `ModelLoader` cho callback (libcurl)</td></tr>
+<tr><td>Rust</td><td>`Model::from_bytes(vec)`</td><td>`Model::from_reader(reader)`</td></tr>
+<tr><td>C</td><td colspan="2">Đối tượng `open.stream`: xem [C ABI](#c-abi) bên dưới</td></tr>
+</table>
+
+Mọi hàm stream đều nhận `size` tùy chọn (`Content-Length`, kích thước object): có nó, bộ nhớ được cấp phát một lần thay vì tăng dần khi các phần tới. `name` tùy chọn (ví dụ URL của object) được hiển thị làm `path` của mô hình.
+
+## Amazon S3
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import boto3, ifcnext
+
+obj = boto3.client("s3").get_object(Bucket="models", Key="tower.ifc.gz")
+with ifcnext.open_stream(obj["Body"], size=obj["ContentLength"], name="s3://models/tower.ifc.gz") as m:
+    print(m.count(types=["IfcWall"]), "walls")
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const { S3Client, GetObjectCommand } = require("@aws-sdk/client-s3");
+const ifcnext = require("@chuongmep/ifcnext");
+
+const r = await new S3Client({}).send(new GetObjectCommand({ Bucket: "models", Key: "tower.ifc.gz" }));
+const m = await ifcnext.openStream(r.Body, { size: r.ContentLength, name: "s3://models/tower.ifc.gz" });
+console.log(m.count({ types: ["IfcWall"] }), "walls");
+m.close();
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+using Amazon.S3;
+using Ifcnext;
+
+using var s3 = new AmazonS3Client();
+using var obj = await s3.GetObjectAsync("models", "tower.ifc.gz");
+using var m = await Model.OpenStreamAsync(obj.ResponseStream, obj.ContentLength, "s3://models/tower.ifc.gz");
+Console.WriteLine($"{m.Count(["IfcWall"])} walls");
+```
+
+</Tab>
+<Tab label="Java">
+
+```java
+var in = S3Client.create().getObject(b -> b.bucket("models").key("tower.ifc.gz"));
+try (var m = Ifcnext.openStream(in, in.response().contentLength(), "s3://models/tower.ifc.gz")) {
+    System.out.println(m.count(List.of("IfcWall"), null) + " walls");
+}
+```
+
+</Tab>
+<Tab label="Go">
+
+```go
+out, err := s3.NewFromConfig(cfg).GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String("models"), Key: aws.String("tower.ifc.gz")})
+if err != nil { return err }
+defer out.Body.Close()
+m, err := ifcnext.OpenReader(out.Body, aws.ToInt64(out.ContentLength), "s3://models/tower.ifc.gz")
+if err != nil { return err }
+defer m.Close()
+```
+
+</Tab>
+<Tab label="PHP">
+
+```php
+$obj = (new Aws\S3\S3Client(['region' => 'eu-west-1']))->getObject(['Bucket' => 'models', 'Key' => 'tower.ifc.gz']);
+$m = Ifcnext\Model::openStream($obj['Body'], $obj['ContentLength'], 's3://models/tower.ifc.gz');
+echo $m->count(types: ['IfcWall']), " walls\n";
+$m->close();
+```
+
+</Tab>
+<Tab label="Ruby">
+
+```ruby
+obj = Aws::S3::Client.new.get_object(bucket: "models", key: "tower.ifc.gz")
+Ifcnext.open_stream(obj.body, size: obj.content_length, name: "s3://models/tower.ifc.gz") do |m|
+  puts "#{m.count(types: ["IfcWall"])} walls"
+end
+```
+
+</Tab>
+</Tabs>
+
+Storage tương thích S3 (MinIO, Cloudflare R2, Wasabi, DigitalOcean Spaces) hoạt động y như vậy, chỉ cần đặt endpoint trên client.
+
+## Azure Blob Storage
+
+<Tabs>
+<Tab label="Python">
+
+```python
+from azure.storage.blob import BlobClient
+import ifcnext
+
+blob = BlobClient.from_connection_string(conn, container_name="models", blob_name="tower.ifc.gz")
+download = blob.download_blob()
+with ifcnext.open_stream(download.chunks(), size=download.size, name=blob.url) as m:
+    print(m.info()["entities"])
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const { BlobClient } = require("@azure/storage-blob");
+
+const blob = new BlobClient(conn, "models", "tower.ifc.gz");
+const d = await blob.download();
+const m = await ifcnext.openStream(d.readableStreamBody, { size: d.contentLength, name: blob.url });
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+var blob = new Azure.Storage.Blobs.BlobClient(conn, "models", "tower.ifc.gz");
+await using var stream = await blob.OpenReadAsync();
+using var m = await Model.OpenStreamAsync(stream, name: blob.Uri.ToString());   // size: from the stream when it knows its length
+```
+
+</Tab>
+<Tab label="Java">
+
+```java
+BlobClient blob = new BlobClientBuilder().connectionString(conn).containerName("models").blobName("tower.ifc.gz").buildClient();
+try (var m = Ifcnext.openStream(blob.openInputStream(), blob.getProperties().getBlobSize(), blob.getBlobUrl())) {
+    System.out.println(m.info().entities());
+}
+```
+
+</Tab>
+<Tab label="Go">
+
+```go
+resp, err := client.DownloadStream(ctx, "models", "tower.ifc.gz", nil)
+if err != nil { return err }
+defer resp.Body.Close()
+m, err := ifcnext.OpenReader(resp.Body, *resp.ContentLength, "azure://models/tower.ifc.gz")
+```
+
+</Tab>
+</Tabs>
+
+## HTTP và server của riêng bạn {#http-and-your-own-server}
+
+Mô hình trên bất kỳ web server, CDN hay server riêng nào đều được đọc ngay trong lúc tải về:
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import urllib.request, ifcnext
+
+with urllib.request.urlopen("https://files.example.com/tower.ifc.gz") as r:
+    m = ifcnext.open_stream(r, size=r.length, name=r.url)
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const r = await fetch("https://files.example.com/tower.ifc.gz");
+const m = await ifcnext.openStream(r.body, { size: Number(r.headers.get("content-length")) || undefined, name: r.url });
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+using var http = new HttpClient();
+await using var body = await http.GetStreamAsync("https://files.example.com/tower.ifc.gz");
+using var m = await Model.OpenStreamAsync(body);
+```
+
+</Tab>
+<Tab label="C++">
+
+```cpp
+// libcurl hands the body over in pieces: push them into a ModelLoader
+ifcnext::ModelLoader loader(-1, "https://files.example.com/tower.ifc.gz");
+curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, +[](char* p, size_t, size_t n, void* l) {
+    static_cast<ifcnext::ModelLoader*>(l)->append(p, n);
+    return n;
+});
+curl_easy_setopt(curl, CURLOPT_WRITEDATA, &loader);
+curl_easy_perform(curl);
+ifcnext::Model m = loader.finish();
+```
+
+</Tab>
+</Tabs>
+
+Khi một HTTP response đã được nén để truyền (`Content-Encoding: gzip`), HTTP client thường giải nén trước khi bạn nhận được; còn file `.ifc.gz` được phục vụ nguyên trạng thì engine sẽ giải nén.
+
+## Trong trình duyệt {#in-the-browser}
+
+[Trình xem web](https://github.com/chuongmep/ifc-next/tree/main/examples/web-viewer/) và `bindings/web` đọc mô hình từ một URL hoặc một file được kéo thả vào, dạng thường hoặc gzip. Gzip được nhận biết qua các byte đầu tiên, nên URL S3 hoặc Azure Blob đã ký không có `.gz` ở cuối cũng dùng được. `DecompressionStream` của trình duyệt giải nén trong lúc tải, thẳng vào bộ nhớ WebAssembly, và cache trong trình duyệt giữ nó ở dạng nén. Mô hình cũng được lập chỉ mục ngay khi dữ liệu tới: với mô hình 1 GB, trình xem sẵn sàng khoảng 0.3 s sau byte cuối cùng, trong khi lập chỉ mục sau khi tải xong mất 5 đến 6 s.
+
+```js
+import { load } from "./ifcnext.js";
+const ifc = await load();
+const res = await fetch(signedUrl);   // the bucket must allow this origin (CORS)
+const model = await ifc.openStream(res.body, Number(res.headers.get("content-length")) || 0, null,
+                                   { maxBytes: 1024 * 2 ** 20 });   // optional: refuse models over 1 GB
+```
+
+`maxBytes` (cũng có trên `open` và `openBlob`) tính số byte đã giải nén của file gzip: mô hình lớn hơn sẽ thất bại với `IfcError` `too_large` ngay khi đã nhận đủ số byte đó, nên một file nhỏ giải nén ra hàng gigabyte cũng không tốn nhiều bộ nhớ hơn mức ấy. Một lần cấp phát mà bộ nhớ WebAssembly không đáp ứng được cũng ném ra `too_large`. Sau một WebAssembly trap, instance bị hỏng: mọi lời gọi sau đó đều ném ra `IfcError` `panic`, và `load()` trả về một instance mới. `lib.diagnostics()` hiển thị các cảnh báo và lỗi gần đây (xem [Logging](logging.html#in-the-browser)).
+
+Với URL ở origin khác, bucket cần một rule CORS cho phép `GET` và `HEAD` từ origin của trang, tốt nhất là expose cả `ETag`: trình xem gửi một request `HEAD` (cache đã có phiên bản này chưa?) và, với gzip, thêm một request `Range` nhỏ để lấy kích thước sau giải nén.
+
+## Dòng lệnh {#command-line}
+
+Truyền `-` làm tên file để đọc từ standard input, và đưa thẳng file `.ifc.gz` vào như bình thường. Mọi lệnh đọc đều hoạt động như vậy (`info`, `validate`, `elements`, `query`, `tree`, `props`, `convert`):
+
+```text verify
+$ cat crates/ifcnext-core/tests/data/wall_opening.ifc | ifcnext elements - --type IfcWall,IfcSlab --select name,storey
+Wall 'A'	Level 1
+Slab	Level 1
+```
+
+Một vị trí trong object storage hoặc trên web server cũng dùng được y như vậy, không cần bản sao trên đĩa hay công cụ nào khác:
+
+```sh
+ifcnext info s3://models/tower.ifc.gz
+ifcnext elements az://acme/models/site-a/tower.ifc --type IfcDoor --format csv
+ifcnext validate "https://files.example.com/tower.ifc?sv=2022-11-02&sig=..."   # presigned or SAS URL
+```
+
+Request tới S3 được ký (Signature Version 4), còn tới Azure thì dùng Shared Key hoặc SAS token, lấy từ các biến môi trường thông thường; nếu không có biến nào, request là ẩn danh (bucket và container công khai):
+
+| Kho lưu trữ | Vị trí | Biến môi trường |
+|---|---|---|
+| AWS S3 | `s3://bucket/key` | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_REGION` (đặt bằng region của bucket; ifcnext cũng theo region mà S3 tự báo về) |
+| Cloudflare R2, MinIO, Ceph, Garage, SeaweedFS, Backblaze B2, Wasabi, DigitalOcean Spaces, Hetzner, OVH, Scaleway, server của riêng bạn: mọi storage tương thích S3 | `s3://bucket/key` | như S3, thêm `AWS_ENDPOINT_URL` (R2: `https://<account>.r2.cloudflarestorage.com`, region `auto`; MinIO trên máy của bạn: `http://10.0.0.5:9000`). Bucket được gọi theo dạng `endpoint/bucket`; với storage cần dạng `bucket.endpoint` (Alibaba OSS, Tencent COS) hãy đặt `AWS_S3_ADDRESSING_STYLE=virtual`. Không cần viết code: chỉ cần các biến này là đủ |
+| Azure Blob Storage | `az://account/container/blob` | `AZURE_STORAGE_SAS_TOKEN`, hoặc `AZURE_STORAGE_KEY` (account key); `AZURE_STORAGE_BLOB_ENDPOINT` cho Azurite |
+| Bất kỳ web server nào | `https://…`, `http://…` | không có: đặt query presigned hoặc SAS vào URL; `HTTPS_PROXY` được tuân theo |
+
+- **Không redirect với S3 và Azure.** Request tới chúng không đi theo redirect nào, nên header chữ ký không bao giờ bị gửi tới host khác; một redirect sẽ là lỗi (HTTP 3xx). Vị trí `https://` thì có đi theo redirect (chúng không gửi header bí mật nào).
+- **Không lộ bí mật trong thông báo.** Thông báo lỗi và log hiển thị URL không kèm query string, và không bao giờ chứa SAS token, session token hay chữ ký presigned.
+
+## Đặt server cạnh bucket {#serve}
+
+`ifcnext serve` và `ifcnext mcp` nhận cùng các vị trí đó cho `--root`. Hãy chạy server cùng region với bucket: mô hình chỉ đi qua mạng một lần, bên trong cloud, và client chỉ nhận các câu trả lời JSON. Mô hình được sao chép vào cache trên đĩa ở lần dùng đầu tiên, được memory-map và giữ mở (`--max-models`, `--memory-mb`); mỗi mô hình được kiểm tra phiên bản mới (một request `HEAD`, theo ETag) nhiều nhất 30 giây một lần. Cần tạo gì ở mỗi nhà cung cấp và đặt gì, từng bước một: [Nhà cung cấp lưu trữ](self-hosting.html#storage).
+
+```sh
+ifcnext serve --root s3://models/projects --bind 0.0.0.0:8080 --token "$TOKEN"
+curl -H "Authorization: Bearer $TOKEN" "http://server:8080/api/v1/models"                       # lists the bucket prefix
+curl -H "Authorization: Bearer $TOKEN" "http://server:8080/api/v1/count?model=site-a/tower.ifc.gz&types=IfcDoor"
+```
+
+Đường dẫn mô hình dưới một root từ xa không được chứa `..`, `.` hay phần rỗng (`403 forbidden`), nên client không thể truy cập đường dẫn khác trên host, bucket khác hay container khác. Mô hình được sao chép với kích thước tối đa `--max-model-mb` (mặc định 4096 MB, `0`: không giới hạn); mô hình lớn hơn sẽ thất bại với `too_large`.
+
+Bucket nhận upload, `create` và `edit` (với `--allow-upload` và `--allow-write`): chúng được lưu dạng nén dưới `.ifcnext/files` của prefix, dưới dạng [file](http-api.html#files) có phiên bản. Thư mục web (`https://`) chỉ đọc và không liệt kê được, nên `/api/v1/models` ở đó trống; mô hình vẫn mở được theo đường dẫn.
+
+## C ABI
+
+Không cần hàm mới nào: `open.stream` là một đối tượng tạo bằng `ifcnext_new`, được nạp dữ liệu bằng `ifcnext_call`.
+
+```c
+ifcnext_handle *m = NULL;
+ifcnext_new("{\"op\":\"open.stream\",\"size\":1048576,\"name\":\"s3://models/tower.ifc\"}", &m, &json);
+while ((n = read_some(piece, sizeof piece)) > 0)
+    ifcnext_call(m, "{\"op\":\"append\"}", piece, n, &json, &bin);   /* each piece in order */
+ifcnext_call(m, "{\"op\":\"finish\"}", NULL, 0, &json, &bin);      /* index it: m is now a model */
+ifcnext_call(m, "{\"op\":\"count\",\"types\":[\"IfcWall\"]}", NULL, 0, &json, &bin);
+```
+
+Thêm `"max_bytes":N` vào request `open.stream` để từ chối mô hình lớn hơn N byte (sau giải nén) với mã `too_large`. Một `size` không cấp phát được không phải là lỗi: khi đó các byte được giữ dần khi tới. Thao tác trên mô hình trước `finish`, và `append` sau nó, thất bại với mã `bad_request`. Byte không phải IFC, hoặc dữ liệu gzip bị cắt cụt, làm `finish` thất bại với mã `ifc`. Xem [C ABI & các thao tác](c-abi.html).
+
+## Nhanh đến đâu {#how-fast}
+
+Mô hình được lập chỉ mục trong lúc các byte đang tới, và dữ liệu gzip được giải nén trên một thread riêng trong khi chương trình của bạn đọc phần tiếp theo. Trên đường truyền mạng, cả hai đều ẩn sau thời gian truyền: mô hình trả lời truy vấn chỉ một phần nhỏ của giây sau byte cuối cùng. Một mô hình 1 GB (364,000 tường) trên một máy, các phần 1 MB, đo từ byte đầu tiên cho tới khi mô hình trả lời truy vấn:
+
+| Nguồn | Số byte truyền | Riêng thời gian truyền | Thời gian mở |
+|---|---|---|---|
+| File cục bộ theo đường dẫn, dạng thường (memory-mapped) | 1,033 MB |   | 0.36 s |
+| Stream, dạng thường, đọc từ đĩa | 1,033 MB |   | 1.1 s |
+| Stream, gzip, đọc từ đĩa | 123 MB |   | 1.5 s |
+| Stream, dạng thường, qua đường truyền 100 MB/s | 1,033 MB | 10.8 s | 11.0 s |
+| Stream, gzip, qua đường truyền 100 MB/s | 123 MB | 1.3 s | 1.6 s |
+
+Khi dữ liệu đi qua mạng, lưu `.ifc.gz` vừa nhanh hơn vừa rẻ hơn: đường truyền chỉ phải mang một phần mười số byte. Nén bằng `gzip -6` hoặc bất kỳ thư viện gzip nào; file gồm nhiều gzip member (`cat a.gz b.gz`, `bgzip`) cũng đọc được.
+
+## Bộ nhớ và giới hạn {#memory-and-limits}
+
+- Mô hình đọc từ stream được giữ trong bộ nhớ một lần, với kích thước sau giải nén. Nó không được memory-map như file cục bộ, nên với file lớn hơn RAM rất nhiều, tốt hơn hãy chép nó ra đĩa cục bộ (hoặc một volume được mount) rồi mở theo đường dẫn.
+- Để giới hạn bộ nhớ đó với dữ liệu bạn không kiểm soát, truyền `max_bytes` cho `open.stream` (trong trình duyệt là `maxBytes`); `ifcnext serve` và `ifcnext mcp` dùng `--max-model-mb`. Với gzip, số byte sau giải nén được tính, nên một file nhỏ giải nén ra hàng gigabyte sẽ thất bại với `too_large` ngay khi chạm giới hạn.
+- Chỉ mục đã lưu (`.ifcx`, xem [Mô hình lớn](large-models.html)) chỉ được dùng cho file mở theo đường dẫn. Mô hình từ stream được lập chỉ mục khi các byte tới, song song trên mọi core, và `finish` chỉ lập chỉ mục vài megabyte cuối.
+- Writer và editor vẫn làm việc với file: ghi hoặc lưu ra một đường dẫn cục bộ, rồi upload kết quả.
+- `.ifczip` (một file nén zip) hiện chưa đọc được; hãy giải nén trước, hoặc lưu dạng `.ifc.gz`.

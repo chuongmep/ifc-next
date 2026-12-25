@@ -1,0 +1,159 @@
+---
+title: "AI エージェントと自動化"
+description: "ifcnext を AI エージェント、スクリプト、CI のための信頼できるツールとして使う：自己記述、型付きエラー、安定した終了コード、ストリーミング出力。"
+updated: "2026-12-08"
+source: "15405255ca4a"
+---
+
+<p class="lead">ifcnext は、LLM エージェントを含むプログラムから呼び出されることを前提に設計されています。自分自身を記述でき、データに余計な出力を混ぜず、エラーを決まった形で報告し、安定した終了コードを使います。エージェントは 1 回の呼び出しで使い方を学び、推測せずに使えます。</p>
+
+<Callout>
+
+**MCP クライアントを使っていますか？** Claude Desktop、Claude Code、VS Code などの MCP クライアントは `ifcnext mcp` に直接接続できます。ツールは用意済みなので、下の function calling 用ラッパーは不要です。[MCP サーバー](mcp.html)を参照してください。
+
+</Callout>
+
+## 約束事 {#the-contract}
+
+| 保証 | 詳細 |
+|---|---|
+| 自己記述 | `ifcnext describe` は、すべてのコマンド、引数、既定値、レコードのフィールド、フィルター演算子、形式、終了コードを JSON で出力します。引数パーサーから生成されるため、バイナリとずれることはありません。 |
+| データは stdout のみ | `json`、`ndjson`、`csv` では、stdout には結果だけが含まれます。進捗や概要は stderr に出ます。 |
+| 型付きエラー | stderr に `{"error":{"code":"…","message":"…"}}`。コードは `bad_input`、`io`、`ifc`、`internal` |
+| 終了コード | `0` 成功 · `1` 該当なし／検証で問題あり · `2` 不正な入力 · `3` 内部エラー |
+| 出力量の制限 | ndjson と csv はバッチでストリーミングされます。ツール結果のサイズを抑えるには `-l N` か `\| head` を使います。 |
+| 読み取り専用 | IFC ファイルを変更するコマンドはありません。保存されるのは大きなファイルのインデックスだけで、場所は ifcnext 専用のキャッシュです。 |
+
+## インターフェースを調べる {#discover-the-interface}
+
+```sh verify
+$ ifcnext describe | head -n 5
+{
+  "commands": [
+    {
+      "about": "Show what is in a file: schema, units, elements",
+      "aliases": [],
+```
+
+最上位のキー：`name`、`version`、`commands`（それぞれ `name`、`about`、 `aliases`、`args` を持つ）、`global_args`、`record_fields`、`property_fields`、 `filter_syntax`（演算子と例）、`formats`、`errors`、`exit_codes`、 `large_files`。各引数には `long`、`short`、`help`、`default`、 `values`（使用できる選択肢）、`required`、`repeatable`、`positional` が並びます。
+
+<Callout>
+
+**エージェント開発者へのヒント** `ifcnext describe` の出力をシステムプロンプトかツールの説明に入れてください。約 15 KB なので、エージェントは試行錯誤なしにすべてのオプションを把握できます。
+
+</Callout>
+
+## function calling 用のツール定義 {#a-tool-definition-for-function-calling}
+
+ほとんどのエージェントフレームワークでは、ツールごとに JSON Schema が必要です。生のシェルを公開するより、質問の種類ごとに 1 つのツールを公開するのがよいパターンです。`elements` の例を示します。
+
+```text title="tool: ifc_elements"
+{
+  "name": "ifc_elements",
+  "description": "Query objects in an IFC (BIM) model. Returns NDJSON records. Fields: id, type, guid, name, description, object_type, tag, storey, container, type_name, material, and any property as Pset.Property. Filters: FIELD=VALUE (* wildcard), !=, ~ (contains), >, >=, <, <=, FIELD? (present), !FIELD? (missing).",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "file":     { "type": "string", "description": "Path to the .ifc file" },
+      "types":    { "type": "array", "items": { "type": "string" }, "description": "Entity types or globs, e.g. IfcDoor, IfcWall*" },
+      "where":    { "type": "array", "items": { "type": "string" }, "description": "Filters, all must match" },
+      "select":   { "type": "array", "items": { "type": "string" }, "description": "Fields to return" },
+      "group_by": { "type": "array", "items": { "type": "string" } },
+      "sum":      { "type": "array", "items": { "type": "string" } },
+      "count":    { "type": "boolean" },
+      "limit":    { "type": "integer", "default": 200 }
+    },
+    "required": ["file"]
+  }
+}
+```
+
+ツールのハンドラーは入力を引数リストに変換してバイナリを実行します。`<`、`>`、`!` を含むフィルターがシェルに解釈されないよう、引数は 1 つのシェル文字列ではなく必ずリストとして渡してください。
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import json, subprocess
+
+def ifc_elements(file, types=(), where=(), select=(), group_by=(), sum=(), count=False, limit=200):
+    args = ["ifcnext", "-f", "ndjson", "elements", file]
+    for t in types:    args += ["-t", t]
+    for w in where:    args += ["-w", w]
+    if select:         args += ["-s", ",".join(select)]
+    if group_by:       args += ["-g", ",".join(group_by)]
+    if sum:            args += ["--sum", ",".join(sum)]
+    if count:          args += ["--count"]
+    elif limit:        args += ["-l", str(limit)]
+    p = subprocess.run(args, capture_output=True, text=True)
+    if p.returncode == 1:                       # nothing matched: not an error
+        return []
+    if p.returncode != 0:                       # typed error from stderr
+        raise RuntimeError(json.loads(p.stderr)["error"])
+    return [json.loads(line) for line in p.stdout.splitlines() if line]
+```
+
+</Tab>
+<Tab label="TypeScript">
+
+```typescript
+import { spawnSync } from "node:child_process";
+
+export function ifcElements(file: string, o: { types?: string[]; where?: string[]; select?: string[]; limit?: number } = {}) {
+  const args = ["-f", "ndjson", "elements", file];
+  for (const t of o.types ?? []) args.push("-t", t);
+  for (const w of o.where ?? []) args.push("-w", w);
+  if (o.select?.length) args.push("-s", o.select.join(","));
+  args.push("-l", String(o.limit ?? 200));
+  const p = spawnSync("ifcnext", args, { encoding: "utf8" });
+  if (p.status === 1) return [];
+  if (p.status !== 0) throw new Error(JSON.parse(p.stderr).error.message);
+  return p.stdout.split("\n").filter(Boolean).map((l) => JSON.parse(l));
+}
+```
+
+</Tab>
+</Tabs>
+
+アプリケーションの中では、代わりに [C ABI](c-abi.html) か[言語バインディング](bindings.html)を呼び出してください。同じ引数を JSON で受け取り、プロセスの起動も不要です。
+
+## 推奨するエージェントの戦略 {#recommended-agent-strategy}
+
+<Steps>
+
+1. **全体を把握する。** `ifcnext -f json info FILE --top 0` を実行します。スキーマ、単位、すべてのエンティティタイプの件数が返ります。これでエージェントは、たとえば壁が `IfcWall` なのか `IfcWallStandardCase` なのかがわかります。
+2. **一覧する前に数える。** まず `--count` か `-g type` を使います。どちらもインデックスから得られ、瞬時に返ります。 件数がコンテキストウィンドウに収まる程度に小さいときだけレコードを一覧します。
+3. **フィールドを選ぶ。** すべてのプロパティセットを含む完全なレコードではなく、`-s id,guid,name,storey,…` を指定します。
+4. **プロパティ名を調べる。** 完全なレコードを 1 件取得して（`-t IfcDoor -l 1`）、このモデルにどのプロパティセットがあるかを確認し、それでフィルターします。
+5. **集計はモデルではなくツールで行う。** 何千行もコンテキストに読み込むのではなく、`-g` と `--sum` を使います。
+6. **終了コード 1 は「結果なし」として扱う。** 失敗ではありません。
+
+</Steps>
+
+## エージェントが想定すべきエラー {#errors-an-agent-should-expect}
+
+```sh verify
+$ ifcnext -f json elements missing.ifc
+{"error":{"code":"io","message":"missing.ifc: …"}}
+$ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "storey Level 1"
+{"error":{"code":"bad_input","message":"filter \"storey Level 1\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}}
+```
+
+メッセージは、エージェントが自分の呼び出しを修正できるように書かれています。たとえば足りない演算子を補う、といった具合です。完全な一覧は[エラーと終了コード](errors.html)にあります。
+
+## CI とバッチ処理 {#ci-and-batch-pipelines}
+
+```sh title="Validate every model in a folder (bash)"
+status=0
+for f in models/*.ifc; do
+  ifcnext -f json validate "$f" > "reports/$(basename "$f").json" || status=1
+done
+exit $status
+```
+
+```powershell title="Export door schedules (PowerShell)"
+Get-ChildItem models\*.ifc | ForEach-Object {
+  ifcnext -f csv elements $_.FullName -t IfcDoor -s guid,name,storey,type_name,Pset_DoorCommon.FireRating |
+    Set-Content "schedules\$($_.BaseName)-doors.csv" -Encoding utf8
+}
+```

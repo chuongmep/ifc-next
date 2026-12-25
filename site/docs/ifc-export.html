@@ -53,7 +53,7 @@ doors, windows, slabs, rooms), see <a href="create-ifc.html">Create IFC files</a
 
 <h2>What the writer produces</h2>
 <div class="table-wrap"><table>
-<tr><th>Part</th><th>IFC4</th><th>IFC2X3</th></tr>
+<tr><th>Part</th><th>IFC4, IFC4X3</th><th>IFC2X3</th></tr>
 <tr><td>Header and units</td><td colspan="2">FILE_DESCRIPTION / FILE_NAME / FILE_SCHEMA; SI units: a configurable length unit (for example metre or millimetre), square and cubic metre, radian, kilogram</td></tr>
 <tr><td>Spatial structure</td><td colspan="2">IfcProject → IfcSite → IfcBuilding → IfcBuildingStorey, with containment relationships</td></tr>
 <tr><td>Elements</td><td colspan="2">Any IfcProduct class (IfcWall, IfcDoor, IfcBuildingElementProxy, …), with GlobalIds in IFC's compressed base64 form, local placements, names and tags</td></tr>
@@ -64,7 +64,7 @@ doors, windows, slabs, rooms), see <a href="create-ifc.html">Create IFC files</a
 </table></div>
 
 <h2>Using the writer from Rust</h2>
-<pre data-lang="rs"><code>use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.6"
+<pre data-lang="rs"><code>use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.7"
 
 let mut w = Writer::create("out.ifc", Options::default())?;
 let l1 = w.add_storey(&amp;StoreyDef { name: "Level 1".into(), elevation: 0.0, ..Default::default() })?;
@@ -83,7 +83,7 @@ w.finish()?;   // writes the relationships and closes the file</code></pre>
 large geometry never goes through JSON:</p>
 <div class="table-wrap"><table>
 <tr><th>Operation</th><th>Request</th><th>Purpose</th></tr>
-<tr><td><code>writer.new</code></td><td><code>{"op":"writer.new","path","schema":"IFC4"|"IFC2X3","project"?,"site"?,"building"?}</code></td><td>Create the file and its spatial root</td></tr>
+<tr><td><code>writer.new</code></td><td><code>{"op":"writer.new","path","schema":"IFC4"|"IFC2X3"|"IFC4X3","project"?,"site"?,"building"?}</code></td><td>Create the file and its spatial root</td></tr>
 <tr><td><code>storey</code></td><td><code>{"op":"storey","name","elevation"}</code></td><td>Add a storey; returns its id</td></tr>
 <tr><td><code>mesh</code></td><td><code>{"op":"mesh","vertices":n,"triangles":m}</code> + binary <code>f64 xyz…, u32 ijk…</code></td><td>Add a triangle mesh; returns a geometry id</td></tr>
 <tr><td><code>element</code></td><td><code>{"op":"element","class","name","storey","items":[…],"placement"?,"type"?,"material"?}</code></td><td>Add a product</td></tr>

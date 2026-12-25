@@ -1,19 +1,25 @@
-//! The index saved next to the file (`.ifcx`) and mapped on the next open.
+//! The index saved in the cache (or where it is asked for) and mapped on the
+//! next open.
 
 use super::table::{unpack, Buf, Positions, Store, Table, EMPTY, TY_MASK};
+use super::stamp::Stamp;
 use super::Model;
 use crate::step::{self, Header};
 use crate::{bail, FxMap, Result};
 use memmap2::Mmap;
+use std::hash::Hasher;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 const MAGIC: &[u8; 8] = b"IFCNXIDX";
 /// 2: header word 11 holds a [`fingerprint`] of the file contents.
-const INDEX_VERSION: u64 = 2;
+/// 3: sums of the header and of the rest, the path of the file, and what the
+/// file system says of it.
+const INDEX_VERSION: u64 = 3;
 /// Words in the index file header after [`MAGIC`].
-const HEAD_WORDS: usize = 12;
+const HEAD_WORDS: usize = 18;
 /// [`IndexHeader::kind`] of a [`Table::Dense`].
 const KIND_DENSE: u64 = 0;
 /// [`IndexHeader::kind`] of a [`Table::Sparse`].
@@ -26,7 +32,8 @@ const WIDTH_U64: u64 = 8;
 /// The header of a saved index: [`HEAD_WORDS`] little-endian `u64`s after
 /// [`MAGIC`], in field order. The sections follow, each padded to 8 bytes:
 /// type names (`u32` length + bytes each), the table (dense: slots; sparse:
-/// ids then slots), the per-type offsets, the positions and the duplicates.
+/// ids then slots), the per-type offsets, the positions, the duplicates and
+/// the path of the file.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct IndexHeader {
     /// [`INDEX_VERSION`].
@@ -53,15 +60,39 @@ struct IndexHeader {
     names_len: u64,
     /// [`fingerprint`] of the indexed file.
     fingerprint: u64,
+    /// [`Stamp::changed`] of the indexed file.
+    changed: u64,
+    /// [`Stamp::file`] of the indexed file.
+    file: u64,
+    /// 1 when the file had only just been written ([`Stamp::is_fresh`]).
+    fresh: u64,
+    /// Bytes of the path section (unpadded; UTF-8).
+    path_len: u64,
+    /// Sum of all the sections.
+    body_sum: u64,
+    /// Sum of the words before this one, the type names and the per-type
+    /// offsets: what every open reads.
+    head_sum: u64,
 }
 
 impl IndexHeader {
     fn to_words(self) -> [u64; HEAD_WORDS] {
-        [self.version, self.len, self.mtime, self.kind, self.base, self.table_len, self.count, self.ntypes, self.width, self.ndup, self.names_len, self.fingerprint]
+        [self.version, self.len, self.mtime, self.kind, self.base, self.table_len, self.count, self.ntypes, self.width, self.ndup, self.names_len, self.fingerprint, self.changed, self.file, self.fresh, self.path_len, self.body_sum, self.head_sum]
     }
     fn from_words(w: [u64; HEAD_WORDS]) -> IndexHeader {
-        let [version, len, mtime, kind, base, table_len, count, ntypes, width, ndup, names_len, fingerprint] = w;
-        IndexHeader { version, len, mtime, kind, base, table_len, count, ntypes, width, ndup, names_len, fingerprint }
+        let [version, len, mtime, kind, base, table_len, count, ntypes, width, ndup, names_len, fingerprint, changed, file, fresh, path_len, body_sum, head_sum] = w;
+        IndexHeader { version, len, mtime, kind, base, table_len, count, ntypes, width, ndup, names_len, fingerprint, changed, file, fresh, path_len, body_sum, head_sum }
+    }
+    fn stamp(&self) -> Stamp {
+        Stamp { len: self.len, mtime: self.mtime, changed: self.changed, file: self.file }
+    }
+    /// What [`IndexHeader::head_sum`] has to be.
+    fn sum(&self, names: &[u8], type_off: &[u64]) -> u64 {
+        let mut h = crate::FxHasher::default();
+        self.to_words()[..HEAD_WORDS - 1].iter().for_each(|&w| h.write_u64(w));
+        h.write(names);
+        type_off.iter().for_each(|&w| h.write_u64(w));
+        h.finish()
     }
     /// The header of an index file (`None` without [`MAGIC`] or when too short).
     fn read(file: &[u8]) -> Option<IndexHeader> {
@@ -98,13 +129,50 @@ fn decode_type_names(bytes: &[u8], count: usize) -> Option<Vec<String>> {
     (q == bytes.len()).then_some(names)
 }
 
+/// A sum of the bytes written, eight at a time.
+#[derive(Default)]
+pub(crate) struct Sum {
+    h: crate::FxHasher,
+    rest: Vec<u8>,
+}
+
+impl Sum {
+    pub(crate) fn total(&self) -> u64 {
+        self.h.finish()
+    }
+}
+
+impl Write for Sum {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let mut b = bytes;
+        if !self.rest.is_empty() {
+            let n = (8 - self.rest.len()).min(b.len());
+            self.rest.extend_from_slice(&b[..n]);
+            b = &b[n..];
+            if self.rest.len() == 8 {
+                self.h.write(&std::mem::take(&mut self.rest));
+            }
+        }
+        let whole = b.len() & !7;
+        self.h.write(&b[..whole]);
+        self.rest.extend_from_slice(&b[whole..]);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Reads consecutive 8-byte aligned sections of a mapped index file.
-struct SectionReader {
+pub(crate) struct SectionReader {
     map: Arc<Mmap>,
     at: usize,
 }
 
 impl SectionReader {
+    pub(crate) fn new(map: Arc<Mmap>, at: usize) -> SectionReader {
+        SectionReader { map, at }
+    }
     /// The next `n` items of `w` bytes: their offset (bounds checked).
     fn take(&mut self, n: usize, w: usize) -> Option<usize> {
         let bytes = n.checked_mul(w)?;
@@ -120,30 +188,35 @@ impl SectionReader {
         let at = self.take(n, 1)?;
         self.map.get(at..at + n)
     }
-    fn u64s(&mut self, n: usize) -> Option<Store<u64>> {
+    pub(crate) fn u8s(&mut self, n: usize) -> Option<Store<u8>> {
+        let at = self.take(n, 1)?;
+        Some(Store::Map { map: self.map.clone(), at, len: n })
+    }
+    pub(crate) fn u64s(&mut self, n: usize) -> Option<Store<u64>> {
         let at = self.take(n, 8)?;
         Some(Store::Map { map: self.map.clone(), at, len: n })
     }
-    fn u32s(&mut self, n: usize) -> Option<Store<u32>> {
+    pub(crate) fn u32s(&mut self, n: usize) -> Option<Store<u32>> {
         let at = self.take(n, 4)?;
         Some(Store::Map { map: self.map.clone(), at, len: n })
     }
     /// Whether every byte of the file was consumed (catches truncation and
     /// trailing garbage).
-    fn at_end(&self) -> bool {
+    pub(crate) fn at_end(&self) -> bool {
         self.at == self.map.len()
     }
 }
 
 /// Cheap content fingerprint of an indexed file: its length, first and last
-/// 64 KiB and 64 evenly spaced 4 KiB blocks. Catches same-size edits that
-/// keep the modification time (copies with preserved timestamps, coarse
-/// file-system clocks) without reading the whole file.
+/// 16 KiB and 16 evenly spaced 4 KiB blocks (each is a page to fetch, on
+/// every open). With the size and the time of the file, it catches edits that
+/// keep both (copies with preserved timestamps, coarse file-system clocks)
+/// as long as they touch the header, as a new export does, or one of the
+/// blocks: what is in between is not read.
 fn fingerprint(buf: &[u8]) -> u64 {
-    use std::hash::Hasher;
-    const EDGE: usize = 64 << 10;
+    const EDGE: usize = 16 << 10;
     const BLOCK: usize = 4 << 10;
-    const BLOCKS: usize = 64;
+    const BLOCKS: usize = 16;
     let mut h = crate::FxHasher::default();
     h.write_usize(buf.len());
     h.write(&buf[..buf.len().min(EDGE)]);
@@ -156,6 +229,66 @@ fn fingerprint(buf: &[u8]) -> u64 {
     h.finish()
 }
 
+/// Who may have written a saved index (see [`Model::load_index`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Trust {
+    /// This user's ifcnext: it is in the cache.
+    Own,
+    /// Anybody.
+    None,
+}
+
+/// What [`read_source`] finds out about a saved index and its file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SourceState {
+    Good,
+    Gone,
+    Changed,
+    OldVersion,
+    Damaged,
+}
+
+/// The file a saved index is for, and whether the index is still of use;
+/// with `thorough` all of it is read and compared with its sum.
+pub(crate) fn read_source(index: &Path, thorough: bool) -> (Option<PathBuf>, SourceState) {
+    let Ok(f) = std::fs::File::open(index) else { return (None, SourceState::Damaged) };
+    // SAFETY: index files are written atomically (rename) and never modified in place.
+    let Ok(map) = (unsafe { Mmap::map(&f) }) else { return (None, SourceState::Damaged) };
+    let Some(h) = IndexHeader::read(&map) else { return (None, SourceState::Damaged) };
+    if h.version != INDEX_VERSION {
+        return (None, SourceState::OldVersion);
+    }
+    // the path is the last section
+    let path = usize::try_from(h.path_len).ok().and_then(|n| {
+        let at = map.len().checked_sub(n.checked_next_multiple_of(8)?).filter(|&at| at >= HEAD_BYTES)?;
+        std::str::from_utf8(&map[at..at + n]).ok()
+    });
+    let Some(path) = path else { return (None, SourceState::Damaged) };
+    if thorough {
+        let mut sum = crate::FxHasher::default();
+        sum.write(&map[HEAD_BYTES..]);
+        if sum.finish() != h.body_sum {
+            return (None, SourceState::Damaged);
+        }
+    }
+    state_of(path, &h.stamp())
+}
+
+/// The file `path` that something was saved for, and whether it still is the
+/// version `stamp`.
+pub(crate) fn state_of(path: &str, stamp: &Stamp) -> (Option<PathBuf>, SourceState) {
+    if path.is_empty() {
+        return (None, SourceState::Good);
+    }
+    let path = PathBuf::from(path);
+    let state = match std::fs::File::open(&path).and_then(|f| Stamp::of(&f)) {
+        Ok(now) if now == *stamp => SourceState::Good,
+        Ok(_) => SourceState::Changed,
+        Err(_) => SourceState::Gone,
+    };
+    (Some(path), state)
+}
+
 /// Why a saved index was not used.
 pub(super) enum IndexMiss {
     /// There is none (or it cannot be read).
@@ -166,30 +299,17 @@ pub(super) enum IndexMiss {
     Damaged,
 }
 
-/// Default index location: `<file>.ifcx`.
+/// Where an index next to its file is: `<file>.ifcx`. One there is used, but
+/// they are kept in the [cache](crate::cache) unless a place is given.
 pub fn index_path_for(p: &Path) -> PathBuf {
     let mut s = p.as_os_str().to_owned();
     s.push(".ifcx");
     PathBuf::from(s)
 }
 
-/// Identity of the indexed file: size and modification time.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) struct Stamp {
-    len: u64,
-    mtime: u64,
-}
-
-impl Stamp {
-    pub(super) fn of(m: &std::fs::Metadata) -> Stamp {
-        let mtime = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos() as u64).unwrap_or(0);
-        Stamp { len: m.len(), mtime }
-    }
-}
-
 /// A temporary file name next to `path` that no other writer uses: process
 /// id, a per-process counter and the current time in nanoseconds.
-fn unique_tmp_path(path: &Path) -> PathBuf {
+pub(crate) fn unique_tmp_path(path: &Path) -> PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -199,13 +319,13 @@ fn unique_tmp_path(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
-fn pad8(w: &mut impl Write, n: usize) -> std::io::Result<usize> {
+pub(crate) fn pad8(w: &mut impl Write, n: usize) -> std::io::Result<usize> {
     let p = (8 - n % 8) % 8;
     w.write_all(&[0u8; 8][..p])?;
     Ok(n + p)
 }
 
-fn write_words<T: Copy>(w: &mut impl Write, s: &[T]) -> std::io::Result<usize> {
+pub(crate) fn write_words<T: Copy>(w: &mut impl Write, s: &[T]) -> std::io::Result<usize> {
     // SAFETY: T is u32/u64 (plain integers, no padding).
     let bytes = unsafe { std::slice::from_raw_parts(s.as_ptr() as *const u8, std::mem::size_of_val(s)) };
     for c in bytes.chunks(64 << 20) {
@@ -215,15 +335,16 @@ fn write_words<T: Copy>(w: &mut impl Write, s: &[T]) -> std::io::Result<usize> {
 }
 
 impl Model {
-    /// Save the index so the next [`Model::open`] maps it instead of
-    /// re-scanning the file.
+    /// Save the index to `path`, to be opened with it
+    /// ([`OpenOptions::index_path`](crate::OpenOptions::index_path)) instead of
+    /// scanning the file.
     pub fn save_index_to(&self, path: impl AsRef<Path>, source: impl AsRef<Path>) -> Result<()> {
-        let meta = std::fs::metadata(source.as_ref()).map_err(|e| crate::Error(e.to_string()))?;
-        if meta.len() != self.buf.len() as u64 {
+        let stamp = std::fs::File::open(source.as_ref()).and_then(|f| Stamp::of(&f)).map_err(|e| crate::Error(e.to_string()))?;
+        if stamp.len != self.buf.len() as u64 {
             bail!("source file does not match the model");
         }
         let t = crate::trace::Timer::start();
-        self.save_index(path.as_ref(), Stamp::of(&meta)).map_err(|e| {
+        self.save_index(path.as_ref(), stamp, source.as_ref()).map_err(|e| {
             log::warn!(target: "ifcnext::model", "cannot save the index {}: {e}", path.as_ref().display());
             crate::Error(e.to_string())
         })?;
@@ -234,7 +355,7 @@ impl Model {
     /// Write the index to a uniquely named temporary file next to `path`,
     /// then rename it over `path`, so that concurrent writers never mix
     /// their bytes and readers only ever see a complete file.
-    pub(super) fn save_index(&self, path: &Path, stamp: Stamp) -> std::io::Result<()> {
+    pub(super) fn save_index(&self, path: &Path, stamp: Stamp, source: &Path) -> std::io::Result<()> {
         if !cfg!(target_endian = "little") {
             return Ok(());
         }
@@ -243,7 +364,7 @@ impl Model {
             .write(true)
             .create_new(true)
             .open(&tmp)
-            .and_then(|f| self.write_index(f, stamp))
+            .and_then(|f| self.write_index(f, stamp, source))
             .and_then(|()| std::fs::rename(&tmp, path));
         if r.is_err() {
             let _ = std::fs::remove_file(&tmp);
@@ -251,7 +372,13 @@ impl Model {
         r
     }
 
-    fn write_index(&self, f: std::fs::File, stamp: Stamp) -> std::io::Result<()> {
+    /// About the size of the index saved.
+    pub(super) fn saved_index_bytes(&self) -> u64 {
+        const REST: usize = 64 << 10; // names, path, duplicates
+        (self.index_bytes() + REST) as u64
+    }
+
+    fn write_index(&self, f: std::fs::File, stamp: Stamp, source: &Path) -> std::io::Result<()> {
         let mut w = std::io::BufWriter::with_capacity(8 << 20, f);
         let (kind, base) = match &self.table {
             Table::Dense { base, .. } => (KIND_DENSE, *base),
@@ -266,7 +393,11 @@ impl Model {
             names.extend_from_slice(&(n.len() as u32).to_le_bytes());
             names.extend_from_slice(n.as_bytes());
         }
-        let head = IndexHeader {
+        // (a path that is not Unicode is left out)
+        let source = source.to_str().map(|_| crate::cache::full_path(source)).unwrap_or_default();
+        let mut sum = Sum::default();
+        self.write_sections(&mut sum, &names, &source)?;
+        let mut head = IndexHeader {
             version: INDEX_VERSION,
             len: stamp.len,
             mtime: stamp.mtime,
@@ -279,10 +410,23 @@ impl Model {
             ndup: self.duplicates.len() as u64,
             names_len: names.len() as u64,
             fingerprint: fingerprint(&self.buf),
+            changed: stamp.changed,
+            file: stamp.file,
+            fresh: stamp.is_fresh(SystemTime::now()) as u64,
+            path_len: source.len() as u64,
+            body_sum: sum.total(),
+            head_sum: 0,
         };
+        head.head_sum = head.sum(&names, &self.type_off);
         w.write_all(MAGIC)?;
         write_words(&mut w, &head.to_words())?;
-        w.write_all(&names)?;
+        self.write_sections(&mut w, &names, &source)?;
+        w.into_inner().map_err(|e| e.into_error())?.sync_all()
+    }
+
+    /// Everything after the header.
+    fn write_sections(&self, mut w: &mut impl Write, names: &[u8], source: &str) -> std::io::Result<()> {
+        w.write_all(names)?;
         pad8(&mut w, names.len())?;
         match &self.table {
             Table::Dense { slots, .. } => {
@@ -299,16 +443,23 @@ impl Model {
             Positions::U64(s) => write_words(&mut w, s)?,
         };
         write_words(&mut w, &self.duplicates)?;
-        w.into_inner().map_err(|e| e.into_error())?.sync_all()
+        w.write_all(source.as_bytes())?;
+        pad8(&mut w, source.len())?;
+        Ok(())
     }
 
     /// Map a saved index; why not when it is missing, stale or damaged.
     ///
-    /// The index is untrusted input: every count, offset, id and type number
-    /// is checked against the file and the other arrays before it is used,
-    /// so a corrupt, truncated or tampered index is discarded (and the file
-    /// re-parsed) instead of causing a panic later.
-    pub(super) fn load_index(buf: &[u8], path: &Path, stamp: Stamp) -> std::result::Result<Model, IndexMiss> {
+    /// With [`Trust::None`] the index is untrusted input: every count, offset,
+    /// id and type number is checked against the file and the other arrays
+    /// before it is used, so a corrupt, truncated or tampered index is
+    /// discarded (and the file re-parsed) instead of causing a panic later.
+    /// That reads all of it. [`Trust::Own`] is for the cache, where only this
+    /// user writes: the header, its sums and the sizes are checked, the rest
+    /// is not read, and the accessors take a slot that cannot be right for none.
+    ///
+    /// With the model comes when the index was last used (its file's time).
+    pub(super) fn load_index(buf: &[u8], path: &Path, stamp: Stamp, trust: Trust) -> std::result::Result<(Model, SystemTime), IndexMiss> {
         if !cfg!(target_endian = "little") {
             return Err(IndexMiss::Missing);
         }
@@ -320,20 +471,30 @@ impl Model {
         if h.version != INDEX_VERSION {
             return Err(IndexMiss::Stale("written by another version"));
         }
-        if h.len != stamp.len || h.mtime != stamp.mtime || stamp.len != buf.len() as u64 {
+        // an index that came with the file, copied with it, has only size, time and contents to go by
+        let same = match trust {
+            Trust::Own => h.stamp() == stamp,
+            Trust::None => h.stamp().looks_like(&stamp),
+        };
+        if !same || stamp.len != buf.len() as u64 {
             return Err(IndexMiss::Stale("the file changed since it was saved"));
+        }
+        if trust == Trust::Own && h.fresh != 0 {
+            return Err(IndexMiss::Stale("the file had just been written when it was saved, and may have changed right after"));
         }
         if h.fingerprint != fingerprint(buf) {
             return Err(IndexMiss::Stale("the file contents changed"));
         }
-        Model::read_index(buf, map, &h).ok_or(IndexMiss::Damaged)
+        let used = f.metadata().and_then(|m| m.modified()).unwrap_or_else(|_| SystemTime::now());
+        Model::read_index(buf, map, &h, trust).map(|m| (m, used)).ok_or(IndexMiss::Damaged)
     }
 
     /// The model of a mapped index whose header `h` matches the file `buf`.
-    fn read_index(buf: &[u8], map: Arc<Mmap>, h: &IndexHeader) -> Option<Model> {
+    fn read_index(buf: &[u8], map: Arc<Mmap>, h: &IndexHeader, trust: Trust) -> Option<Model> {
         let size = |w: u64| usize::try_from(w).ok();
         let (tlen, count, ntypes, ndup, nlen) = (size(h.table_len)?, size(h.count)?, size(h.ntypes)?, size(h.ndup)?, size(h.names_len)?);
         let mut r = SectionReader { map, at: HEAD_BYTES };
+        let names_at = r.at;
         let type_names = decode_type_names(r.bytes(nlen)?, ntypes)?;
         let table = match h.kind {
             KIND_DENSE => Table::Dense { base: h.base, slots: r.u64s(tlen)? },
@@ -351,6 +512,10 @@ impl Model {
             _ => return None,
         };
         let duplicates = r.u64s(ndup)?.to_vec();
+        r.bytes(size(h.path_len)?)?;
+        if h.head_sum != h.sum(&r.map[names_at..names_at + nlen], &type_off) {
+            return None;
+        }
         if !r.at_end() {
             return None;
         }
@@ -359,8 +524,12 @@ impl Model {
             return None;
         }
         // the file buffer is attached by the caller
-        let m = Model { buf: Buf::Owned(Vec::new()), header: Header::default(), table, count, type_names, type_ids, type_off, pos, duplicates };
-        m.index_is_consistent(buf).then_some(m)
+        let m = Model { buf: Buf::Owned(Vec::new()), header: Header::default(), table, count, type_names, type_ids, type_off, pos, duplicates, origin: None, facts: Default::default() };
+        let sound = match trust {
+            Trust::None => m.index_is_consistent(buf),
+            Trust::Own => m.sizes_agree(),
+        };
+        sound.then_some(m)
     }
 
     /// Check the invariants that [`Model`]'s accessors rely on for an index
@@ -401,12 +570,16 @@ impl Model {
         }
     }
 
-    /// Whether the CSR per-type lists have monotonic offsets covering every
-    /// entity once, each position pointing at an occupied slot of that type,
-    /// after the one before it.
-    fn type_lists_match_table(&self) -> bool {
+    /// Whether the ids fit in 64 bits and the per-type lists follow each
+    /// other and hold as many entities as there are.
+    fn sizes_agree(&self) -> bool {
         let type_off: &[u64] = &self.type_off;
         let (ntypes, count) = (self.type_names.len(), self.count);
+        if let Table::Dense { base, slots } = &self.table {
+            if base.checked_add(slots.len() as u64).is_none() {
+                return false;
+            }
+        }
         if type_off.len() != ntypes + 1 || type_off[0] != 0 || type_off[ntypes] != count as u64 || type_off.windows(2).any(|w| w[0] > w[1]) {
             return false;
         }
@@ -414,11 +587,19 @@ impl Model {
             Positions::U32(s) => s.len(),
             Positions::U64(s) => s.len(),
         };
-        if npos != count {
+        npos == count && count <= self.table.len()
+    }
+
+    /// Whether the CSR per-type lists have monotonic offsets covering every
+    /// entity once, each position pointing at an occupied slot of that type,
+    /// after the one before it.
+    fn type_lists_match_table(&self) -> bool {
+        if !self.sizes_agree() {
             return false;
         }
+        let type_off: &[u64] = &self.type_off;
         let tlen = self.table.len();
-        for t in 0..ntypes {
+        for t in 0..self.type_names.len() {
             let first = type_off[t] as usize;
             for i in first..type_off[t + 1] as usize {
                 let p = self.pos.get(i);
@@ -460,7 +641,7 @@ mod tests {
         for (k, body) in [("dense", "#1=A('x');#3=B(#1);#4=A(2);#3=C();"), ("sparse", "#1=A('x');#90000000000=B(#1);#4=A(2);")] {
             let p = dir.join(format!("{k}.ifc"));
             std::fs::write(&p, file(body)).unwrap();
-            let o = OpenOptions { use_index: false, write_index: true, index_path: None };
+            let o = OpenOptions { use_index: false, write_index: true, index_path: Some(index_path_for(&p)) };
             let built = Model::open_with(&p, &o).unwrap();
             assert!(index_path_for(&p).exists());
             let mapped = Model::open(&p).unwrap();
@@ -499,7 +680,7 @@ mod tests {
             let idx = index_path_for(&p);
             std::fs::write(&p, file(body)).unwrap();
             let expected = dump(&Model::from_bytes(file(body)).unwrap());
-            let o = OpenOptions { use_index: false, write_index: true, index_path: None };
+            let o = OpenOptions { use_index: false, write_index: true, index_path: Some(index_path_for(&p)) };
             drop(Model::open_with(&p, &o).unwrap());
             let good = std::fs::read(&idx).unwrap();
             let check = |bytes: &[u8], what: &str, exact: bool| {
@@ -542,6 +723,65 @@ mod tests {
                 b[i..i + 8].copy_from_slice(&u64::MAX.to_le_bytes());
                 check(&b, &format!("max word at {i}"), false);
             }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_damaged_index_of_the_cache_harms_nothing() {
+        // the cache is mapped without reading all of it: whatever its slots
+        // hold, reading the model gives entities or none, never a panic
+        let dir = temp_dir("own_idx");
+        for (k, body) in [("dense", "#1=IFCA('x');#3=IFCB(#1);#4=IFCA(2);#7=IFCD((1.,2.));"), ("sparse", "#1=IFCA('x');#90000000000=IFCB(#1);#4=IFCA(2);")] {
+            let p = dir.join(format!("{k}.ifc"));
+            let idx = index_path_for(&p);
+            std::fs::write(&p, file(body)).unwrap();
+            drop(Model::open_with(&p, &OpenOptions { use_index: false, write_index: true, index_path: Some(idx.clone()) }).unwrap());
+            let buf = file(body);
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            drop(Model::open_with(&p, &OpenOptions { use_index: false, write_index: true, index_path: Some(idx.clone()) }).unwrap());
+            let good = std::fs::read(&idx).unwrap();
+            let stamp = Stamp::of(&std::fs::File::open(&p).unwrap()).unwrap();
+            let mut used = 0;
+            let mut read = |bytes: &[u8]| {
+                std::fs::write(&idx, bytes).unwrap();
+                let Ok((m, _)) = Model::load_index(&buf, &idx, stamp, Trust::Own) else { return };
+                used += 1;
+                let m = Model { buf: Buf::Owned(buf.clone()), ..m };
+                for e in m.iter() {
+                    let _ = (e.to_step(), e.span(), e.args());
+                }
+                for t in m.type_names() {
+                    assert_eq!(m.by_type(t).len(), m.by_type(t).inspect(|e| drop((e.to_step(), e.args()))).count());
+                }
+                let _ = (rayon::iter::ParallelIterator::count(m.par_iter()), m.max_id(), m.type_counts(), [1, 3, 4, 90_000_000_000].map(|id| m.get(id).map(|e| e.to_step())));
+                crate::query::Query::default().run(&m, |_| true).unwrap();
+            };
+            for i in 0..good.len() {
+                for change in [1u8, 0xff] {
+                    let mut b = good.clone();
+                    b[i] ^= change;
+                    read(&b);
+                }
+            }
+            for i in (HEAD_BYTES..good.len()).step_by(8) {
+                for word in [0, u64::MAX - 1, u64::MAX >> 1] {
+                    let mut b = good.clone();
+                    b[i..i + 8].copy_from_slice(&word.to_le_bytes());
+                    read(&b);
+                }
+            }
+            assert!(used > 100, "{used}");
+            // reading it through finds every one of them
+            for i in HEAD_BYTES..good.len() {
+                let mut b = good.clone();
+                b[i] ^= 1;
+                std::fs::write(&idx, b).unwrap();
+                assert_eq!(read_source(&idx, true).1, SourceState::Damaged, "byte {i}");
+            }
+            std::fs::write(&idx, &good).unwrap();
+            let (source, state) = read_source(&idx, true);
+            assert_eq!((source.unwrap(), state), (PathBuf::from(crate::cache::full_path(&p)), SourceState::Good));
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -603,13 +843,14 @@ mod tests {
         let dir = temp_dir("repeated_position");
         let p = dir.join("m.ifc");
         std::fs::write(&p, file("#1=A('x');#2=A(2);")).unwrap();
-        let o = OpenOptions { use_index: false, write_index: true, index_path: None };
+        let o = OpenOptions { use_index: false, write_index: true, index_path: Some(index_path_for(&p)) };
         drop(Model::open_with(&p, &o).unwrap());
-        // the file ends with the positions of A, as u32: slots 1 and 2
+        // the positions of A, as u32, slots 1 and 2, come before the path of the file
         let idx = index_path_for(&p);
         let mut b = std::fs::read(&idx).unwrap();
-        let at = b.len() - 4;
-        assert_eq!(b[at - 4..], [1, 0, 0, 0, 2, 0, 0, 0]);
+        let path = u64::from_le_bytes(b[8 + 15 * 8..][..8].try_into().unwrap()) as usize;
+        let at = b.len() - path.next_multiple_of(8) - 4;
+        assert_eq!(b[at - 4..at + 4], [1, 0, 0, 0, 2, 0, 0, 0]);
         b[at] = 1;
         std::fs::write(&idx, &b).unwrap();
         let m = Model::open(&p).unwrap();

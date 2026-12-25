@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="b5c851344a59">
+<meta name="ifcnext-source" content="6fa38ca777d7">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Go SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 Go 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -28,10 +28,10 @@ Go SDK 刚推出，使用得比其他 SDK 少。如果遇到问题，请
 </div>
 
 <h2 id="1-install">1. 安装</h2>
-<p>每次发布都会为模块打上标签（<code>bindings/go/v0.6.0</code>）：</p>
-<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.6.0</code></pre>
+<p>每次发布都会为模块打上标签（<code>bindings/go/v0.7.0</code>）：</p>
+<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.7.0</code></pre>
 <p>模块自带 C 头文件（<code>ifcnext.h</code>），但不含原生库：从 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> 下载并解压
-<code>ifcnext-c-0.6.0-&lt;platform&gt;.zip</code>，然后让 cgo 指向其中的 <code>lib/</code> 文件夹
+<code>ifcnext-c-0.7.0-&lt;platform&gt;.zip</code>，然后让 cgo 指向其中的 <code>lib/</code> 文件夹
 （<code>CGO_LDFLAGS="-L&lt;lib dir&gt;"</code>），如下面的示例所示。</p>
 <h3 id="where-the-library-goes">库文件放在哪里</h3>
 <p>此绑定在构建时链接库（<code>-lifcnext</code>），因此没有
@@ -120,14 +120,14 @@ func main() {
 <h3 id="run-it">运行</h3>
 <div class="tabs">
 <div class="panel" data-tab="Windows (PowerShell)">
-<pre data-lang="ps1"><code># ifcnext-c-0.6.0-win-x64.zip unzipped to C:\ifcnext-c
+<pre data-lang="ps1"><code># ifcnext-c-0.7.0-win-x64.zip unzipped to C:\ifcnext-c
 $env:CGO_ENABLED = "1"
 $env:CGO_LDFLAGS = "-LC:\ifcnext-c\lib"
 $env:PATH = "C:\ifcnext-c\lib;$env:PATH"
 go run . C:\models\model.ifc</code></pre>
 </div>
 <div class="panel" data-tab="Linux / macOS">
-<pre data-lang="sh"><code># ifcnext-c-0.6.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
+<pre data-lang="sh"><code># ifcnext-c-0.7.0-&lt;platform&gt;.zip unzipped to ~/ifcnext-c
 export CGO_LDFLAGS="-L$HOME/ifcnext-c/lib"
 export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
 go run . ./model.ifc</code></pre>

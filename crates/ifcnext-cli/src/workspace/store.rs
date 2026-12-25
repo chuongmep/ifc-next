@@ -3,7 +3,7 @@
 use super::paths::{client_path, is_model, model_path};
 use super::Session;
 use crate::access::{self, Access};
-use crate::files::{self, FileRecord, Store};
+use crate::files::{self, Expect, FileRecord, Store};
 use ifcnext_ops::{ErrorCode, OpError, OpResult};
 use serde_json::{json, Value as Json};
 use std::fs;
@@ -52,7 +52,7 @@ impl Session {
         // one PUT to object storage takes at most MAX_PUT: refuse a larger body before receiving it
         let max_bytes = if self.root.is_remote() && (max_bytes == 0 || max_bytes > crate::remote::MAX_PUT) { crate::remote::MAX_PUT } else { max_bytes };
         let r = self.files.receive(st, body, max_bytes, expected).map_err(|e| self.hide_server_paths(e))?;
-        Ok(self.files.add(st, &path, r, only_new).map_err(|e| self.hide_server_paths(e))?.to_json())
+        Ok(self.files.add(st, &path, r, if only_new { Expect::New } else { Expect::Any }).map_err(|e| self.hide_server_paths(e))?.to_json())
     }
 
     /// The file the API wrote that `target` (an id or a path) names, if any,

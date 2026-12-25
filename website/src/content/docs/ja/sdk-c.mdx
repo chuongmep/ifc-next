@@ -1,0 +1,295 @@
+---
+title: "C SDK ガイド"
+description: "C から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーム、エラー処理。期待される出力付きの完全な例。"
+updated: "2026-12-11"
+source: "980f81c69b0d"
+---
+
+<p class="lead">C から ifcnext を使います。ヘッダーとライブラリの入ったアーカイブを 1 つダウンロードしてリンクし、JSON リクエストを送ります。</p>
+
+## 1. インストール {#1-install}
+
+お使いのプラットフォーム（`win-x64`、`win-arm64`、 `linux-x64`、`linux-arm64`、`osx-x64`、`osx-arm64`）向けの `ifcnext-c-0.7.0-<platform>.zip` を [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) からダウンロードして解凍します。
+
+```text
+include/ifcnext.h      the C API
+include/ifcnext.hpp    the C++ wrapper (header-only)
+lib/                   shared library, import library (Windows) and static library
+```
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+cl /I include app.c lib\ifcnext.dll.lib
+copy lib\ifcnext.dll .            # the DLL goes next to app.exe
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+cc -I include app.c -L lib -lifcnext -Wl,-rpath,'$ORIGIN/lib' -o app      # macOS: -Wl,-rpath,@loader_path/lib
+```
+
+</Tab>
+</Tabs>
+
+要件：任意の C99 コンパイラー（MSVC、gcc、clang）。
+
+## 2. 完全な例 {#2-complete-example}
+
+この例はモデルを開いてスキーマを表示し、壁を数え、壁とスラブのレコードをストリームで受け取り、階ごとにグループ化し、 エラーがどのように返るかを示します。続くセクションで各部分を説明します。
+
+```c source="bindings/c/example.c"
+/* ifcnext from C: the example used in the docs (site/docs/sdk-c.html).
+ *
+ * Build (MSVC): cl /I <repo>\crates\ifcnext-ffi\include example.c <repo>\target\release\ifcnext.dll.lib
+ * Build (gcc):  cc -I <repo>/crates/ifcnext-ffi/include example.c -L <repo>/target/release -lifcnext
+ * Run:          example <model.ifc>      (the library must be on the loader path)
+ *
+ * Results are JSON text: hand them to cJSON, yyjson, jansson, ... in real code.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "ifcnext.h"
+
+/* Print a returned buffer and release it (every ifcnext_bytes must be freed). */
+static void print_and_free(const char *label, ifcnext_bytes b) {
+    printf("%s%.*s\n", label, (int)b.len, (const char *)b.ptr);
+    ifcnext_free(b);
+}
+
+/* The "code" of an {"error":{"code":"...",...}} reply (enough for this example). */
+static void print_error_code(ifcnext_bytes b) {
+    const char *s = (const char *)b.ptr, *k = "\"code\":\"";
+    const char *p = b.len ? strstr(s, k) : NULL;
+    if (p) {
+        p += strlen(k);
+        printf("error: %.*s\n", (int)(strchr(p, '"') - p), p);
+    }
+    ifcnext_free(b);
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2 || ifcnext_abi_version() != IFCNEXT_ABI_VERSION) return 2;
+    ifcnext_bytes json = {0}, bin = {0};
+
+    /* open: requests are JSON objects with an "op" field (escape \ and " in the path) */
+    char path[2048], req[4096];
+    size_t n = 0;
+    for (const char *c = argv[1]; *c && n + 2 < sizeof path; c++) {
+        if (*c == '\\' || *c == '"') path[n++] = '\\';
+        path[n++] = *c;
+    }
+    path[n] = '\0';
+    snprintf(req, sizeof req, "{\"op\":\"open\",\"path\":\"%s\"}", path);
+    ifcnext_handle *m = NULL;
+    if (ifcnext_new(req, &m, &json) != IFCNEXT_OK) { print_error_code(json); return 1; }
+    ifcnext_free(json);
+
+    /* one call: count walls (answered from the index) */
+    if (ifcnext_call(m, "{\"op\":\"count\",\"types\":[\"IfcWall\"]}", NULL, 0, &json, &bin) == IFCNEXT_OK)
+        print_and_free("walls: ", json);
+    ifcnext_free(bin);
+
+    /* a stream: one JSON record per ifcnext_next */
+    ifcnext_stream_t *s = NULL;
+    const char *q = "{\"op\":\"elements\",\"types\":[\"IfcWall\",\"IfcSlab\"],\"select\":[\"id\",\"name\",\"storey\"]}";
+    if (ifcnext_stream(m, q, NULL, 0, &s, &json) == IFCNEXT_OK) {
+        ifcnext_free(json);
+        int rc;
+        while ((rc = ifcnext_next(s, &json, &bin)) == IFCNEXT_OK) {
+            print_and_free("", json);
+            ifcnext_free(bin);
+        }
+        if (rc < 0) print_error_code(json);
+        ifcnext_stream_close(s);
+    }
+
+    /* group by storey and count */
+    if (ifcnext_call(m, "{\"op\":\"group\",\"types\":[\"IfcWall\",\"IfcSlab\"],\"by\":[\"storey\"]}", NULL, 0, &json, &bin) == IFCNEXT_OK)
+        print_and_free("", json);
+    ifcnext_free(bin);
+
+    /* errors: negative status and {"error":{"code","message"}} */
+    if (ifcnext_stream(m, "{\"op\":\"elements\",\"where\":[\"bad filter\"]}", NULL, 0, &s, &json) != IFCNEXT_OK)
+        print_error_code(json);
+    else
+        ifcnext_stream_close(s);
+
+    ifcnext_close(m);
+    return 0;
+}
+```
+
+### 実行する {#run-it}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+.\app.exe C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+./app ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+この例は MSVC の `/W4` で警告なしにコンパイルできます。
+
+### 期待される出力 {#expected-output}
+
+サンプルモデル `crates/ifcnext-core/tests/data/wall_opening.ifc` の場合です。C は生の JSON 応答を出力しますが、ほかの言語ではデコードされます。
+
+```text source="bindings/c/example.out"
+walls: {"count":1}
+{"id":100,"name":"Wall 'A'","storey":"Level 1"}
+{"id":300,"name":"Slab","storey":"Level 1"}
+{"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}
+error: bad_request
+```
+
+## 3. クエリ {#3-queries}
+
+すべての言語が[クエリガイド](querying.html)のクエリモデルを共有しています。
+
+| 引数 | 意味 | 値の例 |
+|---|---|---|
+| `types` | 正確な IFC クラス。サブタイプは自分で列挙します（[理由](querying.html)） | `["IfcWall", "IfcSlab"]` |
+| `where` | フィルター。すべてに一致する必要があります（[構文](querying.html)） | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | 各レコードのフィールド（`id`、`type`、`name`、`storey`、`Pset.Prop`…） | `["id", "name", "storey"]` |
+| `limit` | N 件で停止 | `100` |
+
+型付きヘルパーのない操作は、[操作リファレンス](c-abi.html)のとおり、操作名と引数を指定して汎用の呼び出しで実行します。 この例では `group` でそうしています。ライブラリに追加された新しい操作は、バインディングを更新しなくてもすぐに使えます。
+
+### プロパティ値：単位あり・単位なし {#units}
+
+プロパティと数量（quantity）の値はそのまま返ります：数値はファイル自身の単位、ほかにテキストと真偽値です。 `props` を選ぶと要素のすべてのプロパティセットを、`Pset.Property` で 1 つのフィールドを取得できます。数値を 単位付きで表示するには `{"op":"units","fields":[…]}` を使います：単位を持つ各フィールドの単位を返します（プロパティに指定された単位、なければ その種類の値に対するプロジェクトの単位）。テキスト、真偽値、個数には単位がありません。フィールドを渡さないとプロジェクトの単位だけを返します。
+
+```c
+/* element records carry the values as they are in the file; "units" names their units */
+const char *req = "{\"op\":\"units\",\"fields\":[\"Qto_WallBaseQuantities.Length\",\"Pset_WallCommon.FireRating\"]}";
+ifcnext_bytes json, bin;
+if (ifcnext_call(m, req, NULL, 0, &json, &bin) == IFCNEXT_OK)
+    printf("%.*s\n", (int)json.len, (const char *)json.ptr);
+ifcnext_free(json);
+ifcnext_free(bin);
+```
+
+サンプルモデルでの出力：
+
+```text
+{"fields":{"Qto_WallBaseQuantities.Length":"mm"},"project":{"LENGTHUNIT":"mm","PLANEANGLEUNIT":"rad"}}
+```
+
+値は換算されません：ミリメートル単位のモデルでは長さはミリメートルのままです。フィルターが値をどう比較するかは [値と単位](querying.html#units)を参照してください。
+
+## 4. 空間ツリー {#tree}
+
+`ifcnext_call(m, "{\"op\":\"tree\"}", …)` は、モデルの構造をツリーとして返します。プロジェクト、次に敷地、 建物、階、スペース、そしてそれぞれに含まれる要素です。各ノードには `id`、`type`、`name`、 `guid`、`children` があります。アプリのツリービューを埋めたり、モデルを階ごとにたどったりするのに使います。
+
+```c
+ifcnext_bytes json, bin;
+if (ifcnext_call(m, "{\"op\":\"tree\"}", NULL, 0, &json, &bin) == IFCNEXT_OK)
+    printf("%.*s\n", (int)json.len, (const char *)json.ptr);
+/* [{"id":1,"type":"IFCPROJECT","name":"…","guid":"…","children":[…]}] */
+ifcnext_free(json);
+ifcnext_free(bin);
+```
+
+サンプルモデルでは次のように出力されます。
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. 干渉チェック {#clash}
+
+開いたモデルに対して `ifcnext_call` で `{"op":"clash","tests":[…]}` を送ると、その要素同士をチェックします。各テストには `kind` があります：`hard`（要素が重なる）、`clearance`（`tolerance` メートルより近い）、`duplicate`（同じ要素が 2 回ある）。`a` と `b` は、クエリと同じく `types` と `where` で両側の要素を選びます。`b` がなければ `a` 内のすべてのペアをチェックします。 同じ呼び出しを `NULL` ハンドルと `{"op":"clash","models":[…],"tests":[…]}` で行うと、複数のファイルをまとめてチェックできます（例：意匠モデルと設備（MEP）モデル）。
+
+```c
+const char *req = "{\"op\":\"clash\",\"tests\":[{\"name\":\"beam in wall\",\"kind\":\"hard\","
+                  "\"a\":{\"types\":[\"IfcBeam\"]},\"b\":{\"types\":[\"IfcWall\"]}}]}";
+ifcnext_bytes json, bin;
+if (ifcnext_call(m, req, NULL, 0, &json, &bin) == IFCNEXT_OK)
+    printf("%.*s\n", (int)json.len, (const char *)json.ptr);
+/* {"elements":3,…,"tests":[{…,"clashes":[{"a":{…,"name":"Wall A",…},"b":{…,"name":"Beam 1",…},…,"distance":-0.2,…},…],"count":2,…}],"units":"m"} */
+ifcnext_free(json);
+ifcnext_free(bin);
+```
+
+コメントはサンプルモデル `crates/ifcnext-core/tests/data/clash.ifc` での返り値（短縮）です。
+
+距離はファイルの単位にかかわらずメートルです：負の値は要素が重なっている深さ、正の値は残っている隙間です。各干渉には両方の要素の `id`、`guid`、`type`、`storey` と、ズーム用の `point` と `box` も含まれます。テストのすべてのオプションは [clash リファレンス](cli.html#clash)にあります。
+
+## 6. ストリーミングと後片付け {#6-streaming-and-cleanup}
+
+`ifcnext_next` は 1 を返すまで呼び続けます。途中でやめても構いません。`ifcnext_stream_close` はいつでもストリームを解放します。受け取った `ifcnext_bytes` は、空のものも含めてすべて解放してください。
+
+モデルは一度開いて使い回してください。保存済みインデックスがあれば、非常に大きなファイルでも オープンは数ミリ秒で済みます（[大規模モデル](large-models.html)を参照）。
+
+## 7. エラー {#7-errors}
+
+負のステータスは失敗を意味し、そのとき `json` 出力には `{"error":{"code":…,"message":…}}` が入ります。リクエスト文字列は JSON なので、例と同じようにパス中の `\` と `"` をエスケープしてください（Windows のパスにはバックスラッシュが含まれます）。
+
+コードはどの言語でも共通です：`bad_request`、`io`、`ifc`、`unknown_op` など。 [エラーリファレンス](errors.html)を参照してください。
+
+### ログとバグ報告 {#logging}
+
+ライブラリは直近 500 件のログレコードをメモリに保持し、プロセス全体についてファイルや stderr にも書き出せます。 モデルの内容や秘密情報をログに残すことはありません。環境変数 `IFCNEXT_LOG` と `IFCNEXT_LOG_FILE` で、起動時に同じ設定ができます。バグ報告に添付するのは診断レポート（バージョン、プラットフォーム、ログ設定、最近の レコード、最後のエラー）です。詳しくは[ログと診断](logging.html)を参照してください。
+
+```c
+ifcnext_bytes json = {0}, bin = {0};
+/* static operations: no model handle */
+ifcnext_call(NULL, "{\"op\":\"" IFCNEXT_OP_LOG "\",\"level\":\"debug\"}", NULL, 0, &json, &bin);
+ifcnext_free(json);
+ifcnext_call(NULL, "{\"op\":\"" IFCNEXT_OP_DIAGNOSTICS "\",\"recent\":200}", NULL, 0, &json, &bin);
+fwrite(json.data, 1, json.len, stdout);   /* attach this to bug reports */
+ifcnext_free(json);
+```
+
+C にはヘルパー層がありません。`log` と `diagnostics` 操作は `NULL` ハンドルで送ってください。
+
+## 8. API リファレンス {#8-api-reference}
+
+| 呼び出し | 戻り値 | 備考 |
+|---|---|---|
+| `ifcnext_abi_version()` | uint32_t | 起動時に `IFCNEXT_ABI_VERSION` と比較します |
+| `ifcnext_new(req, &h, &json)` | ステータス | `{"op":"open","path":…}` はモデルハンドルを返します |
+| `ifcnext_call(h, req, in, len, &json, &bin)` | ステータス | 1 リクエストに 1 応答（状態を持たない操作では `h` を NULL にできます） |
+| `ifcnext_stream(h, req, in, len, &s, &json)` | ステータス | ストリームを開始します。リクエストのエラーはここで報告されます |
+| `ifcnext_next(s, &json, &bin)` | 0 / 1 / \<0 | 0 = レコード、1 = 終端、負 = `json` にエラー |
+| `ifcnext_stream_close(s), ifcnext_close(h)` | void | ストリーム／ハンドルを解放します |
+| `{"op":"units","fields":[…]}` | JSON text | [プロパティ値と単位](#units) |
+| `ifcnext_free(bytes)` | void | 返されたすべての `ifcnext_bytes` を解放する必要があります |
+| `ifcnext_call(m, "{\"op\":\"tree\"}", …)` | JSON テキスト | [空間ツリー](#tree) |
+
+## 9. IFC ファイルの作成 {#writing}
+
+バインディングは IFC の書き出しもできます。建物の操作（階、ドアと窓のある壁、スラブ、スペース、柱、梁、ボックス、要素、開口、pset）ごとに 1 つのメソッドを持つ `Writer` と、1 回の呼び出しで済む `create(path, ops)` があります。バインディングのスモーク テストでは、ドアと窓のある壁とスラブを書き出して読み戻します。C のコードと操作言語は [IFC ファイルの作成](create-ifc.html)にあります。
+
+## ifcnext 自体を開発する場合 {#from-source}
+
+ここまでの内容はすべて公開済みパッケージを使っています。エンジンやバインディングを変更する場合や、ビルド済みライブラリのない プラットフォームを対象にする場合は、[ソースからのビルド：C](build-from-source.html#c)を参照してください。
+
+## 次のステップ {#next-steps}
+
+<Cards>
+<Card href="querying.html" title="要素のクエリ">フィルター、フィールド、グループ化の詳細。</Card>
+<Card href="create-ifc.html" title="IFC ファイルの作成">壁、ドア、窓、スラブ、部屋。</Card>
+<Card href="c-abi.html" title="操作">すべての操作とその引数。</Card>
+<Card href="bindings.html" title="すべての SDK">12 の言語バインディングの状況。</Card>
+</Cards>

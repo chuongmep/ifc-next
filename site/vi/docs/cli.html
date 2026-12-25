@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d57239f59678">
+<meta name="ifcnext-source" content="bdd2dee75135">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tham chiếu CLI · Tài liệu ifcnext</title>
 <meta name="description" content="Tham chiếu đầy đủ cho công cụ dòng lệnh ifcnext: tùy chọn toàn cục, mọi lệnh, đối số, dạng đầu ra và ví dụ.">
@@ -147,7 +147,7 @@ duplicate id #1
 #3: syntax error at offset 8 in `((0.,0.)`
 3 entities checked, 3 problem(s)</code></pre>
 <p>Dạng JSON: <code>{"entities", "problem_count", "problems": [..], "valid"}</code>. Lệnh này kiểm tra cấu trúc file. Nó
-không kiểm tra các where-rule của EXPRESS (xem <a href="roadmap.html">lộ trình</a>).</p>
+không kiểm tra schema IFC và các quy tắc WHERE: <code>--schema</code> <a href="validate.html#schema">làm việc đó</a>.</p>
 
 <h2 id="index">index</h2>
 <pre data-lang="sh"><code>ifcnext index FILE [-o, --output PATH]</code></pre>
@@ -181,6 +181,14 @@ Entity có đối số không giải mã được là một lỗi <code>ifc</cod
 <pre data-lang="sh" data-verify><code>$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey
 100	Wall 'A'	Level 1</code></pre>
 
+<h2 id="fields">fields</h2>
+<pre data-lang="sh"><code>ifcnext fields FILE [-t TYPES] [-w FILTER]... [--search TEXT]</code></pre>
+<p>Liệt kê các thuộc tính và khối lượng mà phần tử có, đúng tên dùng cho <code>-s</code>, <code>-w</code> và <code>-g</code>, và bao nhiêu phần tử có mỗi thuộc tính. <code>-t</code> và <code>-w</code> chọn phần tử như trong <a href="#elements">elements</a>; <code>--search TEXT</code> chỉ giữ các tên chứa đoạn chữ đó. Thoát với mã 1 khi không có gì.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext fields crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
+Pset_WallCommon.FireRating	1
+Pset_WallCommon.IsExternal	1
+Qto_WallBaseQuantities.Length	1</code></pre>
+
 <h2 id="tree">tree</h2>
 <pre data-lang="sh"><code>ifcnext tree FILE</code></pre>
 <p>In cấu trúc phân rã không gian, theo <code>IfcRelAggregates</code>, <code>IfcRelNests</code> và
@@ -211,7 +219,7 @@ ghi ra file.</p>
                 [--tables T,..] [--wide | --narrow] [-s COLUMNS] [--no-properties]
                 [--activities tasks|elements] [--duckdb PROGRAM]
                 [--exclude T,..] [--no-openings] [--segments N] [--y-up | --z-up] [--center]
-                [--glb-split-mb N] [--embed]
+                [--glb-split-mb N] [--embed] [--instances N] [--for-excel]
 ifcnext convert --formats</code></pre>
 <p>Ghi mô hình theo định dạng của phần mở rộng file đầu ra (hoặc <code>--to</code>): bảng, tiến độ Primavera P6 hoặc 3D.
 File đầu ra đã có sẽ bị thay thế trừ khi truyền <code>-n</code>, và file chỉ xuất hiện khi đã ghi xong. Phần tóm tắt được ghi

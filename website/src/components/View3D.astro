@@ -1,0 +1,41 @@
+---
+// A live 3D view of an IFC model, inside any MDX page:
+//
+//   <View3D src="/samples/apartment.ifc" height="420" caption="An apartment, IFC4" />
+//
+// The engine (public/engine/, copied by tools/copy-engine.mjs) and three.js are loaded only when
+// the view scrolls near the screen, so pages stay fast. Drag to orbit, right-drag or two fingers
+// to pan, wheel or pinch to zoom, click an element to see its type and name. `tools` shows the
+// viewer's full toolbar and panels instead of the compact one. `open` adds a button (and drag and
+// drop) to open the reader's own .ifc file in the view; the file is read in the browser.
+import Icon from "./Icon.astro";
+interface Props { src: string; height?: number | string; caption?: string; tools?: boolean; open?: boolean }
+const { src, height = 420, caption, tools = false, open = false } = Astro.props;
+const h = /^\d+$/.test(String(height)) ? `${height}px` : String(height);
+const name = src.split("/").pop();
+---
+<figure class="view3d" data-view3d data-src={src} data-tools={tools ? "full" : "compact"} style={`--h:${h}`}>
+  <div class="view3d-stage">
+    <div class="view3d-cover">
+      <Icon name="cube" size={34} />
+      <span class="view3d-name">{name}</span>
+      <button type="button" class="view3d-start"><Icon name="play" size={14} /> Load 3D view</button>
+    </div>
+  </div>
+  <div class="view3d-bar">
+    <span class="view3d-pick" aria-live="polite"><Icon name="pointer" size={14} /> <span>Drag to orbit · click an element</span></span>
+    {open && (
+      <label class="view3d-open" title="Open your own .ifc file (it stays on your computer)">
+        <Icon name="upload" size={15} /> <span>Open your .ifc</span>
+        <input type="file" accept=".ifc,.gz" hidden />
+      </label>
+    )}
+    <button type="button" class="view3d-fit" title="Fit the model" aria-label="Fit the model"><Icon name="fit" size={15} /></button>
+    <a class="view3d-file" href={src} download title="Download the IFC file" aria-label="Download the IFC file"><Icon name="download" size={15} /></a>
+  </div>
+  {caption && <figcaption>{caption}</figcaption>}
+</figure>
+<script>
+  import { mountAll } from "../scripts/view3d.js";
+  mountAll();
+</script>

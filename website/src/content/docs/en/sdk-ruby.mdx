@@ -1,0 +1,255 @@
+---
+title: "Ruby SDK guide"
+badge: "draft"
+description: "Use ifcnext from Ruby: install, load the library, query elements, stream, handle errors. Complete example with expected output."
+updated: "2026-12-11"
+---
+
+<p class="lead">Install with `gem install ifcnext`. Blocks close models for you and records work like any Enumerable.</p>
+
+<Callout type="warn">
+
+**New SDK** The Ruby SDK is new and has had less use than the others. If something does not work, [open an issue](https://github.com/chuongmep/ifc-next/issues/new/choose).
+
+</Callout>
+
+## 1. Install
+
+```sh
+gem install ifcnext          # or in a Gemfile: gem "ifcnext"
+```
+
+One gem with the native library for Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64. Ruby 3.1+; it uses Fiddle from the standard library, so there is nothing to compile.
+
+```ruby
+require "ifcnext"
+```
+
+Requirements: Ruby 3.1+, no gems.
+
+## 2. Complete example
+
+The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey and shows how an error arrives. The sections after it explain each part.
+
+```ruby source="bindings/ruby/example.rb"
+# ifcnext from Ruby (3.1+, Fiddle from the standard library): the example used in the docs
+# (site/docs/sdk-ruby.html).
+# usage: ruby example.rb <model.ifc>   (from source: ruby -I bindings/ruby, with IFCNEXT_LIB=<library>)
+require "ifcnext"                                       # gem install ifcnext
+
+Ifcnext.open(ARGV.fetch(0)) do |m|                      # closed at the end of the block
+  info = m.info
+  puts "schema #{info["schema"]}, #{info["entities"]} entities"
+
+  puts "walls: #{m.count(types: ["IfcWall"])}"          # answered from the index
+
+  # elements: a lazy Enumerable of hashes
+  m.elements(types: %w[IfcWall IfcSlab], select: %w[id name storey]).each do |rec|
+    puts "#{rec["id"]} #{rec["name"]} #{rec["storey"]}"
+  end
+
+  # group by storey and count (any other operation by name: m.call("op", ...))
+  m.group(by: ["storey"], types: %w[IfcWall IfcSlab])["rows"].each do |row|
+    puts "#{row["keys"][0]}: #{row["count"]} elements"
+  end
+
+  # errors are Ifcnext::Error with a machine-readable code
+  begin
+    m.elements(where: ["bad filter"])
+  rescue Ifcnext::Error => e
+    puts "error: #{e.code}"
+  end
+end
+```
+
+### Run it
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+ruby example.rb C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+ruby example.rb ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+### Expected output
+
+For the sample model `crates/ifcnext-core/tests/data/wall_opening.ifc`
+
+```text source="bindings/example_output.txt"
+schema IFC4, 69 entities
+walls: 1
+100 Wall 'A' Level 1
+300 Slab Level 1
+Level 1: 2 elements
+error: bad_request
+```
+
+## 3. Queries
+
+All languages share the query model of the [querying guide](querying.html):
+
+| Argument | Meaning | Example value |
+|---|---|---|
+| `types` | Exact IFC classes; list subtypes yourself ([why](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `where` | Filters, all must match ([syntax](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | Fields of each record (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
+| `limit` | Stop after N records | `100` |
+
+Operations without a typed helper go through the generic call with the operation name and its arguments as in the [operation reference](c-abi.html). The example does this for `group`. New operations added to the library work right away, without updating the binding.
+
+### Property values, with and without units {#units}
+
+Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select `props` for every property set of an element, or one field as `Pset.Property`. To show a number with its unit, ask `m.units(fields)`: it gives the unit of each field that has one (the unit named on the property, else the project's unit for that kind of value). Text, booleans and counts have no unit. Without fields it gives only the project's units.
+
+```ruby
+fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
+unit = m.units(fields)["fields"] # {"Qto_WallBaseQuantities.Length" => "mm"}: text has no unit
+m.elements(types: ["IfcWall"], select: ["name", *fields]).each do |w|
+  fields.each do |f|
+    puts "#{w["name"]} #{f} = #{w[f]}"                 # without unit
+    puts "#{w["name"]} #{f} = #{w[f]} #{unit[f]}".strip # with unit
+  end
+end
+
+puts "length unit: #{m.units["project"]["LENGTHUNIT"]}"
+```
+
+For the sample model it prints:
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+Values are not converted: a length in a model in millimetres is in millimetres. See [Values and units](querying.html#units) for how filters compare values.
+
+## 4. Spatial tree {#tree}
+
+`m.tree` returns the model's structure as a tree: the project, then site, building, storeys and spaces, then the elements in each. Every node has an `id`, its `type`, `name` and `guid`, and its `children`. Use it to fill a tree view in an app or to walk a model storey by storey.
+
+```ruby
+def show(node, depth = 0)
+  puts "#{"  " * depth}#{node["type"]} #{node["name"]}"
+  node["children"].each { |child| show(child, depth + 1) }
+end
+
+m.tree.each { |root| show(root) }
+```
+
+For the sample model it prints:
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. Clash detection {#clash}
+
+`m.clash(tests)` checks the elements of a model against each other. Each test has a `kind`: `hard` (elements overlap), `clearance` (closer than `tolerance` metres) or `duplicate` (the same element twice). Its `a` and `b` pick the two sides with `types` and `where`, as in queries; without `b`, every pair within `a` is checked. `Ifcnext.clash(models, tests)` checks several files together, for example architecture against MEP.
+
+```ruby
+tests = [
+  { "name" => "beam in wall", "kind" => "hard", "a" => { "types" => ["IfcBeam"] }, "b" => { "types" => ["IfcWall"] } },
+  { "name" => "rail near wall", "kind" => "clearance", "tolerance" => 0.05,
+    "a" => { "types" => ["IfcMember"] }, "b" => { "types" => ["IfcWall"] } },
+]
+report = m.clash(tests)
+report["tests"].each do |t|
+  puts "#{t["test"]["name"]}: #{t["count"]} clashes"
+  t["clashes"].each { |c| puts "  #{c["a"]["name"]} x #{c["b"]["name"]}, distance #{c["distance"]} m" }
+end
+```
+
+For the sample model `crates/ifcnext-core/tests/data/clash.ifc` it prints:
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+Distances are in metres whatever the file's units: negative is how deep the elements overlap, positive the gap left. Each clash also has both elements' `id`, `guid`, `type` and `storey`, and a `point` and `box` to zoom to. Every test option is in the [clash reference](cli.html#clash).
+
+## 6. Streaming and cleanup
+
+`elements` is a lazy Enumerable: `each`, `lazy.select`, `first(10)` all read only what they need. The block form of `open` closes the model.
+
+Open a model once and reuse it: with a saved index opening takes milliseconds even for very large files (see [large models](large-models.html)).
+
+## 7. Errors
+
+Failures raise `Ifcnext::Error` with `#code`; request errors raise when the stream is created.
+
+Codes are the same in every language: `bad_request`, `io`, `ifc`, `unknown_op`, … See the [error reference](errors.html).
+
+### Logging and bug reports {#logging}
+
+The library keeps its last 500 log records in memory and can also write them to a file or to stderr, for the whole process; it never logs model contents or secrets. The `IFCNEXT_LOG` and `IFCNEXT_LOG_FILE` environment variables set the same at start-up. The diagnostics report (version, platform, log settings, recent records, last error) is what to attach to a bug report. Details on [Logging and diagnostics](logging.html).
+
+```ruby
+Ifcnext.set_log(level: "debug", file: "ifcnext.log")  # file: nil stops writing to a file
+Ifcnext.log_records(0).each { |r| puts "#{r["level"]} #{r["message"]}" }
+report = Ifcnext.diagnostics(recent: 200)             # attach this to bug reports
+puts JSON.pretty_generate(report)
+```
+
+Leaving `file` out keeps the current file (`Ifcnext::KEEP`).
+
+## 8. API reference
+
+| Call | Returns | Notes |
+|---|---|---|
+| `Ifcnext.open(path) { \|m\| }` | Model | With a block, closes the model afterwards |
+| `m.info` | Hash |   |
+| `m.count(types:, where:)` | Integer |   |
+| `m.elements(types:, where:, select:, limit:)` | Enumerable of Hash | Lazy |
+| `m.clash(tests, name: nil)` | Hash | Clash detection: `tests` as in [ifcnext clash](cli.html#clash) |
+| `Ifcnext.clash(models, tests)` | Hash | Several files checked together; `models` are paths or `{path, name}` |
+| `m.convert(output, **options)` | Hash | Convert to a file: tables, a P6 schedule or 3D, the format from the extension; options as in [Convert](convert.html) |
+| `m.convert_bytes(format, **options)` | \[String, Hash\] | Convert in memory (every format but obj and duckdb) |
+| `Ifcnext.convert(path, output, **options)` | Hash | Convert a file without keeping it open; `Ifcnext.convert_formats` lists the formats |
+| `m.validate(rules, **options)` | Hash | Check the data against rules (formulas, rule objects, a rule set, rule text or an IDS file); options as in [Validate](validate.html) |
+| `m.evaluate(formula, types:, where:, limit:)` | Array | A formula's value on each element |
+| `Ifcnext.validate(path, rules, **options)` | Hash | Validate a file without keeping it open; `Ifcnext.check_formula(formula)` compiles a formula |
+| `m.call(op, **args), m.stream(op, **args)` | Object, Enumerable | Any operation |
+| `Ifcnext.call(op, **args)` | Object | Stateless operations such as `version` |
+| `Ifcnext::Error` | StandardError | `#code`, `#detail` |
+| `m.units(fields)` | Hash | [Property values and units](#units) |
+| `m.tree` | Array\<Hash\> | [Spatial tree](#tree) |
+
+## 9. Create IFC files {#writing}
+
+The binding also writes IFC: a `Writer` with one method per building operation (storey, wall with doors and windows, slab, space, column, beam, box, element, opening, pset) and a one-call `create(path, ops)`. The smoke test of the binding writes a wall with a door and a window plus a slab and reads it back. The Ruby code and the operation language are on [Create IFC files](create-ifc.html).
+
+## Working on ifcnext itself? {#from-source}
+
+Everything above uses the published packages. To change the engine or the binding, or to target a platform without a prebuilt library, see [Build from source: Ruby](build-from-source.html#ruby).
+
+## Next steps
+
+<Cards>
+<Card href="querying.html" title="Querying elements">Filters, fields and grouping in detail.</Card>
+<Card href="create-ifc.html" title="Create IFC files">Walls, doors, windows, slabs and rooms.</Card>
+<Card href="c-abi.html" title="Operations">Every operation and its arguments.</Card>
+<Card href="bindings.html" title="All SDKs">Status of the 12 language bindings.</Card>
+</Cards>

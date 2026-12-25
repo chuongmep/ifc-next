@@ -1,0 +1,66 @@
+---
+title: "Lộ trình & giới hạn"
+description: "Những gì ifcnext chưa bao phủ, các giới hạn đã biết, và những gì được lên kế hoạch tiếp theo."
+updated: "2026-12-08"
+source: "f0028c2ef9bc"
+---
+
+<p class="lead">Trang này liệt kê những gì chưa được bao phủ và những gì chúng tôi định xây dựng tiếp theo. Biết trước các giới hạn sẽ giúp bạn tiết kiệm thời gian.</p>
+
+## Đã phát hành trong 0.1 {#shipped-in-0-1}
+
+<div class="checks">
+
+- Bộ đọc STEP không phụ thuộc schema cho IFC2X3, IFC4 và IFC4X3
+- Engine out-of-core: file memory-mapped, chỉ mục song song, chỉ mục lưu sẵn (đã đo tới 35.8 GB)
+- CLI cho agent và dữ liệu: `info`, `validate`, `index`, `query`, `elements`, `tree`, `props`, `convert`, `describe`
+- Engine truy vấn phần tử với lọc, chọn trường, nhóm và tính tổng
+- Geometry kernel có phép boolean và các bản sửa tăng độ bền; GLB, OBJ và STL dạng stream
+- C ABI v1 cố định với thao tác JSON
+- Binding đã test cho Rust, C, C++, Python, Node.js, Bun và .NET
+- Bộ ghi IFC: thư viện, thao tác ABI và `ifcnext write` (glTF / GLB / OBJ sang IFC), kèm test round-trip
+- [HTTP API](http-api.html) và [MCP server](mcp.html) (`ifcnext serve`, `ifcnext mcp`), đã test đầu cuối và với MCP Python SDK chính thức
+
+</div>
+
+## Đã phát hành từ đó đến nay {#shipped-since}
+
+<div class="checks">
+
+- Sửa file có sẵn với mọi kích thước (`ifcnext edit`) và tạo mô hình từ một danh sách JSON (`ifcnext create`)
+- [Chuyển đổi](convert.html) sang bảng (CSV, Excel, SQLite, Parquet, DuckDB), tiến độ Primavera P6, glTF và USD
+- [Kiểm tra dữ liệu](validate.html) bằng luật của bạn hoặc file IDS 1.0, và phát hiện va chạm
+- [Server](http-api.html): dự án, API key, phiên bản của từng file, bucket làm kho lưu trữ, tài liệu OpenAPI, và Docker image cho amd64 và arm64
+- Package WebAssembly và [web viewer](web-viewer.html)
+- Các binding Java, Kotlin, Go, Swift, Ruby và PHP chạy trong CI như các binding khác
+
+</div>
+
+## Đang thực hiện {#in-progress}
+
+| Hạng mục | Trạng thái |
+|---|---|
+| Exporter cho Revit, ArchiCAD, Blender, SketchUp, Rhino và Tekla | <span class="badge wip">Đã viết; chưa chạy bên trong các ứng dụng chủ</span> |
+| Các vấn đề hình học tồn đọng lâu ở upstream, mỗi vấn đề kèm một regression test | <span class="badge wip">Đang thực hiện</span> |
+
+## Tiếp theo {#next}
+
+1. **Thêm registry.** Đã phát hành trên PyPI, npm, NuGet, crates.io, RubyGems, GHCR, cùng tag Go module và các gói lưu trữ công cụ dòng lệnh. Sắp tới: Maven Central, Packagist, một binary target SwiftPM và các trình quản lý gói cho công cụ dòng lệnh (Homebrew, winget). Xem [CI/CD & phát hành](releasing.html).
+2. **Hình học out-of-core.** Giải placement theo yêu cầu, để `convert` mở rộng được như các truy vấn.
+3. **Bổ sung ABI.** `ifcnext_free_ptr` cho các hệ FFI không truyền được struct theo giá trị; export allocator cho WASI; các thao tác hình học (lưới dưới dạng buffer nhị phân).
+4. **Đo trên 36 GB.** Một lượt chạy 100+ GB trên máy có đủ dung lượng ổ đĩa.
+
+## Chưa bao phủ (so với IfcOpenShell) {#not-covered-compared-with-ifcopenshell}
+
+| Mảng | Ghi chú |
+|---|---|
+| Python API chỉnh sửa (`ifcopenshell.api`) | Phần chỉnh sửa gồm thuộc tính, property set và quantity set, xóa phần tử và thêm cấu kiện. Nó không di chuyển hay đổi hình dạng hình học có sẵn. |
+| BCF | Chưa có kế hoạch |
+| Output SVG, Collada, STEP, IGES và HDF5 | Output 3D gồm GLB, glTF, OBJ, STL và USD |
+| `IfcIndexedColourMap` | Màu theo từng mặt bị bỏ qua; dùng màu của phần tử |
+
+## Các giới hạn đã biết {#known-limits}
+
+- Kích thước file tới 1 TiB, và tới 16 triệu tên kiểu khác nhau (xem [Mô hình lớn](large-models.html#limits)).
+- Phép boolean BSP chính xác với tường và lỗ mở thông thường. Với các toán hạng rất phức tạp, chúng có thể sinh nhiều tam giác hơn OpenCASCADE.
+- File chỉ mục giả định nền tảng 64 bit little-endian.

@@ -309,52 +309,25 @@ public final class Ifcnext {
         }
     }
 
-    static final Pattern CODE = Pattern.compile("\"code\":\"((?:[^\"\\\\]|\\\\.)*)\"");
-    static final Pattern MESSAGE = Pattern.compile("\"message\":\"((?:[^\"\\\\]|\\\\.)*)\"");
-
-    /** Decodes the escapes of a JSON string body (\\n, \\", \\u00e9, surrogate pairs, ...). */
-    static String unescape(String s) {
-        if (s.indexOf('\\') < 0) return s;
-        StringBuilder b = new StringBuilder(s.length());
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c != '\\' || i + 1 >= s.length()) {
-                b.append(c);
-                continue;
-            }
-            char e = s.charAt(++i);
-            switch (e) {
-                case 'n' -> b.append('\n');
-                case 't' -> b.append('\t');
-                case 'r' -> b.append('\r');
-                case 'b' -> b.append('\b');
-                case 'f' -> b.append('\f');
-                case 'u' -> {
-                    if (i + 4 < s.length()) {
-                        try {
-                            b.append((char) Integer.parseInt(s.substring(i + 1, i + 5), 16)); // pairs combine in UTF-16
-                            i += 4;
-                        } catch (NumberFormatException bad) {
-                            b.append('u');
-                        }
-                    } else {
-                        b.append('u');
-                    }
-                }
-                default -> b.append(e); // \" \\ \/
-            }
-        }
-        return b.toString();
-    }
-
     static String check(int status, byte[] json) {
         String s = new String(json, StandardCharsets.UTF_8);
-        if (status < 0) {
-            Matcher c = CODE.matcher(s), m = MESSAGE.matcher(s);
-            throw new IfcException(c.find() ? unescape(c.group(1)) : (status == PANIC ? "panic" : "error"),
-                    m.find() ? unescape(m.group(1)) : "status " + status);
-        }
+        if (status < 0) throw error(status, s);
         return s;
+    }
+
+    /** The exception for an error reply, {"error":{"code":...,"message":...}}. */
+    static IfcException error(int status, String json) {
+        String code = status == PANIC ? "panic" : "error", message = "status " + status;
+        try {
+            // parsed, not matched with a regular expression: those of Java recurse once per character
+            if (parse(json) instanceof Map<?, ?> reply && reply.get("error") instanceof Map<?, ?> e) {
+                if (e.get("code") instanceof String c) code = c;
+                if (e.get("message") instanceof String m) message = m;
+            }
+        } catch (IfcException notJson) {
+            // the status says that it failed
+        }
+        return new IfcException(code, message);
     }
 
     static RuntimeException rethrow(Throwable t) {
@@ -1743,7 +1716,7 @@ public final class Ifcnext {
          * Creates the file.
          *
          * @param path    output path
-         * @param schema  "IFC4" (default) or "IFC2X3"
+         * @param schema  "IFC4" (default), "IFC2X3" or "IFC4X3"
          * @param units   "m", "cm", "mm", "ft" or "in"
          * @param options {@link WriterOptions} or a map (project, site, author, ...), or null
          */
@@ -1812,7 +1785,7 @@ public final class Ifcnext {
      * Creates an IFC file; see {@link Writer#Writer(String, String, String, Map)}.
      *
      * @param path    output path
-     * @param schema  "IFC4" or "IFC2X3"
+     * @param schema  "IFC4", "IFC2X3" or "IFC4X3"
      * @param units   "m", "cm", "mm", "ft" or "in"
      * @param options {@link WriterOptions} or a map, or null
      * @return the writer
@@ -3954,6 +3927,11 @@ public final class Ifcnext {
         /** OverallWidth (doors, windows). */
         public T overallWidth(double v) {
             return set("overall_width", v);
+        }
+
+        /** Attributes only this class has, by name (NominalDiameter, SteelGrade). */
+        public T attributes(Map<String, ?> v) {
+            return set("attributes", v);
         }
 
         /** Property sets: set name to property name to value. */

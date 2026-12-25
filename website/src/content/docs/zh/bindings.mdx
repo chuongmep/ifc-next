@@ -1,0 +1,103 @@
+---
+title: "语言绑定"
+badge: "beta"
+description: "在 Rust、C、C++、Python、Node.js、Bun、TypeScript、WebAssembly、.NET、Java、Kotlin、Go、Swift、Ruby 和 PHP 中使用 ifcnext。"
+updated: "2026-12-08"
+source: "07d16c160610"
+---
+
+<p class="lead">ifcnext 可在 12 个语言家族中使用。每个绑定都封装同一套[包含 8 个函数的 C ABI](c-abi.html)。每个绑定只有几百行代码，新增功能时也无需修改。选择你的团队 已在使用的语言即可。</p>
+
+## 状态 {#status}
+
+每个绑定都有冒烟测试。`bindings/test_all.ps1` 会构建库，并运行所有已安装 工具链的测试。每个测试都会针对示例模型检查 ABI 版本、`version`、`info`、`count`、 `get`、`elements` 流以及两种错误情况。CI 在 Linux、macOS 和 Windows 上运行全部测试（Swift：Linux 和 macOS）：
+
+| 语言 | 安装 | 机制 | 依赖 | 状态 |
+|---|---|---|---|---|
+| [Rust](sdk-rust.html) | `cargo add ifcnext` | `ifcnext` crate 本身 | — | <span class="badge ok">已测试</span> |
+| [C](sdk-c.html) | C 压缩包 | `ifcnext.h` | — | <span class="badge ok">已测试</span> |
+| [C++](sdk-cpp.html) | C 压缩包 | 仅头文件的 RAII 封装，C++17 | — | <span class="badge ok">已测试</span> |
+| [Python](sdk-python.html) | `pip install ifcnext` | ctypes（标准库） | 无，无需编译 | <span class="badge ok">已测试</span> |
+| [Node.js / TypeScript](sdk-javascript.html) | `npm install @chuongmep/ifcnext` | [koffi](https://koffi.dev) FFI + `.d.ts` | koffi（预编译） | <span class="badge ok">已测试</span> |
+| Bun | `bun add @chuongmep/ifcnext` | 与 Node 使用同一文件 | koffi | <span class="badge ok">已测试</span> |
+| [.NET（C#、F#、VB）](sdk-csharp.html) | `dotnet add package Ifcnext` | P/Invoke + System.Text.Json，net8.0+ | 无 | <span class="badge ok">已测试</span> |
+| [Java](sdk-java.html) | `io.github.chuongmep:ifcnext` | Foreign Function & Memory API（JDK 22+） | 无 | <span class="badge ok">已测试</span> |
+| [Kotlin](sdk-kotlin.html) | `io.github.chuongmep:ifcnext-kotlin` | 基于 Java 绑定 | JDK 22+ | <span class="badge ok">已测试</span> |
+| [Go](sdk-go.html) | 从源码 | cgo | C 工具链 | <span class="badge ok">已测试</span> |
+| [Swift](sdk-swift.html) | 从源码 | SwiftPM 系统库 | — | <span class="badge ok">已测试</span> |
+| [Ruby](sdk-ruby.html) | `gem install ifcnext` | Fiddle（标准库），Ruby 3.1+ | 无 | <span class="badge ok">已测试</span> |
+| [PHP](sdk-php.html) | Composer zip | FFI 扩展，PHP 8.1+ | ffi.enable=1 | <span class="badge ok">已测试</span> |
+| [WebAssembly（浏览器）](web-viewer.html) | `npm install @chuongmep/ifcnext-web` | 独立模块，从字节打开文件 | 无 | <span class="badge ok">已测试</span> |
+
+<Callout>
+
+**草稿** Java、Kotlin、Go、Swift、Ruby 和 PHP 指南标记为草稿，因为这些绑定较新。它们通过了与其他绑定相同的测试，但使用得较少。如果遇到问题，请 [提交 issue](https://github.com/chuongmep/ifc-next/issues/new/choose)。
+
+</Callout>
+
+## 绑定的工作原理 {#how-every-binding-works}
+
+<Steps>
+
+1. **加载** `ifcnext.dll` / `libifcnext.so` / `libifcnext.dylib`。查找顺序：先看 `IFCNEXT_LIB` 环境变量，再看包内（`native/<os>-<arch>/`），然后是 绑定所在位置，最后是系统加载器路径。
+2. **检查** `ifcnext_abi_version()` 是否返回 1。
+3. **通用核心**：可对任意句柄调用 `call(op, args)` 和 `stream(op, args)`。返回的每个缓冲区都会被复制并 释放，`{"error":{…}}` 会转换为带 `code` 的原生异常或错误值。
+4. **类型化辅助方法**位于 `Model` 上：`open`、`info`、`count`、`get`、 `elements`（流）、`entities`（流）和 `close`，另有无状态的 `version`。
+
+</Steps>
+
+有了通用核心，库中后来新增的操作可以立即使用，例如 `m.call("group", by=["storey"])`，无需更新绑定。
+
+## 各语言指南 {#guides-per-language}
+
+每种语言都有自己的指南：环境配置、加载库、带预期输出的完整示例、查询、 流式读取、错误处理和 API 表。所有示例做的事情都相同，因此可以逐行对比各语言。 示例由 `bindings/test_all.ps1 -Examples` 运行，如果页面与示例文件不一致， 站点检查就会失败。
+
+<Cards>
+<Card href="sdk-python.html" title="Python">pip install ifcnext</Card>
+<Card href="sdk-javascript.html" title="JavaScript / TypeScript">npm install @chuongmep/ifcnext</Card>
+<Card href="sdk-csharp.html" title="C# / .NET">dotnet add package Ifcnext</Card>
+<Card href="sdk-cpp.html" title="C++">仅头文件，RAII，C++17</Card>
+<Card href="sdk-c.html" title="C">8 个函数的 ABI 本身</Card>
+<Card href="sdk-rust.html" title="Rust">引擎 crate，无 FFI</Card>
+<Card href="sdk-java.html" title="Java">FFM API，JDK 22+（草稿）</Card>
+<Card href="sdk-kotlin.html" title="Kotlin">基于 Java 绑定（草稿）</Card>
+<Card href="sdk-go.html" title="Go">cgo（草稿）</Card>
+<Card href="sdk-swift.html" title="Swift">SwiftPM（草稿）</Card>
+<Card href="sdk-ruby.html" title="Ruby">gem install ifcnext（草稿）</Card>
+<Card href="sdk-php.html" title="PHP">FFI 扩展（草稿）</Card>
+</Cards>
+
+每个绑定的源代码及各平台的构建命令都在 `bindings/<language>/` 中。 `bindings/README.md` 收录了各语言的说明。
+
+## 已知的 ABI 问题 {#known-abi-items}
+
+针对同一个 ABI 编写 12 个绑定的过程中发现了三个问题，均公开跟踪：
+
+| 问题 | 影响 | 状态 |
+|---|---|---|
+| typedef `ifcnext_stream` 与函数 `ifcnext_stream()` 冲突，导致头文件无法作为 C 或 C++ 编译 | C、C++、Swift、Go | <span class="badge ok">已修复</span>，仅改头文件（`struct ifcnext_stream` / `ifcnext_stream_t`）；二进制 ABI 不变 |
+| `ifcnext_free` 按值接收结构体 | Ruby 的 Fiddle 无法按值传递结构体，因此依赖平台的调用约定 | <span class="badge wip">计划中</span>：新增 `ifcnext_free_ptr(ifcnext_bytes*)` |
+| WebAssembly 需要导出的分配器和“从字节打开”操作 | WASM | <span class="badge ok">已修复</span>：浏览器模块自带分配器，`open.stream` 可从字节打开模型 |
+
+## 打包 {#packaging}
+
+安装包后即可使用：其中已包含适用于 Windows x64/ARM64、Linux x64/ARM64（glibc 2.17+）和 macOS x64/ARM64 的原生库，因此无需构建，也无需设置 `IFCNEXT_LIB`。
+
+| 语言 | 包 | 全新安装测试 |
+|---|---|---|
+| Python | 每个平台一个 wheel，`pip install ifcnext` | <span class="badge ok">通过</span> Windows x64 |
+| Node.js / Bun | 一个 npm 包，`npm install @chuongmep/ifcnext` | <span class="badge ok">通过</span> Windows x64 |
+| .NET | NuGet `Ifcnext`（`runtimes/<rid>/native`） | <span class="badge ok">通过</span> Windows x64 |
+| C / C++ | `ifcnext-c-<version>-<platform>.zip`：头文件 + 库 | <span class="badge ok">通过</span> Windows x64（MSVC） |
+| Rust | crate `ifcnext` | <span class="badge ok">通过</span> `cargo package` 可构建 |
+| Java / Kotlin | jar 包 `io.github.chuongmep:ifcnext`、`ifcnext-kotlin` | <span class="badge wip">仅 CI</span> |
+| Ruby | gem `ifcnext` | <span class="badge wip">仅 CI</span> |
+| PHP | 以 zip 形式提供的 Composer 包（artifact 仓库） | <span class="badge wip">仅 CI</span> |
+| Go | 模块 `github.com/chuongmep/ifc-next/bindings/go`，每次发布都会打标签；库来自 C 压缩包 | — |
+| Swift | 暂无：从源码构建，库来自 C 压缩包 | — |
+
+每个包都包含 `COPYING`、`COPYING.LESSER` 和 `THIRD-PARTY-LICENSES.txt` （见[许可证](introduction.html#licence)）。
+
+`packaging/build.py` 用 CI 构建的库生成所有包， `packaging/test_packages.py` 则把每个包安装到一个空项目中（路径上没有任何来自仓库的内容）， 运行文档中的示例并比对输出。CI（`.github/workflows/ci.yml`）在每次提交时于 Windows、Linux 和 macOS 上执行这些步骤；版本标签会把这些包附加到 GitHub Release，并发布 到 PyPI、npm、NuGet、RubyGems 和 crates.io；Maven Central 尚未配置（见[CI/CD 与发布](releasing.html)）。
+
+各语言的安装命令见[安装](installation.html#packages)。

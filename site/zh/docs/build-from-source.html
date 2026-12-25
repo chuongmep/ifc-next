@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="22cba4b6d124">
+<meta name="ifcnext-source" content="dc4aa8011a7e">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>从源码构建 · ifcnext 文档</title>
 <meta name="description" content="面向贡献者：从仓库构建 ifcnext 命令行和原生库，并直接从检出的代码使用各语言绑定。">
@@ -287,9 +287,9 @@ java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out Exampl
 <h2 id="go">Go</h2>
 <p>绑定源码：bindings/go（模块 <code>github.com/chuongmep/ifc-next/bindings/go</code>）。请先构建原生库（见上文）。</p>
 <h3 id="use-the-binding-from-the-repository">从仓库使用绑定</h3>
-<p>每次发布都会为该模块打标签（<code>bindings/go/v0.6.0</code>）：</p>
-<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.6.0</code></pre>
-<p>该模块包含 C 头文件（<code>ifcnext.h</code>），但不包含原生库：从 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> 下载并解压 <code>ifcnext-c-0.6.0-&lt;platform&gt;.zip</code>，然后让 cgo 指向其中的 <code>lib/</code> 文件夹（<code>CGO_LDFLAGS="-L&lt;lib dir&gt;"</code>），如下例所示。</p>
+<p>每次发布都会为该模块打标签（<code>bindings/go/v0.7.0</code>）：</p>
+<pre data-lang="sh"><code>go get github.com/chuongmep/ifc-next/bindings/go@v0.7.0</code></pre>
+<p>该模块包含 C 头文件（<code>ifcnext.h</code>），但不包含原生库：从 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> 下载并解压 <code>ifcnext-c-0.7.0-&lt;platform&gt;.zip</code>，然后让 cgo 指向其中的 <code>lib/</code> 文件夹（<code>CGO_LDFLAGS="-L&lt;lib dir&gt;"</code>），如下例所示。</p>
 <h3 id="how-the-library-is-found">库的查找方式</h3>
 <p>该绑定在构建时链接库（<code>-lifcnext</code>），因此没有 <code>IFCNEXT_LIB</code>。运行时必须由操作系统加载器找到它：把它放在可执行文件旁边，或把其所在文件夹加入 <code>PATH</code>（Windows）、<code>LD_LIBRARY_PATH</code>（Linux）或 <code>DYLD_LIBRARY_PATH</code>（macOS）。用 <code>CGO_LDFLAGS</code> 告诉 Go 链接器库的位置。</p>
 <h3 id="run-the-example-from-the-repository">从仓库运行示例</h3>
@@ -310,7 +310,7 @@ cd bindings/go &amp;&amp; go run ./example ./model.ifc</code></pre>
 <h2 id="swift">Swift</h2>
 <p>绑定源码：bindings/swift（包含 <code>Ifcnext</code> 库产品的包）。请先构建原生库（见上文）。</p>
 <h3 id="use-the-binding-from-the-repository">从仓库使用绑定</h3>
-<p>SwiftPM 无法从仓库的子文件夹获取包，因此请下载该发布版本的源码（<code>git clone --depth 1 --branch v0.6.0 https://github.com/chuongmep/ifc-next</code>，或 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> 上的源码压缩包），并在 <code>Package.swift</code> 中把 <code>bindings/swift</code> 添加为本地依赖：</p>
+<p>SwiftPM 无法从仓库的子文件夹获取包，因此请下载该发布版本的源码（<code>git clone --depth 1 --branch v0.7.0 https://github.com/chuongmep/ifc-next</code>，或 <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> 上的源码压缩包），并在 <code>Package.swift</code> 中把 <code>bindings/swift</code> 添加为本地依赖：</p>
 <pre data-lang="swift"><code>.package(path: "../ifc-next/bindings/swift"),
 // target dependency:
 .product(name: "Ifcnext", package: "swift")</code></pre>

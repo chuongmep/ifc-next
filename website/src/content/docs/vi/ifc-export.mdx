@@ -1,0 +1,106 @@
+---
+title: "Xuất IFC từ mọi ứng dụng"
+badge: "beta"
+description: "Bộ ghi IFC của ifcnext và các exporter cho Revit, ArchiCAD, Blender, SketchUp, Rhino, Tekla và mọi nguồn glTF/OBJ."
+updated: "2026-12-08"
+source: "f40dcbb6c279"
+---
+
+<p class="lead">ifcnext có sẵn bộ ghi IFC dạng stream của riêng mình. Một exporter lấy hình học và dữ liệu từ API của ứng dụng chủ rồi chuyển cho bộ ghi. Bộ ghi được gọi qua C ABI, nên có thể dùng từ C# (Revit, Tekla), Python (ArchiCAD, Blender, Rhino), Ruby (SketchUp) hay bất kỳ ngôn ngữ nào khác.</p>
+
+<Callout type="warn">
+
+**Trạng thái** Thư viện ghi (`crates/ifcnext-write`), các thao tác ABI của nó, bộ ghi trong mọi SDK và các lệnh `ifcnext write` / `ifcnext create` đã sẵn sàng và được test. Các exporter cho ứng dụng chủ vẫn đang được xây dựng; bảng trạng thái bên dưới nói rõ những gì đã có. Để dựng một công trình từ đầu (tường, cửa đi, cửa sổ, sàn, phòng), xem [Tạo file IFC](create-ifc.html).
+
+</Callout>
+
+## Vì sao tự viết exporter? {#why-write-our-own-exporter}
+
+- **Một bộ ghi cho mọi ứng dụng chủ.** Mỗi ứng dụng chỉ cần cung cấp những gì API của nó biết: tầng, phần tử, lưới hoặc khối đùn (extrusion), type, vật liệu và thuộc tính. Tính đúng đắn của IFC nằm ở một chỗ duy nhất.
+- **Output có thể đoán trước.** Cùng một đầu vào cho ra cùng một cấu trúc IFC4 (hoặc IFC2X3), bất kể đến từ công cụ nào. Mọi file đều được kiểm tra bằng cách đọc lại với ifcnext.
+- **Bộ nhớ không đổi.** Entity được ghi ngay khi được thêm. Bộ ghi chỉ giữ các id (8 byte mỗi phần tử) cho các entity quan hệ được ghi ở cuối.
+- **Ứng dụng không có chức năng xuất IFC.** Bất kỳ công cụ nào xuất được glTF hoặc OBJ kèm một file metadata JSON đều có thể tạo ra IFC.
+
+## Kiến trúc {#architecture}
+
+```text
+ Revit (C#) ──┐
+ Tekla (C#) ──┤
+ ArchiCAD (Py)┤   JSON ops + binary meshes   ┌───────────────────────┐
+ Blender (Py)─┼──────────────────────────────▶  ifcnext C ABI         │
+ Rhino (Py) ──┤   writer.new / storey /      │  → crates/ifcnext-write│──▶ model.ifc
+ SketchUp(Rb)─┤   element / mesh / pset /    └───────────────────────┘        │
+ glTF/OBJ ────┘   finish                                                     ▼
+ (ifcnext write)                                         ifcnext validate / elements (round trip)
+```
+
+## Bộ ghi tạo ra những gì {#what-the-writer-produces}
+
+<table>
+<tr><th>Phần</th><th>IFC4, IFC4X3</th><th>IFC2X3</th></tr>
+<tr><td>Header và đơn vị</td><td colspan="2">FILE_DESCRIPTION / FILE_NAME / FILE_SCHEMA; đơn vị SI: một đơn vị chiều dài có thể cấu hình (ví dụ mét hoặc milimét), mét vuông và mét khối, radian, kilôgam</td></tr>
+<tr><td>Cấu trúc không gian</td><td colspan="2">IfcProject → IfcSite → IfcBuilding → IfcBuildingStorey, kèm các quan hệ chứa (containment)</td></tr>
+<tr><td>Phần tử</td><td colspan="2">Mọi lớp IfcProduct (IfcWall, IfcDoor, IfcBuildingElementProxy, …), với GlobalId ở dạng base64 nén của IFC, local placement, tên và tag</td></tr>
+<tr><td>Hình học lưới</td><td>`IfcTriangulatedFaceSet`</td><td>`IfcFacetedBrep` / `IfcShellBasedSurfaceModel`</td></tr>
+<tr><td>Hình học tham số</td><td colspan="2">`IfcExtrudedAreaSolid` từ một profile</td></tr>
+<tr><td>Type, vật liệu</td><td colspan="2">Đối tượng type với `IfcRelDefinesByType`; vật liệu với `IfcRelAssociatesMaterial`</td></tr>
+<tr><td>Thuộc tính, khối lượng</td><td colspan="2">`IfcPropertySet` và `IfcElementQuantity` với `IfcRelDefinesByProperties`</td></tr>
+</table>
+
+## Dùng bộ ghi từ Rust {#using-the-writer-from-rust}
+
+```rust
+use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.7"
+
+let mut w = Writer::create("out.ifc", Options::default())?;
+let l1 = w.add_storey(&StoreyDef { name: "Level 1".into(), elevation: 0.0, ..Default::default() })?;
+let body = w.add_extrusion(&Extrusion::rectangle(4.0, 0.2, 3.0))?;   // 4 m × 0.2 m × 3 m
+w.add_element(&ElementDef {
+    class: "IfcWall".into(),
+    name: Some("W1".into()),
+    storey: Some(l1),
+    items: vec![body],
+    ..Default::default()
+})?;
+w.finish()?;   // writes the relationships and closes the file
+```
+
+## Các thao tác ABI {#the-abi-operations}
+
+Từ các ngôn ngữ khác, bộ ghi là một đối tượng được tạo bằng `ifcnext_new`. Lưới được truyền dưới dạng đầu vào nhị phân, nên hình học lớn không bao giờ phải đi qua JSON:
+
+| Thao tác | Request | Mục đích |
+|---|---|---|
+| `writer.new` | `{"op":"writer.new","path","schema":"IFC4"\|"IFC2X3"\|"IFC4X3","project"?,"site"?,"building"?}` | Tạo file và gốc không gian của nó |
+| `storey` | `{"op":"storey","name","elevation"}` | Thêm một tầng; trả về id của nó |
+| `mesh` | `{"op":"mesh","vertices":n,"triangles":m}` + nhị phân `f64 xyz…, u32 ijk…` | Thêm một lưới tam giác; trả về một geometry id |
+| `element` | `{"op":"element","class","name","storey","items":[…],"placement"?,"type"?,"material"?}` | Thêm một product |
+| `pset` | `{"op":"pset","element","name","properties":{…}}` | Gắn thuộc tính hoặc khối lượng |
+| `finish` | `{"op":"finish"}` | Ghi các quan hệ, đóng file, trả về bản tóm tắt |
+
+Các trường chính xác sẽ có trong `docs/ABI.md` và được trả về bởi `{"op":"version"}` khi các thao tác được phát hành. Trước đó, các dạng ở trên là bản thiết kế, chưa phải cam kết.
+
+## Ứng dụng chủ {#host-applications}
+
+| Ứng dụng chủ | Ngôn ngữ / API | Cách làm | Trạng thái |
+|---|---|---|---|
+| Thư viện ghi | Rust | `crates/ifcnext-write` | <span class="badge ok">Đã triển khai</span>, đã test round-trip |
+| Mọi công cụ qua glTF/OBJ | CLI | `ifcnext write model.glb meta.json out.ifc` | <span class="badge wip">Đang phát triển</span> |
+| Autodesk Revit | Add-in C#, Revit API | Hình học phần tử (`GeometryElement` → các mặt tam giác hóa), level, category → lớp IFC, parameter → pset | <span class="badge wip">Đang phát triển</span>; đã kiểm chứng trong một phiên Revit thật, chỉ ở chế độ rollback |
+| Graphisoft ArchiCAD | Python, ArchiCAD JSON API | Phần tử, story và thuộc tính qua API; hình học qua bản xuất glTF/OBJ kèm metadata | <span class="badge wip">Đang phát triển</span> |
+| Blender | Add-on Python | Mesh object và collection → phần tử và tầng; custom property → pset | <span class="badge wip">Đang phát triển</span> |
+| SketchUp | Ruby extension | Group và component → phần tử; tag → tầng | <span class="badge wip">Đang phát triển</span> |
+| Rhino | Python / RhinoCommon | Brep đã chia lưới; layer → tầng hoặc lớp; user text → pset | <span class="badge wip">Đang phát triển</span> |
+| Tekla Structures | C#, Tekla Open API | Part → cấu kiện có hình học khối đặc và profile | <span class="badge wip">Đang phát triển</span> |
+
+Mỗi exporter sẽ nằm trong `exporters/<host>/`, kèm các bước cài đặt cho ứng dụng đó và nêu rõ trạng thái đã test hay chưa test.
+
+## Kiểm chứng {#verification}
+
+Mọi file IFC bộ ghi tạo ra đều được bộ đọc ifcnext đọc lại:
+
+- `ifcnext validate` phải không báo vấn đề nào (cú pháp, id trùng lặp, tham chiếu treo).
+- Số lượng phần tử, tên, tầng và giá trị thuộc tính phải khớp với những gì đã ghi (`ifcnext elements`).
+- Hình học của mọi phần tử phải tessellate được (`ifcnext convert`, 0 lỗi).
+
+Các kiểm tra này chạy trong `crates/ifcnext-write/tests/roundtrip.rs`.

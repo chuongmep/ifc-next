@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="9f4748004173">
+<meta name="ifcnext-source" content="65d18d8f8259">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>从 S3、Azure Blob 或 HTTP 读取 IFC · ifcnext 文档</title>
 <meta name="description" content="在每个 SDK 和 CLI 中，从内存或任意流（Amazon S3、Azure Blob Storage、Google Cloud Storage、HTTP、你自己的服务器）打开 IFC 文件，支持普通文件和 gzip，无需写入磁盘。">
@@ -179,7 +179,7 @@ ifcnext::Model m = loader.finish();</code></pre>
 原样提供的 <code>.ifc.gz</code> 文件则由引擎解压。</p>
 
 <h2 id="in-the-browser">在浏览器中</h2>
-<p><a href="../../../examples/web-viewer/">Web 查看器</a>和 <code>bindings/web</code> 可以从 URL 或拖入的文件读取模型，
+<p><a href="https://github.com/chuongmep/ifc-next/tree/main/examples/web-viewer">Web 查看器</a>和 <code>bindings/web</code> 可以从 URL 或拖入的文件读取模型，
 普通文件和 gzip 均可。Gzip 根据开头的字节识别，因此末尾没有 <code>.gz</code> 的 S3 或 Azure Blob 签名 URL 同样可用。
 浏览器的 <code>DecompressionStream</code> 边下载边解压，直接写入 WebAssembly 内存，浏览器缓存中保存的仍是压缩数据。
 模型也在到达的同时建立索引：对于 1 GB 的模型，查看器在最后一个字节到达后约 0.3 s 即可就绪，而下载完再建索引需要 5 到 6 s。</p>

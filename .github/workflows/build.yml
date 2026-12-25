@@ -14,70 +14,87 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  JAVA_VERSION: "22"
-  KOTLIN_VERSION: "2.1.0"
+  # preinstalled on the Ubuntu, Windows and macOS runners, so nothing is downloaded from
+  # Adoptium; packaging/build.py compiles with --release 22, the oldest supported version
+  JAVA_VERSION: "25"
+  KOTLIN_VERSION: "2.1.21" # 2.1.0 does not start on Java 25
   # linux natives: pinned (last versions seen working in CI); bump deliberately
   ZIG_VERSION: "0.17.1"            # PyPI ziglang
   CARGO_ZIGBUILD_VERSION: "0.24.1" # PyPI cargo-zigbuild
 
 jobs:
   natives:
-    name: native ${{ matrix.rid }}
+    name: native ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { rid: win-x64, os: windows-latest, target: x86_64-pc-windows-msvc }
-          - { rid: win-arm64, os: windows-latest, target: aarch64-pc-windows-msvc }
-          - { rid: linux-x64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, zig: true }
-          - { rid: linux-arm64, os: ubuntu-latest, target: aarch64-unknown-linux-gnu, zig: true }
-          - { rid: osx-x64, os: macos-15, target: x86_64-apple-darwin, macos: "10.12" }
-          - { rid: osx-arm64, os: macos-15, target: aarch64-apple-darwin, macos: "11.0" }
+          - { name: win-x64, os: windows-latest, targets: x86_64-pc-windows-msvc }
+          - { name: win-arm64, os: windows-latest, targets: aarch64-pc-windows-msvc }
+          - { name: linux-x64, os: ubuntu-latest, targets: x86_64-unknown-linux-gnu, zig: true }
+          - { name: linux-arm64, os: ubuntu-latest, targets: aarch64-unknown-linux-gnu, zig: true }
+          # both in one job: macOS runners are few, and a job that gets none fails
+          - { name: osx, os: macos-15, targets: "x86_64-apple-darwin,aarch64-apple-darwin" }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+          targets: ${{ matrix.targets }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.name }}
       - name: build (glibc 2.17 via zig, so the wheels are manylinux2014)
         if: matrix.zig
         run: |
           pip install ziglang==${{ env.ZIG_VERSION }} cargo-zigbuild==${{ env.CARGO_ZIGBUILD_VERSION }}
-          cargo zigbuild --release -p ifcnext-ffi -p ifcnext-cli --target ${{ matrix.target }}.2.17
+          cargo zigbuild --release -p ifcnext-ffi -p ifcnext-cli --target ${{ matrix.targets }}.2.17
       - name: build
         if: ${{ !matrix.zig }}
+        shell: bash
         env:
-          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos }}
-        run: cargo build --release -p ifcnext-ffi -p ifcnext-cli --target ${{ matrix.target }}
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          for target in ${TARGETS//,/ }; do
+            # the oldest macOS each one runs on
+            case "$target" in
+              x86_64-apple-darwin) export MACOSX_DEPLOYMENT_TARGET=10.12 ;;
+              aarch64-apple-darwin) export MACOSX_DEPLOYMENT_TARGET=11.0 ;;
+            esac
+            cargo build --release -p ifcnext-ffi -p ifcnext-cli --target "$target"
+          done
       - name: collect
         shell: bash
+        env:
+          TARGETS: ${{ matrix.targets }}
         run: |
-          dest="$GITHUB_WORKSPACE/natives/${{ matrix.rid }}"
-          mkdir -p "$dest"
-          cd target/${{ matrix.target }}/release
-          for f in ifcnext.dll ifcnext.dll.lib ifcnext.lib libifcnext.so libifcnext.dylib libifcnext.a; do
-            if [ -f "$f" ]; then cp "$f" "$dest/"; fi
+          for target in ${TARGETS//,/ }; do
+            case "$target" in x86_64-*) arch=x64 ;; *) arch=arm64 ;; esac
+            case "$target" in *-windows-*) rid=win-$arch ;; *-linux-*) rid=linux-$arch ;; *) rid=osx-$arch ;; esac
+            dest="$GITHUB_WORKSPACE/natives/$rid"
+            mkdir -p "$dest"
+            cd "$GITHUB_WORKSPACE/target/$target/release"
+            for f in ifcnext.dll ifcnext.dll.lib ifcnext.lib libifcnext.so libifcnext.dylib libifcnext.a; do
+              if [ -f "$f" ]; then cp "$f" "$dest/"; fi
+            done
+            ls -la "$dest"
+            ls "$dest" | grep -Eq '^(ifcnext\.dll|libifcnext\.so|libifcnext\.dylib)$' || { echo "::error::no shared library for $rid"; exit 1; }
+            # the command line, apart: the natives folders go whole into the C archives
+            cli="$GITHUB_WORKSPACE/cli/$rid"
+            mkdir -p "$cli"
+            if [ -f ifcnext.exe ]; then cp ifcnext.exe "$cli/"; else cp ifcnext "$cli/"; fi
+            ls -la "$cli"
           done
-          ls -la "$dest"
-          ls "$dest" | grep -Eq '^(ifcnext\.dll|libifcnext\.so|libifcnext\.dylib)$' || { echo "::error::no shared library for ${{ matrix.rid }}"; exit 1; }
-          # the command line, apart: the natives folders go whole into the C archives
-          cli="$GITHUB_WORKSPACE/cli/${{ matrix.rid }}"
-          mkdir -p "$cli"
-          if [ -f ifcnext.exe ]; then cp ifcnext.exe "$cli/"; else cp ifcnext "$cli/"; fi
-          ls -la "$cli"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: native-${{ matrix.rid }}
-          path: natives/${{ matrix.rid }}
+          name: native-${{ matrix.name }}
+          path: natives
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: cli-${{ matrix.rid }}
-          path: cli/${{ matrix.rid }}
+          name: cli-${{ matrix.name }}
+          path: cli
           if-no-files-found: error
 
   # the browser package @chuongmep/ifcnext-web: both WebAssembly modules, tested, packed
@@ -85,19 +102,19 @@ jobs:
     name: web package
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
           targets: wasm32-unknown-unknown, wasm32-wasip1-threads
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v7
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: "22" }
       - run: sh bindings/web/build.sh
       - run: node --test bindings/web/test.mjs
       - name: npm pack (chuongmep-ifcnext-web-X.tgz)
         run: mkdir -p web-dist && cd bindings/web && npm pack --pack-destination ../../web-dist && ls -la ../../web-dist
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: web-package
           path: web-dist
@@ -107,37 +124,39 @@ jobs:
     needs: [natives, web]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: native-*
           path: natives
-      - uses: actions/download-artifact@v8
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: cli-*
           path: cli
+          merge-multiple: true
       - name: natives/<rid> and cli/<rid>
         run: |
           for top in natives cli; do
-            (cd $top && for d in */; do d=${d%/}; mv "$d" "${d#*-}"; done; ls -R .
-             test "$(ls | wc -l)" -eq 6 || { echo "::error::$top: expected 6 platforms"; exit 1; })
+            ls -R $top
+            test "$(ls $top | wc -l)" -eq 6 || { echo "::error::$top: expected 6 platforms"; exit 1; }
           done
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with: { python-version: "3.12" }
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: "20" }
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with: { dotnet-version: "8.0.x" }
-      - uses: actions/setup-java@v6
-        with: { distribution: temurin, java-version: "${{ env.JAVA_VERSION }}" }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with: { distribution: temurin, java-version: "${{ env.JAVA_VERSION }}", verify-signature: true }
       - uses: ./.github/actions/kotlin
         with: { version: "${{ env.KOTLIN_VERSION }}" }
-      - uses: ruby/setup-ruby@v1
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
         with: { ruby-version: "3.3" }
       - run: python packaging/version.py check
       - name: build every package (fails if any tool is missing)
         run: python packaging/build.py --natives natives --cli cli --out dist --strict
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: web-package, path: dist }
       - name: validate metadata
         run: |
@@ -145,7 +164,7 @@ jobs:
           twine check --strict dist/*.whl
           python packaging/maven_bundle.py --dist dist --out "$RUNNER_TEMP/maven-bundle.zip" --no-sign
           ls -la dist
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: packages
           path: dist
@@ -160,8 +179,8 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: packages, path: dist }
       - uses: ./.github/actions/toolchains
         with:
@@ -206,16 +225,16 @@ jobs:
     env:
       IFCNEXT_FIXTURE: ${{ github.workspace }}/crates/ifcnext-core/tests/data/wall_opening.ifc
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-python@v7
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with: { python-version: "3.12", architecture: "${{ matrix.arch }}" }
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: "20", architecture: "${{ matrix.arch }}" }
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
         with: { dotnet-version: "8.0.x" }
       - name: the runner and its toolchains are ${{ matrix.rid }}
         shell: bash
@@ -237,7 +256,7 @@ jobs:
           echo "== python"; python bindings/python/smoke_test.py "$IFCNEXT_FIXTURE"
           echo "== node";   (cd bindings/node && npm ci --no-audit --no-fund && node smoke_test.js "$IFCNEXT_FIXTURE")
           echo "== dotnet"; dotnet run --project bindings/dotnet/Smoke -- "$IFCNEXT_FIXTURE"
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with: { name: packages, path: dist }
       - name: install the published packages (this platform's native) and run the example
         run: python packaging/test_packages.py --dist dist --only python,node,nuget,cli --require python,node,nuget,cli

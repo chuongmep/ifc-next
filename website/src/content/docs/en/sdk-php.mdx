@@ -1,0 +1,268 @@
+---
+title: "PHP SDK guide"
+badge: "draft"
+description: "Use ifcnext from PHP: install, load the library, query elements, stream, handle errors. Complete example with expected output."
+updated: "2026-12-11"
+---
+
+<p class="lead">Use ifcnext from PHP 8.1+: named arguments, records from a generator and errors as exceptions.</p>
+
+<Callout type="warn">
+
+**New SDK** The PHP SDK is new and has had less use than the others. If something does not work, [open an issue](https://github.com/chuongmep/ifc-next/issues/new/choose).
+
+</Callout>
+
+## 1. Install
+
+`ifcnext-php-0.7.0.zip` from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) is a Composer package with the native library for Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64. Put it in a folder and point Composer at it:
+
+```json
+{
+  "repositories": [{ "type": "artifact", "url": "packages/" }],
+  "require": { "ifcnext/ifcnext": "0.7.0" }
+}
+```
+
+```php
+require "vendor/autoload.php";      // or unzip and: require "Ifcnext.php";
+```
+
+PHP 8.1+ with FFI enabled (`ffi.enable=1` in `php.ini`, or `php -d ffi.enable=1` for the command line).
+
+Requirements: PHP 8.1+ with `ffi` enabled.
+
+## 2. Complete example
+
+The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey and shows how an error arrives. The sections after it explain each part.
+
+```php source="bindings/php/example.php"
+<?php
+// ifcnext from PHP (8.1+, FFI extension): the example used in the docs (site/docs/sdk-php.html).
+// usage: IFCNEXT_LIB=<library> php -d ffi.enable=1 example.php <model.ifc>
+declare(strict_types=1);
+require __DIR__ . '/Ifcnext.php';
+
+use Ifcnext\IfcException;
+use Ifcnext\Model;
+
+$m = Model::open($argv[1]);
+try {
+    $info = $m->info();
+    echo "schema {$info['schema']}, {$info['entities']} entities\n";
+
+    echo 'walls: ', $m->count(types: ['IfcWall']), "\n";      // answered from the index
+
+    // elements: a lazy generator of arrays
+    foreach ($m->elements(types: ['IfcWall', 'IfcSlab'], select: ['id', 'name', 'storey']) as $rec) {
+        echo "{$rec['id']} {$rec['name']} {$rec['storey']}\n";
+    }
+
+    // group by storey and count (any other operation by name: $m->call('op', [...]))
+    foreach ($m->group(by: ['storey'], types: ['IfcWall', 'IfcSlab'])['rows'] as $row) {
+        echo "{$row['keys'][0]}: {$row['count']} elements\n";
+    }
+
+    // errors are IfcException with a machine-readable ->errorCode
+    try {
+        $m->elements(where: ['bad filter']);
+    } catch (IfcException $e) {
+        echo "error: {$e->errorCode}\n";
+    }
+} finally {
+    $m->close();
+}
+```
+
+### Run it
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+php -d ffi.enable=1 example.php C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+php -d ffi.enable=1 example.php ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+### Expected output
+
+For the sample model `crates/ifcnext-core/tests/data/wall_opening.ifc`
+
+```text source="bindings/example_output.txt"
+schema IFC4, 69 entities
+walls: 1
+100 Wall 'A' Level 1
+300 Slab Level 1
+Level 1: 2 elements
+error: bad_request
+```
+
+## 3. Queries
+
+All languages share the query model of the [querying guide](querying.html):
+
+| Argument | Meaning | Example value |
+|---|---|---|
+| `types` | Exact IFC classes; list subtypes yourself ([why](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `where` | Filters, all must match ([syntax](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | Fields of each record (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
+| `limit` | Stop after N records | `100` |
+
+Operations without a typed helper go through the generic call with the operation name and its arguments as in the [operation reference](c-abi.html). The example does this for `group`. New operations added to the library work right away, without updating the binding.
+
+### Property values, with and without units {#units}
+
+Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select `props` for every property set of an element, or one field as `Pset.Property`. To show a number with its unit, ask `$m->units($fields)`: it gives the unit of each field that has one (the unit named on the property, else the project's unit for that kind of value). Text, booleans and counts have no unit. Without fields it gives only the project's units.
+
+```php
+$fields = ['Qto_WallBaseQuantities.Length', 'Pset_WallCommon.FireRating'];
+$unit = $m->units($fields)['fields']; // ['Qto_WallBaseQuantities.Length' => 'mm']: text has no unit
+foreach ($m->elements(types: ['IfcWall'], select: ['name', ...$fields]) as $w) {
+    foreach ($fields as $f) {
+        echo "{$w['name']} $f = {$w[$f]}\n";                                 // without unit
+        echo rtrim("{$w['name']} $f = {$w[$f]} " . ($unit[$f] ?? '')), "\n"; // with unit
+    }
+}
+
+echo 'length unit: ', $m->units()['project']['LENGTHUNIT'], "\n";
+```
+
+For the sample model it prints:
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+Values are not converted: a length in a model in millimetres is in millimetres. See [Values and units](querying.html#units) for how filters compare values.
+
+## 4. Spatial tree {#tree}
+
+`$m->tree()` returns the model's structure as a tree: the project, then site, building, storeys and spaces, then the elements in each. Every node has an `id`, its `type`, `name` and `guid`, and its `children`. Use it to fill a tree view in an app or to walk a model storey by storey.
+
+```php
+function show(array $node, int $depth = 0): void
+{
+    echo str_repeat('  ', $depth), $node['type'], ' ', $node['name'], "\n";
+    foreach ($node['children'] as $child) show($child, $depth + 1);
+}
+
+foreach ($m->tree() as $root) show($root);
+```
+
+For the sample model it prints:
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. Clash detection {#clash}
+
+`$m->clash($tests)` checks the elements of a model against each other. Each test has a `kind`: `hard` (elements overlap), `clearance` (closer than `tolerance` metres) or `duplicate` (the same element twice). Its `a` and `b` pick the two sides with `types` and `where`, as in queries; without `b`, every pair within `a` is checked. `Ifcnext\clash($models, $tests)` checks several files together, for example architecture against MEP.
+
+```php
+$tests = [
+    ['name' => 'beam in wall', 'kind' => 'hard', 'a' => ['types' => ['IfcBeam']], 'b' => ['types' => ['IfcWall']]],
+    ['name' => 'rail near wall', 'kind' => 'clearance', 'tolerance' => 0.05,
+     'a' => ['types' => ['IfcMember']], 'b' => ['types' => ['IfcWall']]],
+];
+$report = $m->clash($tests);
+foreach ($report['tests'] as $t) {
+    echo "{$t['test']['name']}: {$t['count']} clashes\n";
+    foreach ($t['clashes'] as $c) {
+        echo "  {$c['a']['name']} x {$c['b']['name']}, distance {$c['distance']} m\n";
+    }
+}
+```
+
+For the sample model `crates/ifcnext-core/tests/data/clash.ifc` it prints:
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+Distances are in metres whatever the file's units: negative is how deep the elements overlap, positive the gap left. Each clash also has both elements' `id`, `guid`, `type` and `storey`, and a `point` and `box` to zoom to. Every test option is in the [clash reference](cli.html#clash).
+
+## 6. Streaming and cleanup
+
+`Records` is a generator: records are read as `foreach` asks for them, and the stream closes at the end or on error.
+
+Open a model once and reuse it: with a saved index opening takes milliseconds even for very large files (see [large models](large-models.html)).
+
+## 7. Errors
+
+Failures throw `Ifcnext\IfcException`; the code is `->errorCode` (PHP reserves `getCode()` for integers).
+
+Codes are the same in every language: `bad_request`, `io`, `ifc`, `unknown_op`, … See the [error reference](errors.html).
+
+### Logging and bug reports {#logging}
+
+The library keeps its last 500 log records in memory and can also write them to a file or to stderr, for the whole process; it never logs model contents or secrets. The `IFCNEXT_LOG` and `IFCNEXT_LOG_FILE` environment variables set the same at start-up. The diagnostics report (version, platform, log settings, recent records, last error) is what to attach to a bug report. Details on [Logging and diagnostics](logging.html).
+
+```php
+Ifcnext\setLog(['level' => 'debug', 'file' => 'ifcnext.log']); // 'file' => null stops
+foreach (Ifcnext\logRecords(0) as $r) echo $r['level'], ' ', $r['message'], "\n";
+$report = Ifcnext\diagnostics(200);                              // attach this to bug reports
+echo json_encode($report, JSON_PRETTY_PRINT), "\n";
+```
+
+## 8. API reference
+
+| Call | Returns | Notes |
+|---|---|---|
+| `Model::open($path)` | Model | Call `close()` (also done by the destructor) |
+| `$m->info()` | array |   |
+| `$m->count(types:, where:)` | int |   |
+| `$m->elements(types:, where:, select:, limit:)` | Records | `foreach`-able, yields arrays |
+| `$m->clash($tests, $name = null)` | array (ClashReport) | Clash detection: `tests` as in [ifcnext clash](cli.html#clash) |
+| `Ifcnext\clash($models, $tests)` | array (ClashReport) | Several files checked together; `models` are paths or `{path, name}` |
+| `$m->convert($output, $options = [])` | array (ConvertReport) | Convert to a file: tables, a P6 schedule or 3D, the format from the extension; options as in [Convert](convert.html) |
+| `$m->convertBytes($format, $options = [])` | \[string, array\] | Convert in memory (every format but obj and duckdb) |
+| `Ifcnext\convert($path, $output, $options = [])` | array (ConvertReport) | Convert a file without keeping it open; `Ifcnext\convertFormats()` lists the formats |
+| `$m->validate($rules, $options = [])` | array (ValidationReport) | Check the data against rules (formulas, rule objects, a rule set, rule text or an IDS file); options as in [Validate](validate.html) |
+| `$m->evaluate($formula, $types, $where, $limit)` | array | A formula's value on each element |
+| `Ifcnext\validate($path, $rules, $options = [])` | array (ValidationReport) | Validate a file without keeping it open; `Ifcnext\checkFormula($formula)` compiles a formula |
+| `$m->call($op, $args), $m->stream($op, $args)` | mixed, Records | Any operation |
+| `Ifcnext\call($op, $args)` | mixed | Stateless operations such as `version` |
+| `Ifcnext\IfcException` | RuntimeException | `->errorCode`, `->detail` |
+| `$m->units($fields)` | array | [Property values and units](#units) |
+| `$m->tree()` | list\<array\> | [Spatial tree](#tree) |
+
+## 9. Create IFC files {#writing}
+
+The binding also writes IFC: a `Writer` with one method per building operation (storey, wall with doors and windows, slab, space, column, beam, box, element, opening, pset) and a one-call `create(path, ops)`. The smoke test of the binding writes a wall with a door and a window plus a slab and reads it back. The PHP code and the operation language are on [Create IFC files](create-ifc.html).
+
+## Working on ifcnext itself? {#from-source}
+
+Everything above uses the published packages. To change the engine or the binding, or to target a platform without a prebuilt library, see [Build from source: PHP](build-from-source.html#php).
+
+## Next steps
+
+<Cards>
+<Card href="querying.html" title="Querying elements">Filters, fields and grouping in detail.</Card>
+<Card href="create-ifc.html" title="Create IFC files">Walls, doors, windows, slabs and rooms.</Card>
+<Card href="c-abi.html" title="Operations">Every operation and its arguments.</Card>
+<Card href="bindings.html" title="All SDKs">Status of the 12 language bindings.</Card>
+</Cards>

@@ -1605,6 +1605,8 @@ struct ElementFields {
     std::optional<double> overall_height;
     /// OverallWidth (doors, windows).
     std::optional<double> overall_width;
+    /// Attributes only this class has, by name, e.g. {{"NominalDiameter", 0.016}}.
+    std::optional<std::map<std::string, Json>> attributes;
     /// Property sets: set name -> property name -> value, e.g. {{"Pset_WallCommon", {{"FireRating", "REI60"}}}}.
     std::optional<std::map<std::string, std::map<std::string, Json>>> psets;
     /// Quantity sets: set name -> quantity name -> value (type from the name, or {"type":"volume","value":2.4}).
@@ -1638,6 +1640,7 @@ struct ElementFields {
         detail::put(o, "extrusions", extrusions);
         detail::put(o, "overall_height", overall_height);
         detail::put(o, "overall_width", overall_width);
+        detail::put(o, "attributes", attributes);
         detail::put(o, "psets", psets);
         detail::put(o, "quantities", quantities);
     }
@@ -2187,7 +2190,8 @@ public:
     /// a Primavera P6 schedule (.xer) or 3D (.obj .stl .glb .gltf .usda). The file appears only when complete.
     /// @param output The file to write.
     /// @param options JSON object text: format, overwrite, types, where, tables, wide, select, properties,
-    ///        activities, exclude, openings, segments, y_up, center, split_mb, embed (see docs/ABI.md, "convert").
+    ///        activities, exclude, openings, segments, y_up, center, split_mb, embed,
+    ///        for_excel (see docs/ABI.md, "convert").
     ConvertReport convert(const std::string& output, const std::string& options = "{}") const {
         return ConvertReport(call(detail::merge_last("{\"op\":\"convert\"", options, ",\"output\":" + detail::quote(output))));
     }
@@ -2461,7 +2465,7 @@ public:
     /// Starts a new IFC file with typed options.
     /// @param path Output .ifc path.
     /// @param options Project, author, seed, ...
-    /// @param schema "IFC4" or "IFC2X3"; "" for the default (IFC4).
+    /// @param schema "IFC4", "IFC2X3" or "IFC4X3"; "" for the default (IFC4).
     /// @param units Length unit of every coordinate: m, cm, mm, ft, in; "" for the default (m).
     Writer(const std::string& path, const WriterOptions& options, const std::string& schema = "", const std::string& units = "")
         : Writer(path, request_fields(options, schema, units)) {}

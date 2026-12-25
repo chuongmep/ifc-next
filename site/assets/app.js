@@ -74,7 +74,7 @@
   var L10N = {
     vi: {
       ui: { docs: "Tài liệu", selfhost: "Tự host", benchmarks: "Hiệu năng", roadmap: "Lộ trình", search: "Tìm trong tài liệu",
-        github: "Mã nguồn trên GitHub", theme: "Đổi giao diện sáng/tối", menu: "Menu", prev: "← Trang trước", next: "Trang sau →",
+        github: "Mã nguồn trên GitHub", youtube: "Kênh YouTube của ifcnext", theme: "Đổi giao diện sáng/tối", menu: "Menu", prev: "← Trang trước", next: "Trang sau →",
         toc: "Trong trang này", copy: "Sao chép", copied: "Đã chép", noresults: "Không có kết quả cho", lang: "Ngôn ngữ",
         new: "mới", beta: "beta", draft: "nháp" },
       sections: { "Get started": "Bắt đầu", "Use ifcnext": "Dùng ifcnext", "Guides": "Hướng dẫn", "Reference": "Tham chiếu",
@@ -91,7 +91,7 @@
     },
     zh: {
       ui: { docs: "文档", selfhost: "自托管", benchmarks: "性能测试", roadmap: "路线图", search: "搜索文档",
-        github: "GitHub 上的源代码", theme: "切换深色模式", menu: "菜单", prev: "← 上一页", next: "下一页 →",
+        github: "GitHub 上的源代码", youtube: "ifcnext 的 YouTube 频道", theme: "切换深色模式", menu: "菜单", prev: "← 上一页", next: "下一页 →",
         toc: "本页内容", copy: "复制", copied: "已复制", noresults: "没有找到结果：", lang: "语言",
         new: "新", beta: "测试版", draft: "草稿" },
       sections: { "Get started": "入门", "Use ifcnext": "使用 ifcnext", "Guides": "指南", "Reference": "参考",
@@ -108,7 +108,7 @@
     },
     ja: {
       ui: { docs: "ドキュメント", selfhost: "セルフホスト", benchmarks: "ベンチマーク", roadmap: "ロードマップ", search: "ドキュメントを検索",
-        github: "GitHub のソースコード", theme: "ダークモードの切り替え", menu: "メニュー", prev: "← 前へ", next: "次へ →",
+        github: "GitHub のソースコード", youtube: "ifcnext の YouTube チャンネル", theme: "ダークモードの切り替え", menu: "メニュー", prev: "← 前へ", next: "次へ →",
         toc: "このページの内容", copy: "コピー", copied: "コピーしました", noresults: "該当する結果がありません：", lang: "言語",
         new: "新着", beta: "ベータ", draft: "ドラフト" },
       sections: { "Get started": "はじめに", "Use ifcnext": "ifcnext を使う", "Guides": "ガイド", "Reference": "リファレンス",
@@ -135,6 +135,8 @@
   // The source repository (top-bar GitHub button). Change it here only.
   var REPO = "https://github.com/chuongmep/ifc-next";
   window.IFCNEXT_REPO = REPO;
+  // The YouTube channel (top-bar YouTube button).
+  var YOUTUBE = "https://www.youtube.com/@ifcnext";
 
   var body = document.body;
   var root = body.getAttribute("data-root") || "";
@@ -152,6 +154,7 @@
     search: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
     moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
     github: '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>',
+    youtube: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8zM9.6 15.6V8.4l6.2 3.6-6.2 3.6z"/></svg>',
     menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
   };
 
@@ -160,7 +163,7 @@
   top.className = "topbar";
   top.innerHTML =
     (isDocs ? '<button class="iconbtn menu-btn" aria-label="' + ui("menu", "Menu") + '">' + ICON.menu + "</button>" : "") +
-    '<a class="logo" href="' + root + langPrefix + 'index.html"><img class="logo-mark" src="' + root + 'assets/logo.svg" alt="">' + "ifcnext <small>v0.6.0</small></a>" +
+    '<a class="logo" href="' + root + langPrefix + 'index.html"><img class="logo-mark" src="' + root + 'assets/logo.svg" alt="">' + "ifcnext <small>v0.7.0</small></a>" +
     '<nav class="topnav">' +
     '<a href="' + docHref("introduction") + '"' + (isDocs ? ' class="active"' : "") + ">" + ui("docs", "Docs") + "</a>" +
     '<a href="' + docHref("cli") + '">CLI</a>' +
@@ -175,6 +178,7 @@
     '<input type="search" placeholder="' + ui("search", "Search docs") + '" aria-label="' + ui("search", "Search docs") + '" autocomplete="off">' +
     '<span class="hint"><kbd>/</kbd></span><div class="results" role="listbox"></div></div>' +
     '<a class="iconbtn github" href="' + REPO + '" target="_blank" rel="noopener" aria-label="' + ui("github", "Source code on GitHub") + '" title="' + ui("github", "Source code on GitHub") + '">' + ICON.github + "</a>" +
+    '<a class="iconbtn youtube" href="' + YOUTUBE + '" target="_blank" rel="noopener" aria-label="' + ui("youtube", "ifcnext on YouTube") + '" title="' + ui("youtube", "ifcnext on YouTube") + '">' + ICON.youtube + "</a>" +
     '<select class="lang" aria-label="' + ui("lang", "Language") + '" title="' + ui("lang", "Language") + '">' +
     LANGS.map(function (l) { return '<option value="' + l[0] + '"' + (l[0] === LANG ? " selected" : "") + ">" + l[1] + "</option>"; }).join("") + "</select>" +
     '<button class="iconbtn theme" aria-label="' + ui("theme", "Toggle dark mode") + '" title="' + ui("theme", "Toggle dark mode") + '">' + ICON.moon + "</button>";

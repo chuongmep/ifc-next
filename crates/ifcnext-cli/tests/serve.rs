@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 fn data_dir() -> PathBuf {
@@ -17,7 +17,7 @@ fn data_dir() -> PathBuf {
 }
 
 fn start(extra: &[&str]) -> Server {
-    common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--root"]).arg(data_dir()).args(["--bind", LOCAL]).args(extra).env_remove("IFCNEXT_TOKEN"))
+    common::launch(common::ifcnext().args(["serve", "--root"]).arg(data_dir()).args(["--bind", LOCAL]).args(extra).env_remove("IFCNEXT_TOKEN"))
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn token_auth() {
 
 #[test]
 fn refuses_public_bind_without_token() {
-    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext"))
+    let out = common::ifcnext()
         .args(["-f", "json", "serve", "--bind", "0.0.0.0:1"])
         .env_remove("IFCNEXT_TOKEN")
         .output()
@@ -123,22 +123,22 @@ fn refuses_public_bind_without_token() {
 #[test]
 fn public_bind_recommends_a_reverse_proxy() {
     let missing = std::env::temp_dir().join(format!("ifcnext_no_such_root_{}", std::process::id()));
-    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--bind", "0.0.0.0:1", "--token", "a-random-token-of-32-characters!", "--root"]).arg(&missing).output().unwrap();
+    let out = common::ifcnext().args(["serve", "--bind", "0.0.0.0:1", "--token", "a-random-token-of-32-characters!", "--root"]).arg(&missing).output().unwrap();
     assert_eq!(out.status.code(), Some(2)); // the root does not exist: nothing is bound
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("warning: 0.0.0.0:1") && err.contains("reverse proxy"), "{err}");
-    let local = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--bind", "127.0.0.1:1", "--root"]).arg(&missing).output().unwrap();
+    let local = common::ifcnext().args(["serve", "--bind", "127.0.0.1:1", "--root"]).arg(&missing).output().unwrap();
     assert!(!String::from_utf8_lossy(&local.stderr).contains("reverse proxy"));
-    let help = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--help"]).output().unwrap();
+    let help = common::ifcnext().args(["serve", "--help"]).output().unwrap();
     let help = String::from_utf8_lossy(&help.stdout);
-    assert!(help.contains("reverse proxy") && help.contains("0 = no limit") && help.contains("[default: 1024]"), "{help}");
+    assert!(help.contains("reverse proxy") && help.contains("0: no limit") && help.contains("[default: 1024]"), "{help}");
 }
 
 /// A root URL's query (a SAS token, a presigned signature) is not echoed in
 /// a start-up error.
 #[test]
 fn root_errors_do_not_show_the_url_query() {
-    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext"))
+    let out = common::ifcnext()
         .args(["serve", "--bind", "127.0.0.1:1", "--root", "https://example.invalid/m?sig=SECRETSIGNATURE"])
         .env("AZURE_STORAGE_KEY", "not*base64")
         .output()
@@ -153,7 +153,7 @@ fn uploads() {
     let dir = std::env::temp_dir().join(format!("ifcnext_upload_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let s = common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--allow-upload", "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
+    let s = common::launch(common::ifcnext().args(["serve", "--allow-upload", "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
     let ifc = std::fs::read(data_dir().join("wall_opening.ifc")).unwrap();
     let (st, _, body) = http(&s.addr, "PUT", "/api/v1/files/projects/a.ifc", &[("Content-Type", "application/octet-stream")], &ifc);
     assert_eq!(st, 201, "{body}");
@@ -271,11 +271,11 @@ fn mcp_over_http() {
     assert_eq!((st, body.as_str()), (202, ""));
     let tools = rpc(a, json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
     let names: Vec<&str> = tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["ifc_list_models", "ifc_info", "ifc_count", "ifc_group", "ifc_elements", "ifc_clash", "ifc_validate", "ifc_evaluate", "ifc_validate_check", "ifc_get"]);
+    assert_eq!(names, ["ifc_list_models", "ifc_info", "ifc_tree", "ifc_fields", "ifc_count", "ifc_group", "ifc_elements", "ifc_clash", "ifc_validate", "ifc_evaluate", "ifc_validate_check", "ifc_get"]);
 
     let r = rpc(a, json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "ifc_elements", "arguments": {"model": "wall_opening.ifc", "types": ["IfcWall", "IfcSlab"], "select": ["id", "name"], "limit": 1}}}));
     assert_eq!(r["result"]["isError"], false);
-    assert_eq!(r["result"]["structuredContent"], json!({"count": 1, "truncated": true, "records": [{"id": 100, "name": "Wall 'A'"}]}));
+    assert_eq!(r["result"]["structuredContent"], json!({"count": 1, "total": 2, "truncated": true, "next_offset": 1, "records": [{"id": 100, "name": "Wall 'A'"}]}));
     let text: Value = serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(text, r["result"]["structuredContent"]);
 
@@ -290,7 +290,7 @@ fn mcp_over_http() {
 
 #[test]
 fn mcp_over_stdio() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ifcnext"))
+    let mut child = common::ifcnext()
         .args(["mcp", "--root"])
         .arg(data_dir())
         .stdin(Stdio::piped())
@@ -306,8 +306,11 @@ fn mcp_over_stdio() {
         msg.get("id")?; // notifications get no reply
         Some(serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap())
     };
-    let init = ask(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}})).unwrap();
-    assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
+    // the version the client asks for, or the newest when the server does not speak it
+    for (asked, answered) in [("2024-11-05", "2024-11-05"), ("2025-06-18", "2025-06-18"), ("2099-01-01", "2025-11-25"), ("2025-11-25", "2025-11-25")] {
+        let init = ask(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": asked, "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}})).unwrap();
+        assert_eq!(init["result"]["protocolVersion"], answered);
+    }
     assert!(ask(json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).is_none());
     let r = ask(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "ifc_group", "arguments": {"model": "wall_opening.ifc", "types": ["IfcWall", "IfcSlab"], "by": ["storey"]}}})).unwrap();
     assert_eq!(r["result"]["structuredContent"]["rows"], json!([{"count": 2, "keys": ["Level 1"], "sums": []}]));
@@ -320,6 +323,46 @@ fn mcp_over_stdio() {
     );
     let r = ask(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "ifc_info", "arguments": {"model": "../../Cargo.toml"}}})).unwrap();
     assert_eq!(r["result"]["isError"], true);
+    // arguments that do not fit the tool are the tool's error, which the agent can read and correct
+    let r = ask(json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "ifc_count", "arguments": {"model": 7}}})).unwrap();
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    // pages: the last one says so, one after it is empty, and a limit that is none is an error
+    let mut elements = |args: Value| {
+        let mut arguments = json!({"model": "wall_opening.ifc", "types": ["IfcWall", "IfcSlab"]});
+        arguments.as_object_mut().unwrap().extend(args.as_object().unwrap().clone());
+        ask(json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "ifc_elements", "arguments": arguments}})).unwrap()["result"].clone()
+    };
+    let last = elements(json!({"select": ["id"], "limit": 1, "offset": 1}))["structuredContent"].clone();
+    assert_eq!((&last["total"], &last["truncated"], last.get("next_offset")), (&json!(2), &json!(false), None), "{last}");
+    assert_ne!(last["records"][0]["id"], 100);
+    assert_eq!(elements(json!({"select": ["id"], "offset": 9}))["structuredContent"], json!({"count": 0, "total": 2, "truncated": false, "records": []}));
+    assert_eq!(elements(json!({"limit": -5}))["isError"], true);
+    // the properties of a record only when asked for
+    let plain = elements(json!({}))["structuredContent"]["records"][0].clone();
+    assert!(plain["storey"] == "Level 1" && plain.as_object().unwrap().keys().all(|k| !k.contains('.') && k != "props"), "{plain}");
+    assert_eq!(elements(json!({"select": ["props"]}))["structuredContent"]["records"][0]["props"]["Pset_WallCommon"]["IsExternal"], true);
+    // more groups than asked for: how many there are
+    let r = ask(json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "ifc_group", "arguments": {"model": "wall_opening.ifc", "types": ["IfcWall", "IfcSlab"], "by": ["type"], "limit": 1}}})).unwrap();
+    let r = &r["result"]["structuredContent"];
+    assert_eq!((r["rows"].as_array().unwrap().len(), &r["groups"], &r["truncated"]), (1, &json!(2), &json!(true)), "{r}");
+    // the storeys, with their elements counted; and the names of the properties
+    let mut tool = |name: &str, args: Value| ask(json!({"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": name, "arguments": args}})).unwrap()["result"]["structuredContent"].clone();
+    let t = tool("ifc_tree", json!({"model": "wall_opening.ifc"}));
+    assert_eq!(t["tree"][0]["children"][0]["children"][0]["children"], json!([{"id": 50, "type": "IFCBUILDINGSTOREY", "name": "Level 1", "elements": {"IFCSLAB": 1, "IFCWALL": 1}}]), "{t}");
+    let f = tool("ifc_fields", json!({"model": "wall_opening.ifc", "types": ["IfcWall"], "search": "LENGTH"}));
+    assert_eq!((&f["properties"][0]["field"], &f["properties"][0]["count"], &f["total"]), (&json!("Qto_WallBaseQuantities.Length"), &json!(1), &json!(1)), "{f}");
+    assert!(f["properties"][0]["unit"].is_string(), "{f}");
+    let f = tool("ifc_fields", json!({"model": "wall_opening.ifc", "types": ["Wall"]}));
+    assert_eq!(f["warnings"], json!(["the model has no Wall. Did you mean IFCWALL?"]));
+    // names the model does not have: the reply says so, also for a column
+    let r = ask(json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "ifc_count", "arguments": {"model": "wall_opening.ifc", "types": ["Wall"]}}})).unwrap();
+    assert_eq!(r["result"]["structuredContent"], json!({"count": 0, "warnings": ["the model has no Wall. Did you mean IFCWALL?"]}));
+    let r = ask(json!({"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "ifc_elements", "arguments": {"model": "wall_opening.ifc", "types": ["IfcWall"], "select": ["name", "nam"]}}})).unwrap();
+    assert_eq!(r["result"]["structuredContent"]["warnings"], json!(["there is no field nam. Did you mean name?"]), "{r}");
+    // an argument the tool does not have is an error too: `type` for `types` must not count everything
+    let r = ask(json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "ifc_count", "arguments": {"model": "wall_opening.ifc", "type": "IfcWall"}}})).unwrap();
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("Did you mean types?"), "{r}");
     drop(stdin); // EOF ends the server
     assert!(child.wait().unwrap().success());
 }
@@ -347,7 +390,7 @@ fn house_ops() -> Value {
 fn mcp_creates_files() {
     let dir = tmp_root("mcp_create");
     let run = |extra: &[&str], msgs: Vec<Value>| -> Vec<Value> {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_ifcnext"))
+        let mut child = common::ifcnext()
             .args(["mcp", "--root"])
             .arg(&dir)
             .args(extra)
@@ -408,10 +451,9 @@ fn mcp_creates_files() {
     assert_eq!(std::fs::read_dir(dir.join(".ifcnext/files")).unwrap().count(), 4);
     assert_eq!(std::fs::read_dir(dir.join(".ifcnext/tmp")).unwrap().count(), 0, "no temp files left");
 
-    // without --allow-write (the default), and with the old --read-only (still
-    // accepted, and stronger than --allow-write): the tools are not offered
-    // and cannot be called
-    let modes: [&[&str]; 3] = [&[], &["--read-only"], &["--allow-write", "--read-only"]];
+    // with the old --read-only (still accepted, and stronger than --allow-write):
+    // the tools are not offered and cannot be called
+    let modes: [&[&str]; 2] = [&["--read-only"], &["--allow-write", "--read-only"]];
     for extra in modes {
         let r = run(extra, vec![json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), call(2, "ifc_create", json!({"path": "x.ifc", "ops": []})), call(3, "ifc_edit", json!({"model": "designs/house.ifc", "ops": []}))]);
         assert!(!r[0]["result"]["tools"].to_string().contains("ifc_create"), "{extra:?}");
@@ -423,10 +465,103 @@ fn mcp_creates_files() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Every file below `dir` and its contents.
+fn snapshot(dir: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf, Vec<u8>> {
+    let mut all = std::collections::BTreeMap::new();
+    for e in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+        if e.is_dir() {
+            all.extend(snapshot(&e));
+            all.insert(e, vec![]);
+        } else {
+            all.insert(e.clone(), std::fs::read(e).unwrap());
+        }
+    }
+    all
+}
+
+/// Without --allow-write the tools that write say what they would do, and the
+/// folder stays as it is; with it, `dry_run` does the same.
+#[test]
+fn mcp_dry_runs_write_nothing() {
+    let dir = tmp_root("mcp_dry");
+    std::fs::write(dir.join("rows.csv"), "mine").unwrap();
+    let run = |extra: &[&str], calls: &[(&str, Value)]| -> Vec<Value> {
+        let mut child = common::ifcnext().args(["mcp", "--root"]).arg(&dir).args(extra).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let mut ask = |m: Value| -> Value {
+            writeln!(stdin, "{m}").unwrap();
+            serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap()
+        };
+        let mut out = vec![ask(json!({"jsonrpc": "2.0", "id": 0, "method": "tools/list"}))["result"]["tools"].clone()];
+        out.extend(calls.iter().map(|(name, args)| ask(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}))["result"].clone()));
+        drop(stdin);
+        assert!(child.wait().unwrap().success());
+        out
+    };
+    let made = run(&["--allow-write"], &[("ifc_create", json!({"path": "house.ifc", "ops": house_ops()})), ("ifc_elements", json!({"model": "house.ifc", "where": ["name=East"], "select": ["id"]}))]);
+    let east = made[2]["structuredContent"]["records"][0]["id"].as_u64().unwrap();
+    let before = snapshot(&dir);
+    let edit = json!([{"op": "set_attribute", "id": east, "attribute": "Name", "value": "East wall"}, {"op": "wall", "storey": "Level 1", "start": [0, 4], "end": [6, 4], "thickness": 0.2, "height": 3}]);
+    let calls = |dry: Option<bool>| {
+        let with = |mut v: Value| {
+            if let Some(d) = dry {
+                v["dry_run"] = json!(d);
+            }
+            v
+        };
+        [
+            ("ifc_edit", with(json!({"model": "house.ifc", "ops": edit}))),
+            ("ifc_create", with(json!({"path": "new/house2.ifc", "ops": house_ops()}))),
+            ("ifc_convert", with(json!({"model": "house.ifc", "output": "out/walls.xlsx", "types": ["IfcWall"]}))),
+            // refused as the real ones would be
+            ("ifc_edit", with(json!({"model": "house.ifc", "ops": [{"op": "delete_element", "ids": [999_999]}]}))),
+            ("ifc_create", with(json!({"path": "house.ifc", "ops": house_ops()}))),
+            ("ifc_create", with(json!({"path": "../house.ifc", "ops": house_ops()}))),
+            ("ifc_convert", with(json!({"model": "house.ifc", "output": "rows.csv"}))),
+        ]
+    };
+    for (extra, dry) in [(&[][..], None), (&[], Some(true)), (&["--allow-write"], Some(true))] {
+        let r = run(extra, &calls(dry));
+        let tool = r[0].as_array().unwrap().iter().find(|t| t["name"] == "ifc_edit").unwrap();
+        assert_eq!(tool["annotations"]["readOnlyHint"], extra.is_empty(), "{extra:?}");
+        assert_eq!(tool["description"].as_str().unwrap().starts_with("DRY RUN ONLY"), extra.is_empty());
+        let e = &r[1]["structuredContent"];
+        assert_eq!((&e["dry_run"], &e["model"], &e["would_save"]["changed"]), (&json!(true), &json!("house.ifc"), &json!(2)), "{e}");
+        assert!(e["note"].as_str().unwrap().starts_with("Nothing was written"));
+        let wall = e["changes"].as_array().unwrap().iter().find(|c| c["id"] == east).unwrap();
+        assert!(wall["before"].as_str().unwrap().contains("'East'") && wall["after"].as_str().unwrap().contains("'East wall'"), "{wall}");
+        assert!(e["changes"].as_array().unwrap().iter().any(|c| c["before"].is_null()), "new entities");
+        assert_eq!(e["changes_total"], e["would_save"]["changed"].as_u64().unwrap() + e["would_save"]["added"].as_u64().unwrap());
+        let c = &r[2]["structuredContent"];
+        assert_eq!((&c["dry_run"], &c["summary"]["openings"], &c["ops"]), (&json!(true), &json!(2), &json!(6)), "{c}");
+        let c = &r[3]["structuredContent"];
+        assert_eq!((&c["dry_run"], &c["elements"], &c["files"]), (&json!(true), &json!(2), &json!(["out/walls.xlsx"])), "{c}");
+        for (k, why) in [(4, "ops[0] (delete_element)"), (5, "exists"), (6, ""), (7, "exists")] {
+            assert_eq!(r[k]["isError"], true, "{}", r[k]);
+            assert!(r[k]["content"][0]["text"].as_str().unwrap().contains(why), "{}", r[k]);
+        }
+        assert!(snapshot(&dir) == before, "{extra:?} {dry:?} changed the folder");
+    }
+    // an agent cannot switch the writing on
+    let r = run(&[], &calls(Some(false)));
+    for reply in &r[1..] {
+        assert_eq!(reply["isError"], true, "{reply}");
+    }
+    assert!(r[1]["content"][0]["text"].as_str().unwrap().contains("--allow-write"), "{}", r[1]);
+    assert!(snapshot(&dir) == before);
+    // what the dry run said is what the real one does
+    let dry = run(&[], &calls(None)[..1]);
+    let real = run(&["--allow-write"], &calls(None)[..1]);
+    assert_eq!(dry[1]["structuredContent"]["would_save"], real[1]["structuredContent"]["saved"]);
+    assert_ne!(snapshot(&dir), before);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn mcp_edits_files() {
     let dir = tmp_root("mcp_edit");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["mcp", "--allow-write", "--root"]).arg(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut child = common::ifcnext().args(["mcp", "--allow-write", "--root"]).arg(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     let mut n = 0;
@@ -475,7 +610,7 @@ fn mcp_edits_files() {
     assert!(child.wait().unwrap().success());
     assert_eq!(std::fs::read_dir(dir.join(".ifcnext/tmp")).unwrap().count(), 0, "no temp files left");
     // read-only servers do not offer it
-    let mut ro = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["mcp", "--read-only", "--root"]).arg(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut ro = common::ifcnext().args(["mcp", "--read-only", "--root"]).arg(&dir).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
     let mut stdin = ro.stdin.take().unwrap();
     writeln!(stdin, "{}", json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).unwrap();
     drop(stdin);
@@ -489,7 +624,7 @@ fn mcp_edits_files() {
 #[test]
 fn http_create_needs_allow_write() {
     let dir = tmp_root("http_create");
-    let serve = |extra: &[&str]| common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--bind", LOCAL, "--root"]).arg(&dir).args(extra).env_remove("IFCNEXT_TOKEN"));
+    let serve = |extra: &[&str]| common::launch(common::ifcnext().args(["serve", "--bind", LOCAL, "--root"]).arg(&dir).args(extra).env_remove("IFCNEXT_TOKEN"));
     let body = json!({"path": "a.ifc", "units": "m", "ops": house_ops()}).to_string();
     let s = serve(&[]);
     let (st, _, b) = http(&s.addr, "POST", "/api/v1/create", JSON, body.as_bytes());
@@ -526,12 +661,38 @@ fn http_create_needs_allow_write() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Edits of one model sent at the same time all end up in its latest version,
+/// the first of them included, which starts from a plain file of the folder.
+#[test]
+fn concurrent_edits_keep_every_change() {
+    let dir = tmp_root("concurrent_edits");
+    std::fs::copy(data_dir().join("wall_opening.ifc"), dir.join("a.ifc")).unwrap();
+    let s = common::launch(common::ifcnext().args(["serve", "--bind", LOCAL, "--allow-write", "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
+    let mut versions: Vec<u64> = std::thread::scope(|scope| {
+        let edit = |i: u32| {
+            let body = json!({"model": "a.ifc", "ops": [{"op": "set_property", "element": 100, "pset": "Test", "name": format!("P{i}"), "value": i}]});
+            let (status, v) = post(&s.addr, "/api/v1/edit", body);
+            assert_eq!(status, 200, "{v}");
+            v["version"].as_u64().unwrap()
+        };
+        let running: Vec<_> = (0..12).map(|i| scope.spawn(move || edit(i))).collect();
+        running.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    versions.sort_unstable();
+    assert_eq!(versions, (1..=12).collect::<Vec<u64>>());
+    for i in 0..12 {
+        assert_eq!(get(&s.addr, &format!("/api/v1/count?model=a.ifc&where=Test.P{i}%3D{i}")).1, json!({"count": 1}), "P{i}");
+    }
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A web page must not be able to drive a local server (CSRF, DNS rebinding).
 #[test]
 fn browsers_cannot_drive_a_local_server() {
     let dir = tmp_root("http_csrf");
     let s = common::launch(
-        Command::new(env!("CARGO_BIN_EXE_ifcnext"))
+        common::ifcnext()
             .args(["serve", "--allow-write", "--allow-upload", "--cors", "https://app.example.com", "--bind", LOCAL, "--root"])
             .arg(&dir)
             .env_remove("IFCNEXT_TOKEN"),
@@ -588,7 +749,7 @@ fn browsers_cannot_drive_a_local_server() {
     assert!(!head.contains("access-control-allow-origin"), "{head}");
     drop(s);
     // `--cors *` without a token would open the server to every page
-    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--cors", "*", "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN").output().unwrap();
+    let out = common::ifcnext().args(["serve", "--cors", "*", "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN").output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("--cors"));
     let _ = std::fs::remove_dir_all(&dir);
@@ -601,7 +762,7 @@ fn requests_are_logged_without_queries_or_tokens() {
     let log = std::env::temp_dir().join(format!("ifcnext-serve-{}.log", std::process::id()));
     let _ = std::fs::remove_file(&log);
     let s = common::launch(
-        Command::new(env!("CARGO_BIN_EXE_ifcnext"))
+        common::ifcnext()
             .args(["-v", "serve", "--root"])
             .arg(data_dir())
             .args(["--bind", LOCAL, "--token", "tok-SECRET-123", "--log-file"])
@@ -783,7 +944,7 @@ fn busy_server_answers_503_without_stalling() {
 #[test]
 fn http11_keep_alive_chunked_and_continue() {
     let dir = tmp_root("http11");
-    let s = common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--allow-upload", "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
+    let s = common::launch(common::ifcnext().args(["serve", "--allow-upload", "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
     let a = &s.addr;
     // a chunked upload that waits for 100 Continue
     let ifc = std::fs::read(data_dir().join("wall_opening.ifc")).unwrap();
@@ -833,7 +994,7 @@ fn mcp_can_be_turned_off() {
 #[test]
 fn the_openapi_document_matches_the_routes() {
     let dir = tmp_root("openapi");
-    let s = common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--allow-upload", "--allow-write", "--rate-limit", "0", "--token", STRONG, "--bind", LOCAL, "--root"]).arg(&dir));
+    let s = common::launch(common::ifcnext().args(["serve", "--allow-upload", "--allow-write", "--rate-limit", "0", "--token", STRONG, "--bind", LOCAL, "--root"]).arg(&dir));
     let a = &s.addr;
     let (st, doc) = get(a, "/api/v1/openapi.json");
     assert_eq!((st, doc["openapi"].as_str()), (200, Some("3.1.0")));
@@ -878,7 +1039,7 @@ fn the_openapi_document_matches_the_routes() {
 fn uploads_do_not_hold_up_other_requests() {
     let dir = tmp_root("stalled");
     std::fs::copy(data_dir().join("wall_opening.ifc"), dir.join("a.ifc")).unwrap();
-    let serve = |extra: &[&str]| common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "-j", "1", "--bind", LOCAL, "--root"]).arg(&dir).args(extra).env_remove("IFCNEXT_TOKEN"));
+    let serve = |extra: &[&str]| common::launch(common::ifcnext().args(["serve", "-j", "1", "--bind", LOCAL, "--root"]).arg(&dir).args(extra).env_remove("IFCNEXT_TOKEN"));
     let s = serve(&["--allow-upload"]);
     let a = &s.addr;
     let stalled: Vec<TcpStream> = (0..12)
@@ -913,7 +1074,7 @@ fn uploads_do_not_hold_up_other_requests() {
 fn public_bind_refuses_weak_tokens() {
     let missing = std::env::temp_dir().join(format!("ifcnext_no_such_root_weak_{}", std::process::id()));
     let serve = |bind: &str, token: &str, env: bool| {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_ifcnext"));
+        let mut c = common::ifcnext();
         c.args(["serve", "--bind", bind, "--root"]).arg(&missing).env_remove("IFCNEXT_TOKEN");
         if env {
             c.env("IFCNEXT_TOKEN", token);
@@ -952,7 +1113,7 @@ fn edits_need_a_plain_ifc_model() {
     std::fs::write(dir.join("m.ifc.gz"), &gz).unwrap();
     std::fs::write(dir.join("notes.txt"), b"not a model").unwrap();
     std::fs::write(dir.join("m.ifc"), &ifc).unwrap();
-    let s = common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--allow-write", "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
+    let s = common::launch(common::ifcnext().args(["serve", "--allow-write", "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
     let edit = |model: &str, output: Option<&str>| {
         let mut body = json!({"model": model, "ops": [{"op": "set_attribute", "id": 100, "attribute": "Name", "value": "x"}]});
         if let Some(o) = output {
@@ -977,7 +1138,7 @@ fn edits_need_a_plain_ifc_model() {
 fn http_and_mcp_convert() {
     let dir = tmp_root("convert");
     std::fs::copy(data_dir().join("wall_opening.ifc"), dir.join("wall_opening.ifc")).unwrap();
-    let serve = |extra: &[&str]| common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--bind", LOCAL, "--root"]).arg(&dir).args(extra).env_remove("IFCNEXT_TOKEN"));
+    let serve = |extra: &[&str]| common::launch(common::ifcnext().args(["serve", "--bind", LOCAL, "--root"]).arg(&dir).args(extra).env_remove("IFCNEXT_TOKEN"));
     let tool = |addr: &str, args: Value| rpc(addr, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "ifc_convert", "arguments": args}}));
 
     // read-only: downloads work, writes do not
@@ -1042,13 +1203,39 @@ fn http_and_mcp_convert() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A file is written through a link, but never through one out of the served folder.
+#[cfg(unix)]
+#[test]
+fn convert_does_not_follow_links_out_of_the_folder() {
+    use std::os::unix::fs::symlink;
+    let (dir, outside) = (tmp_root("convert_links"), tmp_root("convert_links_outside"));
+    std::fs::copy(data_dir().join("wall_opening.ifc"), dir.join("w.ifc")).unwrap();
+    std::fs::write(outside.join("x.csv"), "theirs").unwrap();
+    symlink(outside.join("x.csv"), dir.join("out.csv")).unwrap();
+    symlink(outside.join("new.bin"), dir.join("shape.bin")).unwrap();
+    symlink("inside.csv", dir.join("in.csv")).unwrap();
+    let s = common::launch(common::ifcnext().args(["serve", "--bind", LOCAL, "--allow-write", "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
+    let convert = |output: &str| post(&s.addr, "/api/v1/convert", json!({"model": "w.ifc", "output": output, "overwrite": true}));
+    for output in ["out.csv", "shape.gltf"] {
+        let (status, v) = convert(output);
+        assert_eq!((status, &v["error"]["code"]), (403, &json!("forbidden")), "{output}: {v}");
+    }
+    assert_eq!(std::fs::read_to_string(outside.join("x.csv")).unwrap(), "theirs");
+    assert!(!outside.join("new.bin").exists());
+    let (status, v) = convert("in.csv");
+    assert_eq!(status, 200, "{v}");
+    assert!(dir.join("inside.csv").is_file());
+    drop(s);
+    let _ = (std::fs::remove_dir_all(&dir), std::fs::remove_dir_all(&outside));
+}
+
 /// Uploads are files under an id: a path written again is a new version,
 /// a model is opened by path (its latest version) or by id (that version),
 /// and versions can be read back, listed and deleted.
 #[test]
 fn files_are_versions_under_an_id() {
     let dir = tmp_root("versions");
-    let s = common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--allow-upload", "--allow-write", "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
+    let s = common::launch(common::ifcnext().args(["serve", "--allow-upload", "--allow-write", "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
     let a = &s.addr;
     let ifc = std::fs::read(data_dir().join("wall_opening.ifc")).unwrap();
     let put = |path: &str, headers: &[(&str, &str)], body: &[u8]| {
@@ -1128,7 +1315,7 @@ fn environments_from_a_config_file() {
     let config = dir.join("ifcnext.toml");
     let text = "[defaults]\nbind = \"127.0.0.1:0\"\nuploads = true\n\n[env.dev]\nstore = \"dev\"\ntoken = \"dev-token-0123456789abcdef\"\n\n[env.prod]\nstore = \"prod\"\nuploads = false\ntoken = { file = \"prod.token\" }\n";
     std::fs::write(&config, text).unwrap();
-    let run = |extra: &[&str]| Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--config"]).arg(&config).args(extra).env_remove("IFCNEXT_TOKEN").output().unwrap();
+    let run = |extra: &[&str]| common::ifcnext().args(["serve", "--config"]).arg(&config).args(extra).env_remove("IFCNEXT_TOKEN").output().unwrap();
     let out = run(&["--check"]);
     let printed = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.success(), "{printed}{}", String::from_utf8_lossy(&out.stderr));
@@ -1138,7 +1325,7 @@ fn environments_from_a_config_file() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("no [env.staging] (there are: dev, prod)"));
 
     // both environments in one process, each on the port the OS picked
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--config"]).arg(&config).env_remove("IFCNEXT_TOKEN").stderr(Stdio::piped()).spawn().unwrap();
+    let mut child = common::ifcnext().args(["serve", "--config"]).arg(&config).env_remove("IFCNEXT_TOKEN").stderr(Stdio::piped()).spawn().unwrap();
     let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
     let mut addr = std::collections::HashMap::new();
     while addr.len() < 2 {
@@ -1171,7 +1358,7 @@ fn environments_from_a_config_file() {
 /// Platforms that pick the port (Render, Railway, Cloud Run, Heroku) say it in PORT.
 #[test]
 fn port_from_the_environment() {
-    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext"))
+    let out = common::ifcnext()
         .args(["serve", "--check", "--token", "a-random-token-of-32-characters!", "--root"])
         .arg(data_dir())
         .env("PORT", "18765")
@@ -1185,7 +1372,7 @@ fn port_from_the_environment() {
 /// A store that cannot be read stops the server at start-up, not at the first request.
 #[test]
 fn a_missing_bucket_fails_at_start_up() {
-    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--check", "--root", "s3://no-such-bucket/x"]).env("AWS_ENDPOINT_URL", "http://127.0.0.1:9").env_remove("IFCNEXT_TOKEN").output().unwrap();
+    let out = common::ifcnext().args(["serve", "--check", "--root", "s3://no-such-bucket/x"]).env("AWS_ENDPOINT_URL", "http://127.0.0.1:9").env_remove("IFCNEXT_TOKEN").output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains("--root s3://no-such-bucket/x"), "{err}");
@@ -1199,7 +1386,7 @@ fn config_environments_need_a_token() {
     let config = dir.join("ifcnext.toml");
     let check = |text: &str| {
         std::fs::write(&config, text).unwrap();
-        let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--check", "--config"]).arg(&config).env_remove("IFCNEXT_TOKEN").output().unwrap();
+        let out = common::ifcnext().args(["serve", "--check", "--config"]).arg(&config).env_remove("IFCNEXT_TOKEN").output().unwrap();
         (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned())
     };
     let (code, err) = check("[env.prod]\nbind = \"127.0.0.1:0\"\nstore = \".\"\n");
@@ -1219,7 +1406,7 @@ fn config_environments_need_a_token() {
 fn projects_keys_and_rate_limits() {
     let dir = tmp_root("access");
     let token = "an-admin-token-of-32-characters-or-more";
-    let s = common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--allow-upload", "--rate-limit", "1000", "--rate-limit-anonymous", "3", "--token", token, "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
+    let s = common::launch(common::ifcnext().args(["serve", "--allow-upload", "--rate-limit", "1000", "--rate-limit-anonymous", "3", "--token", token, "--bind", LOCAL, "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
     let a = &s.addr;
     let call = |key: &str, method: &str, path: &str, body: &[u8]| {
         let ct = if method == "PUT" { "application/octet-stream" } else { "application/json" };
@@ -1334,13 +1521,13 @@ fn projects_keys_and_rate_limits() {
     drop(s);
 
     // the command line manages the same store
-    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["keys", "create", "--name", "cli", "--scope", "project:hospital", "--root"]).arg(&dir).output().unwrap();
+    let out = common::ifcnext().args(["keys", "create", "--name", "cli", "--scope", "project:hospital", "--root"]).arg(&dir).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let made: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(made["api_key"].as_str().unwrap().starts_with("ifk_") && made["permissions"] == json!(["read"]));
-    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["keys", "list", "--root"]).arg(&dir).output().unwrap();
+    let out = common::ifcnext().args(["keys", "list", "--root"]).arg(&dir).output().unwrap();
     assert_eq!(serde_json::from_slice::<Value>(&out.stdout).unwrap()["pagination"]["total"], 2);
-    let out = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["keys", "create", "--name", "x", "--scope", "project:nope", "--root"]).arg(&dir).output().unwrap();
+    let out = common::ifcnext().args(["keys", "create", "--name", "x", "--scope", "project:nope", "--root"]).arg(&dir).output().unwrap();
     assert!(!out.status.success(), "a scope on a project that does not exist");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1354,7 +1541,7 @@ fn admin_login() {
     std::fs::copy(data_dir().join("wall_opening.ifc"), dir.join("wall_opening.ifc")).unwrap();
     let serve = |password: &str| {
         common::launch(
-            Command::new(env!("CARGO_BIN_EXE_ifcnext"))
+            common::ifcnext()
                 .args(["serve", "--bind", LOCAL, "--root"])
                 .arg(&dir)
                 .env_remove("IFCNEXT_TOKEN")
@@ -1419,7 +1606,7 @@ fn admin_login() {
 
     // a reachable server refuses a short password, and a half-configured login
     let run = |envs: &[(&str, &str)]| {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_ifcnext"));
+        let mut c = common::ifcnext();
         c.args(["serve", "--bind", "0.0.0.0:0", "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN").env_remove("IFCNEXT_ADMIN_USER").env_remove("IFCNEXT_ADMIN_PASSWORD");
         for (k, v) in envs {
             c.env(k, v);
@@ -1431,6 +1618,32 @@ fn admin_login() {
     assert!(!ok && err.contains("shorter than 12"), "{err}");
     let (ok, err) = run(&[("IFCNEXT_ADMIN_USER", "admin")]);
     assert!(!ok && err.to_lowercase().contains("admin"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Clients behind a proxy have a limit each: one that guesses passwords does
+/// not keep the admin out. (The connections of the test come from this machine,
+/// as those of a proxy here; 10.0.0.9 is one in front of it.)
+#[test]
+fn login_attempts_are_counted_per_client_behind_a_proxy() {
+    let dir = tmp_root("proxied_login");
+    let s = common::launch(
+        common::ifcnext()
+            .args(["serve", "--bind", LOCAL, "--trusted-proxies", "10.0.0.0/24", "--root"])
+            .arg(&dir)
+            .env_remove("IFCNEXT_TOKEN")
+            .env("IFCNEXT_ADMIN_USER", "admin")
+            .env("IFCNEXT_ADMIN_PASSWORD", "a long admin password"),
+    );
+    let login = |forwarded: &str, password: &str| {
+        let body = json!({"username": "admin", "password": password}).to_string();
+        http(&s.addr, "POST", "/api/v1/auth/login", &[("Content-Type", "application/json"), ("X-Forwarded-For", forwarded)], body.as_bytes()).0
+    };
+    // the client is 203.0.113.7, whatever it writes in the header itself
+    let codes: Vec<u16> = (0..11).map(|i| login(&format!("1.1.1.{i}, 203.0.113.7, 10.0.0.9"), "guess guess guess")).collect();
+    assert_eq!(codes, [401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 429]);
+    assert_eq!(login("198.51.100.4, 10.0.0.9", "a long admin password"), 200);
+    drop(s);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1453,7 +1666,7 @@ fn viewer_downloads() {
     let len = bytes.len();
     let token = "viewer-token-0123456789";
     let s = common::launch(
-        Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--bind", LOCAL, "--allow-upload", "--cors", "http://app.test", "--root"]).arg(&dir).env("IFCNEXT_TOKEN", token).env_remove("IFCNEXT_ADMIN_USER"),
+        common::ifcnext().args(["serve", "--bind", LOCAL, "--allow-upload", "--cors", "http://app.test", "--root"]).arg(&dir).env("IFCNEXT_TOKEN", token).env_remove("IFCNEXT_ADMIN_USER"),
     );
     let a = &s.addr;
     let auth = format!("Bearer {token}");
@@ -1610,7 +1823,7 @@ fn http_and_mcp_validate() {
     std::fs::copy(data_dir().join("wall_opening.ifc"), root.join("m.ifc")).unwrap();
     std::fs::create_dir_all(root.join("rules")).unwrap();
     std::fs::write(root.join("rules/walls.json"), r#"{"name": "walls", "rules": [{"id": "W1", "types": "IfcWall", "check": "[Tag] is not null", "message": "{[Name]} has no tag"}]}"#).unwrap();
-    let s = common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--root"]).arg(&root).args(["--bind", LOCAL]).env_remove("IFCNEXT_TOKEN"));
+    let s = common::launch(common::ifcnext().args(["serve", "--root"]).arg(&root).args(["--bind", LOCAL]).env_remove("IFCNEXT_TOKEN"));
     let a = &s.addr;
     let (st, v) = post(a, "/v1/validate", json!({"model": "m.ifc", "rules": ["IfcWall: [Name] =~ '^Wall'"]}));
     assert_eq!((st, v["ok"].as_bool()), (200, Some(true)), "{v}");

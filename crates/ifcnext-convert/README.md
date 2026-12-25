@@ -74,7 +74,9 @@ Parquet file's key-value metadata (`ifcnext.units`).
 
 ### Format notes
 
-- **CSV / TSV**: RFC 4180 quoting, CRLF line ends, UTF-8 without a BOM. Excel opens them as they are.
+- **CSV / TSV**: RFC 4180 quoting, CRLF line ends, UTF-8 without a BOM. For a file to open in
+  Excel, `for_excel` adds the BOM (without it Excel can show accented letters wrong) and puts a `'`
+  before text that would run as a formula.
 - **JSON / NDJSON**: an array of records, or one record per line; a missing value is `null`.
 - **Excel**: Office Open XML. The header row is bold, frozen and has a filter. A table longer than
   Excel's 1,048,576 rows continues on another sheet (`elements 2`, ...), and text longer than a cell
@@ -111,9 +113,10 @@ tables, ready to import into Primavera P6.
   plus 24 hours a day, and the activity's duration is the work hours in between.
 - P6 needs what IFC does not enforce, so the schedule is cleaned, with a warning for each kind of
   change: a repeated activity code gets a suffix (`-2`, `-3`, ...); a task linked to itself, a second
-  link between the same two tasks, and a link that closes a loop are left out. Leads (negative lags)
-  keep their sign. A date that does not exist (`2024-02-31`) or a duration longer than 1,000 years
-  is ignored, as if absent.
+  link of the same type between the same two tasks, and a link that closes a loop are left out. (One
+  link of each type is fine: SS and FF for work that overlaps.) Leads (negative lags) keep their
+  sign. A date that does not exist (`2024-02-31`) or a duration longer than 1,000 years is ignored,
+  as if absent.
 
 A model without tasks is an error, since there is no schedule to write. `activities: "elements"`
 (`--activities elements`) instead makes one activity per element, grouped by building and storey
@@ -165,6 +168,7 @@ HTTP, MCP, SDKs):
 | `center` | `center` | `false` | geometry: move the bounding-box centre to the origin |
 | `split_bytes` | `split_mb` | 1.5 GiB | GLB: start a new part file when the buffer passes this size |
 | `embed` | `embed` | `false` | glTF: the buffer as a `data:` URI inside the `.gltf` |
+| `for_excel` | `for_excel` | `false` | CSV / TSV: a file to open in Excel, see [Format notes](#format-notes) |
 | `activities` | `activities` | `tasks` | XER: `tasks` (the model's schedule) or `elements` (one per element) |
 | `duckdb` | `duckdb` | `IFCNEXT_DUCKDB`, else `duckdb` | DuckDB: the program |
 

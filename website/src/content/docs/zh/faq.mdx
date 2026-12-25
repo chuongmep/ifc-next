@@ -1,0 +1,85 @@
+---
+title: "常见问题与故障排除"
+description: "使用 ifcnext 时常见问题的解答。"
+updated: "2026-12-22"
+source: "6c18ec212d66"
+---
+
+<p class="lead">对最常被问到的问题的简短解答。</p>
+
+## 一般问题 {#general}
+
+### ifcnext 能替代 IfcOpenShell 吗？ {#is-ifcnext-a-replacement-for-ifcopenshell}
+
+在读取、查询、校验文件结构和转换几何方面，可以，而且它专为超大文件而设计。它不能替代 IfcOpenShell 的 Python 编辑 API 或 BCF 工具。参见[路线图](roadmap.html)。
+
+### 支持哪些 IFC 版本？ {#which-ifc-versions-are-supported}
+
+IFC2X3、IFC4 和 IFC4X3 的 STEP 文件（`.ifc`）。读取器不依赖 schema，因此混有厂商自定义实体的文件也能打开。`.ifc.gz` 可直接读取。`.ifczip` 和 `.ifcxml` 不能直接读取：请先解压 `.ifczip`。
+
+### 它会修改我的文件吗？ {#does-it-modify-my-files}
+
+只有在你要求时才会。读取类命令以只读方式打开文件。`ifcnext edit FILE SPEC` 完成后会**替换该文件**； 加上 `-o OUT` 可把结果写到别处并保留原文件。大文件的索引保存在 ifcnext 自己的[缓存](large-models.html#cache)中，而不是文件旁边。 服务器不会改动任何模型，除非启动时带有 `--allow-upload` 或 `--allow-write`；此时每次上传或编辑都会添加新版本并保留旧版本。
+
+### 可以在商业闭源产品中使用它吗？ {#can-i-use-it-in-a-commercial-closed-source-product}
+
+可以，需遵守 LGPL-3.0-or-later 的常规条件。使用以共享库形式加载 ifcnext 的 SDK 包是没问题的。你对 ifcnext 本身所做的修改如果对外分发，必须以 LGPL 共享。如果静态链接（Rust crate、WebAssembly、C 静态库），用户必须能够用修改过的 ifcnext 重新链接你的程序。无论哪种方式，都要附带许可声明。详见[许可](introduction.html#licence)（不构成法律建议）。
+
+## 查询 {#querying}
+
+### 查询没有返回结果，但我确定这些构件存在。 {#my-query-returns-nothing-but-i-know-the-elements-exist}
+
+- 检查类型名称：`ifcnext info model.ifc --top 0`。IFC2X3 文件经常使用 `IfcWallStandardCase`，因此请用 `-t "IfcWall*"`。
+- 在一条完整记录中检查属性集名称（`-f json elements model.ifc -t IfcDoor -l 1`）。建模工具经常使用自己的名称，而不是 `Pset_…Common`。
+- 用 `=` 比较文本时不区分大小写，但要求完全匹配。要表示“包含”，请用 `~` 或 `*` 通配符。
+- 退出码为 1 且输出为空表示“没有匹配项”。这不是错误。
+
+### 为什么有些构件的 `storey` 为空？ {#why-is-storey-empty-for-some-elements}
+
+该构件没有直接或通过其父级包含在某个楼层中，例如直接挂在场地或建筑上的构件，或宿主未被包含的嵌套构件。`container` 显示最近的空间容器，不论其类型。
+
+### 如何查询名称中带点号或空格的属性？ {#how-do-i-query-a-property-whose-name-contains-a-dot-or-spaces}
+
+给整个筛选条件加上引号：`-w "Identity Data.Type Mark=W1"`。点号把属性集与属性名称分开。两者本身也可以含有点号（`Acme.Common.IsExternal`）：使用该构件所具有的最长的属性集名称。
+
+## 性能 {#performance}
+
+### 在大文件上第一条命令很慢，之后的很快，为什么？ {#the-first-command-on-a-big-file-is-slow-the-next-ones-are-fast-why}
+
+第一个打开大文件的命令会扫描文件并保存索引。之后的命令几乎立即就能打开它，重启后也是如此。如果每个命令都很慢，说明索引无法保存：见下一个问题。
+
+### 我保存的索引没有被使用。 {#my-ifcx-is-not-used}
+
+文件已改变，指定了 `--no-index` 或 `IFCNEXT_INDEX=off`，或磁盘快满而不再保存。`ifcnext doctor --cache` 列出已保存的索引、对应的文件和剩余空间。
+
+### 需要多少内存？ {#how-much-ram-do-i-need}
+
+建立索引：每个实体约 7–12 字节，大致为文件大小的 10–20%。使用保存的索引查询：极少。参见[内存估算](large-models.html#memory-sizing)。
+
+### 可以限制 CPU 使用率吗？ {#can-i-limit-cpu-usage}
+
+可以：`-j 4` 使用 4 个 worker 线程。
+
+## 几何 {#geometry}
+
+### 我的 GLB 中缺少一些构件。 {#some-elements-are-missing-from-my-glb}
+
+查看摘要行：`failed` 统计的是几何无法构建的产品数。用 `-vv` 运行可以查看是哪些产品及原因。`IfcSpace` 和 `IfcOpeningElement` 默认被排除；用 `--exclude ""` 包含所有内容（`--include IfcSpace` 只导出空间）。只有轴线或平面轮廓表示的产品没有可导出的实体。
+
+### 模型离原点很远，或在查看器中抖动。 {#the-model-is-far-from-the-origin-or-it-jitters-in-the-viewer}
+
+地理参考模型使用很大的坐标，查看器中的 32 位浮点数在这种范围内会丢失精度。请用 `--center` 导出。
+
+### 查看器提示 GLB 太大。 {#my-viewer-says-the-glb-is-too-large}
+
+GLB 的上限是 4 GiB。ifcnext 会把输出拆分为多个 `.partN.glb` 文件（默认 1.5 GB；可用 `--glb-split-mb` 修改）。请加载所有部分。
+
+## 绑定 {#bindings}
+
+### “cannot load ifcnext library”
+
+通过包（pip、npm、NuGet…）安装的？包中已包含适用于 x64 和 ARM64 上 Windows、Linux 和 macOS 的库；出现这个错误说明你的平台不在其中（例如 glibc 低于 2.17 的 Linux，或 32 位系统）。从源码使用绑定？将 `IFCNEXT_LIB` 设为 `ifcnext.dll`、`libifcnext.so` 或 `libifcnext.dylib` 的完整路径，或者把库放在绑定文件旁边或系统库路径中。
+
+### “unknown operation”
+
+库的版本比你的绑定或代码旧。查看 `{"op":"version"}` 中的操作列表，并重新构建库。

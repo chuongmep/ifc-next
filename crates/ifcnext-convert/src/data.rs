@@ -14,13 +14,14 @@ pub(crate) trait TableSink {
     fn row(&mut self, cells: &[Cell]) -> Result<()>;
     /// The table is complete: report what was written.
     fn end_table(&mut self) -> Result<Vec<TableReport>>;
-    /// Whether `elements` is written from whole records ([`TableSink::record`])
-    /// instead of rows: JSON nests the property sets as `ifcnext elements` does.
-    fn wants_records(&self) -> bool {
+    /// Whether `elements` and `properties` come as records, many at a time
+    /// ([`TableSink::batch`]), and not row by row.
+    fn takes_batches(&self) -> bool {
         false
     }
-    /// One element as a record (when [`TableSink::wants_records`]).
-    fn record(&mut self, _r: &Record) -> Result<()> {
+    /// The rows of `table` that `records` have ([`Dataset::rows_of`]), to be
+    /// rendered in parallel (when [`TableSink::takes_batches`]).
+    fn batch(&mut self, _ds: &Dataset, _table: Table, _records: &[Record]) -> Result<()> {
         Err(Error::option("this format writes rows, not records"))
     }
     /// Every table is written: finish the file. Returns warnings.
@@ -68,8 +69,8 @@ pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, re
     let mut sink = out.create(&main)?;
     {
         let mut w: Box<dyn TableSink + '_> = match format {
-            Format::Csv => Box::new(text::Delimited::new(&mut sink, b',')),
-            Format::Tsv => Box::new(text::Delimited::new(&mut sink, b'\t')),
+            Format::Csv => Box::new(text::Delimited::new(&mut sink, b',', o.for_excel)),
+            Format::Tsv => Box::new(text::Delimited::new(&mut sink, b'\t', o.for_excel)),
             Format::Json => Box::new(text::Json::new(&mut sink, false)),
             Format::Ndjson => Box::new(text::Json::new(&mut sink, true)),
             Format::Xlsx => Box::new(xlsx::Workbook::new(&mut sink)),
@@ -88,8 +89,12 @@ pub(crate) fn feed(ds: &Dataset, tables: &[Table], w: &mut dyn TableSink, report
     for &t in tables {
         let cols = ds.columns(t);
         w.begin_table(t, &cols, ds)?;
-        if t == Table::Elements && w.wants_records() {
-            ds.records(|r| w.record(r))?;
+        if matches!(t, Table::Elements | Table::Properties) && w.takes_batches() {
+            if t == Table::Properties {
+                // once, before many threads ask for them
+                ds.units();
+            }
+            ds.batches(|records| w.batch(ds, t, records))?;
         } else {
             ds.rows(t, |cells| w.row(cells))?;
         }

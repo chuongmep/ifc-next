@@ -1,11 +1,11 @@
 //! The edits: attributes, properties, quantities, deletes.
 
-use crate::attr::{NAME, NOMINAL_VALUE, PLACEMENT_RELATIVE_TO, PRODUCT_PLACEMENT, PRODUCT_SHAPE, QUANTITY_VALUE, REL_DEFS, REL_OBJECTS, REL_RELATED, REL_RELATING, ROOT_GUID, ROOT_NAME, ROOT_OWNER_HISTORY, TYPE_PSETS};
+use crate::attr::{NAME, NOMINAL_VALUE, PLACEMENT_RELATIVE_TO, PRODUCT_PLACEMENT, PRODUCT_SHAPE, QUANTITY_VALUE, REL_DEFS, REL_OBJECTS, REL_RELATED, REL_RELATING, ROOT_GUID, ROOT_NAME, ROOT_OWNER_HISTORY, SHAPE_REPRESENTATIONS, TYPE_PSETS};
 use crate::indexes::type_psets;
 use crate::overlay::Operation;
 use crate::{bail, raw, Editor, Error, Result};
 use ifcnext::Value;
-use ifcnext_write::schema::{self, AttrKind as Kind, Family, SPATIAL};
+use ifcnext_write::schema::{self, AttrKind as Kind, Family, Schema};
 use ifcnext_write::{layout, step, PropValue, QuantityKind};
 use serde_json::Value as Json;
 use std::collections::HashSet;
@@ -86,13 +86,14 @@ pub(crate) fn can_have_sets(ty: &str, rooted: bool) -> bool {
 /// What [`Editor::delete`] removed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Deleted {
-    /// The elements asked for, plus their openings, fillings and parts.
+    /// The elements asked for, plus their openings, fillings, parts, added
+    /// features and ports.
     pub elements: Vec<u64>,
     /// Relationships left empty (or pointing at a deleted element).
     pub relationships: u64,
     /// Property / quantity sets (and their members) nobody used any more.
     pub property_sets: u64,
-    /// Relationships that lost some of their objects.
+    /// Relationships that lost some of their objects, or name another parent now.
     pub updated: u64,
 }
 
@@ -156,9 +157,10 @@ impl Editor {
             },
             _ => bail!("attribute must be a name (e.g. \"Name\") or an index"),
         };
+        let schema = self.layouts();
         // argument 0 of a rooted entity is its GlobalId, by index as by name
         let kind = if index == 0 && kind == Kind::Any && self.rooted(id) { Kind::Guid } else { kind };
-        let text = step_value(value, kind)?;
+        let text = step_value(value, kind, schema)?;
         if kind == Kind::Guid && !is_quoted_guid(&text) {
             bail!("{value} is not a valid value here (expected {})", expected(kind));
         }
@@ -377,12 +379,13 @@ impl Editor {
                 Ok((name.as_str(), pv))
             })
             .collect::<Result<Vec<_>>>()?;
+        let schema = self.layouts();
         self.change_set(obj, SetKind::Properties, pset, values, |ed, name, value, old| {
             let value = match old.filter(|&o| ed.type_of(o) == Some(SINGLE_VALUE)) {
-                Some(o) => keep_measure(ed.args(o)?.get(NOMINAL_VALUE), value),
+                Some(o) => keep_measure(ed.args(o)?.get(NOMINAL_VALUE), value, schema),
                 None => value,
             };
-            let value = value.to_step()?;
+            let value = value.to_step_in(schema)?;
             Ok(Member { entity: SINGLE_VALUE.into(), args: layout::property_single_value(name, &value), value_at: NOMINAL_VALUE, value })
         })
     }
@@ -412,7 +415,8 @@ impl Editor {
                 (None, Some(old_type)) => old_type,
                 (None, None) => QuantityKind::guess(name).entity(),
             };
-            Ok(Member { entity: entity.into(), args: layout::quantity(name, value, schema), value_at: QUANTITY_VALUE, value: step::real(value) })
+            let value = layout::quantity_value(entity, value, schema).map_err(|e| e.within(format!("quantity {name:?}")))?;
+            Ok(Member { entity: entity.into(), args: layout::quantity(name, &value, schema), value_at: QUANTITY_VALUE, value })
         })
     }
 
@@ -505,26 +509,32 @@ impl Editor {
         Ok(())
     }
 
-    /// Delete elements with their openings, the elements filling those, and
-    /// their aggregated parts (not for spatial elements such as storeys,
-    /// whose contents stay). References in relationships (`IfcRel*`) are
+    /// Delete elements with their openings, the elements filling those, their
+    /// aggregated parts, the features added to them (projections, surface
+    /// features) and their ports. What a spatial element such as a storey holds
+    /// stays and moves up to its parent (elements only when that is a spatial
+    /// element too: a project contains none). References in relationships (`IfcRel*`) are
     /// removed; a relationship whose list becomes empty, or whose single
     /// reference was deleted, is deleted too, and so are property sets no
-    /// relationship uses any more. Geometry entities stay in the file,
-    /// unreferenced.
+    /// relationship uses any more, product shapes, their representations and
+    /// object placements, and material layer and profile set usages. The items of the representations (solids, faces,
+    /// points) stay in the file, unreferenced.
     pub fn delete(&mut self, ids: &[u64]) -> Result<Deleted> {
         self.atomic(Operation::Edit, |ed| ed.delete_unguarded(ids))
     }
 
     fn delete_unguarded(&mut self, ids: &[u64]) -> Result<Deleted> {
         self.flush()?;
+        self.index_referrers();
         let mut gone = self.deletable(ids)?;
         self.add_dependents(&mut gone);
         self.check_unreferenced(&gone)?;
         let mut out = Deleted::default();
-        let orphan_sets = self.clean_relationships(&gone, &mut out)?;
-        out.elements = self.remove_with_geometry(&gone);
+        self.move_contents_up(&gone, &mut out)?;
+        let (orphan_sets, orphan_usages) = self.clean_relationships(&gone, &mut out)?;
+        out.elements = self.remove_with_geometry(&gone)?;
         self.remove_orphan_sets(orphan_sets, &mut out)?;
+        self.remove_orphan_usages(orphan_usages);
         Ok(out)
     }
 
@@ -545,28 +555,33 @@ impl Editor {
         Ok(gone)
     }
 
-    /// Add the openings, fillings and parts of what goes, until nothing new
-    /// turns up (the contents of spatial elements stay).
+    /// Add the openings, fillings, parts, added features and ports of what goes,
+    /// until nothing new turns up (the contents of spatial elements stay).
     fn add_dependents(&self, gone: &mut HashSet<u64>) {
         let mut frontier: Vec<u64> = gone.iter().copied().collect();
         while !frontier.is_empty() {
             let f: HashSet<u64> = frontier.drain(..).collect();
-            for (rel, cascade_spatial) in [("IFCRELVOIDSELEMENT", true), ("IFCRELFILLSELEMENT", true), ("IFCRELAGGREGATES", false), ("IFCRELNESTS", false)] {
-                for r in self.ids_of(rel) {
-                    let Ok(a) = self.args(r) else { continue };
-                    let Some(whole) = a.get(REL_RELATING).and_then(Value::as_ref) else { continue };
-                    if !f.contains(&whole) || (!cascade_spatial && self.type_of(whole).is_some_and(|t| SPATIAL.contains(&t))) {
-                        continue;
-                    }
-                    let parts = match a.get(REL_RELATED) {
-                        Some(Value::List(_)) => a[REL_RELATED].as_refs(),
-                        Some(v) => v.as_ref().into_iter().collect(),
-                        None => vec![],
-                    };
-                    for p in parts {
-                        if self.contains(p) && gone.insert(p) {
-                            frontier.push(p);
-                        }
+            for r in self.maybe_referring(&f) {
+                let (cascade_spatial, whole_at, parts_at) = match self.type_of(r) {
+                    Some("IFCRELVOIDSELEMENT" | "IFCRELFILLSELEMENT" | "IFCRELPROJECTSELEMENT" | "IFCRELADHERESTOELEMENT") => (true, REL_RELATING, REL_RELATED),
+                    // the port first, then the element that has it
+                    Some("IFCRELCONNECTSPORTTOELEMENT") => (true, REL_RELATED, REL_RELATING),
+                    Some("IFCRELAGGREGATES" | "IFCRELNESTS") => (false, REL_RELATING, REL_RELATED),
+                    _ => continue,
+                };
+                let Ok(a) = self.args(r) else { continue };
+                let Some(whole) = a.get(whole_at).and_then(Value::as_ref) else { continue };
+                if !f.contains(&whole) || (!cascade_spatial && self.type_of(whole).is_some_and(|t| schema::family(t, true, true) == Family::Spatial)) {
+                    continue;
+                }
+                let parts = match a.get(parts_at) {
+                    Some(l @ Value::List(_)) => l.as_refs(),
+                    Some(v) => v.as_ref().into_iter().collect(),
+                    None => vec![],
+                };
+                for p in parts {
+                    if self.contains(p) && gone.insert(p) {
+                        frontier.push(p);
                     }
                 }
             }
@@ -586,39 +601,106 @@ impl Editor {
         Ok(())
     }
 
+    /// Give what the spatial elements of `gone` hold (storeys, spaces, elements)
+    /// to their nearest parent that stays, so that it is still in the project's tree.
+    fn move_contents_up(&mut self, gone: &HashSet<u64>, out: &mut Deleted) -> Result<()> {
+        for r in self.maybe_referring(gone) {
+            let (holder_at, held_at) = match self.type_of(r) {
+                Some("IFCRELAGGREGATES") => (REL_RELATING, REL_RELATED),
+                Some("IFCRELCONTAINEDINSPATIALSTRUCTURE") => (REL_DEFS, REL_OBJECTS),
+                _ => continue,
+            };
+            let Ok(a) = self.args(r) else { continue };
+            let Some(holder) = a.get(holder_at).and_then(Value::as_ref).filter(|h| gone.contains(h)) else { continue };
+            let held = a.get(held_at).map(Value::as_refs).unwrap_or_default();
+            if self.spatial_family(holder) != Some(Family::Spatial) || held.iter().all(|h| gone.contains(h)) {
+                continue;
+            }
+            let Some(parent) = self.parent_that_stays(holder, gone) else { continue };
+            // elements are contained in spatial elements only, not in a project
+            if holder_at == REL_DEFS && self.spatial_family(parent) != Some(Family::Spatial) {
+                continue;
+            }
+            let (_, args) = self.type_and_args(r).expect("exists");
+            let args = raw::replace_arg(args, holder_at, format!("#{parent}").as_bytes())?;
+            self.put_args(r, args)?;
+            // (one that loses objects as well is counted when it does)
+            out.updated += u64::from(!held.iter().any(|h| gone.contains(h)));
+        }
+        Ok(())
+    }
+
+    fn spatial_family(&self, id: u64) -> Option<Family> {
+        self.type_of(id).map(|t| schema::family(t, true, true))
+    }
+
+    /// The nearest ancestor of `id` by aggregation that is not in `gone`.
+    fn parent_that_stays(&self, id: u64, gone: &HashSet<u64>) -> Option<u64> {
+        let (mut at, mut seen) = (id, HashSet::from([id]));
+        loop {
+            let parent = self.maybe_referring(&HashSet::from([at])).into_iter().filter(|&r| self.type_of(r) == Some("IFCRELAGGREGATES")).find_map(|r| {
+                let a = self.args(r).ok()?;
+                a.get(REL_RELATED)?.as_refs().contains(&at).then(|| a.get(REL_RELATING)?.as_ref())?
+            })?;
+            if !gone.contains(&parent) {
+                return Some(parent);
+            }
+            // a file may have a loop
+            if !seen.insert(parent) {
+                return None;
+            }
+            at = parent;
+        }
+    }
+
     /// Clean every relationship that names something that goes: drop the
     /// references, or the relationship when its list becomes empty or its
     /// single reference goes. Returns the property sets of the
-    /// `IfcRelDefinesByProperties` removed (maybe orphans now).
-    fn clean_relationships(&mut self, gone: &HashSet<u64>, out: &mut Deleted) -> Result<Vec<u64>> {
+    /// `IfcRelDefinesByProperties` and the materials of the
+    /// `IfcRelAssociatesMaterial` removed (maybe orphans now).
+    fn clean_relationships(&mut self, gone: &HashSet<u64>, out: &mut Deleted) -> Result<(Vec<u64>, HashSet<u64>)> {
         let mut orphan_sets: Vec<u64> = vec![];
-        let rel_types: Vec<String> = self.type_names().into_iter().filter(|t| t.starts_with("IFCREL")).collect();
-        for t in rel_types {
-            for r in self.ids_of(&t) {
-                let Some((_, a)) = self.type_and_args(r) else { continue };
-                let mut hit = false;
-                raw::each_reference(a, |x| hit |= gone.contains(&x));
-                if !hit {
-                    continue;
-                }
-                if let Some(args) = without_refs(a, gone)? {
-                    self.put(r, &t, args);
-                    out.updated += 1;
-                    continue;
-                }
-                if t == "IFCRELDEFINESBYPROPERTIES" {
-                    orphan_sets.extend(self.args(r).map(|a| rel_defs(a.get(REL_DEFS))).unwrap_or_default());
-                }
-                self.remove(r);
-                out.relationships += 1;
+        let mut orphan_usages: HashSet<u64> = HashSet::new();
+        for r in self.maybe_referring(gone) {
+            let Some((t, a)) = self.type_and_args(r).filter(|(t, _)| t.starts_with("IFCREL")) else { continue };
+            let mut hit = false;
+            raw::each_reference(a, |x| hit |= gone.contains(&x));
+            if !hit {
+                continue;
             }
+            if let Some(args) = without_refs(a, gone)? {
+                self.put_args(r, args)?;
+                out.updated += 1;
+                continue;
+            }
+            if t == "IFCRELDEFINESBYPROPERTIES" {
+                orphan_sets.extend(self.args(r).map(|a| rel_defs(a.get(REL_DEFS))).unwrap_or_default());
+            } else if t == "IFCRELASSOCIATESMATERIAL" {
+                orphan_usages.extend(self.args(r).ok().and_then(|a| a.get(REL_DEFS)?.as_ref()));
+            }
+            self.remove(r);
+            out.relationships += 1;
         }
-        Ok(orphan_sets)
+        Ok((orphan_sets, orphan_usages))
     }
 
-    /// Remove what goes, with the product shapes and object placements only
-    /// they use. Returns the ids removed (sorted), without shapes and placements.
-    fn remove_with_geometry(&mut self, gone: &HashSet<u64>) -> Vec<u64> {
+    /// Remove the material usages of `candidates` that no relationship names any
+    /// more: IFC allows none without. The layers and materials stay.
+    fn remove_orphan_usages(&mut self, mut candidates: HashSet<u64>) {
+        candidates.retain(|&m| self.type_of(m).is_some_and(|t| matches!(t, "IFCMATERIALLAYERSETUSAGE" | "IFCMATERIALPROFILESETUSAGE" | "IFCMATERIALPROFILESETUSAGETAPERING")));
+        let users = self.maybe_referring(&candidates);
+        for used in self.targets_named_by(&users, &candidates) {
+            candidates.remove(&used);
+        }
+        for m in candidates {
+            self.remove(m);
+        }
+    }
+
+    /// Remove what goes, with the product shapes, their representations and the
+    /// object placements only they use. Returns the ids removed (sorted), without
+    /// shapes, representations and placements.
+    fn remove_with_geometry(&mut self, gone: &HashSet<u64>) -> Result<Vec<u64>> {
         // product shapes: IFC needs every IfcProductDefinitionShape to have a product
         let shapes = self.attribute_refs(gone, PRODUCT_SHAPE, "IFCPRODUCTDEFINITIONSHAPE");
         let shapes_kept = self.still_referenced(&shapes, gone, Placements::Skip);
@@ -641,10 +723,35 @@ impl Editor {
         for &e in &elements {
             self.remove(e);
         }
-        for s in shapes.into_iter().filter(|s| !shapes_kept.contains(s)).chain(places.into_iter().filter(|p| !places_kept.contains(p))) {
+        let shapes: Vec<u64> = shapes.into_iter().filter(|s| !shapes_kept.contains(s)).collect();
+        let representations = shapes.iter().filter_map(|&s| Some(self.args(s).ok()?.get(SHAPE_REPRESENTATIONS)?.as_refs())).flatten().collect();
+        for s in shapes.into_iter().chain(places.into_iter().filter(|p| !places_kept.contains(p))) {
             self.remove(s);
         }
-        elements
+        self.remove_unused_representations(representations)?;
+        Ok(elements)
+    }
+
+    /// Remove the shape representations of `candidates` that nothing uses any
+    /// more: IFC needs each to be in a product shape, a representation map or a
+    /// shape aspect (IfcShapeModel.WR11). Presentation layers lose them.
+    fn remove_unused_representations(&mut self, mut candidates: HashSet<u64>) -> Result<()> {
+        candidates.retain(|&r| matches!(self.type_of(r), Some("IFCSHAPEREPRESENTATION" | "IFCTOPOLOGYREPRESENTATION")));
+        let (layers, users): (Vec<u64>, Vec<u64>) = self.maybe_referring(&candidates).into_iter().partition(|&id| self.type_of(id).is_some_and(|t| t.starts_with("IFCPRESENTATIONLAYER")));
+        for used in self.targets_named_by(&users, &candidates) {
+            candidates.remove(&used);
+        }
+        for layer in layers {
+            let Some((_, args)) = self.type_and_args(layer) else { continue };
+            match without_refs(args, &candidates)? {
+                Some(args) => self.put_args(layer, args)?,
+                None => self.remove(layer),
+            }
+        }
+        for r in candidates {
+            self.remove(r);
+        }
+        Ok(())
     }
 
     /// The entities of type `ty` that argument `at` of `ids` refers to.
@@ -667,16 +774,17 @@ impl Editor {
             return Ok(());
         }
         let mut used: HashSet<u64> = HashSet::new();
-        for r in self.ids_of("IFCRELDEFINESBYPROPERTIES") {
-            if let Ok(a) = self.args(r) {
-                used.extend(rel_defs(a.get(REL_DEFS)));
-            }
-        }
-        for id in self.type_objects() {
-            if let Some((_, a)) = self.type_and_args(id) {
-                raw::each_reference(a, |x| {
-                    used.insert(x);
-                });
+        for r in self.maybe_referring(&candidates.iter().copied().collect()) {
+            if self.type_of(r) == Some("IFCRELDEFINESBYPROPERTIES") {
+                if let Ok(a) = self.args(r) {
+                    used.extend(rel_defs(a.get(REL_DEFS)));
+                }
+            } else if self.is_type_object(r) {
+                if let Some((_, a)) = self.type_and_args(r) {
+                    raw::each_reference(a, |x| {
+                        used.insert(x);
+                    });
+                }
             }
         }
         for s in candidates {
@@ -702,17 +810,9 @@ impl Editor {
     /// never point at objects or shapes (points, faces, placements,
     /// properties, relationships, ...) are skipped, which is most of a file.
     fn still_referenced(&self, targets: &HashSet<u64>, ignore: &HashSet<u64>, placements: Placements) -> HashSet<u64> {
-        let mut found: HashSet<u64> = HashSet::new();
-        if targets.is_empty() {
-            return found;
-        }
-        for ty in self.type_names() {
-            if may_refer_to_objects(&ty) || (placements == Placements::Scan && is_object_placement(&ty)) {
-                let ids: Vec<u64> = self.ids_of(&ty).into_iter().filter(|id| !ignore.contains(id)).collect();
-                found.extend(self.targets_named_by(&ids, targets));
-            }
-        }
-        found
+        let counts = |ty: &str| may_refer_to_objects(ty) || (placements == Placements::Scan && is_object_placement(ty));
+        let ids: Vec<u64> = self.maybe_referring(targets).into_iter().filter(|id| !ignore.contains(id) && self.type_of(*id).is_some_and(counts)).collect();
+        self.targets_named_by(&ids, targets).into_iter().collect()
     }
 
     /// The `targets` the entities `ids` refer to (one maybe more than once).
@@ -744,7 +844,7 @@ enum Placements {
 
 /// Whether entities of type `ty` may point at an object or a shape (for the
 /// object placements, see [`Placements`]).
-fn may_refer_to_objects(ty: &str) -> bool {
+pub(crate) fn may_refer_to_objects(ty: &str) -> bool {
     const NEVER: &[&str] = &[
         "IFCCARTESIAN", "IFCDIRECTION", "IFCPOLY", "IFCFACE", "IFCAXIS", "IFCLOCALPLACEMENT", "IFCPROPERTY", "IFCQUANTITY", "IFCSHAPEREPRESENTATION",
         "IFCSTYLEDITEM", "IFCTRIANGULATED", "IFCPOLYGONALFACESET", "IFCINDEXED", "IFCEXTRUDED", "IFCCOLOUR", "IFCSURFACESTYLE", "IFCPRESENTATIONSTYLE",
@@ -756,7 +856,7 @@ fn may_refer_to_objects(ty: &str) -> bool {
     ty != "IFCLINE" && !NEVER.iter().any(|prefix| ty.starts_with(prefix))
 }
 
-fn is_object_placement(ty: &str) -> bool {
+pub(crate) fn is_object_placement(ty: &str) -> bool {
     ty.ends_with("PLACEMENT") && !ty.starts_with("IFCAXIS")
 }
 
@@ -769,13 +869,13 @@ fn split_args(id: u64, args: &[u8], min_len: usize) -> Result<Vec<Vec<u8>>> {
 /// Keep the measure type of the old value (`IFCLENGTHMEASURE(2.5)`) when the
 /// new value is of the same kind (number, text or boolean). An integer type
 /// does not keep a fraction: that value is written as a real.
-fn keep_measure(old: Option<&Value>, new: PropValue) -> PropValue {
+fn keep_measure(old: Option<&Value>, new: PropValue, schema: Schema) -> PropValue {
     let Some(Value::Typed(t, inner)) = old else { return new };
     if matches!(new, PropValue::Typed(..)) {
         return new;
     }
     let ty = String::from_utf8_lossy(t).to_string();
-    if matches!(new, PropValue::Real(number) if number.fract() != 0.0) && schema::is_integer_type(&ty) {
+    if matches!(new, PropValue::Real(number) if number.fract() != 0.0) && schema::is_integer_in(&ty.to_ascii_uppercase(), schema) {
         return new;
     }
     let same = matches!(
@@ -857,33 +957,39 @@ fn expected(kind: Kind) -> &'static str {
     match kind {
         Kind::Text => "a string",
         Kind::Real => "a number",
-        Kind::Enum => "an enumeration value such as \"NOTDEFINED\"",
+        Kind::Integer => "a whole number",
+        Kind::Boolean => "true or false",
+        Kind::Logical => "true, false or \"unknown\"",
+        Kind::Raw => "raw STEP such as {\"step\": \"#12\"}",
+        Kind::Enum(_) => "an enumeration value such as \"NOTDEFINED\"",
         Kind::Guid => "a GlobalId string",
         Kind::Any => "a value",
     }
 }
 
 /// JSON → STEP parameter text for an attribute.
-fn step_value(v: &Json, kind: Kind) -> Result<String> {
+fn step_value(v: &Json, kind: Kind, schema: Schema) -> Result<String> {
     Ok(match v {
         Json::Null => "$".into(),
-        Json::Bool(_) if matches!(kind, Kind::Text | Kind::Real | Kind::Enum | Kind::Guid) => bail!("{v} is not a valid value here (expected {})", expected(kind)),
+        Json::Bool(_) if !matches!(kind, Kind::Boolean | Kind::Logical | Kind::Any) => bail!("{v} is not a valid value here (expected {})", expected(kind)),
         Json::Bool(b) => if *b { ".T." } else { ".F." }.into(),
-        Json::Number(_) if matches!(kind, Kind::Enum | Kind::Guid) => bail!("{v} is not a valid value here (expected {})", expected(kind)),
+        Json::Number(_) if !matches!(kind, Kind::Text | Kind::Real | Kind::Integer | Kind::Any) => bail!("{v} is not a valid value here (expected {})", expected(kind)),
         // text: every number is written as the text it reads as
         Json::Number(n) if kind == Kind::Text => step::string(&n.to_string()),
         Json::Number(n) => match (kind, n.as_i64()) {
+            (Kind::Integer, None) => bail!("{v} is not a whole number"),
             (Kind::Real, _) | (_, None) => step::real(n.as_f64().unwrap_or(0.0)),
             (_, Some(i)) => i.to_string(),
         },
         Json::String(s) => match kind {
-            Kind::Enum => {
-                let u = s.trim().trim_matches('.').to_ascii_uppercase();
-                if !step::is_identifier(&u) {
-                    bail!("{s:?} is not an enumeration value");
-                }
-                format!(".{u}.")
-            }
+            Kind::Enum(ty) => match schema::enum_value(ty, s, schema) {
+                Ok(value) if step::is_identifier(&value) => format!(".{value}."),
+                Ok(_) => bail!("{s:?} is not an enumeration value"),
+                Err(values) => bail!("{s:?} is not a value of {ty} in {} (values: {})", schema.name(), values.join(", ")),
+            },
+            Kind::Integer => s.trim().parse::<i64>().map_err(|_| Error::refused(format!("{s:?} is not a whole number")))?.to_string(),
+            Kind::Logical if s.eq_ignore_ascii_case("unknown") => ".U.".into(),
+            Kind::Boolean | Kind::Logical | Kind::Raw => bail!("{v} is not a valid value here (expected {})", expected(kind)),
             Kind::Guid => {
                 if !ifcnext_write::guid::is_valid(s) {
                     bail!("{s:?} is not a GlobalId (22 IFC base-64 characters)");
@@ -906,7 +1012,7 @@ fn step_value(v: &Json, kind: Kind) -> Result<String> {
                 r.to_string()
             } else {
                 match ifcnext_write::json::prop_value(v)? {
-                    Some(p) => p.to_step()?,
+                    Some(p) => p.to_step_in(schema)?,
                     None => "$".into(),
                 }
             }

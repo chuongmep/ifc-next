@@ -1,0 +1,912 @@
+---
+title: "Web viewer & UI framework"
+badge: "new"
+description: "A ready-made IFC viewer for the browser built on ifcnext WebAssembly: toolbar, panels, context menu, navigation cube, properties, section, settings, a loading UI for streamed geometry, themes, languages and an extension system."
+updated: "2026-12-22"
+---
+
+<p class="lead">`ifcnext-viewer.js` is a complete IFC viewer for the browser, in one call. It has orbit, pan and zoom, a toolbar, floating panels, a context menu, a navigation cube, the model tree, element types, properties, a section plane and box, settings, and a loading UI that shows the geometry as it streams in. Every part is replaceable: colours and sizes are CSS tokens, texts are translatable tables, and features are extensions you remove, configure or write.</p>
+
+<Callout type="tip">
+
+**Only want to look at a model?** [Open a model in your browser](open-in-browser.html) needs no install. [Using the viewer](#using) explains every button.
+
+</Callout>
+
+<Cards>
+<Card title="">
+
+**Viewer**
+
+The 3D view, the model, selection, visibility, camera, commands and events.
+
+</Card>
+<Card title="">
+
+**Extensions**
+
+Each feature is one. Load, unload, configure or write your own.
+
+</Card>
+<Card title="">
+
+**UI parts**
+
+Toolbar, panels, context menu, toasts and the loading UI, all styled by tokens.
+
+</Card>
+<Card title="">
+
+**Themes**
+
+Light, dark, auto or your own; any token can change at run time.
+
+</Card>
+</Cards>
+
+## Quick start
+
+The viewer is the npm package `@chuongmep/ifcnext-web`. It needs three.js 0.160 or later. Give it an element with a size, then open a model. With a bundler (Vite, webpack, esbuild, Next.js):
+
+```sh
+$ npm install @chuongmep/ifcnext-web three
+```
+
+```js
+import { Viewer } from "@chuongmep/ifcnext-web/viewer";
+
+const viewer = await Viewer.create("#app");
+await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc or .ifc.gz
+```
+
+Or in a plain HTML page, from a CDN, with no build step:
+
+```html
+<div id="app" style="height: 100vh"></div>
+
+<script type="importmap">
+{ "imports": {
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.7.0/ifcnext-viewer.js",
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+} }
+</script>
+<script type="module">
+  import { Viewer } from "@chuongmep/ifcnext-web/viewer";
+
+  const viewer = await Viewer.create("#app");
+  await viewer.load("models/house.ifc");
+</script>
+```
+
+<p id="embed">Or with one classic `<script>` tag, like jQuery: no import map and no `type="module"`. `ifcnext-embed.js` loads the viewer from where it lives and three.js from jsDelivr, then opens every element that has `data-ifcnext`; `IfcNext.create(container, options)` takes the options of `Viewer.create` plus `src`, the model to open, and returns a promise of the viewer:</p>
+
+```html
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.7"></script>
+
+<!-- opened on its own -->
+<div data-ifcnext="models/house.ifc" style="height: 480px"></div>
+
+<!-- or from your script -->
+<div id="app" style="height: 100vh"></div>
+<script>
+  IfcNext.create("#app", { src: "models/house.ifc", theme: "dark" })
+    .then((viewer) => viewer.on("selection", (e) => console.log(e)));
+</script>
+```
+
+The script tag takes `data-three="URL"` for another three.js module and `data-auto="false"` to open nothing on its own. `IfcNext.Viewer` and `IfcNext.THREE` are set once `IfcNext.load()` has resolved; each element fires `ifcnext:ready` (or `ifcnext:error`) and keeps its viewer in `element.ifcnextViewer`.
+
+The package carries the engine (`ifcnext.wasm`, `ifcnext-mt.wasm`) and finds it next to its scripts, in `node_modules` or on the CDN. The workers start from a CDN too. The scripts load the `.wasm` files and workers by URL, so bundlers must copy the package's files as they are (Vite: add it to `optimizeDeps.exclude`).
+
+`Viewer.create` loads the stylesheet (`ifcnext-viewer.css`, next to the script), starts the engine in workers and loads the default extensions. Nothing is uploaded: WebAssembly reads the file in the browser. `examples/web-viewer/index.html` is a full page built this way, with a file picker, drag and drop and `?file=` in the URL.
+
+<Callout>
+
+**Threads** Serve the page with the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, and the engine uses every core (`examples/web-viewer/serve.mjs` does this). Without them it works on one thread per worker.
+
+</Callout>
+
+
+### Try it
+
+The complete viewer, as `Viewer.create` makes it: toolbar, model tree, properties, sections. In these docs it is `<View3D tools>` ([Writing docs](writing-docs.html)).
+
+<View3D src="/samples/apartment.ifc" height="520" tools caption="apartment.ifc in the full viewer" />
+
+## Using the viewer {#using}
+
+This part is for people who look at models. The rest of the page is for developers. It describes `examples/web-viewer` with the default options.
+
+The toolbar along the bottom holds, from left to right: **Home view**, **Orbit**, **Pan**, **Select by rectangle**, **Views** · **Model structure**, **Element types**, **Data table** · **Section**, **Section box** · **Properties** · **Settings**, then an arrow that folds the toolbar away. Point at a button to see its name and key. Move a panel by its title, resize it from its corner, fold it with the arrow in its head, close it with ×. It opens again where you left it.
+
+### Open a model {#use-open}
+
+1. Click **Open .ifc** at the top right and pick a file, or drop an `.ifc` (or `.ifc.gz`) file anywhere on the page. A link can also open one: `?file=models/house.ifc`.
+2. A pill at the bottom left shows the loading progress. The model appears, then fills in. You can turn it, select and open panels while the rest arrives.
+
+The file never leaves your computer: the browser reads it.
+
+### Several models in one view {#use-models}
+
+1. Open the first model as above. Then open **Models** in the toolbar and click **Add model**, or hold <kbd>Shift</kbd> while you drop more files. Picking or dropping several files at once opens them together, and so does a link with more than one file: `?file=arch.ifc&file=mep.ifc`.
+2. Each model is placed by its own coordinates, so the models of one project (architecture, structure, MEP) line up.
+3. In the Models panel, each row is a model with its element count. The eye shows or hides it, the target frames it, the cross closes it. The first model sets the view's origin, so it has no close button: open another file to start over.
+4. Everything else works across the models: selecting, hiding and isolating, the structure tree (one root per model), the data table (add the **Model** column), the properties (with the model's name) and clash detection (the open models are checked against each other).
+
+### Move around {#use-move}
+
+- **Turn**: drag with the left button. With something selected the view turns around it.
+- **Move sideways**: drag with the right or middle button (or Shift + left drag).
+- **Zoom**: the wheel zooms toward the point under the mouse. A double click on an element moves halfway toward it, and the view then turns around it.
+- **Go back**: **Home view** (<kbd>Home</kbd>) returns to the start; <kbd>F</kbd> frames the whole model.
+- **Standard views**: the **Views** button (Top, Front, Right, …, 3D view), the keys <kbd>T</kbd>, <kbd>1</kbd>, <kbd>3</kbd>, <kbd>I</kbd>, or a click on a face of the cube at the top right.
+- On a touch screen: one finger turns, two fingers pinch to zoom and drag to move.
+
+Every mouse action and key is listed under [Navigation and shortcuts](#navigation).
+
+### Select an element and read its properties {#use-select}
+
+1. Click an element. It turns blue; nothing else changes. To fade the rest, switch on **Settings › Fade the rest when selecting**.
+2. The **Properties** panel opens. It shows the name, the IFC class and `[STEP id]`, one fold per property set and quantity set, and the identifiers (GlobalId, …) at the end. Type in **Filter properties** to find a value. Click a value, or the copy icon at its right, to copy it.
+3. Ctrl + click (or Shift + click) adds or removes elements. With several selected, the panel counts them by type and lists them. Click one to see its properties.
+4. To select an area, press <kbd>R</kbd> (or hold Ctrl) and drag a rectangle. Left to right takes what is wholly inside. Right to left also takes what it touches.
+5. <kbd>Esc</kbd> clears the selection.
+
+A right click opens a menu for the element under the mouse: **Isolate**, **Hide**, **Hide all** of its type, **Zoom to selection**, **Section box around the selection**, **Show in structure**, **Properties**, **Show all**.
+
+### Find elements in the structure {#use-tree}
+
+1. Open **Model structure**. It shows the project, site, building and storeys.
+2. Open a storey with its arrow. Its contents come in a group per class: `IfcSpace`, `IfcWall`, `IfcDoor`, `IfcWindow`, …, each with how many it holds.
+3. **Click a group** to select all of them, for example every wall of that storey. Open it with its arrow to see each element. Click one to select it; double click to zoom to it.
+4. The buttons at the end of a row (shown when you point at it) **zoom to** it, **show only this**, and **hide** or show it.
+5. Type in **Filter by name, type or #id** to find rows anywhere in the tree (e.g. `door`, `IfcWall` or `#4512`).
+6. The button next to the search groups the tree another way: by **Level**, **Category**, type, **Material**, or any other field or property you type (`Pset_WallCommon.FireRating`).
+
+A click on an element in the view opens the tree at its row.
+
+### Show and hide whole classes {#use-types}
+
+**Element types** lists the classes of the model with their colour and count. The buttons on each row hide, show or isolate a whole class (all furniture, all spaces, …). **Show all** brings everything back.
+
+### Hide, isolate and show again {#use-hide}
+
+- <kbd>H</kbd> hides the selection; <kbd>Shift</kbd>+<kbd>I</kbd> shows only the selection.
+- <kbd>Shift</kbd>+<kbd>H</kbd> (or **Show all** in the right-click menu) shows everything again.
+
+### Work with the data table {#use-table}
+
+1. Open **Data table**: one row per element, along the bottom of the view.
+2. **Columns** adds or removes columns: attributes (name, class, type, level, material, GlobalId, …) and every property and quantity of the model. Type a name to find one, or `Pset.Property` and Enter for any other.
+3. Click a header to sort; click again for descending, a third time for no sort. Drag a header's edge to resize.
+4. **Filter rows**, the element type list and **Rows** (all, visible or selected elements) narrow the rows down.
+5. Clicking rows selects their elements in the view, as in a spreadsheet: Ctrl + click adds one, Shift + click a run, Ctrl + A all the rows shown. Double click (or Enter) zooms to the element.
+6. **Export** downloads what is shown as CSV, or copies it to paste into a spreadsheet.
+
+### Cut the model with a section plane {#use-section}
+
+1. Click **Section**. The model is cut at half its height: a plan cut. A dashed outline shows the plane.
+2. To move the plane, drag the **double arrow** at its centre up or down, or use **Position** in the panel.
+3. To tilt it, drag one of the **two rings** around its centre; hold Shift to turn in steps of 15°.
+4. **Axis** X, Y or Z cuts the other way (and straightens a tilted plane); **Flip side** keeps the other half; **Reset** puts a straight plane back in the middle.
+5. Close the panel when the cut is where you want it. The model stays cut, and the arrow and rings go away. To remove the cut, open **Section** again and switch off **Section plane**.
+
+Looking straight along the plane's arrow (a plan cut seen from the top), you cannot drag the arrow. Turn the view a little, or use **Position**.
+
+### Look inside with a section box {#use-box}
+
+1. Click **Section box** (<kbd>B</kbd>). A box around the whole model appears, with a cone on each of its six sides: red for X, green for Y, blue for Z (up).
+2. Drag a **cone** to push or pull that side. Click a cone first to move it with the arrow keys (Shift: faster).
+3. Drag the **arrows or squares at the centre** to move the whole box without changing its size.
+4. To box one room or one part quickly: select it, then press <kbd>Shift</kbd>+<kbd>B</kbd> (or **Section box around the selection** in the panel or the right-click menu).
+5. The panel has a **from** / **to** slider pair per axis, **Outline**, and **Reset** for the whole model.
+6. Close the panel to keep the box and hide its handles. To remove it, open **Section box** again and switch it off.
+
+A section plane and a section box can be used at the same time; both cut.
+
+### Change the look and the controls {#use-settings}
+
+**Settings** holds the theme (light, dark or auto), the accent, background and selection colours, the language, zoom and orbit speeds, inverted wheel zoom, the point the view turns around, and what is shown (the navigation cube, units next to values, fading the rest when selecting, statistics). This browser keeps your choices. **Reset to defaults** undoes them.
+
+## How it fits together {#anatomy}
+
+```text
+Viewer                     the 3D view, model, selection, camera, commands, events
+├── Navigation             mouse, touch and wheel: orbit (around the selection), pan, zoom to the cursor, fly to
+├── Toolbar                groups of buttons: navigation, model, tools, settings
+├── Panel (any number)     floating windows: drag by the title, resize from the corner
+├── ContextMenu            right click; extensions add items
+├── loading UI             top progress bar, splash card, status pill
+└── extensions             ifc.navCube, ifc.modelTree, ifc.modelBrowser, ifc.properties,
+                           ifc.dataTable, ifc.section, ifc.sectionBox, ifc.clash, ifc.settings,
+                           ifc.stats, and yours
+```
+
+Everything a user can do is a [command](#commands) (`viewer.run("view.top")`), and everything that happens is an [event](#events) (`viewer.on("selection", …)`), so your own UI can drive the viewer and follow it without touching its internals.
+
+### Files
+
+One module per part, so each can be read, replaced or left out on its own. `ifcnext-viewer.js` and `ifcnext-viewer.css` are the entry points; they only gather the files below.
+
+```text
+@chuongmep/ifcnext-web (bindings/web in the repository)
+├── ifcnext-viewer.js        export * from "./viewer/index.js"
+├── ifcnext-viewer.css       @import of viewer/styles/*.css
+├── ifcnext-embed.js         one classic <script>: window.IfcNext (loads the viewer)
+└── viewer/
+    ├── index.js             registers the built-in extensions, exports every class
+    ├── core/
+    │   ├── viewer.js        Viewer: model, selection, visibility, clipping, camera, commands, loading
+    │   ├── navigation.js    Navigation: pointer, touch and wheel
+    │   ├── defaults.js      Viewer.defaults
+    │   ├── themes.js        light and dark, accents
+    │   ├── views.js         standard view directions
+    │   ├── icons.js         Viewer.icons
+    │   ├── axes.js          the model's axes (Z up) ↔ the scene's (Y up)
+    │   ├── dom.js           el(), icon(), prettyType(), colours, storage
+    │   ├── emitter.js       on / once / off / emit
+    │   ├── console.js       the console commands (window.ifc)
+    │   ├── models.js        several models in one view: ids, tiles, viewer.data
+    │   └── registry.js      extension classes by id
+    ├── ui/                  toolbar.js, panel.js, context-menu.js, tooltip.js
+    ├── extensions/          extension.js (base class) and one file per built-in:
+    │                        nav-cube, model-tree, model-browser, properties,
+    │                        data-table, section, section-box, settings, stats, models
+    ├── i18n/                index.js, en.js, vi.js
+    └── styles/              tokens.css (every token, light and dark), base, controls,
+                             toolbar, panel, forms, lists, tree, table, loading, navcube,
+                             menu, hud, motion
+```
+
+Import a part directly when you need only it, e.g. `import { Panel } from "./viewer/ui/panel.js"`, or link single stylesheets instead of `ifcnext-viewer.css` (`tokens.css` and `base.css` always).
+
+`ifcnext-viewer.js` exports `Viewer`, `Extension`, `PanelExtension`, every built-in extension class (`ModelTreeExtension`, `PropertiesExtension`, …), the UI parts (`Toolbar`, `ToolbarGroup`, `Button`, `Panel`, `ContextMenu`, `Tooltip`, `Navigation`, `Emitter`) and the helpers `el`, `icon`, `prettyType`, `cssColor`, `formatValue` and `shortcutKeys`. For several models: `ModelsExtension`, `ModelData`, `localId`, `globalId`, `modelIndex` and `ID_SPACE`.
+
+## Options
+
+All are optional. The defaults are in `Viewer.defaults`.
+
+| Option | Default | What |
+|---|---|---|
+| `theme` | `"light"` | `"light"`, `"dark"`, `"auto"` (follows the system), a name from `Viewer.defineTheme`, or `{base, tokens}` |
+| `locale` | `"en"` | Language of every text: `"en"`, `"vi"` or one you add ([below](#languages)) |
+| `strings` | `{}` | Text overrides for this viewer, by key, in any language |
+| `toolbar` | `"bottom"` | Toolbar side: `bottom`, `top`, `left`, `right` (`false` hides it); or `{position, size}` with `size` `"sm"`, `"md"` or `"lg"` (36, 44 or 52px buttons); `collapsible` (default `true`: an arrow at its end folds it down to that arrow), `collapsed` (start folded; otherwise as the user left it), `remember` (default `true`) |
+| `homeView` | `"iso"` | The view of the home buttons: `iso`, `top`, `front`, … or a direction `[x, y, z]` (in the scene's axes, Y up) |
+| `extensions` | ten built-ins | Extensions loaded at start, in order: `["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.models", "ifc.properties", "ifc.dataTable", "ifc.section", "ifc.sectionBox", "ifc.clash", "ifc.settings"]`. Add `"ifc.stats"` for the statistics box; `[]` for a bare view. |
+| `extensionOptions` | `{}` | Options per extension id, e.g. `{"ifc.navCube": {position: "top-left"}}` |
+| `shortcuts` | see [shortcuts](#shortcuts) | Key → command id; merged with the defaults, so `{t: null}` removes one |
+| `navigation` | `{zoomSpeed: 1, orbitSpeed: 1, invertZoom: false, pivot: true, orbitSelection: true, flySpeed: 1}` | `orbitSelection`: while something is selected, orbit around it; `pivot`: else around the point under the mouse instead of the centre |
+| `css` | `true` | Load `ifcnext-viewer.css`; a URL loads another file; `false` loads none (link it yourself) |
+| `contextMenu` | `true` | Right-click menu |
+| `units` | `true` | Show units next to values (`4,000 mm`, `19.74 m²`) in the properties, the data table and its exports; `false`: the bare numbers. Users switch it in Settings; `viewer.setShowUnits(on)` from code. |
+| `ghost` | `false` | While something is selected, fade every other element (see-through, in its own colours), so the selection stands out even behind walls. Off: only the selection changes colour. Users switch it in Settings; `viewer.setGhost(on)` from code. |
+| `console` | `false` | Short commands for the browser console in `window.ifc` (a string: another name), to explore the model and debug a page ([console commands](#console)). `ifcnext-embed.js` turns it on for its first viewer. |
+| `status`, `splash` | `true`, `false` | The status pill at the bottom left, from the start of a load; a card in the middle until the first geometry shows ([loading UI](#loading)) |
+| `maxPixelRatio` | `2` | Cap on the device pixel ratio (sharper is slower) |
+| `memory` | 1.5 GB | GPU memory budget for geometry; tiles out of view are freed past it |
+| `three` | `import("three")` | The three.js module, if it is not in the import map |
+| `engine`, `engineOptions` | a new engine | Share an `IfcEngine` between viewers, or pass options to `IfcEngine.create` |
+| `renderer` | `{}` | Extra `WebGLRenderer` options |
+| `tokens` | `{}` | Token overrides from the start, as `setTokens` ([themes](#themes)) |
+
+```js
+const viewer = await Viewer.create("#app", {
+  theme: "auto",
+  locale: "vi",
+  toolbar: "left",
+  extensions: [...Viewer.defaults.extensions, "ifc.stats"],
+  extensionOptions: {
+    "ifc.navCube": { position: "bottom-right" },
+    "ifc.properties": { autoOpen: false },
+    "ifc.settings": { persist: false },
+  },
+  shortcuts: { s: "view.home" },
+  navigation: { zoomSpeed: 1.5, invertZoom: true },
+});
+```
+
+## Loading UI {#loading}
+
+Large models arrive in pieces, so the viewer tells the user what is happening at every stage:
+
+| Phase | Shown |
+|---|---|
+| Reading or downloading the file | The 3D view is there at once; a pill at the bottom left says “Downloading 64 of 166 MB” with a percentage; a thin bar along the top |
+| Preparing (index, tiles) | The pill: “Preparing the model…”, then “Building geometry: 120 of 240 elements”. The first tile is small (25,000 triangles, each next one twice as big), so the model shows within a moment and fills in |
+| Geometry on screen | The pill shows “Loading geometry: 9 of 15 parts”, and the top bar keeps moving |
+| Drawing the rest | The pill shows “Drawing…” until every visible tile is on screen |
+| Error | A red card in the middle with the message and a Dismiss button |
+
+The model is framed as soon as its extent is known, and you can orbit, select and open panels while the rest loads. To make your own loading UI, turn the built-in one off and follow the events:
+
+```js
+const viewer = await Viewer.create("#app", { splash: false, status: false });
+viewer.on("model-loading", ({ name }) => myBar.start(name));
+viewer.on("loading", ({ phase, fraction, text }) => myBar.update(fraction, text));
+// phase: read, download, cache, prepare, tiles, then stream and draw (every 150 ms), done; fraction may be null
+viewer.on("first-view", () => myBar.hideOverlay());                                   // first geometry drawn
+viewer.on("model-loaded", ({ name }) => myBar.done());
+viewer.on("error", ({ error }) => myBar.fail(error.message));
+```
+
+`viewer.loading` holds the same state at any time (`{active, name, phase, streamPhase, done, total, fraction, text, error}`; while geometry streams, `phase` is `"stream"` and `streamPhase` tells `"stream"` from `"draw"`). The look of the card, bar and pill comes from the `.ifc-splash`, `.ifc-progress` and `.ifc-status` classes.
+
+## Several models {#models}
+
+`viewer.add(source, options)` opens another model in the view, beside those open; it takes what `load` takes. The first model (`load`) sets the origin, and each model added is moved to it from its own coordinates, so the models of one project line up. An add waits for the loads before it and resolves with the model once it is loaded.
+
+```js
+const viewer = await Viewer.create("#app");
+await viewer.load("models/architecture.ifc");
+const mep = await viewer.add("models/mep.ifc");   // { index, name, engine, visible, ready, products, … }
+
+viewer.models.map((m) => m.name);                // ["architecture.ifc", "mep.ifc"]
+viewer.setModelVisible(mep, false);               // or by name: setModelVisible("mep.ifc", false)
+viewer.fitModel("architecture.ifc");
+viewer.removeModel(mep);                          // its engine and GPU memory go
+viewer.on("model-added", ({ model }) => console.log("added", model.name));
+```
+
+Each model has an engine of its own (its workers and its copy of the IFC), and all of them are drawn in one scene: picking, rectangle selection, hiding, isolating, ghosting, the section plane and the section box work across models as they do in one. The STEP ids of an added model are offset in the viewer, so ids never collide: the first model's ids stay as they are, those of model *n* are `n * 2**32 + id`. `viewer.localId(product)` gives the id in its own file, `viewer.modelOf(product)` its model.
+
+`viewer.data` asks every model at once, with the calls of an engine: `elements`, `group`, `tree`, `info`, `units`, `properties`. Records carry `model` (its name) and the viewer's ids; counts add up; the structure has one root per model; a field's unit is given only when every model agrees (`null` when they differ; `models` lists each one's). With one model open it answers as the engine does. The tree, the data table, the properties panel and the console commands use it.
+
+```js
+const walls = await viewer.data.elements({ types: ["IfcWall"], select: ["id", "name", "model"] });
+viewer.select(walls.filter((w) => w.model === "mep.ifc").map((w) => w.id));
+const counts = await viewer.data.group({ by: ["type"] });   // the counts of every model, added up
+```
+
+With the one-tag script, a JSON list opens several models in one view, and so does a list in `src`:
+
+```html
+<div data-ifcnext='["architecture.ifc", "mep.ifc"]' style="height: 480px"></div>
+<script>IfcNext.create("#app", { src: ["architecture.ifc", "mep.ifc"] });</script>
+```
+
+Good to know: models line up only when their files share coordinates (the viewer does not move one by hand); each model takes the memory it would take alone; the data table shows a unit in a column's header only when every model uses it (the properties panel always gives an element's own unit); closing the first model closes them all.
+
+## Themes and design tokens {#themes}
+
+Every colour, size, radius, shadow and duration of the UI is a CSS custom property on `.ifc-viewer`, named `--ifc-*`. The 3D background and the selection colour are tokens too, so one change restyles the whole viewer. In JavaScript a token is named in camelCase (`--ifc-text-muted` → `textMuted`).
+
+| Token | Light | Use |
+|---|---|---|
+| `accent` | `#14967e` | Active buttons, switches, sliders, progress, links. `accentHover`, `accentSoft`, `accentInk` (accent text on soft fills) and `focus` are mixed from it. |
+| `onAccent` | `#ffffff` | Text on the accent colour |
+| `canvas` | `#eef1f0` | Background of the 3D view |
+| `selection` | `#2563eb` | Colour of selected elements |
+| `ghostOpacity`, `ghostTint`, `ghost` | `0.25`, `0`, `#9aa3ad` | The other elements while something is selected (the `ghost` option): how much of them shows, and how much of the `ghost` colour is mixed in (1 for plain grey) |
+| `surface`, `surfaceSolid`, `surface2`, `panelBg` | white, 90% / white / `#f3f6f5` / white, 97% | Toolbar and menus (glass); opaque surfaces; inputs, cards and fills; panels |
+| `text`, `textMuted`, `textFaint` | `#15201d` / `#5d6b67` / `#8a9692` | Text, labels, hints |
+| `border`, `borderStrong`, `hover` | translucent | Lines, input borders, hover fills |
+| `hoverSolid`, `selectedSolid` | mixed | Rows under the pointer and selected rows (opaque, so row buttons can sit on them) |
+| `tooltipBg`, `tooltipText` | `#1b2522` / `#f3f7f6` | Tooltips |
+| `danger`, `success` | `#d93a2f` / `#16a34a` | Errors and confirmations |
+| `font`, `fontMono`, `fontSize`, `fontSizeSm`, `fontSizeXs`, `line` | Inter / system, 13 / 12 / 11px | Type |
+| `radius`, `radiusMd`, `radiusSm`, `radiusXs` | 6 / 5 / 4 / 3px | Panels; cards and inputs; small buttons and rows; chips and keys |
+| `buttonSize`, `buttonRadius`, `iconSize`, `toolbarPadding` | 44 / 4 / 20 / 6px | Toolbar buttons (square) and their icons; the toolbar takes the panels' `radius` |
+| `buttonSizeSm`, `iconSizeSm`, `rowHeight`, `treeIndent` | 30 / 16 / 32 / 16px | Small buttons (panel heads, forms), rows of lists, the tree's indent per level |
+| `gap` | 12px | Distance of the floating parts from the edges |
+| `panelWidth`, `panelHeight`, `navcubeSize` | 320 / 440 / 78px | Default panel size, navigation cube size |
+| `shadow`, `shadowSm`, `blur`, `scrim` |   | Floating parts; the glass blur; the veil behind the loading card |
+| `ease`, `fast`, `slow` | 140 / 320ms | Motion (turned off for users who ask for reduced motion) |
+| `zHud`, `zPanel`, `zToolbar`, `zOverlay`, `zMenu` | 15 … 50 | Stacking order of the layers |
+
+Four ways to change them, from the quickest to the most complete:
+
+```js
+// 1. at run time, on top of any theme (null removes an override)
+viewer.setTokens({ accent: "#2563eb", radius: "12px", canvas: "#ffffff" });
+
+// 2. a named theme, usable in options.theme and setTheme
+Viewer.defineTheme("brand", { base: "dark", tokens: { accent: "#e11d48", canvas: "#0b0f14", selection: "#22d3ee" } });
+viewer.setTheme("brand");
+
+// 3. light, dark or auto
+viewer.setTheme("dark");
+
+// 4. read a token, e.g. to colour your page to match
+document.body.style.background = viewer.token("canvas");
+viewer.on("theme", () => (document.body.style.background = viewer.token("canvas")));
+```
+
+Or in CSS, which needs no JavaScript and works with your own stylesheet:
+
+```css
+.ifc-viewer { --ifc-accent: #2563eb; --ifc-radius: 4px; --ifc-font: "IBM Plex Sans", sans-serif; }
+.ifc-viewer[data-theme="dark"] { --ifc-canvas: #0d1117; }
+.ifc-toolbar { --ifc-button-size: 52px; --ifc-button-radius: 50%; }   /* round buttons */
+.ifc-viewer { --ifc-panel-width: 360px; }                          /* every panel's first size */
+```
+
+The settings panel lets users pick the theme, accent, background and selection colours, language and navigation speeds; its choices are saved in `localStorage` (turn that off with `persist: false`).
+
+## Navigation and shortcuts {#navigation}
+
+| Input | Does |
+|---|---|
+| Left drag | Orbit: around the selected element (the point where it was clicked) when something is selected, else around the point under the mouse. With the Pan tool, pan. |
+| Right drag, middle drag, Shift + drag | Pan (a right click without moving opens the context menu) |
+| Ctrl (Cmd) + left drag, or left drag with the Select tool (<kbd>R</kbd>) | Select by rectangle. Left to right (solid frame): the elements wholly inside, also those hidden behind others. Right to left (dashed frame): also those it touches, as drawn. Hold Shift to add to the selection, Alt to take out of it. With the Select tool the middle button orbits. |
+| Wheel | Zoom towards the point under the mouse; it slows down near surfaces and never passes through them |
+| Click; Ctrl (Cmd) / Shift + click | Select; add to or take out of the selection |
+| Double click | Fly halfway towards the point clicked, keeping the direction; it becomes the orbit centre (nothing on empty space) |
+| Right click | Context menu |
+| One finger; two fingers | Orbit; pinch to zoom and drag to pan |
+
+<p id="shortcuts">Default keys (when the viewer has focus):</p>
+
+| Key | Command | Key | Command |
+|---|---|---|---|
+| <kbd>F</kbd> | `view.fit` | <kbd>Home</kbd> | `view.home` |
+| <kbd>H</kbd> | `selection.hide` | <kbd>Shift</kbd>+<kbd>H</kbd> | `visibility.showAll` |
+| <kbd>Shift</kbd>+<kbd>I</kbd> | `selection.isolate` | <kbd>Esc</kbd> | `selection.clear` |
+| <kbd>T</kbd>, <kbd>7</kbd> | `view.top` | <kbd>I</kbd> | `view.iso` |
+| <kbd>1</kbd> | `view.front` | <kbd>3</kbd> | `view.right` |
+| <kbd>B</kbd> | `view.sectionBox` (from `ifc.sectionBox`) | <kbd>Shift</kbd>+<kbd>B</kbd> | `selection.sectionBox` (from `ifc.sectionBox`) |
+| <kbd>C</kbd> | `view.clash` (from `ifc.clash`) |   |   |
+| <kbd>R</kbd> | `tool.select` | <kbd>Shift</kbd>+<kbd>F</kbd> | `view.fitSelection` |
+
+Keys are written as `ctrl+alt+shift+meta+key` in that order, key in lower case: `{ "ctrl+k": "my.command" }`.
+
+## Commands
+
+A command is a named action: buttons, menu items and keys all run commands, so one id covers all three.
+
+| Id | Does |
+|---|---|
+| `view.fit` | Frame the model, keeping the direction |
+| `view.home` | Go to `homeView` |
+| `view.top`, `view.bottom`, `view.front`, `view.back`, `view.left`, `view.right`, `view.iso` | Standard views |
+| `selection.clear`, `selection.hide`, `selection.isolate` | On the selection |
+| `visibility.showAll` | Show everything again |
+| `tool.orbit`, `tool.pan`, `tool.select` | What a left drag does: orbit, pan, or draw a selection rectangle (`tool.select` again goes back to orbit) |
+| `view.fitSelection` | Zoom to the selection (each element's own box) |
+| `view.sectionBox` | Open or close the section box (from `ifc.sectionBox`) |
+| `selection.sectionBox` | A section box around the selection, as Revit's Selection Box (from `ifc.sectionBox`) |
+
+```js
+viewer.addCommand("my.walls", () => {
+  for (const [type] of viewer.types()) viewer.setTypeVisible(type, type === "IFCWALL");
+});
+viewer.options.shortcuts["w"] = "my.walls";
+viewer.run("my.walls");
+```
+
+## Events
+
+`viewer.on(name, fn)` returns a function that removes the listener; `once` and `off` work as usual.
+
+| Event | Data | When |
+|---|---|---|
+| `model-loading` | `{name, source}` | A model starts opening |
+| `loading` | `{phase, done, total, fraction, text}` | Loading progress |
+| `manifest` | `{manifest}` | The extent, tiles and types are known |
+| `tile` | `{index}` | A tile of geometry arrived |
+| `first-view` | `{ms}` | The first geometry is on screen |
+| `model-loaded` | `{name, …}` | Opening finished |
+| `model-unloaded` | `{}` | The model was closed |
+| `model-adding` | `{model, source}` | A model starts opening beside those open (`add`) |
+| `model-added` | `{model, …}` | It finished opening |
+| `model-removed` | `{model}` | One model was closed (`removeModel`) |
+| `error` | `{error, name}` | Opening failed |
+| `selection` | `{selection, product}` | The selection changed (`product`: the last one, or `null`) |
+| `visibility` | `{hidden}`, `{shown}`, `{isolated}`, `{all}`, `{model, visible}`, `{type, visible}` or `{type, isolated: true}` | Something was hidden or shown |
+| `click` | `{x, y, hit, event}` | A click on the view (`hit`: `{product, point}` or `null`) |
+| `properties` | `{product, entity, properties, units}` | The properties panel read an element |
+| `camera` | `{camera}` | The camera moved |
+| `render` | `{complete}` | A frame was drawn |
+| `resize` | `{width, height}` | The view changed size |
+| `tool` | `{tool}` | Orbit, pan or select was chosen |
+| `select-rect` | `{rect, crossing, found}` | A rectangle selection ended (before it, `selection`) |
+| `theme`, `locale` | `{theme, base}`, `{locale}` | Theme, tokens or language changed |
+| `panel` | `{id, visible, collapsed}` | A panel opened, closed, folded or unfolded |
+| `toolbar` | `{collapsed}` | The toolbar was folded or unfolded |
+| `tree-group` | `{group}` | The structure tree was grouped another way |
+| `table-columns` | `{columns}` | The data table's columns changed |
+| `units` | `{show}` | Units were switched on or off |
+| `ghost` | `{ghost}` | Ghosting was switched on or off |
+| `navcube` | `{visible}` | The navigation cube was shown or hidden |
+| `context-menu` | `{context, items}` | The menu opened |
+| `section`, `section-box`, `settings` | the new state (`section-box` also gives `box`, a world `Box3`) | From the section, section box and settings extensions |
+| `extension-loaded`, `extension-unloaded` | `{id, extension}` | An extension came or went |
+| `dispose` | `{}` | The viewer is being removed |
+
+## Extensions
+
+An extension is a class with `load()` and `unload()`. What it makes with the helpers of `Extension` (buttons, panels, listeners, menu items, commands, overlays) is removed for it when it unloads.
+
+```js
+import { Viewer, Extension, el } from "@chuongmep/ifcnext-web/viewer";
+
+class WallCounter extends Extension {
+  load() {
+    const v = this.viewer;
+    // a panel and a toolbar button that opens it
+    this.panel = this.createPanel({ id: "walls", title: "Walls", icon: "layers", height: 160 });
+    const button = this.addButton("tools", { id: "walls", icon: "layers", tooltip: "Wall counter", toggle: true,
+      onClick: () => this.panel.toggle() });
+    this.panel.on("show", () => button.setActive(true));
+    this.panel.on("hide", () => button.setActive(false));
+
+    const count = el("div", { style: { fontSize: "28px", fontWeight: 700 } });
+    this.panel.content.append(count, el("p", { text: "walls in the model" }));
+    const update = () => (count.textContent = v.types().find(([type]) => type === "IFCWALL")?.[1] ?? 0);
+    this.listen("model-loaded", update);
+    update();
+
+    // a context menu item and a command with a key
+    this.addCommand("walls.only", () => this.only(), "shift+w");
+    this.addMenuItems(({ product }) => [
+      product?.type === "IFCWALL" && { label: "Only walls", icon: "isolate", onClick: () => this.only() },
+    ]);
+  }
+  only() {
+    for (const [type] of this.viewer.types()) this.viewer.setTypeVisible(type, type === "IFCWALL");
+  }
+  unload() {
+    this.viewer.showAll();
+  }
+}
+
+Viewer.registerExtension("demo.walls", WallCounter);
+const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.extensions, "demo.walls"] });
+// later: await viewer.unloadExtension("demo.walls");  viewer.getExtension("demo.walls")
+```
+
+| `Extension` member | What |
+|---|---|
+| `viewer`, `options`, `id` | The viewer, the options given (from `extensionOptions` or `loadExtension(id, options)`), the id |
+| `load()`, `unload()` | Override; may be `async`. Throwing or returning `false` from `load` fails the load and undoes what it made. |
+| `addButton(group, spec)` | A toolbar [button](#toolbar) in that group (made if missing) |
+| `createPanel(spec)` | A [panel](#panels) |
+| `listen(event, fn)` | A viewer event |
+| `addMenuItems(fn)` | A [context menu](#context-menu) provider |
+| `addCommand(id, run, shortcut?)` | A command and its key |
+| `addOverlay(element)` | Any element over the view |
+| `onCleanup(fn)` | Anything else to undo on unload |
+| `t(key, vars)` | A text in the viewer's language |
+| `replaceKeepingFocus(parent, ...children)` | Fill an element again without losing the focus inside it (for panels drawn again on every change) |
+
+An extension class can also be loaded without registering it: `await viewer.loadExtension(WallCounter, options)`; it is then known by `WallCounter.id`, or else its class name (`viewer.unloadExtension("WallCounter")`). For a feature with a panel and a toolbar button that opens it, extend `PanelExtension` instead and call `this._panelButton("tools", {id, icon, tooltip, title, shortcut, width, height, …})` in `load()`: it makes both (`this.panel`, `this.button`), keeps the button pressed while the panel shows, and takes the `open`, `panel` and `button` (overrides for the button) options, as every built-in with a panel does.
+
+### Built-in extensions {#built-in}
+
+#### `ifc.navCube` {#ext-ifc-navcube}
+
+A cube that turns with the camera; click a face for that view. The Settings switch (Display) shows or hides it; the choice is remembered
+
+Options
+: `position` (`top-right`, `top-left`, `bottom-right`, `bottom-left`), `home` (`true`: a home button under the cube; default `false`, the toolbar has one)
+
+Methods
+: `setVisible(on)`, `visible`; event `navcube`
+
+#### `ifc.modelTree` {#ext-ifc-modeltree}
+
+The model as a tree. By default its spatial structure: project, site, building, storeys, spaces and the elements in them; under each storey or space, its spaces and elements come in a group per class (IfcSpace, IfcWall, IfcDoor, …: click one to select them all), and a place's count is the elements in it (option `classes: false` lists them as they come). The button next to the search (its icon shows the current grouping) opens a menu to group it another way: by level (then category), by category, by type, by material, or by any field or property typed in (`object_type`, `Pset_WallCommon.FireRating`, …, with suggestions from the model). The user's choice is remembered. Click selects everything in a branch, double click zooms to it; eye, isolate and zoom buttons on each row; expand all and collapse all in the head; filter by name, type or `#id`; arrow keys. Clicking an element in 3D opens the tree at it; the menu has “Show in structure”.
+
+Options
+: `group` (the first grouping: `"structure"` (default), `"level"`, `"category"` or a field such as `"type_name"`, `"material"`, `"Pset_WallCommon.IsExternal"`), `groups` (the menu's entries: those values, `"custom"` for a field to type, or `{value, label, icon}`), `remember` (default `true`), `expand` (levels open at first, default 3), `page` (children shown at once, default 200), `classes` (default `true`: the class groups in the structure), `label(node)`, `open`, `panel`
+
+Methods
+: `setGroup(group)`, `group`, `reveal(id)`, `expandAll(on)`, `idsOf(node)`, `find(id)`, `select(node, {add})`, `zoomTo(node)`, `tree`
+
+#### `ifc.modelBrowser` {#ext-ifc-modelbrowser}
+
+The element types with colour and count; filter; show, hide and isolate a type
+
+Options
+: `open`, `panel` (panel options)
+
+Methods
+: `isolateType(type)`, `panel`
+
+#### `ifc.models` {#ext-ifc-models}
+
+The models in the view: the first one and those added, each with its element count (a spinner while it loads). The eye shows or hides a model, the target frames it, the cross closes it (the first model has none: it sets the view's origin). **Add model** opens more IFC files in the same view.
+
+Options
+: `accept` (the file types offered, default `".ifc,.gz"`), `open`, `panel`
+
+Methods
+: `addFiles(files)`, `panel`
+
+#### `ifc.properties` {#ext-ifc-properties}
+
+The selected element: the panel's title is its name, with its IFC class and `[STEP id]` under it. Then a fold per property set and quantity set (values with their units; complex properties and quantities, such as a material layer's, flattened as `Layer: Width`), then its identifiers (GlobalId, STEP id, class, description, object type, tag). A fold the user closes stays closed from one element to the next. Filter; click a value, or the copy icon at its right edge (it turns into a check), to copy it. With several selected: how many of each type and the list, click one to see it.
+
+Options
+: `autoOpen` (default `true`: opens on a selection, but not after the user closed it, until they open it again), `open`, `panel`
+
+Methods
+: `panel`, `closed` (the folds closed)
+
+#### `ifc.dataTable` {#ext-ifc-datatable}
+
+The model's elements as a table (a panel along the bottom): one row per element, one column per field. The columns button lists the attributes (name, IFC class, type, level, material, GlobalId, …) and every property and quantity of the model, by set, with a search; type `Pset.Property` and Enter for any other. Click a header to sort (again: descending, a third time: unsorted), drag its edge to resize. Filter by text, by element type, and all / visible / selected rows. Rows select their elements in 3D as in a spreadsheet (a row with no shape of its own, such as a storey, selects what it holds): click one row, Ctrl (Cmd) + click to add or take out one, Shift + click for the rows from the last one clicked, Ctrl + A for every row shown; double click or Enter zooms to the element, the arrow keys move (with Shift: extend). Export what is shown as a CSV file or copy it to paste into a spreadsheet. Numbers carry their unit when units are shown (`units` option, Settings), in the cells and in the exports; headers show the unit either way. Rows come in pages (100, 250, 500, 1,000 or all, chosen in the foot), and only the rows in view are drawn: sorting, filtering and paging take a few milliseconds with ten thousand elements. The data is read in the background once the model is loaded, so the table opens at once. Selecting an element in 3D brings its row into view, on its page. Type objects (`IfcWallType`, …) are left out. Columns, widths and page size are remembered.
+
+Options
+: `columns` (the first columns, default `["id", "name", "type", "type_name", "storey", "material"]`; any field of the engine's `elements`: `id`, `guid`, `name`, `type`, `type_name`, `object_type`, `storey`, `container`, `material`, `tag`, `description`, or `Pset.Property`), `pageSize` (default 250; 0: one page), `prefetch` (default `true`), `typeObjects` (default `false`), `remember` (default `true`), `open`, `panel`
+
+Methods
+: `setColumns(fields)`, `columns`, `setScope("all" | "visible" | "selected")`, `setType(type)`, `setPage(n)`, `setPageSize(n)`, `page`, `pages`, `reveal(id)`, `selectAll()`, `rows()`, `toCSV()`, `toTSV()`, `download(name)`, `copy()`, `refresh()`
+
+#### `ifc.section` {#ext-ifc-section}
+
+A section plane across the model's X, Y or Z (Z up, the default: a plan cut) with a slider and flip. Opening the tool turns the plane on; closing the panel keeps the cut (the switch turns it off). In the view, while the panel is open: a double arrow at the plane slides it along its normal, and two rings turn it about its own axes (<kbd>Shift</kbd>: 15° steps); the axis buttons and Reset straighten it.
+
+Options
+: `grips` (the arrow and rings, default `true`), `open`, `panel`
+
+Methods
+: `set({enabled, axis, t, flip, rotation})` (`rotation`: a quaternion `[x, y, z, w]` in the model's axes), `reset()`, `state`
+
+#### `ifc.sectionBox` {#ext-ifc-sectionbox}
+
+A section box (crop box): only what is inside is drawn, in the model's axes (Z up). Opening the tool turns the box on; closing the panel keeps the cut and its outline (only the cones and gizmo go until it opens again). Turn it off with the switch, or `reset()` to the whole model. Two sliders per axis, an outline, “around the selection” (also in the menu); key <kbd>B</kbd>; <kbd>Shift</kbd>+<kbd>B</kbd> fits it around the selection (e.g. after a rectangle selection). Works together with the section plane. In the view, a cone on each side (coloured by its axis: X red, Y green, Z blue) pushes or pulls that side; focus one for the arrow keys (<kbd>Shift</kbd>: faster). At the centre a gizmo moves the whole box: its arrows along an axis, its squares in a plane.
+
+Options
+: `outline` (default `true`), `grips` (the cones and the gizmo, default `true`), `open`, `panel`
+
+Methods
+: `set({enabled, min, max, outline})` (shares 0..1 of the model's X, Y, Z), `setBox(box3)`, `box()`, `fitSelection()`, `reset()`, `state`
+
+#### `ifc.clash` {#ext-ifc-clash}
+
+Clash detection (<kbd>C</kbd>). **Tests**: quick presets (everything, structure × MEP, MEP clearance, duplicates) or your own: kind (hard, clearance, duplicate), tolerance in mm, the element types of each side (search the model's types; a glob with <kbd>Enter</kbd>), the model of each side once other IFC files are added, and what to ignore (parts that belong together, pairs on the same level). Tests are remembered, and save to or load from JSON (the [CLI](cli.html#clash)'s `--rules` format). **Results**: a card per test (click to filter), open / approved / resolved, search, the clashes deepest first; click one (or <kbd>↑</kbd> <kbd>↓</kbd>) to select the pair, A red and B blue, with the clash point marked and the camera on it; <kbd>Space</kbd> approves; isolate, run again (a clash that is gone becomes resolved, an approved one stays approved), CSV. Runs in its own worker with the threaded module, so the view stays responsive. The model is meshed there as soon as the panel opens (a line under the tests says so), so the first run only checks; later runs reuse the meshes. Models added to the view are checked as they are (listed as “in the view”), and a clash's elements are coloured in whichever model they belong to.
+
+Options
+: `open`, `panel`
+
+Methods
+: `addTest(spec)`, `run()`, `focus(i)`, `tests`, `results`
+
+#### `ifc.settings` {#ext-ifc-settings}
+
+Theme, accent, background, selection colour, language, navigation, display (navigation cube, fading the rest when selecting, show units, statistics). The language list shows when more than one language is offered.
+
+Options
+: `persist` (default `true`), `storageKey`, `locales`, `open`, `panel`
+
+Methods
+: `set(patch)`, `reset()`, `values`, `defaults`
+
+#### `ifc.stats` {#ext-ifc-stats}
+
+Schema, elements, triangles, tiles, GPU memory, load time, threads, in a corner. Not loaded by default: add it to `extensions`, or `viewer.loadExtension("ifc.stats")` later (users can also switch it on in Settings)
+
+The structure tree grouped by level at first, with its own chips:
+
+```text
+Viewer.create(el, {
+  extensionOptions: {
+    "ifc.modelTree": {
+      group: "level",                                   // or "category", "type_name", "Pset_WallCommon.FireRating", …
+      groups: ["structure", "level", "category", { value: "Pset_WallCommon.FireRating", label: "Fire rating", icon: "tag" }, "custom"],
+    },
+  },
+});
+viewer.getExtension("ifc.modelTree").setGroup("material"); // later, from your own UI
+```
+
+A data table of the doors with their fire rating and width, saved as CSV without units:
+
+```text
+const table = viewer.getExtension("ifc.dataTable");
+table.setColumns(["name", "storey", "Pset_DoorCommon.FireRating", "Qto_DoorBaseQuantities.Width"]);
+table.setType("IFCDOOR");
+viewer.setShowUnits(false);   // "900" rather than "900 mm", in the table and the file
+table.panel.show();
+await table.refresh();
+table.download("doors.csv");
+```
+
+`panel` options go to the extension's panel, e.g. `{"ifc.properties": {panel: {dock: "left", width: 380}}}`. To change a built-in, extend its class: `class MyProps extends PropertiesExtension {…}`, then register it under the same id before `Viewer.create`.
+
+## Toolbar
+
+`viewer.toolbar` holds groups (`navigation`, `model`, `tools`, `settings`), separated by a line; a group holds buttons.
+
+Buttons are square with rounded corners (44px, 20px icons by default). A button that toggles shows its pressed state with a tint of the accent and a thin ring; the tooltip gives its name, its shortcut as keys and, if you want, one more line.
+
+```js
+const group = viewer.toolbar.addGroup("export", { index: 2 });   // position among the groups
+const b = group.addButton({
+  id: "screenshot",
+  icon: "copy",                        // a name from Viewer.icons, SVG markup, or an element
+  tooltip: () => viewer.t("my.shot"),  // text or function (re-read when the language changes)
+  description: "Saves the view as PNG",// a second, quieter line in the tooltip
+  shortcut: "shift+p",                 // shown in the tooltip as keys
+  label: "PNG",                        // optional text next to the icon (a wider button)
+  badge: 3,                            // a count on the corner; true: a dot
+  variant: "default",                  // "primary" (filled) or "danger"
+  color: "#7c3aed",                    // this button's own accent
+  toggle: false, active: false,
+  onClick: (event, button) => viewer.toast("Clicked " + button.id),
+});
+b.setDisabled(true); b.setVisible(false); b.setActive(true);
+b.setBadge(null); b.setIcon("info"); b.setTooltip("Snapshot", "Saves the view"); b.setShortcut("p");
+viewer.toolbar.getButton("section").setVisible(false);          // hide a built-in button
+viewer.toolbar.removeGroup("export");
+viewer.toolbar.setPosition("right");
+viewer.toolbar.setSize("lg");                                   // sm, md, lg
+viewer.toolbar.setCollapsed(true);                              // fold it; viewer.toolbar.collapsed; event "toolbar" {collapsed}
+```
+
+With `command` instead of `onClick`, the button runs a [command](#commands) and its tooltip shows that command's shortcut: `{ id: "fit", icon: "fit", tooltip: "Fit", command: "view.fit" }`.
+
+Icons: add or replace them before creating a viewer, `Viewer.icons.camera = '<path d="…"/>'` (the inner markup of a 24×24 SVG drawn with a stroke: it takes the button's colour), or pass a whole `<svg viewBox="…">…</svg>` or an element as `icon`.
+
+To restyle buttons, set their tokens in CSS; each button reads its own, so this works for one button, one group or all of them:
+
+```css
+.ifc-btn[data-id="screenshot"] {
+  --ifc-btn-accent: #7c3aed;        /* pressed state, badge, primary fill */
+  --ifc-btn-radius: 50%;            /* round */
+}
+.ifc-toolbar-group[data-group="export"] .ifc-btn { --ifc-btn-color: #0f766e; }   /* icon colour at rest */
+/* also: --ifc-btn-size, --ifc-btn-icon, --ifc-btn-hover, --ifc-btn-active-bg, --ifc-btn-active-color */
+```
+
+Any element with `data-tip` gets the same tooltip (with `data-tip-key`, `data-tip-desc` and `data-tip-side`), so your panels' buttons can match the toolbar's.
+
+## Panels
+
+A panel is a floating window: drag it by its title, resize it from its corner, bring it to the front by clicking it. It opens at the first free place on its side, and remembers where the user left it.
+
+```js
+import { Panel, el } from "@chuongmep/ifcnext-web/viewer";
+
+const p = new Panel(viewer, {
+  id: "notes",              // also the key under which its place is saved
+  title: "Notes",           // text or function
+  icon: "info",
+  dock: "left",             // where it opens first: left, right or bottom (centred, above the toolbar)
+  width: 300, height: 240,  // or x, y to place it
+  resizable: true, closable: true, remember: true,
+  collapsible: true,        // an arrow in the head (or a double click on the title) folds it to its head
+  flush: false,             // true: no padding in the body
+});
+p.content.append(el("textarea.ifc-input", { rows: 6 }));
+p.setSubtitle("3 notes");                                  // a small second line under the title
+p.addAction({ id: "clear", icon: "reset", tooltip: "Clear", onClick: () => {} });   // a button in the head
+p.show(); p.hide(); p.toggle(); p.setTitle("My notes");
+p.collapse(true); p.collapse(false); p.collapse();          // fold to the head, open, switch; p.collapsed
+p.on("show", …); p.on("hide", …); p.on("collapse", ({ collapsed }) => …);
+p.dispose();
+```
+
+Inside a panel, the stylesheet has ready-made parts: `.ifc-field` (a label and a control on one line), `.ifc-section-title`, `.ifc-input`, `.ifc-search`, `.ifc-segmented`, `.ifc-switch`, `.ifc-range`, `.ifc-swatches`, `.ifc-list` and `.ifc-row` (with `.ifc-row-label`, `.ifc-row-actions` for buttons that show on hover, `.ifc-dot`), `.ifc-badge`, `.ifc-chip` (`.accent`, `.mono`, `.yes`, `.no`), `.ifc-kv` (key-value table), `.ifc-group` (a collapsible `<details>`), `.ifc-empty` (an icon and a line), `.ifc-panel-toolbar` (a bar that stays at the top of a `flush` panel while it scrolls, for a search field) and `.ifc-btn` (with `.primary`, `.outline`, `.ghost`, `.small`, `.tiny`, `.icon`). The built-in panels in `viewer/extensions/` use them all.
+
+## Context menu
+
+A provider is a function of the click context that returns items; the menu shows the items of every provider in order. Falsy items are skipped, so `cond && item` works.
+
+```js
+const remove = viewer.contextMenu.addProvider(({ product, point }) => [
+  { separator: true },
+  product && { label: `Copy GlobalId`, icon: "copy", onClick: async () => {
+    const { entity } = await viewer.properties(product);   // entity.args[0] is the GlobalId
+    navigator.clipboard.writeText(entity.args[0]);
+  } },
+  { label: "Delete", icon: "close", danger: true, disabled: !product, shortcut: "Del", onClick: … },
+]);
+// open any list of items at a point (the Views button does this)
+viewer.contextMenu.show(x, y, { items: [{ label: "One", onClick: … }] });
+// a choice under a button: a heading, ticked items (checked), aligned with the button's end
+viewer.contextMenu.show(0, 0, { below: button, items: [
+  { heading: "Sort by" },
+  { label: "Name", icon: "tag", checked: true, onClick: … },
+  { label: "Level", icon: "levels", checked: false, onClick: … },
+] });
+```
+
+## Languages
+
+English and Vietnamese are included. Every text has a key; a missing key falls back to English.
+
+```js
+// add a language before or after creating the viewer
+Viewer.strings.de = { ...Viewer.strings.en, "toolbar.home": "Startansicht", "menu.hide": "Ausblenden" };
+viewer.setLocale("de");
+
+// change a few texts for one viewer
+await Viewer.create("#app", { strings: { "model.title": "Building", "loading.title": "Opening {name}" } });
+```
+
+The keys are in `Viewer.strings.en`. `{name}`-style placeholders are filled in by the viewer. `viewer.t(key, vars)` reads a text in the current language, for your own UI.
+
+## Console commands {#console}
+
+To look into a model or debug a page from the browser's developer tools (F12), turn on the console commands. They are short names for the queries the viewer already has (`viewer.engine.elements()`, `select()`, `isolate()`, …), and print their answers as tables:
+
+```js
+const viewer = await Viewer.create("#app", { console: true });   // window.ifc
+await viewer.load("models/house.ifc");
+```
+
+With `ifcnext-embed.js` the first viewer has them already (`data-console="false"` on the script tag: none; `data-console="bim"`: in `window.bim`). Then, in the console:
+
+```js
+ifc.help()                                   // every command
+ifc.info()                                   // schema, size, entity counts
+ifc.models()                                 // the models open (viewer.add adds one)
+ifc.tree(3)                                  // the spatial structure, 3 levels
+ifc.find("IfcWall", "storey=Level 1")        // a table: id, type, name, storey, material
+ifc.find("IfcWall", "Pset_WallCommon.IsExternal=true", { limit: 10 })
+ifc.count("IfcDoor")                         // 3
+ifc.group("type")                            // counts by type
+ifc.group(["storey", "type"], "IfcWall")
+ifc.select("IfcDoor")                        // select and highlight; ifc.select() clears
+ifc.select("door")                           // text: a name contains it
+ifc.select(299, 309)                         // STEP ids
+ifc.isolate("IfcWall", "IfcSlab")            // show only these; ifc.show() shows all again
+ifc.hide("IfcSpace")
+ifc.zoom("IfcStair")                         // select and frame
+ifc.selected                                 // [{ id, type }]
+ifc.props()                                  // properties of the selection, as tables
+ifc.units("Qto_WallBaseQuantities.Length")   // project units and those of fields
+const walls = await ifc.find("IfcWall")      // every command also returns its data
+```
+
+A query mixes, in any order: entity types (`"IfcWall"`, `"IfcWall,IfcSlab"`), filters `FIELD OP VALUE` (`"storey=Level 1"`, `"name~door"`, `"Qto_WallBaseQuantities.NetVolume>2.5"`; all must match), other text (a name that contains it), STEP ids and a query object (`{types, where, limit}`). Every command returns a promise of its data, so `await` it to keep the result. A command typed while the model still loads waits for it.
+
+The same commands without the console, for your own code or tests:
+
+```js
+import { consoleCommands } from "@chuongmep/ifcnext-web/viewer";
+
+const q = consoleCommands(viewer, { quiet: true });   // nothing printed, nothing global
+const external = await q.find("IfcWall", "Pset_WallCommon.IsExternal=true");
+```
+
+## Viewer reference {#api}
+
+| Member | What |
+|---|---|
+| `Viewer.create(container, options)` | Make a viewer (async). `container`: an element or a selector. |
+| `Viewer.registerExtension(id, cls)`, `unregisterExtension(id)`, `extensions` | The extension registry |
+| `Viewer.defineTheme(name, {base, tokens})`, `themes`, `accents` | Themes; the accents offered in settings |
+| `Viewer.icons`, `strings`, `defaults` | Icons, texts, default options |
+| `load(source, {name, …})` | Open a model (closes the one open). Resolves when loaded. Other options go to the engine (`types`, `exclude`, …). |
+| `unload()` | Close the model; what a load still running delivers is dropped |
+| `add(source, {name, …})` | Open another model in the view, beside those open (with nothing open: `load`). Resolves with the model once it is loaded. [Several models](#models) |
+| `models`, `getModel(m)` | The models open, the first one first: `{index, name, engine, visible, ready, products, …}`; one of them by entry, name or index |
+| `removeModel(m)`, `setModelVisible(m, visible)`, `fitModel(m)` | Close, show or hide, or frame one model (closing the first one closes them all) |
+| `data` | Queries over every model open: `elements`, `group`, `tree`, `info`, `units`, `properties` |
+| `modelOf(product)`, `localId(product)` | The model of a handle or an id; its STEP id in its own file |
+| `model`, `modelName`, `info`, `loading` | The `IfcTileScene`, its name, what is known about it (`schema`, `products`, …), the loading state |
+| `types()` | The element types: `[[type, count]]`, most first |
+| `properties(product)` | `{entity, properties, units}` of an element (async; `units` by set and property: `{Qto_WallBaseQuantities: {Length: "mm"}}`): `entity.args` are its STEP attributes, `properties` its property sets by name |
+| `hitTest(x, y)` | `{product, point}` under a point of the view, or `null` |
+| `select(products, {add, point})`, `selection` | Select handles or STEP ids (`null` clears; `add`: switch these in or out of the current selection; ids of parts not loaded yet are left out); `point`: where it was picked, the orbit centre. The selection is a list of handles `{id, type, tile, row}`. |
+| `shortcutLabel(command)` | A command's shortcut as shown to users (`"Shift+F"`), from `options.shortcuts`; shortcuts may be written in any case and modifier order (`"Shift+Ctrl+E"`) |
+| `selectionCenter()` | The point orbiting turns around while something is selected |
+| `selectionBox()` | The box of the selection (a `Box3` from each element's own box), or `null` |
+| `selectRect(x0, y0, x1, y1, {mode, add, remove})` | Select what is in a rectangle of the view (CSS pixels from the canvas' top left). `mode`: `"window"`, `"crossing"` or `"auto"` (by the drag direction). Returns the handles found. |
+| `hide(products)`, `show(products)`, `isolate(products)`, `showAll()` | Visibility of handles or STEP ids; ids also work for parts of the model not loaded yet. Without an argument, `hide` and `isolate` act on the selection. |
+| `setClipPlanes(owner, planes)` | Cut the view with `THREE.Plane`s; each owner (`"section"`, `"sectionBox"`, yours) has its own, all apply. `null` removes an owner's. |
+| `setTypeVisible(type, visible)`, `isTypeVisible(type)` | Visibility by IFC type (`"IFCWALL"`) |
+| `fit({box, direction, animate})`, `setView(view, {animate})` | Frame the model or a box; a standard view or a direction (in the scene's axes, Y up) |
+| `camera`, `navigation` | The three.js camera; the `Navigation` (`target`, `flyTo`, `setTool`, speeds) |
+| `scene`, `renderer`, `canvas`, `THREE` | three.js objects, to add your own 3D content (call `invalidate()` after a change) |
+| `setTheme(theme)`, `setTokens(tokens)`, `token(name)` | [Themes and tokens](#themes) |
+| `setLocale(locale)`, `t(key, vars)` | [Languages](#languages) |
+| `setGhost(on)`, `ghost` | Grey out the other elements while something is selected (the `ghost` option) |
+| `setShowUnits(on)`, `showUnits` | Units next to values, or bare numbers (the `units` option) |
+| `formatValue(value, {unit, digits, plain})` | A property value as the viewer shows it: numbers rounded (3 decimals) and grouped by the language (`plain`: not grouped), booleans as Yes / No, the unit added when units are shown. For your own panels. |
+| `addCommand(id, fn)`, `run(id, …args)`, `commands` | [Commands](#commands) |
+| `toolbar`, `panels`, `contextMenu` | The UI parts (`panels` is a `Map` by id) |
+| `loadExtension(id \| class, options)`, `unloadExtension(id)`, `getExtension(id)` | [Extensions](#extensions) |
+| `toast(text, {kind, ms})` | A short message at the top (`kind`: `""`, `"error"`) |
+| `root`, `container` | The viewer's element (`.ifc-viewer`) and its parent |
+| `resize()`, `invalidate()` | Re-read the size (automatic); draw again |
+| `options`, `engine`, `theme`, `locale` | The options in use (`options.shortcuts` can be changed at run time), the `IfcEngine` ([lower level](#lower-level)), the current theme and language |
+| `dispose()` | Remove the viewer, its extensions and its engine (if it made it) |
+
+## Lower level
+
+The viewer is built on two modules you can also use alone, with your own three.js scene and UI: `ifcnext-worker.js` (`IfcEngine`: opens and streams a model in workers, with a browser cache) and `ifcnext-three.js` (`IfcTileScene`: draws the tiles within a memory budget, picks elements on the GPU, hides, isolates and highlights them). `viewer.engine` is that `IfcEngine`: besides geometry it answers `elements({types, where, select, limit})` (flat records, what the data table shows), `units(fields)` (`{project: {LENGTHUNIT: "mm", …}, fields: {"Qto_WallBaseQuantities.Length": "mm"}}`), `group({types, where, by, sum})` (counts and sums by field), `info()`, `tree()` and `properties(id)`. See `bindings/web/README.md` and `examples/web-viewer`.

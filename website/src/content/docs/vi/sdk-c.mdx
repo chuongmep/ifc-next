@@ -1,0 +1,295 @@
+---
+title: "Hướng dẫn C SDK"
+description: "Dùng ifcnext từ C: cài đặt, nạp thư viện, truy vấn phần tử, stream, xử lý lỗi. Ví dụ hoàn chỉnh kèm đầu ra mong đợi."
+updated: "2026-12-11"
+source: "980f81c69b0d"
+---
+
+<p class="lead">Dùng ifcnext từ C: tải một archive chứa header và thư viện, link nó, rồi gửi các request JSON.</p>
+
+## 1. Cài đặt {#1-install}
+
+Tải `ifcnext-c-0.7.0-<platform>.zip` cho nền tảng của bạn (`win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`) từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) rồi giải nén:
+
+```text
+include/ifcnext.h      the C API
+include/ifcnext.hpp    the C++ wrapper (header-only)
+lib/                   shared library, import library (Windows) and static library
+```
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+cl /I include app.c lib\ifcnext.dll.lib
+copy lib\ifcnext.dll .            # the DLL goes next to app.exe
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+cc -I include app.c -L lib -lifcnext -Wl,-rpath,'$ORIGIN/lib' -o app      # macOS: -Wl,-rpath,@loader_path/lib
+```
+
+</Tab>
+</Tabs>
+
+Yêu cầu: bất kỳ trình biên dịch C99 nào (MSVC, gcc, clang).
+
+## 2. Ví dụ hoàn chỉnh {#2-complete-example}
+
+Ví dụ mở một mô hình, in schema của nó, đếm tường, stream các bản ghi tường và sàn, nhóm chúng theo tầng và cho thấy lỗi được trả về như thế nào. Các phần sau giải thích từng bước.
+
+```c source="bindings/c/example.c"
+/* ifcnext from C: the example used in the docs (site/docs/sdk-c.html).
+ *
+ * Build (MSVC): cl /I <repo>\crates\ifcnext-ffi\include example.c <repo>\target\release\ifcnext.dll.lib
+ * Build (gcc):  cc -I <repo>/crates/ifcnext-ffi/include example.c -L <repo>/target/release -lifcnext
+ * Run:          example <model.ifc>      (the library must be on the loader path)
+ *
+ * Results are JSON text: hand them to cJSON, yyjson, jansson, ... in real code.
+ */
+#include <stdio.h>
+#include <string.h>
+
+#include "ifcnext.h"
+
+/* Print a returned buffer and release it (every ifcnext_bytes must be freed). */
+static void print_and_free(const char *label, ifcnext_bytes b) {
+    printf("%s%.*s\n", label, (int)b.len, (const char *)b.ptr);
+    ifcnext_free(b);
+}
+
+/* The "code" of an {"error":{"code":"...",...}} reply (enough for this example). */
+static void print_error_code(ifcnext_bytes b) {
+    const char *s = (const char *)b.ptr, *k = "\"code\":\"";
+    const char *p = b.len ? strstr(s, k) : NULL;
+    if (p) {
+        p += strlen(k);
+        printf("error: %.*s\n", (int)(strchr(p, '"') - p), p);
+    }
+    ifcnext_free(b);
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2 || ifcnext_abi_version() != IFCNEXT_ABI_VERSION) return 2;
+    ifcnext_bytes json = {0}, bin = {0};
+
+    /* open: requests are JSON objects with an "op" field (escape \ and " in the path) */
+    char path[2048], req[4096];
+    size_t n = 0;
+    for (const char *c = argv[1]; *c && n + 2 < sizeof path; c++) {
+        if (*c == '\\' || *c == '"') path[n++] = '\\';
+        path[n++] = *c;
+    }
+    path[n] = '\0';
+    snprintf(req, sizeof req, "{\"op\":\"open\",\"path\":\"%s\"}", path);
+    ifcnext_handle *m = NULL;
+    if (ifcnext_new(req, &m, &json) != IFCNEXT_OK) { print_error_code(json); return 1; }
+    ifcnext_free(json);
+
+    /* one call: count walls (answered from the index) */
+    if (ifcnext_call(m, "{\"op\":\"count\",\"types\":[\"IfcWall\"]}", NULL, 0, &json, &bin) == IFCNEXT_OK)
+        print_and_free("walls: ", json);
+    ifcnext_free(bin);
+
+    /* a stream: one JSON record per ifcnext_next */
+    ifcnext_stream_t *s = NULL;
+    const char *q = "{\"op\":\"elements\",\"types\":[\"IfcWall\",\"IfcSlab\"],\"select\":[\"id\",\"name\",\"storey\"]}";
+    if (ifcnext_stream(m, q, NULL, 0, &s, &json) == IFCNEXT_OK) {
+        ifcnext_free(json);
+        int rc;
+        while ((rc = ifcnext_next(s, &json, &bin)) == IFCNEXT_OK) {
+            print_and_free("", json);
+            ifcnext_free(bin);
+        }
+        if (rc < 0) print_error_code(json);
+        ifcnext_stream_close(s);
+    }
+
+    /* group by storey and count */
+    if (ifcnext_call(m, "{\"op\":\"group\",\"types\":[\"IfcWall\",\"IfcSlab\"],\"by\":[\"storey\"]}", NULL, 0, &json, &bin) == IFCNEXT_OK)
+        print_and_free("", json);
+    ifcnext_free(bin);
+
+    /* errors: negative status and {"error":{"code","message"}} */
+    if (ifcnext_stream(m, "{\"op\":\"elements\",\"where\":[\"bad filter\"]}", NULL, 0, &s, &json) != IFCNEXT_OK)
+        print_error_code(json);
+    else
+        ifcnext_stream_close(s);
+
+    ifcnext_close(m);
+    return 0;
+}
+```
+
+### Chạy thử {#run-it}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+.\app.exe C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+./app ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+Ví dụ biên dịch không có cảnh báo nào với MSVC `/W4`.
+
+### Đầu ra mong đợi {#expected-output}
+
+Với mô hình mẫu `crates/ifcnext-core/tests/data/wall_opening.ifc`. C in ra reply JSON thô; các ngôn ngữ khác thì giải mã chúng.
+
+```text source="bindings/c/example.out"
+walls: {"count":1}
+{"id":100,"name":"Wall 'A'","storey":"Level 1"}
+{"id":300,"name":"Slab","storey":"Level 1"}
+{"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}
+error: bad_request
+```
+
+## 3. Truy vấn {#3-queries}
+
+Mọi ngôn ngữ dùng chung mô hình truy vấn trong [hướng dẫn truy vấn](querying.html):
+
+| Tham số | Ý nghĩa | Giá trị ví dụ |
+|---|---|---|
+| `types` | Đúng tên class IFC; kiểu con phải tự liệt kê ([vì sao](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `where` | Bộ lọc, tất cả phải khớp ([cú pháp](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | Các trường của mỗi bản ghi (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
+| `limit` | Dừng sau N bản ghi | `100` |
+
+Thao tác không có helper riêng được gọi qua lời gọi chung, với tên thao tác và tham số như trong [tài liệu tham chiếu thao tác](c-abi.html). Ví dụ làm như vậy với `group`. Thao tác mới thêm vào thư viện dùng được ngay, không cần cập nhật binding.
+
+### Giá trị thuộc tính, có và không có đơn vị {#units}
+
+Giá trị của property và quantity trả về dạng thô: số theo đơn vị của chính file, chữ và true/false. Chọn `props` để lấy mọi property set của một phần tử, hoặc một trường dạng `Pset.Property`. Muốn hiện số kèm đơn vị, gọi `{"op":"units","fields":[…]}`: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị ghi trên property, nếu không có thì là đơn vị của dự án cho loại giá trị đó). Chữ, true/false và số đếm không có đơn vị. Gọi không kèm trường thì chỉ nhận đơn vị của dự án.
+
+```c
+/* element records carry the values as they are in the file; "units" names their units */
+const char *req = "{\"op\":\"units\",\"fields\":[\"Qto_WallBaseQuantities.Length\",\"Pset_WallCommon.FireRating\"]}";
+ifcnext_bytes json, bin;
+if (ifcnext_call(m, req, NULL, 0, &json, &bin) == IFCNEXT_OK)
+    printf("%.*s\n", (int)json.len, (const char *)json.ptr);
+ifcnext_free(json);
+ifcnext_free(bin);
+```
+
+Với mô hình mẫu, kết quả là:
+
+```text
+{"fields":{"Qto_WallBaseQuantities.Length":"mm"},"project":{"LENGTHUNIT":"mm","PLANEANGLEUNIT":"rad"}}
+```
+
+Giá trị không được quy đổi: chiều dài trong mô hình tính bằng milimét thì vẫn là milimét. Xem [Giá trị và đơn vị](querying.html#units) để biết bộ lọc so sánh giá trị thế nào.
+
+## 4. Cây không gian {#tree}
+
+`ifcnext_call(m, "{\"op\":\"tree\"}", …)` trả về cấu trúc của mô hình dưới dạng cây: project, rồi site, building, các tầng và không gian, rồi các phần tử trong từng mục. Mỗi nút có `id`, `type`, `name` và `guid`, cùng `children`. Dùng nó để hiển thị tree view trong ứng dụng hoặc duyệt mô hình theo từng tầng.
+
+```c
+ifcnext_bytes json, bin;
+if (ifcnext_call(m, "{\"op\":\"tree\"}", NULL, 0, &json, &bin) == IFCNEXT_OK)
+    printf("%.*s\n", (int)json.len, (const char *)json.ptr);
+/* [{"id":1,"type":"IFCPROJECT","name":"…","guid":"…","children":[…]}] */
+ifcnext_free(json);
+ifcnext_free(bin);
+```
+
+Với mô hình mẫu, nó in ra:
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. Phát hiện va chạm {#clash}
+
+Gửi `{"op":"clash","tests":[…]}` tới `ifcnext_call` trên một mô hình đang mở để kiểm tra các phần tử của nó với nhau. Mỗi test có một `kind`: `hard` (phần tử chồng lên nhau), `clearance` (gần nhau hơn `tolerance` mét) hoặc `duplicate` (cùng một phần tử hai lần). `a` và `b` chọn hai phía bằng `types` và `where`, như trong truy vấn; không có `b` thì mọi cặp trong `a` đều được kiểm tra. Cùng lời gọi đó với handle `NULL` và `{"op":"clash","models":[…],"tests":[…]}` kiểm tra nhiều file cùng lúc, ví dụ kiến trúc với MEP.
+
+```c
+const char *req = "{\"op\":\"clash\",\"tests\":[{\"name\":\"beam in wall\",\"kind\":\"hard\","
+                  "\"a\":{\"types\":[\"IfcBeam\"]},\"b\":{\"types\":[\"IfcWall\"]}}]}";
+ifcnext_bytes json, bin;
+if (ifcnext_call(m, req, NULL, 0, &json, &bin) == IFCNEXT_OK)
+    printf("%.*s\n", (int)json.len, (const char *)json.ptr);
+/* {"elements":3,…,"tests":[{…,"clashes":[{"a":{…,"name":"Wall A",…},"b":{…,"name":"Beam 1",…},…,"distance":-0.2,…},…],"count":2,…}],"units":"m"} */
+ifcnext_free(json);
+ifcnext_free(bin);
+```
+
+Dòng chú thích là kết quả với mô hình mẫu `crates/ifcnext-core/tests/data/clash.ifc`, đã rút gọn.
+
+Khoảng cách tính bằng mét, bất kể đơn vị của file: số âm là độ sâu hai phần tử chồng lên nhau, số dương là khoảng hở còn lại. Mỗi va chạm còn có `id`, `guid`, `type` và `storey` của cả hai phần tử, cùng `point` và `box` để zoom tới. Mọi tùy chọn của test có trong [tài liệu tham khảo clash](cli.html#clash).
+
+## 6. Streaming và dọn dẹp {#6-streaming-and-cleanup}
+
+Gọi `ifcnext_next` cho tới khi nó trả về 1. Bạn có thể dừng sớm: `ifcnext_stream_close` giải phóng stream ở bất kỳ thời điểm nào. Hãy giải phóng mọi `ifcnext_bytes` bạn nhận được, kể cả những cái rỗng.
+
+Mở mô hình một lần rồi dùng lại: với chỉ mục đã lưu, việc mở chỉ mất vài mili giây kể cả với file rất lớn (xem [mô hình lớn](large-models.html)).
+
+## 7. Lỗi {#7-errors}
+
+Trạng thái âm nghĩa là thất bại; khi đó đầu ra `json` chứa `{"error":{"code":…,"message":…}}`. Chuỗi request là JSON, nên hãy escape `\` và `"` trong đường dẫn, như ví dụ đã làm (đường dẫn Windows chứa dấu gạch chéo ngược).
+
+Mã lỗi giống nhau ở mọi ngôn ngữ: `bad_request`, `io`, `ifc`, `unknown_op`, … Xem [tài liệu tham chiếu lỗi](errors.html).
+
+### Logging và báo lỗi {#logging}
+
+Thư viện giữ 500 bản ghi log gần nhất trong bộ nhớ và cũng có thể ghi chúng ra file hoặc stderr, cho toàn bộ process; nó không bao giờ log nội dung mô hình hay thông tin bí mật. Các biến môi trường `IFCNEXT_LOG` và `IFCNEXT_LOG_FILE` thiết lập điều tương tự lúc khởi động. Báo cáo diagnostics (phiên bản, nền tảng, cấu hình log, các bản ghi gần đây, lỗi cuối cùng) là thứ cần đính kèm khi báo lỗi. Chi tiết tại [Logging và chẩn đoán](logging.html).
+
+```c
+ifcnext_bytes json = {0}, bin = {0};
+/* static operations: no model handle */
+ifcnext_call(NULL, "{\"op\":\"" IFCNEXT_OP_LOG "\",\"level\":\"debug\"}", NULL, 0, &json, &bin);
+ifcnext_free(json);
+ifcnext_call(NULL, "{\"op\":\"" IFCNEXT_OP_DIAGNOSTICS "\",\"recent\":200}", NULL, 0, &json, &bin);
+fwrite(json.data, 1, json.len, stdout);   /* attach this to bug reports */
+ifcnext_free(json);
+```
+
+C không có lớp helper: hãy gửi thao tác `log` và `diagnostics` với handle `NULL`.
+
+## 8. Tham chiếu API {#8-api-reference}
+
+| Lời gọi | Trả về | Ghi chú |
+|---|---|---|
+| `ifcnext_abi_version()` | uint32_t | So sánh với `IFCNEXT_ABI_VERSION` lúc khởi động |
+| `ifcnext_new(req, &h, &json)` | status | `{"op":"open","path":…}` trả về một handle mô hình |
+| `ifcnext_call(h, req, in, len, &json, &bin)` | status | Một request, một reply (`h` có thể là NULL với thao tác không trạng thái) |
+| `ifcnext_stream(h, req, in, len, &s, &json)` | status | Bắt đầu một stream; lỗi request được báo tại đây |
+| `ifcnext_next(s, &json, &bin)` | 0 / 1 / \<0 | 0 = bản ghi, 1 = kết thúc, âm = lỗi trong `json` |
+| `ifcnext_stream_close(s), ifcnext_close(h)` | void | Giải phóng một stream / một handle |
+| `{"op":"units","fields":[…]}` | JSON text | [Giá trị thuộc tính và đơn vị](#units) |
+| `ifcnext_free(bytes)` | void | Mọi `ifcnext_bytes` được trả về đều phải giải phóng |
+| `ifcnext_call(m, "{\"op\":\"tree\"}", …)` | Văn bản JSON | [Cây không gian](#tree) |
+
+## 9. Tạo file IFC {#writing}
+
+Binding cũng ghi được IFC: một `Writer` với mỗi thao tác dựng hình một method (tầng, tường có cửa đi và cửa sổ, sàn, không gian, cột, dầm, khối hộp, phần tử, lỗ mở, pset) và hàm gọi một lần `create(path, ops)`. Smoke test của binding ghi một tường có cửa đi và cửa sổ cùng một sàn rồi đọc lại. Mã C và ngôn ngữ thao tác có tại [Tạo file IFC](create-ifc.html).
+
+## Bạn đang phát triển chính ifcnext? {#from-source}
+
+Mọi thứ ở trên đều dùng các package đã phát hành. Để thay đổi engine hoặc binding, hoặc nhắm tới một nền tảng chưa có thư viện build sẵn, xem [Build từ mã nguồn: C](build-from-source.html#c).
+
+## Bước tiếp theo {#next-steps}
+
+<Cards>
+<Card href="querying.html" title="Truy vấn phần tử">Chi tiết về bộ lọc, trường và nhóm.</Card>
+<Card href="create-ifc.html" title="Tạo file IFC">Tường, cửa đi, cửa sổ, sàn và phòng.</Card>
+<Card href="c-abi.html" title="Các thao tác">Mọi thao tác và tham số của chúng.</Card>
+<Card href="bindings.html" title="Tất cả SDK">Trạng thái của 12 binding ngôn ngữ.</Card>
+</Cards>

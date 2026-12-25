@@ -87,7 +87,7 @@ kbd {
 @media (max-width: 1080px) { .topnav a:nth-child(n+6) { display: none; } .topbar .logo { flex-shrink: 0; } }
 @media (max-width: 520px) { .topbar { gap: 8px; padding: 0 12px; } .topbar .logo small { display: none; } .topbar .search { flex: 1; width: auto; min-width: 0; } }
 @media (max-width: 520px) {
-  .topbar .github { display: none; }
+  .topbar .github, .topbar .youtube { display: none; }
   .topbar select.lang { padding: 0 4px; }
   .topbar .search input { padding-right: 8px; }
 }

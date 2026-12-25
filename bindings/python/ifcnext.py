@@ -455,6 +455,8 @@ class ConvertOptions(TypedDict, total=False):
     """GLB: a new file (out.part1.glb, ...) past this many MB of binary buffer (default 1536)."""
     embed: bool
     """glTF: the buffer inside the .gltf (base64) instead of a .bin next to it."""
+    for_excel: bool
+    """CSV / TSV: for a file to open in Excel. Adds a byte order mark, and a ' before text that would run as a formula."""
 
 
 class ElementRef(TypedDict):
@@ -765,7 +767,7 @@ class CreateOptions(WriterOptions, total=False):
     """Options of `create()`: the writer options plus schema, units and overwrite."""
 
     schema: str
-    """"IFC4" (default) or "IFC2X3"."""
+    """"IFC4" (default), "IFC2X3" or "IFC4X3"."""
     units: str
     """Length unit of every coordinate: m (default), cm, mm, ft, in."""
     overwrite: bool
@@ -854,6 +856,8 @@ class ElementFields(TypedDict, total=False):
     """OverallHeight (doors, windows)."""
     overall_width: float
     """OverallWidth (doors, windows)."""
+    attributes: Dict[str, Any]
+    """Attributes only this class has, by name, e.g. {"NominalDiameter": 0.016, "SteelGrade": "B500B"}."""
     psets: Dict[str, Dict[str, Any]]
     """Property sets: set name -> property name -> value, e.g. {"Pset_WallCommon": {"FireRating": "REI60"}}."""
     quantities: Dict[str, Dict[str, Any]]
@@ -1950,7 +1954,7 @@ class Writer(_Building, Handle):
 
         Args:
             path: Output .ifc path.
-            schema: "IFC4" (default) or "IFC2X3".
+            schema: "IFC4" (default), "IFC2X3" or "IFC4X3".
             units: Length unit of every coordinate: m, cm, mm, ft, in.
             **options: project, site, building, author, seed, ... (`WriterOptions`).
 

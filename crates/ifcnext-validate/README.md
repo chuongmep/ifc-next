@@ -24,6 +24,20 @@ std::process::exit(if report.ok() { 0 } else { 1 });
 The same rules run from the command line (`ifcnext validate model.ifc --rules rules.json`),
 the HTTP server, the MCP server, the browser package and every SDK.
 
+## The IFC schema
+
+`check_schema(&model, &options)` checks a model against the standard itself, with the same report:
+entities, attribute types, list sizes, inverse and unique constraints, and the WHERE rules with
+the functions they call (`ifcnext validate model.ifc --schema`). The rules in `src/schema/*.txt` are
+translated from the EXPRESS files of buildingSMART (IFC4 ADD2 TC1, IFC4X3 ADD2) by
+`tools/gen_rules.py`; `src/schema/eval.rs` evaluates them. The EXPRESS file of IFC2X3 reserves all rights, so its rules
+are not included: for IFC2X3 the WHERE rules, inverse attributes and list sizes are not checked, and
+the report says so.
+
+Sets with a standard name (`Pset_*`, `Qto_*`) are compared with the definitions of buildingSMART:
+1,590 sets in the three schemas, written to `src/schema/psets/*.txt` by `tools/gen_psets.py` and
+public as `schema::psets::templates(schema)`. A difference is a warning.
+
 ## Formulas
 
 | | |

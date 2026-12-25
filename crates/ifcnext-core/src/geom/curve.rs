@@ -2,6 +2,8 @@
 //! composite / trimmed curves, conics, B-splines and offset curves.
 
 use super::route::{mitre, sections};
+use super::solid::SurfaceParameter;
+use super::surface::Surface;
 use super::{tol, v3_from, zero_based, ArgsExt, ItemContext, Kernel};
 use crate::math::{v3, Transform, V3};
 use crate::tess::{offset_polyline, segments_for, Sampling};
@@ -481,6 +483,16 @@ fn segment_indices(segment: &Value) -> Vec<i64> {
 }
 
 /// The line pieces between consecutive points.
+/// The second number of the pairs `table` at `t`, even between two of them.
+fn interpolate(table: &[(f64, f64)], t: f64) -> f64 {
+    let i = table.partition_point(|p| p.0 <= t).clamp(1, table.len().max(2) - 1);
+    match (table.get(i - 1), table.get(i)) {
+        (Some(a), Some(b)) if b.0 > a.0 => a.1 + (b.1 - a.1) * ((t - a.0) / (b.0 - a.0)).clamp(0.0, 1.0),
+        (Some(a), _) => a.1,
+        _ => t,
+    }
+}
+
 fn line_pieces(pts: &[V3]) -> Vec<Piece> {
     pts.windows(2).map(|w| Piece::Line(w[0], w[1])).collect()
 }
@@ -524,6 +536,16 @@ impl Kernel<'_> {
         Ok(p)
     }
 
+    /// Curve `id` from its start to its end: a full circle or ellipse, whose
+    /// points do not repeat the first one, comes back to it.
+    pub(super) fn whole_curve(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<Vec<V3>> {
+        let mut pts = self.curve_nested(id, depth, cx)?;
+        if matches!(self.model.type_of(id), Some("IFCCIRCLE" | "IFCELLIPSE")) {
+            pts.extend(pts.first().copied());
+        }
+        Ok(pts)
+    }
+
     fn curve_uncached(&self, id: u64, depth: usize, cx: &mut ItemContext) -> Result<Vec<V3>> {
         if self.is_alignment(id) {
             let r = self.route(id)?;
@@ -539,7 +561,7 @@ impl Kernel<'_> {
             "IFCCIRCLE" | "IFCELLIPSE" => self.full_conic(id, cx.sampling),
             "IFCBSPLINECURVEWITHKNOTS" | "IFCRATIONALBSPLINECURVEWITHKNOTS" | "IFCBEZIERCURVE" | "IFCRATIONALBEZIERCURVE" => self.bspline_curve(ty, &a, None, cx.sampling),
             // the curve in space; its images in the surfaces' parameters say the same
-            "IFCSURFACECURVE" | "IFCINTERSECTIONCURVE" | "IFCSEAMCURVE" => self.curve_nested(a.reference(0)?, depth + 1, cx),
+            "IFCSURFACECURVE" | "IFCINTERSECTIONCURVE" | "IFCSEAMCURVE" => self.whole_curve(a.reference(0)?, depth + 1, cx),
             "IFCOFFSETCURVE2D" => self.offset_curve_2d(&a, depth, cx),
             "IFCOFFSETCURVE3D" => self.offset_curve_3d(&a, cx.sampling),
             "IFCPCURVE" => self.pcurve(&a, depth, cx),
@@ -590,7 +612,7 @@ impl Kernel<'_> {
             if !sty.ends_with("COMPOSITECURVESEGMENT") {
                 bail!("unsupported composite segment {sty}");
             }
-            let mut p = self.curve_nested(sa.reference(2)?, depth + 1, cx)?;
+            let mut p = self.whole_curve(sa.reference(2)?, depth + 1, cx)?;
             if sa.at(1).as_bool() == Some(false) {
                 p.reverse();
             }
@@ -613,7 +635,7 @@ impl Kernel<'_> {
     }
 
     fn offset_curve_2d(&self, a: &[Value], depth: usize, cx: &mut ItemContext) -> Result<Vec<V3>> {
-        let base = self.curve_nested(a.reference(0)?, depth + 1, cx)?;
+        let base = self.whole_curve(a.reference(0)?, depth + 1, cx)?;
         let d = a.number(1)?;
         let p2: Vec<[f64; 2]> = base.iter().map(|p| [p.x, p.y]).collect();
         Ok(offset_polyline(&p2, d).into_iter().map(|p| v3(p[0], p[1], 0.0)).collect())
@@ -715,22 +737,95 @@ impl Kernel<'_> {
     fn pcurve(&self, a: &[Value], depth: usize, cx: &mut ItemContext) -> Result<Vec<V3>> {
         let basis = a.reference(0)?;
         let ty = self.model.type_of(basis).unwrap_or("?");
-        // which of the two parameters are angles
-        let angles = match ty {
-            "IFCPLANE" | "IFCBSPLINESURFACEWITHKNOTS" | "IFCRATIONALBSPLINESURFACEWITHKNOTS" => [false, false],
-            "IFCCYLINDRICALSURFACE" => [true, false],
-            "IFCSPHERICALSURFACE" | "IFCTOROIDALSURFACE" => [true, true],
-            _ => bail!("a curve in the parameters of {ty} is not supported"),
-        };
+        let (params, place) = self.surface_parameters(basis)?;
         let Some(surface) = self.surface(basis, false, cx)? else { bail!("degenerate {ty}") };
-        let unit = angles.map(|a| if a { self.angle_unit } else { 1.0 });
-        let at = |p: V3| surface.at(p.x * unit[0], p.y * unit[1]);
+        // a sweep's parameter along its curve is looked up at so many places
+        let mut lookups: [Vec<(f64, f64)>; 2] = [vec![], vec![]];
+        let pieces = self.pieces(a.reference(1)?, depth + 1, cx)?;
+        for (k, lookup) in lookups.iter_mut().enumerate() {
+            if let SurfaceParameter::Curve(c) = params[k] {
+                let used = pieces.iter().flat_map(|p| [0.0, 0.25, 0.5, 0.75, 1.0].map(|f| p.at(f))).map(|p| if k == 0 { p.x } else { p.y });
+                *lookup = self.sweep_lookup(&surface, c, &place, used, depth, cx)?;
+            }
+        }
+        let number = |k: usize, t: f64| match params[k] {
+            SurfaceParameter::Plain | SurfaceParameter::Net => t,
+            SurfaceParameter::Angle { .. } => t * self.angle_unit,
+            SurfaceParameter::Depth(d) => t * d,
+            SurfaceParameter::Curve(_) => interpolate(&lookups[k], t),
+        };
+        let at = |p: V3| surface.at(number(0, p.x), number(1, p.y));
         let mut out = vec![];
-        for p in self.pieces(a.reference(1)?, depth + 1, cx)? {
+        for p in pieces {
             let bent = ty != "IFCPLANE" || matches!(p, Piece::Arc(_));
             push_dedup(&mut out, even(|f| at(p.at(f)), if bent { 4 } else { 1 }, cx.sampling.chord));
         }
         Ok(out)
+    }
+
+    /// Pairs of (parameter of curve `c`, parameter of `surface` swept from it)
+    /// over the parameters `used`.
+    fn sweep_lookup(&self, surface: &Surface, c: u64, place: &Transform, used: impl Iterator<Item = f64>, depth: usize, cx: &mut ItemContext) -> Result<Vec<(f64, f64)>> {
+        /// Steps over the range: the parameter is even between two of them.
+        const STEPS: usize = 256;
+        let (lo, hi) = used.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), t| (a.min(t), b.max(t)));
+        if !(lo.is_finite() && hi.is_finite()) {
+            bail!("non-finite surface parameter");
+        }
+        // whole numbers are the corners of a polyline
+        let mut stops: Vec<f64> = (0..=STEPS).map(|i| lo + (hi - lo) * i as f64 / STEPS as f64).collect();
+        if hi - lo <= STEPS as f64 {
+            stops.extend((lo.ceil() as i64..=hi.floor() as i64).map(|i| i as f64));
+        }
+        stops.sort_by(f64::total_cmp);
+        stops.dedup();
+        cx.add_points(stops.len())?;
+        let mut out: Vec<(f64, f64)> = Vec::with_capacity(stops.len());
+        for t in stops {
+            let p = place.point(self.curve_at(c, t, depth + 1, cx)?);
+            let Some(mut x) = surface.along(p) else { bail!("the surface is not swept from a curve") };
+            // a closed curve ends where it starts
+            if let Some(&(_, last)) = out.last().filter(|l| x < l.1) {
+                x = last;
+            }
+            out.push((t, x));
+        }
+        Ok(out)
+    }
+
+    /// The point of curve `id` at its parameter `t`.
+    pub(super) fn curve_at(&self, id: u64, t: f64, depth: usize, cx: &mut ItemContext) -> Result<V3> {
+        if depth > 16 {
+            bail!("curve nesting too deep");
+        }
+        let (ty, a) = self.type_and_args(id)?;
+        match ty {
+            "IFCLINE" => {
+                let (_, vector) = self.type_and_args(a.reference(1)?)?;
+                let d = self.direction(vector.at(0)).unwrap_or(V3::X) * vector.opt_number(1).unwrap_or(1.0);
+                Ok(self.point(a.at(0))? + d * t)
+            }
+            "IFCCIRCLE" | "IFCELLIPSE" => Ok(self.conic(id)?.at(t * self.angle_unit)),
+            // a trimmed curve keeps the parameters of the curve it cuts
+            "IFCTRIMMEDCURVE" => self.curve_at(self.innermost_basis(&a)?, t, depth + 1, cx),
+            "IFCBSPLINECURVEWITHKNOTS" | "IFCRATIONALBSPLINECURVEWITHKNOTS" => match self.spline(ty, &a)? {
+                Some(s) => {
+                    let (lo, hi) = s.domain();
+                    Ok(s.at(t.clamp(lo, hi)))
+                }
+                None => bail!("a B-spline curve with invalid knots has no parameters"),
+            },
+            "IFCPOLYLINE" | "IFCINDEXEDPOLYCURVE" => {
+                let pieces = self.pieces(id, depth + 1, cx)?;
+                if pieces.is_empty() {
+                    bail!("degenerate curve");
+                }
+                let t = t.clamp(0.0, pieces.len() as f64);
+                let i = (t.floor() as usize).min(pieces.len() - 1);
+                Ok(pieces[i].at(t - i as f64))
+            }
+            _ => bail!("the parameters of {ty} are not supported"),
+        }
     }
 
     /// The pieces that parametrise curve `id` for trimming: piece `k` spans
@@ -760,9 +855,9 @@ impl Kernel<'_> {
                     cx.add_points(pts.len())?;
                     Ok(line_pieces(&pts))
                 }
-                None => Ok(line_pieces(&self.curve_nested(id, depth + 1, cx)?)),
+                None => Ok(line_pieces(&self.whole_curve(id, depth + 1, cx)?)),
             },
-            _ => Ok(line_pieces(&self.curve_nested(id, depth + 1, cx)?)),
+            _ => Ok(line_pieces(&self.whole_curve(id, depth + 1, cx)?)),
         }
     }
 
@@ -908,8 +1003,16 @@ impl Kernel<'_> {
 
     /// Points along a brep edge from `p0` to `p1` on curve geometry `geom`.
     pub(crate) fn edge_points(&self, geom: Option<u64>, p0: V3, p1: V3, same_sense: bool, cx: &mut ItemContext) -> Result<Vec<V3>> {
-        let Some(g) = geom else { return Ok(vec![p0, p1]) };
-        let ty = self.model.type_of(g).unwrap_or("");
+        let Some(mut g) = geom else { return Ok(vec![p0, p1]) };
+        let mut ty = self.model.type_of(g).unwrap_or("");
+        // a curve on surfaces: the one in space
+        for _ in 0..8 {
+            if !matches!(ty, "IFCSURFACECURVE" | "IFCINTERSECTIONCURVE" | "IFCSEAMCURVE") {
+                break;
+            }
+            g = self.type_and_args(g)?.1.reference(0)?;
+            ty = self.model.type_of(g).unwrap_or("");
+        }
         match ty {
             "IFCLINE" => Ok(vec![p0, p1]),
             "IFCCIRCLE" | "IFCELLIPSE" => {
@@ -929,7 +1032,26 @@ impl Kernel<'_> {
                     return Ok(vec![p0, p1]);
                 }
                 let (f, l) = (pts[0], *pts.last().unwrap());
-                if (f - p1).len() + (l - p0).len() < (f - p0).len() + (l - p1).len() {
+                let far = |p: V3, q: V3| (p - q).len() > self.eps * 100.0;
+                if !far(p0, p1) && !far(f, l) && !far(f, p0) {
+                    // once round a closed curve
+                    if !same_sense {
+                        pts.reverse();
+                    }
+                } else if (far(p0, f) || far(p1, l)) && (far(p0, l) || far(p1, f)) {
+                    // the edge is only a part of its curve
+                    let pieces = line_pieces(&pts);
+                    let on = |p: V3| {
+                        let t = param_of(&pieces, p);
+                        let i = (t.floor() as usize).min(pieces.len() - 1);
+                        (!far(pieces[i].at(t - i as f64), p) || (pieces[i].at(t - i as f64) - p).len() <= 2.0 * cx.sampling.chord).then_some(t)
+                    };
+                    if let (Some(a), Some(b)) = (on(p0), on(p1)) {
+                        if far(p0, p1) {
+                            pts = trim_pieces(&pieces, a, b, same_sense, cx.sampling);
+                        }
+                    }
+                } else if (f - p1).len() + (l - p0).len() < (f - p0).len() + (l - p1).len() {
                     pts.reverse();
                 }
                 *pts.first_mut().unwrap() = p0;

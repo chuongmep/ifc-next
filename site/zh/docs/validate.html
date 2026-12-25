@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="fc18796458d5">
+<meta name="ifcnext-source" content="cfd57bf870b4">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>校验：用规则检查数据 · ifcnext 文档</title>
 <meta name="description" content="用 ifcnext 按规则检查 IFC 模型数据：基于特性、属性和关系的公式，正则表达式，聚合，严重级别和消息，可通过命令行、SDK、HTTP、MCP 或浏览器完成。">
@@ -16,7 +16,7 @@
 <meta property="og:image:height" content="1260">
 <meta name="twitter:card" content="summary_large_image">
 </head>
-<body class="docs" data-root="../../" data-page="validate" data-updated="2026-12-13">
+<body class="docs" data-root="../../" data-page="validate" data-updated="2026-12-24">
 <main>
 <h1>校验：用规则检查数据</h1>
 <p class="lead"><code>ifcnext validate</code> 按<b>规则</b>检查模型的数据。规则是一个基于构件的特性、属性和关系的公式，
@@ -35,6 +35,33 @@ FAIL error   R02  IfcWall, IfcSlab: [Tag] is not null  (0/2 passed)
 放在文件中，每行一个公式，或使用 JSON：</p>
 <pre data-lang="sh"><code>ifcnext validate model.ifc --rules rules.json
 ifcnext -f csv validate model.ifc --rules rules.json &gt; issues.csv</code></pre>
+
+<h2 id="schema">IFC schema</h2>
+<p><code>--schema</code> 直接按标准本身检查文件，无需编写规则。规则取自 buildingSMART 的 IFC4 ADD2 TC1 和 IFC4X3 ADD2 的 EXPRESS 文件；使用哪一个由文件的 schema 决定。</p>
+<pre data-lang="sh"><code>ifcnext validate model.ifc --schema
+ifcnext validate model.ifc --schema --rules office.ids      # with your own rules, in one run
+ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType</code></pre>
+<div class="table-wrap"><table>
+<tr><th>分组</th><th>检查内容</th></tr>
+<tr><td><code>schema.entities</code></td><td>每个实体都在 schema 中，不是抽象类，并且特性数量正确</td></tr>
+<tr><td><code>schema.attributes</code></td><td>必填值存在；数字、文本、枚举值、引用和列表长度符合特性的声明；<code>GlobalId</code> 格式正确</td></tr>
+<tr><td><code>schema.inverses</code></td><td>引用某个实例的实例数量在 schema 允许的范围内</td></tr>
+<tr><td><code>schema.unique</code></td><td>必须唯一的值，例如 <code>GlobalId</code></td></tr>
+<tr><td><code>schema.where</code></td><td>实体和类型的 WHERE 规则、针对整个文件的规则（只有一个 <code>IfcProject</code>），以及它们调用的函数</td></tr>
+<tr><td><code>schema.psets</code></td><td>名为 <code>Pset_...</code> 或 <code>Qto_...</code> 的属性集和工程量集与 buildingSMART 的定义一致：集合名称、适用的类，以及属性的名称、类型和取值。这些是警告，文件仍算通过</td></tr>
+</table></div>
+<p>通过的分组只占一行。不通过的规则按其在标准中的名称列出，例如 <code>IFCWALL.CorrectPredefinedType</code>，并附上违反它的实例。规则读到缺失的值时不算违反，这与 EXPRESS 的定义一致。</p>
+<p>对于 IFC2X3，会检查实体、取值、<code>GlobalId</code> 和标准属性集。WHERE 规则、inverse 特性和列表长度不检查，报告会注明前两项未检查。</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/mep_ifc4.ifc --schema
+PASS error   schema.entities  Entities the schema has, with all their attributes  (111/111 passed)
+PASS error   schema.attributes  Attribute values of the declared type  (111/111 passed)
+PASS error   schema.inverses  Number of instances of inverse attributes  (111/111 passed)
+PASS error   schema.unique  Values no two instances share  (111/111 passed)
+FAIL error   IFCOWNERHISTORY.CorrectChangeAction  WHERE rules  (0/1 passed)
+       #2 IFCOWNERHISTORY "": breaks (EXISTS(LastModifiedDate) OR …
+PASS warning schema.psets  Standard property and quantity sets  (111/111 passed)
+6 rules: 5 passed, 1 failed (1 issues), 0 not checked, over 111 elements in … ms</code></pre>
+<p>在 SDK、HTTP 和 MCP 中，把文本 <code>"schema"</code> 作为规则传入：<code>m.validate("schema")</code>。报告<a href="#report">格式相同</a>。</p>
 
 <h2 id="rules">规则</h2>
 <p>规则集是一个带 <code>rules</code> 的 JSON 对象（也可以只是列表）。一条规则可以是字符串
@@ -206,7 +233,7 @@ rule M-04, row 11, Property: the formula does not compile: 1:1: unknown function
 where）内 <code>x</code> 值相同的构件数量；<code>is_unique(x)</code> 即 <code>count_of(x) &lt;= 1</code>。文本比较时
 忽略大小写和首尾空格，缺失值的 <code>is_unique</code> 也是缺失（既不通过也不失败），<code>is_unique(x, true)</code>
 则精确比较。GlobalId 始终精确比较，这是 IFC 的定义。</p>
-<p><b>单位。</b>值使用模型的单位。<code>convert([OverallWidth], 'm')</code> 从项目的长度单位换算，
+<p><b>单位。</b>值使用模型的单位；带有自己单位的属性会先换算成模型的单位。<code>convert([OverallWidth], 'm')</code> 从项目的长度单位换算，
 <code>convert(x, 'ft', 'mm')</code> 在两个单位之间换算。</p>
 
 <h2 id="examples">实际规则</h2>
@@ -232,6 +259,7 @@ ifcnext validate FILE --rule "IfcDoor: exists([Tag])"   # rules on the command l
                  [--only ID,..] [--severity error|warning|info] [--no-values] [--max N]
 ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER]   # a formula's value on each element
 ifcnext validate --check FORMULA                         # compile only
+ifcnext validate FILE --schema                           # the IFC schema: attributes, types, WHERE rules
 ifcnext validate FILE                                    # syntax, duplicate ids, dangling references</code></pre>
 <p>在编写规则之前，可以用 <code>--eval</code> 试一试公式：</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc --eval "[Name] &amp; ' / ' &amp; [Storey]" -t IfcWall,IfcSlab

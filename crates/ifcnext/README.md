@@ -20,7 +20,7 @@ IfcOpenShell or buildingSMART.
 
 ```toml
 [dependencies]
-ifcnext = "0.6"
+ifcnext = "0.7"
 ```
 
 Rust 1.88 or newer.
@@ -30,7 +30,7 @@ use ifcnext::query::{group, Query, FieldValue};
 use ifcnext::Model;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let m = Model::open("house.ifc")?; // memory-mapped; uses house.ifc.ifcx when present
+    let m = Model::open("house.ifc")?; // memory-mapped; a large file's index is cached
     println!("schema {}, {} entities", m.schema(), m.len());
 
     let walls = Query { types: vec!["IfcWall".into()], ..Default::default() };
@@ -148,13 +148,13 @@ the other parts are modules behind features:
 | Module | Feature | What | Also published as |
 |---|---|---|---|
 | `ifcnext::*` | always | reader, queries, geometry, export | [`ifcnext-core`](https://crates.io/crates/ifcnext-core) |
-| `ifcnext::write` | `write` | new IFC4 / IFC2X3 files | [`ifcnext-write`](https://crates.io/crates/ifcnext-write) |
+| `ifcnext::write` | `write` | new IFC2X3, IFC4 and IFC4X3 files | [`ifcnext-write`](https://crates.io/crates/ifcnext-write) |
 | `ifcnext::edit` | `edit` | edit existing files of any size | [`ifcnext-edit`](https://crates.io/crates/ifcnext-edit) |
 | `ifcnext::clash` | `clash` | hard, clearance and duplicate clashes | [`ifcnext-clash`](https://crates.io/crates/ifcnext-clash) |
 | `ifcnext::convert` | `convert` | tables, P6 schedules, OBJ, STL, glTF, USD | [`ifcnext-convert`](https://crates.io/crates/ifcnext-convert) |
 | `ifcnext::validate` | `validate` | data checks: rules and IDS | [`ifcnext-validate`](https://crates.io/crates/ifcnext-validate) |
 
-Only the reader: `ifcnext = { version = "0.6", default-features = false }`. The command line,
+Only the reader: `ifcnext = { version = "0.7", default-features = false }`. The command line,
 HTTP API and MCP server: `cargo install ifcnext-cli`.
 
 ```rust

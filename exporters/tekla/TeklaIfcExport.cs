@@ -37,24 +37,7 @@ namespace IfcNext.Tekla
             var storeys = new List<(string name, double z, long id)>();
             var grids = model.GetModelObjectSelector().GetAllObjectsWithType(ModelObject.ModelObjectEnum.GRID);
             if (grids.MoveNext() && grids.Current is Grid g)
-            {
-                var zs = (g.CoordinateZ ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                var labels = (g.LabelZ ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                double z = 0;
-                for (int i = 0; i < zs.Length; i++)
-                {
-                    // Tekla grid coordinates are cumulative steps; "2*3000" repeats
-                    var bits = zs[i].Split('*');
-                    int rep = bits.Length == 2 ? int.Parse(bits[0]) : 1;
-                    double step = double.Parse(bits[bits.Length - 1], System.Globalization.CultureInfo.InvariantCulture);
-                    for (int r = 0; r < rep; r++)
-                    {
-                        z = (i == 0 && r == 0) ? step : z + step;
-                        var name = storeys.Count < labels.Length ? labels[storeys.Count] : "Level " + storeys.Count;
-                        storeys.Add((name, z, 0));
-                    }
-                }
-            }
+                storeys = GridLevels.Parse(g.CoordinateZ, g.LabelZ, g.Origin?.Z ?? 0).Select(l => (l.name, l.z, 0L)).ToList();
             if (storeys.Count == 0) storeys.Add(("Level 0", 0, 0));
             for (int i = 0; i < storeys.Count; i++)
                 storeys[i] = (storeys[i].name, storeys[i].z, w.Id(w.Call("storey", Json.Obj("name", storeys[i].name, "elevation", storeys[i].z))));

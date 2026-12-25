@@ -163,10 +163,47 @@ ENDSEC;\nEND-ISO-10303-21;\n";
     assert!(e.contains("has no attribute"), "{e}");
     assert_eq!(set_attr(&mut ed, 1, "OperationType", json!("double_door_single_swing")).unwrap()["set"]["OperationType"], 8);
     assert_eq!(set_attr(&mut ed, 2, "ElementType", json!("Basic")).unwrap()["set"]["ElementType"], 8);
-    assert_eq!(set_attr(&mut ed, 2, "PredefinedType", json!("movable")).unwrap()["set"]["PredefinedType"], 9);
+    assert_eq!(set_attr(&mut ed, 2, "PredefinedType", json!("shear")).unwrap()["set"]["PredefinedType"], 9);
     let t = text(&mut ed);
     assert_eq!(line(&t, 1), "#1=IFCDOORSTYLE('0aS3BCk291UvhgP2a6eflL',$,'DS',$,$,$,$,$,.DOUBLE_DOOR_SINGLE_SWING.,.WOOD.,.F.,.F.);");
-    assert_eq!(line(&t, 2), "#2=IFCWALLTYPE('1aS3BCk291UvhgP2a6eflL',$,'WT',$,$,$,$,$,'Basic',.MOVABLE.);");
+    assert_eq!(line(&t, 2), "#2=IFCWALLTYPE('1aS3BCk291UvhgP2a6eflL',$,'WT',$,$,$,$,$,'Basic',.SHEAR.);");
+}
+
+/// Any attribute of any entity by name, with the values its type allows.
+#[test]
+fn every_attribute_is_known_by_name() {
+    let ifc = "ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4X3_ADD2'));ENDSEC;\nDATA;\n\
+#1=IFCSTAIRFLIGHT('0aS3BCk291UvhgP2a6eflL',$,'SF',$,$,$,$,$,$,$,$,$,$);\n\
+#2=IFCTASK('1aS3BCk291UvhgP2a6eflL',$,'T',$,$,$,$,$,$,.F.,$,$,$);\n\
+#3=IFCMATERIALLAYER($,0.2,$,$,$,$,$);\n\
+#4=IFCPAVEMENT('2aS3BCk291UvhgP2a6eflL',$,'P',$,$,$,$,$,$);\n\
+ENDSEC;\nEND-ISO-10303-21;\n";
+    let mut ed = Editor::from_bytes(tmp("x4x3.ifc"), ifc.as_bytes().to_vec()).unwrap();
+    set_attr(&mut ed, 1, "NumberOfRisers", json!(12)).unwrap();
+    set_attr(&mut ed, 1, "RiserHeight", json!(0.17)).unwrap();
+    set_attr(&mut ed, 2, "IsMilestone", json!(true)).unwrap();
+    set_attr(&mut ed, 3, "IsVentilated", json!("unknown")).unwrap();
+    set_attr(&mut ed, 3, "Name", json!("Core")).unwrap();
+    set_attr(&mut ed, 4, "PredefinedType", json!("rigid")).unwrap();
+    for (id, name, value, why) in [
+        (1, "NumberOfRisers", json!(1.5), "whole number"),
+        (2, "IsMilestone", json!("yes"), "true or false"),
+        (4, "PredefinedType", json!("soft"), "FLEXIBLE, RIGID"),
+        (4, "ObjectPlacement", json!("x"), "raw STEP"),
+        (4, "Elevation", json!(1), "has no attribute"),
+    ] {
+        let e = set_attr(&mut ed, id, name, value).unwrap_err();
+        assert!(e.contains(why), "{name}: {e}");
+    }
+    let count = |v: Json| json!({"element": 4, "qto": "Q", "name": "Count", "value": v});
+    ed.call("set_quantity", &count(json!(3)), &[]).unwrap();
+    assert!(ed.call("set_quantity", &count(json!(2.5)), &[]).unwrap_err().message.contains("whole number"));
+    let t = text(&mut ed);
+    assert_eq!(line(&t, 1), "#1=IFCSTAIRFLIGHT('0aS3BCk291UvhgP2a6eflL',$,'SF',$,$,$,$,$,12,$,0.17,$,$);");
+    assert_eq!(line(&t, 2), "#2=IFCTASK('1aS3BCk291UvhgP2a6eflL',$,'T',$,$,$,$,$,$,.T.,$,$,$);");
+    assert_eq!(line(&t, 3), "#3=IFCMATERIALLAYER($,0.2,.U.,'Core',$,$,$);");
+    assert!(line(&t, 4).ends_with(",.RIGID.);"));
+    assert!(t.contains("IFCQUANTITYCOUNT('Count',$,$,3,$)"), "IFC4X3 counts in whole numbers: {t}");
 }
 
 #[test]
@@ -330,6 +367,33 @@ ENDSEC;\nEND-ISO-10303-21;\n";
     assert_eq!(r[0]["args"][2], "A");
     assert!(r[1]["args"].is_null(), "{r}");
     assert!(r[1]["error"]["message"].is_string(), "{r}");
+}
+
+/// Saving in place through a link changes the file it names, which stays private.
+#[cfg(unix)]
+#[test]
+fn saving_in_place_keeps_links_and_permissions() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let real = base_file("private.ifc");
+    let link = tmp("link_to_private.ifc");
+    let _ = std::fs::remove_file(&link);
+    symlink(&real, &link).unwrap();
+    std::fs::set_permissions(&real, PermissionsExt::from_mode(0o600)).unwrap();
+    let mut ed = Editor::open(&link).unwrap();
+    set_attr(&mut ed, 36, "Name", json!("Renamed")).unwrap();
+    ed.save(None).unwrap();
+    assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert!(std::fs::read_to_string(&real).unwrap().contains("'Renamed'"));
+    assert_eq!(std::fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o600);
+    // read-only: refused, and the editor goes on
+    std::fs::set_permissions(&real, PermissionsExt::from_mode(0o400)).unwrap();
+    set_attr(&mut ed, 36, "Name", json!("Again")).unwrap();
+    let e = ed.save(None).unwrap_err();
+    assert!(e.message.contains("read-only"), "{e}");
+    std::fs::set_permissions(&real, PermissionsExt::from_mode(0o600)).unwrap();
+    ed.save(None).unwrap();
+    assert!(std::fs::read_to_string(&real).unwrap().contains("'Again'"));
+    let _ = (std::fs::remove_file(&link), std::fs::remove_file(&real));
 }
 
 #[test]
@@ -672,4 +736,171 @@ fn quantities_keep_or_change_their_type() {
     // a new one is added at the end, of the type its name tells
     let t = set("GrossFootprintArea", json!(1)).unwrap();
     assert!(line(&t, 57).contains("IFCQUANTITYAREA(") && line(&t, 47).ends_with(",#56,#57));"), "{t}");
+}
+
+/// `n` walls with a property set each, and the ids and GlobalIds of the walls.
+fn many_walls(name: &str, n: usize) -> (PathBuf, Vec<(u64, String)>) {
+    let path = tmp(name);
+    let mut ed = Editor::from_bytes(&path, BASE.as_bytes().to_vec()).unwrap();
+    for i in 0..n {
+        let wall = json!({"storey": "L1", "name": format!("W{i}"), "start": [i, 0], "end": [i, 5], "height": 3, "thickness": 0.2});
+        ed.call("wall", &wall, &[]).unwrap();
+    }
+    ed.save(Some(&path)).unwrap();
+    let m = Model::open(&path).unwrap();
+    let walls = m.by_type("IFCWALL").filter(|e| e.id() != 36).map(|e| (e.id(), e.args().unwrap()[0].as_str().unwrap().into_owned())).collect();
+    (path, walls)
+}
+
+/// How many entities the edited file has; nothing in it may point at one that is gone.
+fn checked_len(ed: &mut Editor) -> usize {
+    let m = Model::from_bytes(ed.to_bytes().unwrap()).unwrap();
+    for e in m.iter() {
+        for r in e.args().unwrap().iter().flat_map(Value::as_refs) {
+            assert!(m.contains(r), "#{} points at #{r}, which is gone", e.id());
+        }
+    }
+    m.len()
+}
+
+#[test]
+fn deleting_one_by_one_is_deleting_at_once() {
+    let (path, walls) = many_walls("one_by_one.ifc", 40);
+    assert_eq!(walls.len(), 40);
+    let (mut each, mut all) = (Editor::open(&path).unwrap(), Editor::open(&path).unwrap());
+    for (k, (id, guid)) in walls.iter().enumerate().take(30) {
+        // edits in between, and one that fails, keep what the deletes look up right
+        each.call("set_property", &json!({"element": guid, "pset": "P", "name": "A", "value": k}), &[]).unwrap();
+        assert!(each.call("delete_element", &json!({"ids": [id, 999_999]}), &[]).is_err());
+        let gone = each.call("delete_element", &json!({"id": guid}), &[]).unwrap();
+        assert_eq!(gone["deleted"], json!([id]));
+        assert!(each.find_guid(guid).is_none());
+    }
+    all.delete(&walls[..30].iter().map(|w| w.0).collect::<Vec<_>>()).unwrap();
+    assert_eq!(checked_len(&mut each), checked_len(&mut all));
+    for (id, guid) in &walls[30..] {
+        assert_eq!(each.find_guid(guid), Some(*id));
+    }
+}
+
+#[test]
+fn new_elements_between_edits_know_the_file_as_it_is() {
+    let (path, walls) = many_walls("between.ifc", 5);
+    let mut ed = Editor::open(&path).unwrap();
+    let wall = |storey: &str| json!({"storey": storey, "start": [0, 0], "end": [0, 5], "height": 3, "thickness": 0.2});
+    ed.call("wall", &wall("L1"), &[]).unwrap();
+    // the storey under its new name only, a deleted wall no longer
+    ed.call("set_attribute", &json!({"id": 28, "attribute": "Name", "value": "Ground"}), &[]).unwrap();
+    ed.call("wall", &wall("Ground"), &[]).unwrap();
+    ed.call("delete_element", &json!({"id": walls[0].0}), &[]).unwrap();
+    assert!(ed.call("wall", &wall("L1"), &[]).is_err());
+    let on = |id: u64| json!({"element": id, "name": "P", "properties": {"A": 1}});
+    assert!(ed.call("pset", &on(walls[0].0), &[]).is_err());
+    ed.call("pset", &on(walls[1].0), &[]).unwrap();
+    checked_len(&mut ed);
+}
+
+#[test]
+fn a_delete_takes_the_representations_nothing_else_uses() {
+    let deleted = |more: &str| {
+        let ifc = BASE.replace("#55=", &format!("{more}\n#55="));
+        let mut ed = Editor::from_bytes(tmp("representations.ifc"), ifc.into_bytes()).unwrap();
+        ed.call("delete_element", &json!({"id": 36}), &[]).unwrap();
+        let t = text(&mut ed);
+        assert!(dangling(&Model::from_bytes(t.clone().into_bytes()).unwrap()).is_empty(), "{t}");
+        assert!(!t.contains("#35="), "{t}");
+        t
+    };
+    // IFC needs a shape representation to be in a shape, a map or an aspect
+    let t = deleted("");
+    assert!(!t.contains("IFCSHAPEREPRESENTATION") && t.contains("#32=IFCEXTRUDEDAREASOLID"), "{t}");
+    // each of these still uses it
+    for user in ["#60=IFCREPRESENTATIONMAP(#16,#34);", "#60=IFCSHAPEASPECT((#34),$,$,.U.,#61);\n#61=IFCREPRESENTATIONMAP(#16,#34);", "#60=IFCBUILDINGELEMENTPROXY('1YiFkWFuXTUBRCLPUq1M3r',#5,$,$,$,#27,#61,$,$);\n#61=IFCPRODUCTDEFINITIONSHAPE($,$,(#34));"] {
+        let t = deleted(user);
+        assert!(t.contains("#34=IFCSHAPEREPRESENTATION"), "{user}\n{t}");
+    }
+    // a layer does not keep it: it loses it, and goes when nothing is left on it
+    let t = deleted("#60=IFCPRESENTATIONLAYERASSIGNMENT('A-WALL',$,(#34,#32),$);\n#61=IFCPRESENTATIONLAYERWITHSTYLE('A-ONLY',$,(#34),$,.T.,.F.,.F.,());");
+    assert!(!t.contains("IFCSHAPEREPRESENTATION") && !t.contains("A-ONLY"), "{t}");
+    assert!(line(&t, 60).ends_with("'A-WALL',$,(#32),$);"), "{t}");
+}
+
+/// BASE with more statements before its end.
+fn base_with(more: &str) -> Editor {
+    let at = BASE.rfind("ENDSEC;").unwrap();
+    let text = format!("{}{more}{}", &BASE[..at], &BASE[at..]);
+    Editor::from_bytes(tmp("base_with.ifc"), text.into_bytes()).unwrap()
+}
+
+/// The line of `#id`, empty when it is deleted.
+fn statement(t: &str, id: u64) -> String {
+    let p = format!("#{id}=");
+    t.lines().find(|l| l.starts_with(&p)).unwrap_or_default().to_string()
+}
+
+/// What a deleted storey, building or site holds moves up to its parent.
+#[test]
+fn contents_of_a_deleted_spatial_element_move_up() {
+    let relating = |ed: &mut Editor| {
+        let t = text(ed);
+        (statement(&t, 52), statement(&t, 53))
+    };
+    // the building: its storey goes to the site, the wall stays in the storey
+    let mut ed = base();
+    let d = ed.call("delete_element", &json!({"id": 26}), &[]).unwrap();
+    assert_eq!((&d["deleted"], &d["updated"]), (&json!([26]), &json!(1)), "{d}");
+    let (storeys, walls) = relating(&mut ed);
+    assert!(storeys.ends_with("#24,(#28));") && walls.ends_with("(#36),#28);"), "{storeys} {walls}");
+    // the storey: its wall goes to the building
+    let mut ed = base();
+    ed.call("delete_element", &json!({"id": 28}), &[]).unwrap();
+    let (storeys, walls) = relating(&mut ed);
+    assert!(storeys.is_empty() && walls.ends_with("(#36),#26);"), "{storeys} {walls}");
+    // all but the project: storeys can be there, walls cannot, and are in no place then
+    let mut ed = base();
+    ed.call("delete_element", &json!({"ids": [24, 26]}), &[]).unwrap();
+    assert!(relating(&mut ed).0.ends_with("#22,(#28));"));
+    ed.call("delete_element", &json!({"id": 28}), &[]).unwrap();
+    let t = text(&mut ed);
+    assert!(statement(&t, 53).is_empty() && !statement(&t, 36).is_empty());
+    // the wall goes too: nothing is left to move
+    let mut ed = base();
+    ed.call("delete_element", &json!({"ids": [28, 36]}), &[]).unwrap();
+    assert_eq!(relating(&mut ed), (String::new(), String::new()));
+    // elements are still added to the file
+    let mut ed = base();
+    ed.call("delete_element", &json!({"id": 26}), &[]).unwrap();
+    ed.call("wall", &json!({"storey": "L1", "start": [0, 0], "end": [3, 0], "thickness": 0.2, "height": 3}), &[]).unwrap();
+    let m = Model::from_bytes(ed.to_bytes().unwrap()).unwrap();
+    assert_eq!((m.by_type("IFCWALL").len(), dangling(&m)), (2, vec![]));
+}
+
+/// Features added to an element and its ports go with it, a port alone leaves
+/// the element, and a material usage goes when nothing uses it any more.
+#[test]
+fn a_delete_takes_features_ports_and_material_usages() {
+    const MORE: &str = "\
+#60=IFCPROJECTIONELEMENT('1aiFkWFuXTUBRCLPUq1M3r',#5,'Rib',$,$,$,$,$,$);
+#61=IFCRELPROJECTSELEMENT('1biFkWFuXTUBRCLPUq1M3r',#5,$,$,#36,#60);
+#62=IFCSURFACEFEATURE('1ciFkWFuXTUBRCLPUq1M3r',#5,'Mark',$,$,$,$,$,$);
+#63=IFCRELADHERESTOELEMENT('1diFkWFuXTUBRCLPUq1M3r',#5,$,$,#36,(#62));
+#64=IFCRELCONNECTSPORTTOELEMENT('1eiFkWFuXTUBRCLPUq1M3r',#5,$,$,#55,#36);
+#65=IFCMATERIALLAYER(#49,0.2,$,$,$,$,$);
+#66=IFCMATERIALLAYERSET((#65),'W',$);
+#67=IFCMATERIALLAYERSETUSAGE(#66,.AXIS2.,.POSITIVE.,0.,$);
+#68=IFCWALL('1fiFkWFuXTUBRCLPUq1M3r',#5,$,$,$,$,$,$,$);
+#69=IFCRELASSOCIATESMATERIAL('1giFkWFuXTUBRCLPUq1M3r',#5,$,$,(#36),#67);
+#70=IFCRELASSOCIATESMATERIAL('1hiFkWFuXTUBRCLPUq1M3r',#5,$,$,(#68),#67);
+";
+    let mut ed = base_with(MORE);
+    let d = ed.call("delete_element", &json!({"id": 36}), &[]).unwrap();
+    assert_eq!(d["deleted"], json!([36, 55, 60, 62]), "{d}");
+    let t = text(&mut ed);
+    assert!([61, 63, 64, 69].iter().all(|&r| statement(&t, r).is_empty()), "{t}");
+    assert!(!statement(&t, 67).is_empty(), "the other wall uses it");
+    ed.call("delete_element", &json!({"id": 68}), &[]).unwrap();
+    let t = text(&mut ed);
+    assert!(statement(&t, 67).is_empty() && !statement(&t, 66).is_empty(), "the layers stay: {t}");
+    let mut ed = base_with(MORE);
+    assert_eq!(ed.call("delete_element", &json!({"ids": [55, 60]}), &[]).unwrap()["deleted"], json!([55, 60]));
 }

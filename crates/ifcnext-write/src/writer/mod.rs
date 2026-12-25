@@ -232,8 +232,9 @@ impl<W: Write> Writer<W> {
         &self.opts
     }
 
+    /// IFC4 or newer: IFC2X3 lays out some entities otherwise.
     fn ifc4(&self) -> bool {
-        self.opts.schema == Schema::Ifc4
+        self.opts.schema != Schema::Ifc2x3
     }
 
     /// Write `#id=body;` and return the id.

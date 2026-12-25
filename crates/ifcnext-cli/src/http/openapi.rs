@@ -173,12 +173,13 @@ const MODEL_OP: &str = "/api/v1/projects/{project}/models/{model}/{op}";
 const OTHER_OPS: &[&str] = &["create", "edit", "validate_check"];
 
 const MODEL: Field = needs("model", Kind::Text, "Model path (its latest version) or id (one version)");
-const TYPES: Field = takes("types", Kind::Texts, "IFC classes, subtypes included, globs allowed (IfcWall, IfcDoor*)");
+const TYPES: Field = takes("types", Kind::Texts, "IFC classes or globs, case-insensitive (IfcWall*, IfcDoor); no subtypes unless a glob matches them; in IFC2X3, an IFC4 class (IfcDuctSegment) also selects the generic occurrences typed for it");
 const WHERE: Field = takes("where", Kind::Texts, "Filters, all must match: FIELD OP VALUE with = != ~ > >= < <=, or FIELD? / !FIELD?");
 const IDS: Field = takes("ids", Kind::Integers, "These objects (#number)");
 
 /// The operations no MCP tool describes as the HTTP API has them: name, title, arguments.
 const OPERATIONS: &[(&str, &str, &[Field])] = &[
+    ("info", "Schema, entity count, file size and the number of entities of each IFC type", &[MODEL, takes("top", Kind::Integer, "Only the N most frequent types (default: all)")]),
     ("tree", "The spatial structure: projects, sites, buildings, storeys, spaces and their elements", &[MODEL]),
     ("props", "Every property and quantity set of each object", &[MODEL, IDS, TYPES, WHERE, takes("limit", Kind::Integer, "Objects: 100 by default, at most 1000")]),
     ("fields", "What select and where can name for these objects", &[MODEL, TYPES, WHERE]),
@@ -198,7 +199,7 @@ struct Operation {
 
 impl Operation {
     fn all() -> Vec<Operation> {
-        let tools = crate::mcp::tools(true);
+        let tools = crate::mcp::tools(crate::mcp::Writes::Yes);
         let names = MODEL_OPS.iter().map(|o| o.name).chain(OTHER_OPS.iter().copied());
         names.map(|name| Operation::new(name, &tools)).collect()
     }
@@ -224,8 +225,8 @@ impl Operation {
             about = format!("Without `output` the reply is the file, in `format`; with it: {about}");
             arguments["required"] = json!(["model"]);
         }
-        if name == "clash" {
-            // each test has its own
+        if matches!(name, "clash" | "group") {
+            // each clash test has its own; groups all come
             arguments["properties"].as_object_mut().map(|p| p.remove("limit"));
         }
         Operation { name: name.into(), title: text("title"), about, arguments }

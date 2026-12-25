@@ -1,0 +1,274 @@
+---
+title: "Hướng dẫn C++ SDK"
+description: "Dùng ifcnext từ C++: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
+updated: "2026-12-11"
+source: "acf3ec3d013d"
+---
+
+<p class="lead">Dùng ifcnext từ C++ chỉ với một header: mô hình tự đóng, bản ghi được duyệt bằng vòng range-for và lỗi là exception.</p>
+
+## 1. Cài đặt {#1-install}
+
+Dùng cùng gói nén với C: `ifcnext-c-0.7.0-<platform>.zip` từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) có chứa `include/ifcnext.hpp`, một wrapper C++17 chỉ gồm header.
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+cl /EHsc /std:c++17 /I include app.cpp lib\ifcnext.dll.lib
+copy lib\ifcnext.dll .
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+c++ -std=c++17 -I include app.cpp -L lib -lifcnext -Wl,-rpath,'$ORIGIN/lib' -o app
+```
+
+</Tab>
+</Tabs>
+
+Yêu cầu: C++17 compiler.
+
+## 2. Ví dụ đầy đủ {#2-complete-example}
+
+Ví dụ mở một mô hình, in schema, đếm số tường, đọc dạng stream các bản ghi tường và sàn, nhóm chúng theo tầng và cho thấy lỗi được trả về thế nào. Các phần sau giải thích từng bước.
+
+```cpp source="bindings/cpp/example.cpp"
+// ifcnext from C++17: the example used in the docs (site/docs/sdk-cpp.html).
+//
+// Build (MSVC): cl /EHsc /std:c++17 /I <repo>\crates\ifcnext-ffi\include /I <repo>\bindings\cpp example.cpp <repo>\target\release\ifcnext.dll.lib
+// Build (gcc):  c++ -std=c++17 -I <repo>/crates/ifcnext-ffi/include -I <repo>/bindings/cpp example.cpp -L <repo>/target/release -lifcnext
+// Run:          example <model.ifc>
+//
+// Results are JSON text (std::string): parse them with nlohmann::json, simdjson, boost::json, ...
+#include <iostream>
+
+#include "ifcnext.hpp"
+
+int main(int argc, char** argv) {
+    if (argc < 2) return 2;
+    try {
+        ifcnext::Model m(argv[1]);  // closed automatically (RAII)
+
+        // typed helper: arguments are JSON array text
+        std::cout << "walls: " << m.count(R"(["IfcWall"])") << "\n";
+
+        // a stream of JSON records, usable with range-for
+        for (const std::string& rec : m.elements(R"(["IfcWall","IfcSlab"])", "", R"(["id","name","storey"])"))
+            std::cout << rec << "\n";
+
+        // any operation by name
+        std::cout << m.call(R"({"op":"group","types":["IfcWall","IfcSlab"],"by":["storey"]})") << "\n";
+
+        // errors throw ifcnext::Error with a machine-readable code
+        try {
+            m.elements("", R"(["bad filter"])");
+        } catch (const ifcnext::Error& e) {
+            std::cout << "error: " << e.code() << "\n";
+        }
+    } catch (const ifcnext::Error& e) {
+        std::cerr << e.what() << "\n";
+        return 1;
+    }
+    return 0;
+}
+```
+
+### Chạy ví dụ {#run-it}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+.\app.exe C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+./app ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+Ví dụ biên dịch không có cảnh báo với MSVC `/W4`.
+
+### Kết quả mong đợi {#expected-output}
+
+Với mô hình mẫu `crates/ifcnext-core/tests/data/wall_opening.ifc`. Kết quả được in dưới dạng văn bản JSON; phân tích chúng bằng nlohmann::json, simdjson hoặc boost::json.
+
+```text source="bindings/cpp/example.out"
+walls: 1
+{"id":100,"name":"Wall 'A'","storey":"Level 1"}
+{"id":300,"name":"Slab","storey":"Level 1"}
+{"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}
+error: bad_request
+```
+
+## 3. Truy vấn {#3-queries}
+
+Mọi ngôn ngữ dùng chung mô hình truy vấn trong [hướng dẫn truy vấn](querying.html):
+
+| Tham số | Ý nghĩa | Giá trị ví dụ |
+|---|---|---|
+| `types` | Đúng các lớp IFC được liệt kê; tự liệt kê các kiểu con ([vì sao](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `where` | Bộ lọc, phải khớp tất cả ([cú pháp](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | Các trường của mỗi bản ghi (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
+| `limit` | Dừng sau N bản ghi | `100` |
+
+Các operation chưa có hàm hỗ trợ riêng được gọi qua lời gọi chung, với tên operation và các tham số như trong [tài liệu tham chiếu operation](c-abi.html). Ví dụ làm vậy với `group`. Operation mới thêm vào thư viện dùng được ngay, không cần cập nhật binding.
+
+### Giá trị thuộc tính, có và không có đơn vị {#units}
+
+Giá trị của property và quantity trả về dạng thô: số theo đơn vị của chính file, chữ và true/false. Chọn `props` để lấy mọi property set của một phần tử, hoặc một trường dạng `Pset.Property`. Muốn hiện số kèm đơn vị, gọi `m.units(fields)`: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị ghi trên property, nếu không có thì là đơn vị của dự án cho loại giá trị đó). Chữ, true/false và số đếm không có đơn vị. Gọi không kèm trường thì chỉ nhận đơn vị của dự án.
+
+```cpp
+std::vector<std::string> fields = {"Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"};
+auto unit = m.units(fields).fields(); // {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+for (const auto& w : m.elements(R"(["IfcWall"])", "", R"(["name", "Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"])")) {
+    for (const auto& f : fields) {
+        auto v = w.value(f);
+        std::string value = !v ? "" : v->is_string() ? v->as_string() : v->dump();
+        std::cout << w.name().value_or("") << ' ' << f << " = " << value << '\n';                               // without unit
+        std::cout << w.name().value_or("") << ' ' << f << " = " << value << (unit.count(f) ? " " + unit[f] : "") << '\n'; // with unit
+    }
+}
+
+std::cout << "length unit: " << m.units().project()["LENGTHUNIT"] << '\n';
+```
+
+Với mô hình mẫu, kết quả là:
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+Giá trị không được quy đổi: chiều dài trong mô hình tính bằng milimét thì vẫn là milimét. Xem [Giá trị và đơn vị](querying.html#units) để biết bộ lọc so sánh giá trị thế nào.
+
+## 4. Cây không gian {#tree}
+
+`m.tree()` trả về cấu trúc của mô hình dưới dạng cây: dự án, rồi khu đất, công trình, các tầng và không gian, rồi các phần tử trong từng mục. Mỗi nút có `id`, `type`, `name` và `guid`, cùng `children`. Dùng nó để hiển thị cây trong ứng dụng hoặc duyệt mô hình theo từng tầng.
+
+```cpp
+void show(const ifcnext::TreeNode& node, int depth = 0) {
+    std::cout << std::string(depth * 2, ' ') << node.type() << ' ' << node.name() << '\n';
+    for (const auto& child : node.children()) show(child, depth + 1);
+}
+
+for (const auto& root : m.tree()) show(root);
+```
+
+Với mô hình mẫu, kết quả in ra:
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. Phát hiện va chạm {#clash}
+
+`m.clash(tests_json)` kiểm tra các phần tử của một mô hình với nhau. Mỗi test có một `kind`: `hard` (phần tử chồng lên nhau), `clearance` (gần nhau hơn `tolerance` mét) hoặc `duplicate` (cùng một phần tử hai lần). `a` và `b` chọn hai phía bằng `types` và `where`, như trong truy vấn; không có `b` thì mọi cặp trong `a` đều được kiểm tra. `ifcnext::clash(models_json, tests_json)` kiểm tra nhiều file cùng lúc, ví dụ kiến trúc với MEP.
+
+```cpp
+auto report = m.clash(R"([
+  {"name": "beam in wall", "kind": "hard", "a": {"types": ["IfcBeam"]}, "b": {"types": ["IfcWall"]}},
+  {"name": "rail near wall", "kind": "clearance", "tolerance": 0.05,
+   "a": {"types": ["IfcMember"]}, "b": {"types": ["IfcWall"]}}
+])");
+for (const auto& t : report.tests()) {
+    std::cout << t.test()["name"].as_string() << ": " << t.count() << " clashes\n";
+    for (const auto& c : t.clashes())
+        std::cout << "  " << c.a().name() << " x " << c.b().name() << ", distance " << c.distance() << " m\n";
+}
+```
+
+Với mô hình mẫu `crates/ifcnext-core/tests/data/clash.ifc`, kết quả là:
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+Khoảng cách tính bằng mét, bất kể đơn vị của file: số âm là độ sâu hai phần tử chồng lên nhau, số dương là khoảng hở còn lại. Mỗi va chạm còn có `id`, `guid`, `type` và `storey` của cả hai phần tử, cùng `point` và `box` để zoom tới. Mọi tùy chọn của test có trong [tài liệu tham khảo clash](cli.html#clash).
+
+## 6. Stream và giải phóng tài nguyên {#6-streaming-and-cleanup}
+
+`Stream` sở hữu stream native và đóng nó trong destructor, kể cả khi bạn `break` khỏi vòng lặp hay khi có exception. `Model` phải sống lâu hơn các stream của nó.
+
+Mở mô hình một lần rồi dùng lại: khi có chỉ mục đã lưu, việc mở chỉ mất vài mili giây kể cả với file rất lớn (xem [mô hình lớn](large-models.html)).
+
+## 7. Lỗi {#7-errors}
+
+Mọi lỗi đều ném ra `ifcnext::Error`; `code()` là mã lỗi máy đọc được, theo [bảng lỗi](errors.html).
+
+Mã lỗi giống nhau ở mọi ngôn ngữ: `bad_request`, `io`, `ifc`, `unknown_op`, … Xem [tài liệu tham chiếu lỗi](errors.html).
+
+### Ghi log và báo lỗi {#logging}
+
+Thư viện giữ 500 bản ghi log gần nhất trong bộ nhớ và có thể ghi chúng ra file hoặc stderr, cho toàn bộ tiến trình; nó không bao giờ ghi nội dung mô hình hay thông tin bí mật. Các biến môi trường `IFCNEXT_LOG` và `IFCNEXT_LOG_FILE` đặt cùng các thiết lập đó khi khởi động. Báo cáo chẩn đoán (phiên bản, nền tảng, thiết lập log, các bản ghi gần đây, lỗi cuối cùng) là thứ cần đính kèm khi báo lỗi. Chi tiết tại [Ghi log và chẩn đoán](logging.html).
+
+```cpp
+ifcnext::set_log("debug", "ifcnext.log");          // level, file, to_stderr; nullopt keeps a value
+for (const auto& r : ifcnext::log_records(0))          // the records kept in memory
+    std::cout << r.level() << " " << r.message() << "\n";
+ifcnext::stop_log_file();
+std::cout << ifcnext::diagnostics(200) << "\n";       // attach this to bug reports
+```
+
+Thiết lập stderr có tên là `to_stderr`: `stderr` là một macro trên một số trình biên dịch.
+
+## 8. Tham chiếu API {#8-api-reference}
+
+| Lời gọi | Trả về | Ghi chú |
+|---|---|---|
+| `ifcnext::Model m(path)` | Model | Ném `ifcnext::Error`; tự đóng (RAII) |
+| `m.info()` | std::string (JSON) |   |
+| `m.count(types_json, where_json)` | int64_t | Tham số là văn bản mảng JSON, `""` để bỏ qua |
+| `m.get({ids…})` | std::string (JSON) |   |
+| `m.elements(types_json, where_json, select_json)` | Stream | Range-for qua các bản ghi `std::string` |
+| `m.clash(tests_json, name = "")` | ClashReport | Phát hiện va chạm (clash): `tests` như trong [ifcnext clash](cli.html#clash) |
+| `ifcnext::clash(models_json, tests_json)` | ClashReport | Kiểm tra nhiều file cùng lúc; `models` là đường dẫn hoặc `{path, name}` |
+| `m.convert(output, options_json = "{}")` | ConvertReport | Chuyển đổi ra file: bảng, tiến độ P6 hoặc 3D, định dạng lấy theo phần mở rộng; tùy chọn giống như trong [Chuyển đổi](convert.html) |
+| `m.convert_bytes(format, options_json)` | ConvertedBytes | Chuyển đổi trong bộ nhớ (mọi định dạng trừ obj và duckdb) |
+| `ifcnext::convert(path, output, options_json)` | ConvertReport | Chuyển đổi một file mà không giữ nó mở; `ifcnext::convert_formats()` liệt kê các định dạng |
+| `m.validate(rules, options_json = "{}")` | ValidationReport | Kiểm tra dữ liệu theo quy tắc (quy tắc dạng JSON hoặc văn bản quy tắc, hoặc file IDS); tùy chọn giống như trong [Kiểm tra](validate.html) |
+| `m.evaluate(formula, types, where, limit)` | std::vector\<EvaluatedValue\> | Giá trị của một công thức trên từng phần tử |
+| `ifcnext::validate(path, rules, options_json)` | ValidationReport | Kiểm tra một file mà không giữ nó mở; `ifcnext::check_formula(formula)` biên dịch một công thức |
+| `m.call(request_json), m.stream(request_json)` | std::string, Stream | Mọi operation |
+| `ifcnext::call_static(request_json)` | std::string | Operation không cần trạng thái, như `version` |
+| `m.units(fields)` | UnitsResult | [Giá trị thuộc tính và đơn vị](#units) |
+| `ifcnext::Error::code(), message()` | const std::string& |   |
+| `m.tree()` | std::vector\<TreeNode\> | [Cây không gian](#tree) |
+
+## 9. Tạo file IFC {#writing}
+
+Binding cũng ghi được IFC: một `Writer` với một phương thức cho mỗi thao tác dựng hình (tầng, tường có cửa đi và cửa sổ, sàn, không gian, cột, dầm, khối hộp, phần tử, lỗ mở, pset) và hàm `create(path, ops)` chỉ cần một lời gọi. Smoke test của binding ghi một bức tường có một cửa đi và một cửa sổ cùng một sàn, rồi đọc lại. Mã C++ và ngôn ngữ operation có tại [Tạo file IFC](create-ifc.html).
+
+## Phát triển chính ifcnext? {#from-source}
+
+Mọi thứ ở trên dùng các package đã phát hành. Để sửa engine hoặc binding, hoặc nhắm tới một nền tảng chưa có thư viện build sẵn, xem [Build từ mã nguồn: C++](build-from-source.html#cpp).
+
+## Bước tiếp theo {#next-steps}
+
+<Cards>
+<Card href="querying.html" title="Truy vấn phần tử">Chi tiết về bộ lọc, trường và nhóm.</Card>
+<Card href="create-ifc.html" title="Tạo file IFC">Tường, cửa đi, cửa sổ, sàn và phòng.</Card>
+<Card href="c-abi.html" title="Operation">Mọi operation và tham số của chúng.</Card>
+<Card href="bindings.html" title="Tất cả SDK">Trạng thái của 12 binding ngôn ngữ.</Card>
+</Cards>

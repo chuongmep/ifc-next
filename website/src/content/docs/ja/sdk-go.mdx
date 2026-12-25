@@ -1,0 +1,346 @@
+---
+title: "Go SDK ガイド"
+badge: "ドラフト"
+description: "Go から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
+updated: "2026-12-11"
+source: "7438ef644f8d"
+---
+
+<p class="lead">`go get` で Go から ifcnext を使います。値とエラーは Go の通常の方法で返り、レコードは `database/sql` の行のように 1 件ずつ読み取ります。</p>
+
+<Callout type="warn">
+
+**新しい SDK** Go SDK は新しく、ほかの SDK ほど使われていません。うまく動かない場合は [Issue を作成](https://github.com/chuongmep/ifc-next/issues/new/choose)してください。
+
+</Callout>
+
+## 1. インストール {#1-install}
+
+リリースごとにモジュールにタグが付きます（`bindings/go/v0.7.0`）。
+
+```sh
+go get github.com/chuongmep/ifc-next/bindings/go@v0.7.0
+```
+
+モジュールには C ヘッダー（`ifcnext.h`）が含まれますが、ネイティブライブラリは含まれません。[GitHub Releases](https://github.com/chuongmep/ifc-next/releases) から `ifcnext-c-0.7.0-<platform>.zip` を展開し、下の例のように cgo にその `lib/` フォルダーを指定します （`CGO_LDFLAGS="-L<lib dir>"`）。
+
+### ライブラリの置き場所 {#where-the-library-goes}
+
+このバインディングはビルド時にライブラリをリンクする（`-lifcnext`）ため、 `IFCNEXT_LIB` はありません。実行時には OS のローダーがライブラリを見つける必要があります。実行ファイルの隣に置くか、そのフォルダーを `PATH`（Windows）、`LD_LIBRARY_PATH`（Linux）、`DYLD_LIBRARY_PATH`（macOS）に追加してください。Go リンカーには `CGO_LDFLAGS` でライブラリの場所を伝えます。
+
+要件：Go 1.21+ と cgo 用の C コンパイラー（gcc/clang。Windows では MinGW）。
+
+## 2. 完全な例 {#2-complete-example}
+
+この例はモデルを開き、スキーマを表示し、壁を数え、壁とスラブのレコードをストリーミングし、階ごとにグループ化し、 エラーがどのように返るかを示します。各部分は後続のセクションで説明します。
+
+```go source="bindings/go/example/main.go"
+// ifcnext from Go: the example used in the docs (site/docs/sdk-go.html).
+//
+//	CGO_LDFLAGS="-L<dir with the library> -lifcnext" go run ./example <model.ifc>
+package main
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"os"
+
+	ifcnext "github.com/chuongmep/ifc-next/bindings/go"
+)
+
+func main() {
+	m, err := ifcnext.Open(os.Args[1])
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer m.Close()
+
+	info, err := m.Info()
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("schema %s, %d entities\n", info.Schema, info.Entities)
+
+	n, err := m.Count([]string{"IfcWall"}, nil) // answered from the index
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("walls:", n)
+
+	// elements: a lazy stream, decoded into any struct
+	it, err := m.Elements(ifcnext.Query{Types: []string{"IfcWall", "IfcSlab"}, Select: []string{"id", "name", "storey"}})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer it.Close()
+	for it.Next() {
+		var r struct {
+			ID     int    `json:"id"`
+			Name   string `json:"name"`
+			Storey string `json:"storey"`
+		}
+		if err := it.Decode(&r); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(r.ID, r.Name, r.Storey)
+	}
+	if err := it.Err(); err != nil {
+		log.Fatal(err)
+	}
+
+	// any operation by name: group by storey and count
+	var g struct {
+		Rows []struct {
+			Keys  []string `json:"keys"`
+			Count int      `json:"count"`
+		} `json:"rows"`
+	}
+	if err := m.Call("group", map[string]any{"types": []string{"IfcWall", "IfcSlab"}, "by": []string{"storey"}}, &g); err != nil {
+		log.Fatal(err)
+	}
+	for _, row := range g.Rows {
+		fmt.Printf("%s: %d elements\n", row.Keys[0], row.Count)
+	}
+
+	// errors are *ifcnext.Error with a machine-readable code
+	var e *ifcnext.Error
+	if _, err := m.Elements(ifcnext.Query{Where: []string{"bad filter"}}); errors.As(err, &e) {
+		fmt.Println("error:", e.Code)
+	}
+}
+```
+
+### 実行する {#run-it}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+# ifcnext-c-0.7.0-win-x64.zip unzipped to C:\ifcnext-c
+$env:CGO_ENABLED = "1"
+$env:CGO_LDFLAGS = "-LC:\ifcnext-c\lib"
+$env:PATH = "C:\ifcnext-c\lib;$env:PATH"
+go run . C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+# ifcnext-c-0.7.0-<platform>.zip unzipped to ~/ifcnext-c
+export CGO_LDFLAGS="-L$HOME/ifcnext-c/lib"
+export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
+go run . ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+### 期待される出力 {#expected-output}
+
+サンプルモデル `crates/ifcnext-core/tests/data/wall_opening.ifc` の場合：
+
+```text source="bindings/example_output.txt"
+schema IFC4, 69 entities
+walls: 1
+100 Wall 'A' Level 1
+300 Slab Level 1
+Level 1: 2 elements
+error: bad_request
+```
+
+## 3. クエリ {#3-queries}
+
+すべての言語は[クエリガイド](querying.html)と同じクエリモデルを使います。
+
+| 引数 | 意味 | 値の例 |
+|---|---|---|
+| `types` | IFC クラスの完全一致。サブタイプは自分で列挙します（[理由](querying.html)） | `["IfcWall", "IfcSlab"]` |
+| `where` | フィルター。すべてに一致する必要があります（[構文](querying.html)） | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | 各レコードのフィールド（`id`, `type`, `name`, `storey`, `Pset.Prop`…） | `["id", "name", "storey"]` |
+| `limit` | N 件のレコードで停止 | `100` |
+
+型付きヘルパーのない操作は、汎用の呼び出しに操作名と引数を渡して実行します。引数は [操作リファレンス](c-abi.html)のとおりです。例では `group` でこれを行っています。ライブラリに追加された 新しい操作は、バインディングを更新しなくてもすぐに使えます。
+
+### プロパティ値：単位あり・単位なし {#units}
+
+プロパティと数量（quantity）の値はそのまま返ります：数値はファイル自身の単位、ほかにテキストと真偽値です。 `props` を選ぶと要素のすべてのプロパティセットを、`Pset.Property` で 1 つのフィールドを取得できます。数値を 単位付きで表示するには `m.Units(fields)` を使います：単位を持つ各フィールドの単位を返します（プロパティに指定された単位、なければ その種類の値に対するプロジェクトの単位）。テキスト、真偽値、個数には単位がありません。フィールドを渡さないとプロジェクトの単位だけを返します。
+
+```go
+fields := []string{"Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"}
+u, err := m.Units(fields) // u.Fields: {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+if err != nil {
+	return err
+}
+it, err := m.Elements(ifcnext.Query{Types: []string{"IfcWall"}, Select: append([]string{"name"}, fields...)})
+if err != nil {
+	return err
+}
+defer it.Close()
+for it.Next() {
+	w, err := it.Element()
+	if err != nil {
+		return err
+	}
+	for _, f := range fields {
+		fmt.Println(w.Name, f, "=", w.Value(f))                                                 // without unit
+		fmt.Println(w.Name, f, "=", strings.TrimSpace(fmt.Sprint(w.Value(f), " ", u.Fields[f]))) // with unit
+	}
+}
+
+p, err := m.Units(nil)
+if err != nil {
+	return err
+}
+fmt.Println("length unit:", p.Project["LENGTHUNIT"])
+```
+
+サンプルモデルでの出力：
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+値は換算されません：ミリメートル単位のモデルでは長さはミリメートルのままです。フィルターが値をどう比較するかは [値と単位](querying.html#units)を参照してください。
+
+## 4. 空間ツリー {#tree}
+
+`m.Tree()` はモデルの構造をツリーとして返します。プロジェクト、次にサイト、 建物、階、スペース、そしてそれぞれに含まれる要素です。各ノードは `id`、`type`、`name`、 `guid`、`children` を持ちます。アプリのツリービューを埋めたり、モデルを階ごとにたどったりするのに使えます。
+
+```go
+var show func(n ifcnext.TreeNode, depth int)
+show = func(n ifcnext.TreeNode, depth int) {
+	fmt.Println(strings.Repeat("  ", depth)+n.Type, n.Name)
+	for _, c := range n.Children {
+		show(c, depth+1)
+	}
+}
+
+roots, err := m.Tree()
+if err != nil {
+	return err
+}
+for _, r := range roots {
+	show(r, 0)
+}
+```
+
+サンプルモデルでは次のように出力されます。
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. 干渉チェック {#clash}
+
+`m.Clash(tests, "")` はモデル内の要素同士をチェックします。各テストには `kind` があります：`hard`（要素が重なる）、`clearance`（`tolerance` メートルより近い）、`duplicate`（同じ要素が 2 回ある）。`a` と `b` は、クエリと同じく `types` と `where` で両側の要素を選びます。`b` がなければ `a` 内のすべてのペアをチェックします。 `ifcnext.Clash(models, tests)` は複数のファイルをまとめてチェックします（例：意匠モデルと設備（MEP）モデル）。
+
+```go
+tests := []map[string]any{
+	{"name": "beam in wall", "kind": "hard",
+		"a": map[string]any{"types": []string{"IfcBeam"}}, "b": map[string]any{"types": []string{"IfcWall"}}},
+	{"name": "rail near wall", "kind": "clearance", "tolerance": 0.05,
+		"a": map[string]any{"types": []string{"IfcMember"}}, "b": map[string]any{"types": []string{"IfcWall"}}},
+}
+report, err := m.Clash(tests, "")
+if err != nil {
+	return err
+}
+for _, t := range report.Tests {
+	fmt.Printf("%v: %d clashes\n", t.Test["name"], t.Count)
+	for _, c := range t.Clashes {
+		fmt.Printf("  %s x %s, distance %v m\n", c.A.Name, c.B.Name, c.Distance)
+	}
+}
+```
+
+サンプルモデル `crates/ifcnext-core/tests/data/clash.ifc` での出力：
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+距離はファイルの単位にかかわらずメートルです：負の値は要素が重なっている深さ、正の値は残っている隙間です。各干渉には両方の要素の `id`、`guid`、`type`、`storey` と、ズーム用の `point` と `box` も含まれます。テストのすべてのオプションは [clash リファレンス](cli.html#clash)にあります。
+
+## 6. ストリーミングと後片付け {#6-streaming-and-cleanup}
+
+`for it.Next()` でループし、その後 `it.Err()` を確認します。途中でやめる場合は `defer it.Close()` がストリームを解放します。`Records` の値は 1 つの goroutine の中で使ってください。別々のモデルなら別々の goroutine から使えます。
+
+モデルは一度開いて再利用してください。保存済みのインデックスがあれば、非常に大きなファイルでも 数ミリ秒で開けます（[大規模モデル](large-models.html)を参照）。
+
+## 7. エラー {#7-errors}
+
+エラーは `*ifcnext.Error` 値です。`errors.As(err, &e)` を使って `e.Code` を読み取ります。
+
+コードはすべての言語で共通です：`bad_request`、`io`、`ifc`、`unknown_op`、… [エラーリファレンス](errors.html)を参照してください。
+
+### ログとバグ報告 {#logging}
+
+ライブラリは直近 500 件のログレコードをメモリに保持し、プロセス全体でファイルや stderr にも書き出せます。 モデルの内容や秘密情報はログに残しません。`IFCNEXT_LOG` と `IFCNEXT_LOG_FILE` 環境変数で起動時に同じ設定ができます。バグ報告には診断レポート（バージョン、プラットフォーム、ログ設定、最近の レコード、最後のエラー）を添付してください。詳しくは[ログと診断](logging.html)を参照してください。
+
+```go
+ifcnext.SetLog(ifcnext.LogOptions{Level: "debug", File: "ifcnext.log"}) // empty fields keep a value
+recs, _ := ifcnext.LogRecords(0)
+for _, r := range recs {
+	fmt.Println(r.Level, r.Message)
+}
+ifcnext.StopLogFile()
+report, _ := ifcnext.Diagnostics(200) // 0: the default
+out, _ := json.MarshalIndent(report, "", "  ")
+fmt.Println(string(out)) // attach this to bug reports
+```
+
+## 8. API リファレンス {#8-api-reference}
+
+| 呼び出し | 戻り値 | 備考 |
+|---|---|---|
+| `ifcnext.Open(path)` | (\*Model, error) | `defer m.Close()` |
+| `m.Info()` | (Info, error) | `Schema`, `Entities`, `Bytes`, `Types`… |
+| `m.Count(types, where []string)` | (int64, error) | 省略するには `nil` |
+| `m.Get(ids ...uint64)` | (\[\]\*Entity, error) |   |
+| `m.Elements(Query{Types, Where, Select, Limit})` | (\*Records, error) | `Next`, `Decode`, `JSON`, `Err`, `Close` |
+| `m.Clash(tests, name)` | (ClashReport, error) | 干渉チェック：`tests` は [ifcnext clash](cli.html#clash) と同じ。名前なしは `""` |
+| `ifcnext.Clash(models, tests)` | (ClashReport, error) | 複数ファイルをまとめてチェック。`models` はパスまたは `{path, name}` |
+| `m.Convert(output, options)` | (ConvertReport, error) | ファイルに変換：テーブル、P6 スケジュール、または 3D。形式は拡張子で決まる。オプションは [変換](convert.html) を参照 |
+| `m.ConvertBytes(format, options)` | (\[\]byte, ConvertReport, error) | メモリ上で変換（obj と duckdb 以外のすべての形式） |
+| `ifcnext.Convert(path, output, options)` | (ConvertReport, error) | ファイルを開いたままにせずに変換。`ifcnext.ConvertFormats()` で形式の一覧を取得 |
+| `m.Validate(rules, options)` | (ValidationReport, error) | ルール（式、ルールオブジェクト、ルールセット、ルールテキスト、または IDS ファイル）でデータをチェック。オプションは [検証](validate.html) を参照 |
+| `m.Evaluate(formula, q)` | (\[\]FormulaValue, error) | 各要素での式の値（`q`：Types、Where、Limit） |
+| `ifcnext.Validate(path, rules, options)` | (ValidationReport, error) | ファイルを開いたままにせずに検証。`ifcnext.CheckFormula(formula)` で式をコンパイル |
+| `m.Call(op, args, &out), m.Stream(op, args, nil)` | error, (\*Records, error) | 任意の操作。`out` は encoding/json でデコード |
+| `ifcnext.Call(op, args, &out)` | error | `version` などの状態を持たない操作 |
+| `m.Units(fields)` | (UnitsResult, error) | [プロパティ値と単位](#units) |
+| `*ifcnext.Error` | error | `.Code`, `.Message` |
+| `m.Tree()` | (\[\]TreeNode, error) | [空間ツリー](#tree) |
+
+## 9. IFC ファイルの作成 {#writing}
+
+バインディングは IFC の書き出しもできます。建築操作ごとに 1 つのメソッド（階、ドアと窓付きの壁、 スラブ、スペース、柱、梁、ボックス、要素、開口、pset）を持つ `Writer` と、1 回で済む `create(path, ops)` です。バインディングの スモークテストでは、ドアと窓のある壁と スラブを書き出して読み戻します。Go のコードと操作言語については [IFC ファイルの作成](create-ifc.html)を参照してください。
+
+## ifcnext 自体を開発する場合 {#from-source}
+
+ここまでの内容はすべて公開済みのパッケージを使います。エンジンやバインディングを変更する場合や、ビルド済みライブラリのない プラットフォームを対象にする場合は、[ソースからのビルド：Go](build-from-source.html#go)を参照してください。
+
+## 次のステップ {#next-steps}
+
+<Cards>
+<Card href="querying.html" title="要素のクエリ">フィルター、フィールド、グループ化の詳細。</Card>
+<Card href="create-ifc.html" title="IFC ファイルの作成">壁、ドア、窓、スラブ、部屋。</Card>
+<Card href="c-abi.html" title="操作">すべての操作とその引数。</Card>
+<Card href="bindings.html" title="すべての SDK">12 言語のバインディングの状況。</Card>
+</Cards>

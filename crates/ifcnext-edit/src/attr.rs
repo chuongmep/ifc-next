@@ -17,7 +17,9 @@ pub(crate) const REL_DEFS: usize = 5;
 /// IfcRelDecomposes (aggregates, nests), IfcRelVoidsElement and
 /// IfcRelFillsElement: the whole (element, host, opening)...
 pub(crate) const REL_RELATING: usize = 4;
-/// ...and its parts (the parts, the opening, the filling element).
+/// ...and its parts (the parts, the opening, the filling element). The same for
+/// what is added to an element (IfcRelProjectsElement, IfcRelAdheresToElement).
+/// IfcRelConnectsPortToElement has them the other way round: the port, then the element.
 pub(crate) const REL_RELATED: usize = 5;
 
 /// IfcTypeObject: HasPropertySets (the sets the type gives its occurrences).
@@ -27,6 +29,8 @@ pub(crate) const TYPE_PSETS: usize = 5;
 pub(crate) const PRODUCT_PLACEMENT: usize = 5;
 /// IfcProduct: Representation (an IfcProductDefinitionShape).
 pub(crate) const PRODUCT_SHAPE: usize = 6;
+/// `IfcProductDefinitionShape.Representations`.
+pub(crate) const SHAPE_REPRESENTATIONS: usize = 2;
 /// IfcLocalPlacement: PlacementRelTo.
 pub(crate) const PLACEMENT_RELATIVE_TO: usize = 0;
 

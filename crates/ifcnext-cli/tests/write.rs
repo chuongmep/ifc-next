@@ -1,6 +1,8 @@
 //! `ifcnext write`: glTF / GLB / OBJ + sidecar → IFC, checked by reading the
 //! result back with the same binary (validate, elements, convert).
 
+mod common;
+
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -10,7 +12,7 @@ fn data(name: &str) -> String {
 }
 
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(args).output().expect("run ifcnext")
+    common::ifcnext().args(args).output().expect("run ifcnext")
 }
 
 fn ok(args: &[&str]) -> String {
@@ -231,10 +233,10 @@ fn edit_command() {
     assert!(!o.status.success() && String::from_utf8_lossy(&o.stderr).contains("exists"));
     // in place, from stdin; a failing op leaves the file alone
     let before = std::fs::read(&src).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["edit", p(&src), "-"]).stdin(std::process::Stdio::piped()).output_with(r#"[{"op":"delete_element","id":99999}]"#);
+    let mut child = common::ifcnext().args(["edit", p(&src), "-"]).stdin(std::process::Stdio::piped()).output_with(r#"[{"op":"delete_element","id":99999}]"#);
     assert!(!child.status.success());
     assert_eq!(std::fs::read(&src).unwrap(), before);
-    child = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["--format", "json", "edit", p(&src), "-"]).stdin(std::process::Stdio::piped()).output_with(&json!({"ops": [{"op": "set_attribute", "id": id("W1"), "attribute": "Tag", "value": "T-1"}]}).to_string());
+    child = common::ifcnext().args(["--format", "json", "edit", p(&src), "-"]).stdin(std::process::Stdio::piped()).output_with(&json!({"ops": [{"op": "set_attribute", "id": id("W1"), "attribute": "Tag", "value": "T-1"}]}).to_string());
     assert!(child.status.success(), "{}", String::from_utf8_lossy(&child.stderr));
     let v: Value = serde_json::from_slice(&child.stdout).unwrap();
     assert_eq!(v["saved"]["changed"], 1);
@@ -302,4 +304,40 @@ fn hostile_gltf_is_refused() {
     let (code, err) = write("rel.gltf", scene(accessor, view, json!([{"byteLength": 36, "uri": "mesh.bin"}])));
     assert!(!err.contains("only a relative path"), "{err}");
     assert!(code == Some(0) || code == Some(2), "{err}");
+}
+
+#[test]
+fn mirrored_nodes_keep_their_outside() {
+    let mut scene: Value = serde_json::from_str(&gltf()).unwrap();
+    scene["scenes"] = json!([{"nodes": [0, 1, 2]}]);
+    scene["nodes"] = json!([
+        {"name": "Mirrored", "mesh": 0, "scale": [-1, 1, 1]},
+        {"name": "Mirrored twice", "mesh": 0, "scale": [-1, 1, -2]},
+        {"name": "Group", "scale": [1, -3, 1], "children": [3]},
+        {"name": "Mirrored by its group", "mesh": 0}
+    ]);
+    let src = tmp("mirrored.gltf");
+    std::fs::write(&src, scene.to_string()).unwrap();
+    let (out, obj) = (tmp("mirrored.ifc"), tmp("mirrored.obj"));
+    ok(&["write", p(&src), p(&out)]);
+    assert!(run(&["convert", p(&out), p(&obj)]).status.success());
+
+    // the signed volume is positive when the faces look out
+    let (mut points, mut volumes) = (vec![], vec![]);
+    for line in std::fs::read_to_string(&obj).unwrap().lines() {
+        let mut words = line.split_whitespace();
+        match words.next() {
+            Some("g") => volumes.push(0.0),
+            Some("v") => points.push(words.map(|w| w.parse::<f64>().unwrap()).collect::<Vec<_>>()),
+            Some("f") => {
+                let c: Vec<&Vec<f64>> = words.map(|w| &points[w.split('/').next().unwrap().parse::<usize>().unwrap() - 1]).collect();
+                let (a, b, c) = (c[0], c[1], c[2]);
+                let det = a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
+                *volumes.last_mut().unwrap() += det / 6.0;
+            }
+            _ => {}
+        }
+    }
+    volumes.sort_by(f64::total_cmp);
+    assert_eq!(volumes.iter().map(|v| v.round()).collect::<Vec<_>>(), [1.0, 2.0, 3.0], "{volumes:?}");
 }

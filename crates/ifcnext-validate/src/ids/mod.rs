@@ -18,9 +18,9 @@
 //! the specification, never silently dropped.
 
 pub mod check;
-pub(crate) mod schema;
 pub mod value;
 
+use ifcnext_write::schema::tables;
 use crate::rule::{Problem, RuleError, RuleSet};
 use check::{Card, Check, EntitySpec, Facet};
 use roxmltree::{Document, Node};
@@ -218,7 +218,7 @@ fn entity_types(e: &EntitySpec) -> Vec<String> {
 
 /// Every class of IFC2X3, IFC4 and IFC4X3 and the IFC4 names of the IFC2X3 mapping table.
 fn known_class(n: &str) -> bool {
-    ["IFC2X3", "IFC4", "IFC4X3"].iter().any(|s| schema::of(s).has(n)) || check::occurrence_2x3(n).is_some()
+    tables::all().iter().any(|t| t.has(n)) || check::occurrence_2x3(n).is_some()
 }
 
 fn class_hint(n: &str) -> String {
@@ -226,7 +226,7 @@ fn class_hint(n: &str) -> String {
     if up != n && known_class(&up) {
         return format!(": IDS writes classes in upper case, {up}");
     }
-    let s = schema::of("IFC4X3");
+    let s = tables::ifc4x3();
     let mut best: Option<(usize, &str)> = None;
     for cand in s.names() {
         let d = crate::compile::distance(&up, cand);
@@ -289,7 +289,7 @@ fn facet(f: Node) -> Result<Facet, String> {
 /// element's value.
 fn describe(c: &Check) -> (String, Option<String>) {
     let FacetWords { what, value, wanted, unit } = facet_words(&c.facet);
-    let wanted = wanted.map(|v| say_value(v, unit)).filter(|v| !v.is_empty());
+    let wanted = wanted.map(|v| say_value(v, unit.map(|u| u.0))).filter(|v| !v.is_empty());
     let text = match (c.card, wanted) {
         (Card::Required, None) => format!("{what} is required"),
         (Card::Required, Some(v)) => format!("{what} must be {v}"),
@@ -300,7 +300,9 @@ fn describe(c: &Check) -> (String, Option<String>) {
     };
     let shown = value.map(|x| {
         let v = match unit {
-            Some(u) => format!("text(round(convert({x}, '{u}'), 6)) & ' {u}'"),
+            Some((si, _)) if crate::units::unit(si).is_some() => format!("text(round(convert({x}, '{si}'), 6)) & ' {si}'"),
+            // no convert() for this kind: in the project's unit
+            Some((_, unit_type)) => format!("text({x}) & if(unit('{unit_type}') is null, '', ' ' & unit('{unit_type}'))"),
             None => format!("text({x})"),
         };
         format!("iferror(if(exists({x}), ' (is ' & {v} & ')', ' (missing)'), '')")
@@ -316,8 +318,8 @@ struct FacetWords<'a> {
     value: Option<String>,
     /// The value it asks for.
     wanted: Option<&'a Val>,
-    /// The SI unit of the value.
-    unit: Option<&'static str>,
+    /// The SI unit of the value, and its unit type.
+    unit: Option<(&'static str, &'static str)>,
 }
 
 fn facet_words(facet: &Facet) -> FacetWords<'_> {
@@ -389,14 +391,14 @@ fn say_value(v: &Val, unit: Option<&str>) -> String {
     }
 }
 
-/// The SI unit of an IFC measure type whose project unit can differ from SI.
-fn si_unit(ty: &str) -> Option<&'static str> {
-    check::measure_unit(&ty.to_ascii_uppercase()).map(|(si, _)| si)
+/// The SI unit of an IFC measure type, and its unit type.
+fn si_unit(ty: &str) -> Option<(&'static str, &'static str)> {
+    check::measure_unit(&ty.to_ascii_uppercase())
 }
 
 /// The SI unit of the length attributes, to show values in it.
-fn attr_unit(name: &str) -> Option<&'static str> {
-    matches!(name.to_ascii_lowercase().as_str(), "overallwidth" | "overallheight" | "elevation" | "refelevation" | "elevationofrefheight" | "elevationofterrain" | "elevationwithflooring").then_some("m")
+fn attr_unit(name: &str) -> Option<(&'static str, &'static str)> {
+    matches!(name.to_ascii_lowercase().as_str(), "overallwidth" | "overallheight" | "elevation" | "refelevation" | "elevationofrefheight" | "elevationofterrain" | "elevationwithflooring").then_some(("m", "LENGTHUNIT"))
 }
 
 /// A value: `simpleValue` or `xs:restriction`.

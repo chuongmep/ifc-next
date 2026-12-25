@@ -31,7 +31,7 @@
 //!   groups, containment, voids and fills), or all of them when none is
 //!   given; nested parts are part of their host, not the other way round.
 
-use super::schema::{self, Found, Kind, Schema};
+use ifcnext_write::schema::tables::{self as schema, Found, Kind, Tables};
 use super::value::{ModelValue, Val};
 use crate::eval::Ctx;
 use crate::graph::{each_once, push, refs, Graph, GraphNeed, Multi, Relationship};
@@ -298,35 +298,129 @@ struct Property {
     value: PropertyValue,
 }
 
-/// The SI symbol and the project unit type of a measure, for those whose
-/// project unit can differ from SI (lengths in mm, angles in degrees, ...).
+/// The unit types of the measures IDS has in SI units, with the SI unit (the
+/// table "Units in IDS" of the IDS documentation).
+const SI_UNITS: &[(&str, &str)] = &[
+    ("LENGTHUNIT", "m"),
+    ("AREAUNIT", "m2"),
+    ("VOLUMEUNIT", "m3"),
+    ("PLANEANGLEUNIT", "rad"),
+    ("MASSUNIT", "kg"),
+    ("TIMEUNIT", "s"),
+    ("ABSORBEDDOSEUNIT", "Gy"),
+    ("ACCELERATIONUNIT", "m/s2"),
+    ("AMOUNTOFSUBSTANCEUNIT", "mol"),
+    ("ANGULARVELOCITYUNIT", "rad/s"),
+    ("AREADENSITYUNIT", "kg/m2"),
+    ("CURVATUREUNIT", "rad/m"),
+    ("DOSEEQUIVALENTUNIT", "Sv"),
+    ("DYNAMICVISCOSITYUNIT", "Pa s"),
+    ("ELECTRICCAPACITANCEUNIT", "F"),
+    ("ELECTRICCHARGEUNIT", "C"),
+    ("ELECTRICCONDUCTANCEUNIT", "S"),
+    ("ELECTRICCURRENTUNIT", "A"),
+    ("ELECTRICRESISTANCEUNIT", "ohm"),
+    ("ELECTRICVOLTAGEUNIT", "V"),
+    ("ENERGYUNIT", "J"),
+    ("FORCEUNIT", "N"),
+    ("FREQUENCYUNIT", "Hz"),
+    ("HEATFLUXDENSITYUNIT", "W/m2"),
+    ("HEATINGVALUEUNIT", "J/kg"),
+    ("ILLUMINANCEUNIT", "lx"),
+    ("INDUCTANCEUNIT", "H"),
+    ("INTEGERCOUNTRATEUNIT", "1/s"),
+    ("IONCONCENTRATIONUNIT", "mol/m3"),
+    ("ISOTHERMALMOISTURECAPACITYUNIT", "m3/kg"),
+    ("KINEMATICVISCOSITYUNIT", "m2/s"),
+    ("LINEARFORCEUNIT", "N/m"),
+    ("LINEARMOMENTUNIT", "N m/m"),
+    ("LINEARSTIFFNESSUNIT", "N/m"),
+    ("LINEARVELOCITYUNIT", "m/s"),
+    ("LUMINOUSFLUXUNIT", "lm"),
+    ("LUMINOUSINTENSITYDISTRIBUTIONUNIT", "cd/lm"),
+    ("LUMINOUSINTENSITYUNIT", "cd"),
+    ("MAGNETICFLUXDENSITYUNIT", "T"),
+    ("MAGNETICFLUXUNIT", "Wb"),
+    ("MASSDENSITYUNIT", "kg/m3"),
+    ("MASSFLOWRATEUNIT", "kg/s"),
+    ("MASSPERLENGTHUNIT", "kg/m"),
+    ("MODULUSOFELASTICITYUNIT", "N/m2"),
+    ("MODULUSOFLINEARSUBGRADEREACTIONUNIT", "N/m2"),
+    ("MODULUSOFROTATIONALSUBGRADEREACTIONUNIT", "N m/(m rad)"),
+    ("MODULUSOFSUBGRADEREACTIONUNIT", "N/m3"),
+    ("MOISTUREDIFFUSIVITYUNIT", "m3/s"),
+    ("MOLECULARWEIGHTUNIT", "kg/mol"),
+    ("MOMENTOFINERTIAUNIT", "m4"),
+    ("PLANARFORCEUNIT", "Pa"),
+    ("POWERUNIT", "W"),
+    ("PRESSUREUNIT", "Pa"),
+    ("RADIOACTIVITYUNIT", "Bq"),
+    ("ROTATIONALFREQUENCYUNIT", "Hz"),
+    ("ROTATIONALMASSUNIT", "kg m2"),
+    ("ROTATIONALSTIFFNESSUNIT", "N m/rad"),
+    ("SECTIONAREAINTEGRALUNIT", "m5"),
+    ("SECTIONMODULUSUNIT", "m3"),
+    ("SHEARMODULUSUNIT", "N/m2"),
+    ("SOLIDANGLEUNIT", "sr"),
+    ("SOUNDPOWERUNIT", "W"),
+    ("SOUNDPRESSUREUNIT", "Pa"),
+    ("SPECIFICHEATCAPACITYUNIT", "J/(kg K)"),
+    ("TEMPERATUREGRADIENTUNIT", "K/m"),
+    ("TEMPERATURERATEOFCHANGEUNIT", "K/s"),
+    ("THERMALADMITTANCEUNIT", "W/(m2 K)"),
+    ("THERMALCONDUCTANCEUNIT", "W/(m K)"),
+    ("THERMALEXPANSIONCOEFFICIENTUNIT", "1/K"),
+    ("THERMALRESISTANCEUNIT", "m2 K/W"),
+    ("THERMALTRANSMITTANCEUNIT", "W/(m2 K)"),
+    ("THERMODYNAMICTEMPERATUREUNIT", "K"),
+    ("TORQUEUNIT", "N m"),
+    ("VAPORPERMEABILITYUNIT", "kg/(s m Pa)"),
+    ("VOLUMETRICFLOWRATEUNIT", "m3/s"),
+    ("WARPINGCONSTANTUNIT", "m6"),
+    ("WARPINGMOMENTUNIT", "N m2"),
+];
+
+/// The SI symbol and the unit type of a measure: of every one that has a unit.
 pub(super) fn measure_unit(ty: &str) -> Option<(&'static str, &'static str)> {
-    Some(match ty {
-        "IFCLENGTHMEASURE" | "IFCPOSITIVELENGTHMEASURE" | "IFCNONNEGATIVELENGTHMEASURE" => ("m", "LENGTHUNIT"),
-        "IFCAREAMEASURE" => ("m2", "AREAUNIT"),
-        "IFCVOLUMEMEASURE" => ("m3", "VOLUMEUNIT"),
-        "IFCPLANEANGLEMEASURE" | "IFCPOSITIVEPLANEANGLEMEASURE" => ("rad", "PLANEANGLEUNIT"),
-        "IFCMASSMEASURE" => ("kg", "MASSUNIT"),
-        "IFCTIMEMEASURE" => ("s", "TIMEUNIT"),
-        _ => return None,
-    })
+    let unit_type = ifcnext::units::measure_unit_type(ty)?;
+    SI_UNITS.iter().find(|u| u.0 == unit_type).map(|&(t, si)| (si, t))
 }
 
-/// A value of measure `ty` in the project's unit, in SI units.
-fn to_si(cx: &Ctx, ty: Option<&str>, x: f64) -> ValueState {
+/// A value of measure `ty` in its unit `own`, else in the project's, in SI units.
+fn to_si(cx: &Ctx, ty: Option<&str>, own: Option<u64>, x: f64) -> ValueState {
     let real = |x: f64| ValueState::Is(ModelValue::Real(x));
     let Some((si, unit_type)) = ty.and_then(measure_unit) else { return real(x) };
-    let Some(from) = cx.units.symbol(unit_type) else { return real(x) };
+    let (from, scale, whose) = match own {
+        Some(id) => (ifcnext::units::unit_symbol(cx.model, id).unwrap_or_else(|| format!("#{id}")), ifcnext::units::si_scale(cx.model, id), "property's own unit"),
+        None => match cx.units.symbol(unit_type) {
+            Some(symbol) => (symbol.to_string(), cx.units.si_scale(unit_type), "project's"),
+            None => return real(x),
+        },
+    };
     // the symbol of IfcSIUnit days is `d`
-    let from = if from == "d" { "day" } else { from };
-    match crate::units::convert(x, from, si) {
+    let from = if from == "d" { "day" } else { &from };
+    // as the file defines the unit, but by its name when that is the same unit with more
+    // digits (files write a degree as 0.01745) and when the definition cannot be followed
+    let named = crate::units::convert(1.0, from, si);
+    if let Some(scale) = scale {
+        if !named.as_ref().is_ok_and(|n| (n / scale.factor - 1.0).abs() < 1e-3) {
+            return real(scale.to_si(x));
+        }
+    }
+    match named.map(|n| x * n) {
         Ok(x) => real(x),
-        Err(e) => ValueState::UnknownUnit(format!("the project's {unit_type} cannot be converted to {si}: {e}")),
+        Err(e) => ValueState::UnknownUnit(format!("the {whose} {unit_type} cannot be converted to {si}: {e}")),
     }
 }
 
-/// A raw value of the model under kind `kind` (`None`: from its own type).
+/// A raw value of the model under kind `kind` (`None`: from its own type), in
+/// the project's unit.
 fn value_state(cx: &Ctx, v: &Value, kind: Option<Kind>, ty: Option<&str>) -> ValueState {
+    value_in(cx, v, kind, ty, None)
+}
+
+/// As [`value_state`], in the unit `own` if it has one.
+fn value_in(cx: &Ctx, v: &Value, kind: Option<Kind>, ty: Option<&str>, own: Option<u64>) -> ValueState {
     match v {
         Value::Null | Value::Derived => ValueState::Absent,
         Value::List(l) if l.is_empty() => ValueState::Empty,
@@ -336,7 +430,7 @@ fn value_state(cx: &Ctx, v: &Value, kind: Option<Kind>, ty: Option<&str>) -> Val
                 return ValueState::Other;
             }
             let t = std::str::from_utf8(t).unwrap_or("").to_ascii_uppercase();
-            value_state(cx, inner, None, Some(&t))
+            value_in(cx, inner, None, Some(&t), own)
         }
         _ if matches!(kind, Some(Kind::Entity | Kind::Select | Kind::Aggregate | Kind::Binary)) => ValueState::Other,
         Value::Str(_) => match v.as_str() {
@@ -356,12 +450,12 @@ fn value_state(cx: &Ctx, v: &Value, kind: Option<Kind>, ty: Option<&str>) -> Val
         }
         Value::Int(i) => {
             if matches!(kind, Some(Kind::Real)) || ty.is_some_and(|t| measure_unit(t).is_some()) {
-                to_si(cx, ty, *i as f64)
+                to_si(cx, ty, own, *i as f64)
             } else {
                 ValueState::Is(ModelValue::Int(*i))
             }
         }
-        Value::Real(r) => to_si(cx, ty, *r),
+        Value::Real(r) => to_si(cx, ty, own, *r),
     }
 }
 
@@ -410,77 +504,15 @@ pub fn evaluate(cx: &Ctx, id: u64, c: &Check) -> Result<bool, String> {
 struct Eval<'a, 'm> {
     cx: &'a Ctx<'m>,
     model: &'m Model,
-    schema: &'static Schema,
+    schema: &'static Tables,
     index: &'a Index,
     /// Why a value could not be compared.
     unknown_unit: RefCell<Option<String>>,
 }
 
-/// IFC2X3 occurrence and type of the IFC4 classes the IDS names (the IDS
-/// "IFC2X3 occurrence type mapping table").
-const MAP_2X3: &[(&str, &str, &str)] = &[
-    ("IFCFURNITURE", "IFCFURNISHINGELEMENT", "IFCFURNITURETYPE"),
-    ("IFCSYSTEMFURNITUREELEMENT", "IFCFURNISHINGELEMENT", "IFCSYSTEMFURNITUREELEMENTTYPE"),
-    ("IFCACTUATOR", "IFCDISTRIBUTIONCONTROLELEMENT", "IFCACTUATORTYPE"),
-    ("IFCALARM", "IFCDISTRIBUTIONCONTROLELEMENT", "IFCALARMTYPE"),
-    ("IFCCONTROLLER", "IFCDISTRIBUTIONCONTROLELEMENT", "IFCCONTROLLERTYPE"),
-    ("IFCFLOWINSTRUMENT", "IFCDISTRIBUTIONCONTROLELEMENT", "IFCFLOWINSTRUMENTTYPE"),
-    ("IFCSENSOR", "IFCDISTRIBUTIONCONTROLELEMENT", "IFCSENSORTYPE"),
-    ("IFCAIRTOAIRHEATRECOVERY", "IFCENERGYCONVERSIONDEVICE", "IFCAIRTOAIRHEATRECOVERYTYPE"),
-    ("IFCBOILER", "IFCENERGYCONVERSIONDEVICE", "IFCBOILERTYPE"),
-    ("IFCCHILLER", "IFCENERGYCONVERSIONDEVICE", "IFCCHILLERTYPE"),
-    ("IFCCOIL", "IFCENERGYCONVERSIONDEVICE", "IFCCOILTYPE"),
-    ("IFCCONDENSER", "IFCENERGYCONVERSIONDEVICE", "IFCCONDENSERTYPE"),
-    ("IFCCOOLEDBEAM", "IFCENERGYCONVERSIONDEVICE", "IFCCOOLEDBEAMTYPE"),
-    ("IFCCOOLINGTOWER", "IFCENERGYCONVERSIONDEVICE", "IFCCOOLINGTOWERTYPE"),
-    ("IFCELECTRICGENERATOR", "IFCENERGYCONVERSIONDEVICE", "IFCELECTRICGENERATORTYPE"),
-    ("IFCELECTRICMOTOR", "IFCENERGYCONVERSIONDEVICE", "IFCELECTRICMOTORTYPE"),
-    ("IFCEVAPORATIVECOOLER", "IFCENERGYCONVERSIONDEVICE", "IFCEVAPORATIVECOOLERTYPE"),
-    ("IFCEVAPORATOR", "IFCENERGYCONVERSIONDEVICE", "IFCEVAPORATORTYPE"),
-    ("IFCHEATEXCHANGER", "IFCENERGYCONVERSIONDEVICE", "IFCHEATEXCHANGERTYPE"),
-    ("IFCHUMIDIFIER", "IFCENERGYCONVERSIONDEVICE", "IFCHUMIDIFIERTYPE"),
-    ("IFCMOTORCONNECTION", "IFCENERGYCONVERSIONDEVICE", "IFCMOTORCONNECTIONTYPE"),
-    ("IFCSPACEHEATER", "IFCENERGYCONVERSIONDEVICE", "IFCSPACEHEATERTYPE"),
-    ("IFCTRANSFORMER", "IFCENERGYCONVERSIONDEVICE", "IFCTRANSFORMERTYPE"),
-    ("IFCTUBEBUNDLE", "IFCENERGYCONVERSIONDEVICE", "IFCTUBEBUNDLETYPE"),
-    ("IFCUNITARYEQUIPMENT", "IFCENERGYCONVERSIONDEVICE", "IFCUNITARYEQUIPMENTTYPE"),
-    ("IFCAIRTERMINALBOX", "IFCFLOWCONTROLLER", "IFCAIRTERMINALBOXTYPE"),
-    ("IFCDAMPER", "IFCFLOWCONTROLLER", "IFCDAMPERTYPE"),
-    ("IFCELECTRICDISTRIBUTIONBOARD", "IFCFLOWCONTROLLER", "IFCELECTRICDISTRIBUTIONBOARDTYPE"),
-    ("IFCELECTRICTIMECONTROL", "IFCFLOWCONTROLLER", "IFCELECTRICTIMECONTROLTYPE"),
-    ("IFCFLOWMETER", "IFCFLOWCONTROLLER", "IFCFLOWMETERTYPE"),
-    ("IFCPROTECTIVEDEVICE", "IFCFLOWCONTROLLER", "IFCPROTECTIVEDEVICETYPE"),
-    ("IFCSWITCHINGDEVICE", "IFCFLOWCONTROLLER", "IFCSWITCHINGDEVICETYPE"),
-    ("IFCVALVE", "IFCFLOWCONTROLLER", "IFCVALVETYPE"),
-    ("IFCCABLECARRIERFITTING", "IFCFLOWFITTING", "IFCCABLECARRIERFITTINGTYPE"),
-    ("IFCDUCTFITTING", "IFCFLOWFITTING", "IFCDUCTFITTINGTYPE"),
-    ("IFCJUNCTIONBOX", "IFCFLOWFITTING", "IFCJUNCTIONBOXTYPE"),
-    ("IFCPIPEFITTING", "IFCFLOWFITTING", "IFCPIPEFITTINGTYPE"),
-    ("IFCCOMPRESSOR", "IFCFLOWMOVINGDEVICE", "IFCCOMPRESSORTYPE"),
-    ("IFCFAN", "IFCFLOWMOVINGDEVICE", "IFCFANTYPE"),
-    ("IFCPUMP", "IFCFLOWMOVINGDEVICE", "IFCPUMPTYPE"),
-    ("IFCCABLECARRIERSEGMENT", "IFCFLOWSEGMENT", "IFCCABLECARRIERSEGMENTTYPE"),
-    ("IFCCABLESEGMENT", "IFCFLOWSEGMENT", "IFCCABLESEGMENTTYPE"),
-    ("IFCDUCTSEGMENT", "IFCFLOWSEGMENT", "IFCDUCTSEGMENTTYPE"),
-    ("IFCPIPESEGMENT", "IFCFLOWSEGMENT", "IFCPIPESEGMENTTYPE"),
-    ("IFCELECTRICFLOWSTORAGEDEVICE", "IFCFLOWSTORAGEDEVICE", "IFCELECTRICFLOWSTORAGEDEVICETYPE"),
-    ("IFCTANK", "IFCFLOWSTORAGEDEVICE", "IFCTANKTYPE"),
-    ("IFCAIRTERMINAL", "IFCFLOWTERMINAL", "IFCAIRTERMINALTYPE"),
-    ("IFCELECTRICAPPLIANCE", "IFCFLOWTERMINAL", "IFCELECTRICAPPLIANCETYPE"),
-    ("IFCFIRESUPPRESSIONTERMINAL", "IFCFLOWTERMINAL", "IFCFIRESUPPRESSIONTERMINALTYPE"),
-    ("IFCLAMP", "IFCFLOWTERMINAL", "IFCLAMPTYPE"),
-    ("IFCLIGHTFIXTURE", "IFCFLOWTERMINAL", "IFCLIGHTFIXTURETYPE"),
-    ("IFCOUTLET", "IFCFLOWTERMINAL", "IFCOUTLETTYPE"),
-    ("IFCSANITARYTERMINAL", "IFCFLOWTERMINAL", "IFCSANITARYTERMINALTYPE"),
-    ("IFCSTACKTERMINAL", "IFCFLOWTERMINAL", "IFCSTACKTERMINALTYPE"),
-    ("IFCWASTETERMINAL", "IFCFLOWTERMINAL", "IFCWASTETERMINALTYPE"),
-    ("IFCDUCTSILENCER", "IFCFLOWTREATMENTDEVICE", "IFCDUCTSILENCERTYPE"),
-    ("IFCFILTER", "IFCFLOWTREATMENTDEVICE", "IFCFILTERTYPE"),
-];
-
-/// The IFC2X3 occurrence classes an entity name stands for (for a rule's types).
+/// The IFC2X3 occurrence class an IFC4 entity name stands for (for a rule's types).
 pub fn occurrence_2x3(name: &str) -> Option<&'static str> {
-    MAP_2X3.iter().find(|x| x.0 == name).map(|x| x.1)
+    ifcnext::types::ifc2x3_stand_in(name).map(|x| x.0)
 }
 
 /// Longest walk up a relation.
@@ -548,7 +580,7 @@ impl Eval<'_, '_> {
         if !ok && self.cx.schema.to_ascii_uppercase().starts_with("IFC2X3") {
             // IFC4 names of IFC2X3 occurrences typed by a type object
             let type_class = self.index.type_of(id).map(|t| self.ty(t)).unwrap_or("");
-            ok = MAP_2X3.iter().any(|(n, occ, t)| *occ == ty && *t == type_class && s.name.matches_name(n));
+            ok = ifcnext::types::IFC2X3_STAND_INS.iter().any(|(n, occ, t)| *occ == ty && *t == type_class && s.name.matches_name(n));
         }
         if !ok {
             return false;
@@ -575,7 +607,7 @@ impl Eval<'_, '_> {
         let mut ok = false;
         for (i, a) in attrs {
             let Some(v) = args.get(i) else { continue };
-            let state = value_state(self.cx, v, Some(a.kind), a.ty);
+            let state = value_state(self.cx, v, Some(a.kind), a.value_type());
             if state == ValueState::Absent {
                 continue;
             }
@@ -591,16 +623,16 @@ impl Eval<'_, '_> {
 
     // ------------------------------------------------------------ properties
 
-    /// The typed value of one property value.
-    fn typed_value(&self, v: Option<&Value>) -> TypedValue {
+    /// The typed value of one property value, in the unit `own` if it has one.
+    fn typed_value(&self, v: Option<&Value>, own: Option<u64>) -> TypedValue {
         let Some(v) = v else { return TypedValue { ty: None, state: ValueState::Absent } };
         let ty = v.type_name().map(str::to_ascii_uppercase);
-        TypedValue { state: value_state(self.cx, v, None, ty.as_deref()), ty }
+        TypedValue { state: value_in(self.cx, v, None, ty.as_deref(), own), ty }
     }
 
-    fn typed_values(&self, v: Option<&Value>) -> Vec<TypedValue> {
+    fn typed_values(&self, v: Option<&Value>, own: Option<u64>) -> Vec<TypedValue> {
         match v.and_then(|v| v.as_list()) {
-            Some(l) => l.iter().map(|x| self.typed_value(Some(x))).collect(),
+            Some(l) => l.iter().map(|x| self.typed_value(Some(x), own)).collect(),
             None => Vec::new(),
         }
     }
@@ -610,12 +642,15 @@ impl Eval<'_, '_> {
         let e = self.model.get(id)?;
         let a = e.args().ok()?;
         let name = a.first()?.as_str()?.into_owned();
-        let quantity = |ty: &str| PropertyValue::List(vec![TypedValue { state: a.get(3).map(|v| value_state(self.cx, v, Some(Kind::Real), Some(ty))).unwrap_or(ValueState::Absent), ty: Some(ty.to_string()) }]);
+        // the Unit attribute, at `i`
+        let unit = |i: usize| a.get(i).and_then(|v| v.as_ref());
+        let quantity = |ty: &str| PropertyValue::List(vec![TypedValue { state: a.get(3).map(|v| value_in(self.cx, v, Some(Kind::Real), Some(ty), unit(2))).unwrap_or(ValueState::Absent), ty: Some(ty.to_string()) }]);
         let pv = match e.type_name() {
-            "IFCPROPERTYSINGLEVALUE" => PropertyValue::List(vec![self.typed_value(a.get(2))]),
-            "IFCPROPERTYENUMERATEDVALUE" | "IFCPROPERTYLISTVALUE" => PropertyValue::List(self.typed_values(a.get(2))),
-            "IFCPROPERTYTABLEVALUE" => PropertyValue::List(self.typed_values(a.get(2)).into_iter().chain(self.typed_values(a.get(3))).collect()),
-            "IFCPROPERTYBOUNDEDVALUE" => PropertyValue::Bounded { upper: self.typed_value(a.get(2)), lower: self.typed_value(a.get(3)), set: self.typed_value(a.get(5)) },
+            "IFCPROPERTYSINGLEVALUE" => PropertyValue::List(vec![self.typed_value(a.get(2), unit(3))]),
+            "IFCPROPERTYENUMERATEDVALUE" => PropertyValue::List(self.typed_values(a.get(2), None)),
+            "IFCPROPERTYLISTVALUE" => PropertyValue::List(self.typed_values(a.get(2), unit(3))),
+            "IFCPROPERTYTABLEVALUE" => PropertyValue::List(self.typed_values(a.get(2), unit(5)).into_iter().chain(self.typed_values(a.get(3), unit(6))).collect()),
+            "IFCPROPERTYBOUNDEDVALUE" => PropertyValue::Bounded { upper: self.typed_value(a.get(2), unit(4)), lower: self.typed_value(a.get(3), unit(4)), set: self.typed_value(a.get(5), unit(4)) },
             "IFCPROPERTYREFERENCEVALUE" => PropertyValue::List(vec![TypedValue { ty: None, state: if a.get(3).is_some_and(|v| !v.is_null()) { ValueState::Other } else { ValueState::Absent } }]),
             "IFCQUANTITYLENGTH" => quantity("IFCLENGTHMEASURE"),
             "IFCQUANTITYAREA" => quantity("IFCAREAMEASURE"),
@@ -662,7 +697,7 @@ impl Eval<'_, '_> {
                         continue;
                     }
                     let Some(v) = a.get(i) else { continue };
-                    out.push((at.name.to_string(), PropertyValue::List(vec![TypedValue { ty: at.ty.map(str::to_string), state: value_state(self.cx, v, Some(at.kind), at.ty) }])));
+                    out.push((at.name.to_string(), PropertyValue::List(vec![TypedValue { ty: at.value_type().map(str::to_string), state: value_state(self.cx, v, Some(at.kind), at.value_type()) }])));
                 }
                 Some((name, out))
             }

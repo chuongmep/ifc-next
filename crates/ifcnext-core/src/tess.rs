@@ -443,10 +443,12 @@ pub fn offset_polyline(p: &[P2], d: f64) -> Vec<P2> {
         let l = dx.hypot(dy).max(1e-300);
         [-dy / l, dx / l]
     };
+    // a closed line is mitred where it starts, too
+    let closed = n > 3 && dist2(p[0], p[n - 1]) <= 1e-18;
     (0..n)
         .map(|i| {
-            let n0 = (i > 0).then(|| normal(p[i - 1], p[i]));
-            let n1 = (i + 1 < n).then(|| normal(p[i], p[i + 1]));
+            let n0 = if i > 0 { Some(normal(p[i - 1], p[i])) } else { closed.then(|| normal(p[n - 2], p[n - 1])) };
+            let n1 = if i + 1 < n { Some(normal(p[i], p[i + 1])) } else { closed.then(|| normal(p[0], p[1])) };
             let m = match (n0, n1) {
                 (Some(a), Some(b)) => {
                     let c = 1.0 + a[0] * b[0] + a[1] * b[1];

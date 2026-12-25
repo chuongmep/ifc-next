@@ -40,9 +40,9 @@ means built against the host's real SDK, not run inside the host.
 | Python hosts | `common/ifcnext_writer.py` | ctypes | **Tested** against the real library: `py exporters/common/test_python_client.py` (f64 / f32 meshes, extrusions, types, materials, psets, quantities, errors) |
 | .NET hosts | `common/IfcNext.cs` | P/Invoke | **Tested** outside any host with .NET 8 against the real library (writer, errors, `OpsRecorder` → `replay_ops.py` → validate clean) |
 | Revit | `revit/` | C#, Revit API (add-in, ribbon button) | **Compiles** against the Revit 2027 API (.NET 10); the csproj also targets 2025-2026 (.NET 8) and 2024 (net48). In-Revit run: see "Revit verification" below |
-| Tekla Structures | `tekla/` | C#, Tekla Open API (exe) | **Compiles** against `Tekla.Structures.Model` 2024.0.0 (NuGet). Face triangulator (holes, concave faces) **tested** by `tekla/TriangulatorTest` (10 cases). Not run inside Tekla (not installed here) |
+| Tekla Structures | `tekla/` | C#, Tekla Open API (exe) | **Compiles** against `Tekla.Structures.Model` 2024.0.0 (NuGet). Face triangulator (holes, concave faces) and grid levels **tested** by `tekla/TriangulatorTest` (15 cases). Not run inside Tekla (not installed here) |
 | Blender | `blender/` | Python add-on (`bpy`) | **Untested** (Blender not installed here). Uses the tested Python client; syntax-checked only |
-| Rhino 8 | `rhino/` | Python 3 + RhinoCommon | **Untested** (Rhino not installed). Uses the tested Python client; syntax-checked only |
+| Rhino 8 | `rhino/` | Python 3 + RhinoCommon | **Untested** (Rhino not installed). Uses the tested Python client; run against a stand-in for the Rhino API only |
 | SketchUp | `sketchup/` | Ruby extension (Fiddle) | **Untested** (SketchUp / Ruby not installed). Has its own Fiddle binding; note the Windows x64 by-value struct rule for `ifcnext_free` handled in the code |
 | ArchiCAD | `archicad/` | Python, ArchiCAD JSON API (`pip install archicad`) | **Untested** (ArchiCAD not installed). The official JSON API has no element meshes: elements are written as bounding-box extrusions unless an OBJ 3D export with element GUIDs is supplied (`--obj`). Real meshes need a C++ add-on (ACAPI model access) or a GDL-side export; not written yet |
 
@@ -66,12 +66,12 @@ Result of the run: see the bottom of this file.
 
 | | Revit | Tekla | Blender | Rhino | SketchUp | ArchiCAD |
 |---|---|---|---|---|---|---|
-| Elements | model-category instances (top-level), rooms as `IfcSpace` | parts (beams, poly beams, plates) | mesh objects | objects with Brep / mesh / extrusion / SubD | top-level groups and components | all elements |
+| Elements | model-category instances (top-level), rooms as `IfcSpace` | parts (beams, poly beams, plates) | mesh objects, and each instance (collection instances, geometry nodes, ...) | objects with Brep / mesh / extrusion / SubD, block instances (one element each) | top-level groups and components | all elements |
 | Class | category table, `IfcExportAs` parameter | plate / beam / column by direction and name | `ifc_class` custom property | `ifc_class` user text, layer name | IFC classification, `ifc` attribute, tag | element type |
 | Storeys | levels (`ProjectElevation`) | first grid's Z levels | export option, collections | `ifc_storeys` document text, top layers | `ifc`/`storeys` model attribute | home story |
 | Geometry | `get_Geometry`, faces triangulated by Revit, one item per material | `GetSolid()` faces, ear clipping | evaluated mesh, one item per material slot | `Mesh.CreateFromBrep` | `Face#mesh` | bounding box or OBJ |
 | Properties | parameters grouped by parameter group, `Pset_*Common` Reference / IsExternal, base quantities | profile, class, finish, weight, length | custom properties | user text | attribute dictionaries | element type / ID |
-| GlobalId | `IfcGUID` parameter or `ExportUtils.GetExportId` (same as Revit's IFC exporter) | part GUID | stable key from the object name | object id | `persistent_id` key | element GUID |
+| GlobalId | `IfcGUID` parameter or `ExportUtils.GetExportId` (same as Revit's IFC exporter) | part GUID | stable key from the object name (an instance: the object that places it and the object it shows) | object id | `persistent_id` key | element GUID |
 | Units | mm (configurable) | mm | m | document units | mm | m |
 
 ## Revit verification result

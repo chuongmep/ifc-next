@@ -1,0 +1,286 @@
+---
+title: "Chuyển đổi: bảng, tiến độ, 3D"
+description: "Chuyển mô hình IFC sang CSV, Excel, SQLite, Parquet, DuckDB, JSON, Primavera P6 XER, GLB, glTF, OBJ, STL và USD bằng ifcnext, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt."
+updated: "2026-12-13"
+source: "17418a6168b7"
+---
+
+<p class="lead">`ifcnext convert` ghi một mô hình IFC sang định dạng khác: **bảng** cho bảng tính và cơ sở dữ liệu, **tiến độ Primavera P6**, hoặc **3D** cho trình xem và game engine. Định dạng được xác định theo phần mở rộng của file đầu ra. Cùng phép chuyển đổi này có trong mọi SDK, qua HTTP, cho AI agent qua MCP, và trong trình duyệt.</p>
+
+<table>
+<tr><th>Loại</th><th>Định dạng</th><th>Phần mở rộng</th><th>Dùng cho</th></tr>
+<tr><td rowspan="6">Bảng</td><td>CSV, TSV</td><td>`.csv` `.tsv`</td><td>Mọi bảng tính hoặc script</td></tr>
+<tr><td>JSON, NDJSON</td><td>`.json` `.ndjson`</td><td>Ứng dụng web, `jq`, pipeline log</td></tr>
+<tr><td>Excel</td><td>`.xlsx`</td><td>Bóc tách khối lượng và bảng thống kê cho người đọc, mỗi bảng một sheet</td></tr>
+<tr><td>SQLite</td><td>`.sqlite` `.db`</td><td>Truy vấn SQL trên mô hình, từ bất kỳ ngôn ngữ nào</td></tr>
+<tr><td>Parquet</td><td>`.parquet`</td><td>pandas, Polars, Spark, DuckDB, data lake</td></tr>
+<tr><td>DuckDB</td><td>`.duckdb`</td><td>Phân tích nhanh (cần chương trình `duckdb`)</td></tr>
+<tr><td>Tiến độ</td><td>Primavera P6</td><td>`.xer`</td><td>Nhập tiến độ thi công của mô hình vào P6</td></tr>
+<tr><td rowspan="4">3D</td><td>GLB, glTF</td><td>`.glb` `.gltf`</td><td>Trình xem web, three.js, Blender, game engine</td></tr>
+<tr><td>OBJ + MTL</td><td>`.obj`</td><td>Nhập mesh ở hầu hết mọi công cụ</td></tr>
+<tr><td>STL</td><td>`.stl`</td><td>In 3D và công cụ xử lý mesh</td></tr>
+<tr><td>USD</td><td>`.usda`</td><td>NVIDIA Omniverse, Apple Reality Composer, pipeline USD</td></tr>
+</table>
+
+Mọi định dạng bảng đều chứa cùng các bảng (xem [Các bảng](#tables)), và `ifcnext convert --formats` liệt kê các định dạng.
+
+## Bắt đầu nhanh {#quick-start}
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.xlsx
+elements: 7 rows, 14 columns
+properties: 3 rows, 6 columns
+tree: 6 rows, 6 columns
+model: 15 rows, 2 columns
+… bytes in wall.xlsx | parse …
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc walls.csv -t IfcWall -s id,name,Pset_WallCommon.FireRating
+elements: 1 rows, 3 columns
+… bytes in walls.csv | parse …
+```
+
+```text
+id,name,Pset_WallCommon.FireRating
+100,Wall 'A',REI60
+```
+
+File đầu ra đã có sẽ bị thay thế. Với `-n` (`--no-clobber`) file cũ được giữ lại và lệnh thoát với mã 2. File chỉ xuất hiện khi đã ghi xong: nó được ghi bên cạnh đích rồi đổi tên vào chỗ, nên một lần chuyển đổi thất bại không bao giờ để lại file ghi dở. Các file của một đầu ra (OBJ và `.mtl`, glTF và `.bin`) được thay cùng lúc hoặc không file nào, và đầu ra không bao giờ là file đầu vào hay một file IFC khác. `-t` (kiểu, hỗ trợ glob `*`) và `-w` ([bộ lọc](querying.html)) chọn đối tượng ở mọi định dạng.
+
+## Các bảng {#tables}
+
+Mọi định dạng bảng đều chứa cùng bốn bảng với cùng các cột, nên script viết cho CSV chạy được trên file Parquet và truy vấn viết cho SQLite chạy được trong DuckDB.
+
+| Bảng | Mỗi dòng là | Cột |
+|---|---|---|
+| `elements` | một đối tượng có GlobalId (không phải quan hệ hay định nghĩa thuộc tính) | `id`, `type`, `guid`, `name`, `description`, `object_type`, `tag`, `storey`, `container`, `type_name`, `material`; ở dạng rộng có thêm một cột cho mỗi thuộc tính, ví dụ `Pset_WallCommon.FireRating` |
+| `properties` | một giá trị thuộc tính hoặc khối lượng | `element_id`, `pset`, `name`, `value` (văn bản), `number` (khi là số), `unit` |
+| `tree` | một nút của cấu trúc không gian | `id`, `parent_id`, `depth`, `type`, `name`, `guid` |
+| `model` | một thông tin về file | `key`, `value`: nguồn, schema, số entity, header, project và đơn vị |
+
+| Định dạng | Bảng được ghi | Bố cục của `elements` |
+|---|---|---|
+| CSV, TSV, JSON, NDJSON, Parquet | `elements` (mỗi file một bảng) | rộng |
+| Excel | cả bốn, mỗi bảng một sheet | rộng |
+| SQLite, DuckDB | cả bốn | hẹp: giá trị nằm trong `properties` |
+
+- `--tables properties,model` chọn các bảng. Định dạng một bảng chỉ nhận một bảng: `--tables properties` cho ra một CSV các giá trị thuộc tính.
+- `--wide` / `--narrow` đổi bố cục, `-s` (`--select`) chọn các cột của `elements` và thứ tự của chúng, còn `--no-properties` bỏ các giá trị thuộc tính.
+- Giá trị giữ nguyên kiểu: số vẫn là số trong SQLite, Parquet, Excel và JSON. Khối lượng dùng đơn vị của chính file, được liệt kê trong cột `unit` và bảng `model`.
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc model.sqlite
+elements: 7 rows, 11 columns
+properties: 3 rows, 6 columns
+tree: 6 rows, 6 columns
+model: 15 rows, 2 columns
+… bytes in model.sqlite | parse …
+```
+
+```sql
+-- sqlite3 model.sqlite
+SELECT e.storey, count(*), sum(p.number) AS length
+FROM elements e JOIN properties p ON p.element_id = e.id
+WHERE e.type = 'IFCWALL' AND p.name = 'Length'
+GROUP BY e.storey;
+```
+
+### Ghi chú theo định dạng {#format-notes}
+
+| Định dạng | Chi tiết |
+|---|---|
+| CSV, TSV | Đặt dấu ngoặc kép theo RFC 4180, xuống dòng CRLF, UTF-8 không có byte order mark |
+| Excel | Dòng tiêu đề in đậm, được cố định (freeze) và có bộ lọc. Bảng dài hơn giới hạn 1.048.576 dòng của Excel tiếp tục ở sheet khác (`elements 2`), và văn bản dài hơn sức chứa của một ô bị cắt bớt. Cả hai đều được báo dưới dạng cảnh báo. |
+| SQLite | `elements.id` là `INTEGER PRIMARY KEY`, nên tra cứu element theo id rất nhanh. Thêm index khác bằng `CREATE INDEX` khi truy vấn cần. |
+| Parquet | Cột có kiểu (`STRING`, `INT64`, `DOUBLE`, `BOOLEAN`), page nén gzip; đơn vị của các cột thuộc tính nằm trong metadata của file (`ifcnext.units`) |
+| DuckDB | Định dạng file của DuckDB không được công bố, nên các bảng được ghi dạng Parquet rồi chương trình `duckdb` nạp chúng. Chương trình được tìm theo `--duckdb`, rồi `IFCNEXT_DUCKDB`, rồi `PATH`; nếu không có, lệnh thoát với mã 3. DuckDB cũng đọc trực tiếp Parquet: `SELECT * FROM 'walls.parquet'`. |
+
+Mọi bộ ghi đều là một phần của ifcnext, không dựa trên thư viện SQLite, Arrow hay Excel nào, vì vậy trình duyệt cũng chuyển đổi được.
+
+## Tiến độ: Primavera P6 XER {#schedules}
+
+`.xer` ghi tiến độ 4D của mô hình thành các bảng `PROJECT`, `CALENDAR`, `PROJWBS`, `TASK` và `TASKPRED` của một file nhập P6:
+
+- Project là gốc của WBS, và mỗi tiến độ (`IfcWorkSchedule`, `IfcWorkPlan`) là một nút WBS bên dưới nó.
+- Task có task con là một nút WBS. Task không có task con là một activity, hoặc một milestone.
+- Ngày, thời lượng và tiến độ hoàn thành lấy từ `IfcTaskTime` (IFC4) hoặc `IfcScheduleTimeControl` (IFC2X3), còn các quan hệ cùng độ trễ (lag) lấy từ `IfcRelSequence` (FS, SS, FF, SF).
+- Thời lượng tính bằng giờ làm việc trên lịch 5 ngày, 8 giờ (08:00 đến 12:00 và 13:00 đến 17:00), đúng như cách P6 tính, và giờ trong ngày được giữ: 8 giờ bắt đầu từ 13:00 kết thúc lúc 12:00 ngày hôm sau. Thời lượng elapsed tính theo giờ đồng hồ.
+- Những gì P6 từ chối được làm sạch, kèm cảnh báo: mã hoạt động bị trùng được thêm hậu tố (`-2`), còn liên kết của một task với chính nó, liên kết lặp lại và liên kết tạo vòng bị bỏ đi.
+
+Mô hình không có task thì không có tiến độ để ghi. Khi đó `--activities elements` tạo một activity cho mỗi element, nhóm theo công trình và tầng, làm điểm khởi đầu cho một kế hoạch 4D:
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc plan.xer
+error: the model has no work schedule (no IfcTask): XER needs activities. Pass --activities elements for one activity per element, grouped by building and storey
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc plan.xer --activities elements
+CALENDAR: 1 rows, 13 columns
+PROJECT: 1 rows, 70 columns
+PROJWBS: 2 rows, 26 columns
+TASK: 2 rows, 60 columns
+TASKPRED: 0 rows, 11 columns
+… bytes in plan.xer | parse …
+```
+
+## 3D
+
+Các product được tạo mesh song song và ghi dạng stream vào file, nên mô hình cỡ nào cũng chuyển đổi được với bộ nhớ có giới hạn. Mặc định giống `IfcConvert` của IfcOpenShell: `IfcOpeningElement` và `IfcSpace` không được xuất, và lỗ mở được trừ khỏi tường và sàn.
+
+| Định dạng | Cấu trúc | Liên kết về element |
+|---|---|---|
+| GLB, glTF | Mỗi product một node, mesh dùng instancing cho các item lặp lại, vật liệu lấy từ style IFC. File `.gltf` có một file `.bin` bên cạnh, hoặc buffer nằm bên trong khi dùng `--embed`. | Tên node = GlobalId; `extras`: `id`, `type`, `name` |
+| OBJ + MTL | Mỗi product một group | Tên group = GlobalId |
+| STL | Một khối tam giác nhị phân duy nhất | không có |
+| USD | Mỗi product một `Xform` dưới `/Model`, mỗi màu một `Mesh` | `ifc:globalId`, `ifc:class`, `ifc:name`, `ifc:id` |
+
+Tọa độ tính bằng mét ở mọi định dạng. GLB và glTF dùng trục Y hướng lên, theo yêu cầu của glTF, còn OBJ, STL và USD dùng trục Z hướng lên, giống IFC. `--y-up` / `--z-up` đổi trục, và `--center` dời mô hình có tham chiếu địa lý về gốc tọa độ. Mọi tùy chọn hình học và phạm vi hỗ trợ hình học IFC có ở trang [Hình học](geometry.html).
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
+19 products, 7060 triangles, 0 failed, 0 warnings
+… bytes in model.usda | parse …
+```
+
+## Tùy chọn {#options}
+
+| CLI | Trường JSON | Mặc định | Tác dụng |
+|---|---|---|---|
+| `--to F` | `format` | phần mở rộng của đầu ra | Định dạng: `csv`, `tsv`, `json`, `ndjson`, `xlsx`, `sqlite`, `parquet`, `duckdb`, `xer`, `obj`, `stl`, `glb`, `gltf`, `usd` |
+| `-n` | `overwrite` | CLI: thay thế; JSON: `false` | Giữ hay thay thế đầu ra đã có |
+| `-t T,…` | `types` | mọi đối tượng | Lớp IFC, không phân biệt hoa thường, hỗ trợ glob `*` |
+| `-w F` | `where` | không có | [Bộ lọc](querying.html), tất cả đều phải khớp |
+| `--tables T,…` | `tables` | tùy định dạng | `elements`, `properties`, `tree`, `model` |
+| `--wide` / `--narrow` | `wide` | tùy định dạng | Mỗi thuộc tính một cột trong `elements` |
+| `-s C,…` | `select` | các cột có sẵn (+ thuộc tính) | Các cột của `elements`, theo thứ tự |
+| `--no-properties` | `properties` | `true` | Kèm giá trị thuộc tính và khối lượng |
+| `--activities` | `activities` | `tasks` | XER: các task của mô hình, hoặc mỗi element một activity |
+| `--exclude T,…` | `exclude` | `IfcOpeningElement,IfcSpace` | 3D: các lớp bị bỏ qua |
+| `--no-openings` | `openings` | `true` | 3D: trừ lỗ mở khỏi cấu kiện chủ |
+| `--segments N` | `segments` | 24 | 3D: số đoạn tối thiểu trên một vòng tròn đầy đủ; bán kính lớn được chia thêm để sai lệch không quá 1 mm |
+| `--y-up` / `--z-up` | `y_up` | Y hướng lên cho glTF và GLB | 3D: trục hướng lên |
+| `--center` | `center` | tắt | 3D: dời tâm mô hình về gốc tọa độ |
+| `--glb-split-mb N` | `split_mb` | 1536 | GLB: bắt đầu một file `.partN.glb` mới khi vượt kích thước này (GLB bị giới hạn 4 GiB) |
+| `--embed` | `embed` | tắt | glTF: buffer nằm bên trong `.gltf` |
+| `--for-excel` | `for_excel` | tắt | CSV / TSV: file để mở bằng Excel. Thêm byte order mark để chữ có dấu hiện đúng, và thêm `'` trước chữ mà Excel sẽ chạy như công thức |
+| `--duckdb P` | (chỉ CLI và SDK) | `IFCNEXT_DUCKDB`, `duckdb` | DuckDB: chương trình |
+
+Tùy chọn không áp dụng cho định dạng sẽ bị bỏ qua. Tùy chọn sai sẽ báo lỗi trước khi mô hình được đọc.
+
+## Từ chương trình {#from-code}
+
+Mọi SDK đều có `convert` (ra file) và một biến thể bytes trả về file trong bộ nhớ, cùng một hàm tĩnh `convert` mở file IFC cho một lần gọi. Tùy chọn chính là các trường JSON ở trên. Chuyển đổi ra file trả về một báo cáo:
+
+```sh verify
+$ ifcnext -f json convert crates/ifcnext-core/tests/data/wall_opening.ifc walls.glb -t IfcWall
+…
+{
+  "bytes": …,
+  "files": [
+    "walls.glb"
+  ],
+  "format": "glb",
+  "geometry": {
+    "errors": [],
+    "failed": 0,
+    "products": 1,
+    "triangles": 32,
+    "warnings": 0
+  },
+  "parse_seconds": …,
+  "seconds": …,
+  "tables": [],
+  "warnings": []
+}
+```
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import ifcnext
+
+m = ifcnext.open("model.ifc")
+report = m.convert("walls.xlsx", types=["IfcWall"])
+print([(t["name"], t["rows"]) for t in report["tables"]])
+
+data, report = m.convert_bytes("parquet", tables=["properties"])   # bytes, nothing on disk
+ifcnext.convert("model.ifc", "model.glb", center=True)             # without keeping it open
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const ifcnext = require("@chuongmep/ifcnext");
+
+const m = ifcnext.open("model.ifc");
+const report = m.convert("walls.xlsx", { types: ["IfcWall"] });
+console.log(report.tables.map((t) => `${t.name}: ${t.rows}`));
+
+const { data } = m.convertBytes("parquet", { tables: ["properties"] });  // a Buffer
+ifcnext.convert("model.ifc", "model.glb", { center: true });
+```
+
+</Tab>
+<Tab label="C#">
+
+```csharp
+using Ifcnext;
+
+using var m = Model.Open("model.ifc");
+var report = m.Convert("walls.xlsx", new ConvertOptions { Types = ["IfcWall"] });
+foreach (var t in report.Tables) Console.WriteLine($"{t.Name}: {t.Rows}");
+
+var (data, _) = m.ConvertBytes("parquet", new ConvertOptions { Tables = ["properties"] });
+Ifc.Convert("model.ifc", "model.glb", new ConvertOptions { Center = true });
+```
+
+</Tab>
+<Tab label="Rust">
+
+```rust
+use ifcnext::convert::{convert_bytes, convert_file, Format, Options};
+
+let m = ifcnext::Model::open("model.ifc")?;
+let report = convert_file(&m, "walls.xlsx".as_ref(), &Options { types: vec!["IfcWall".into()], ..Options::default() })?;
+let (data, _) = convert_bytes(&m, &Options { format: Some(Format::Parquet), ..Options::default() })?;
+```
+
+</Tab>
+</Tabs>
+
+Tên phương thức trong từng ngôn ngữ có ở [hướng dẫn SDK](bindings.html). Biến thể bytes xử lý mọi định dạng chỉ gồm một file, tức là tất cả trừ OBJ (hai file) và DuckDB. Trong bộ nhớ, GLB không bao giờ bị tách, và glTF luôn nhúng buffer của nó.
+
+### Qua HTTP và MCP {#over-http-and-mcp}
+
+`ifcnext serve` trả lời `GET /api/v1/convert?model=…&format=…` bằng file đã chuyển đổi dưới dạng tải xuống, và với `--allow-write`, `POST /api/v1/convert` kèm đường dẫn `output` sẽ ghi file vào thư mục được phục vụ (xem [HTTP API](http-api.html#convert)). AI agent có tool `ifc_convert` khi cho phép ghi (xem [MCP server](mcp.html)).
+
+### Trong trình duyệt {#in-the-browser}
+
+[Gói web](web-viewer.html) chuyển đổi bằng WebAssembly, không cần server: `model.convert(format, options)` trả về `{data, report}`, sẵn sàng để tải xuống.
+
+```js
+const { data } = model.convert("xlsx", { types: ["IfcWall"] });
+const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([data])), download: "walls.xlsx" });
+a.click();
+```
+
+## Lỗi {#errors}
+
+| Lỗi | Khi nào | Mã thoát CLI | HTTP |
+|---|---|---|---|
+| `bad_request` | Định dạng hoặc phần mở rộng không xác định, tùy chọn sai, hoặc mô hình mà định dạng không chứa được (XER không có task) | 2 | 400 |
+| `exists` | Đầu ra đã tồn tại và ghi đè đang tắt | 2 | 409 |
+| `io` | Đọc hoặc ghi thất bại | 2 | 500 |
+| `too_large` | Vượt giới hạn của định dạng, ví dụ workbook Excel lớn hơn 4 GiB | 2 | 413 |
+| `internal` | Thiếu chương trình `duckdb` hoặc nó chạy lỗi | 3 | 500 |
+
+## So sánh với IfcConvert {#compared-with-ifcconvert}
+
+[IfcConvert](https://docs.ifcopenshell.org/ifcconvert/usage.html) của IfcOpenShell ghi OBJ, DAE, GLB, STEP, IGES, XML, JSON, mặt bằng SVG, TTL và IFC. ifcnext đáp ứng những gì đội dữ liệu và đội lập kế hoạch thường cần nhất từ một mô hình, và để việc trao đổi CAD cho IfcConvert:
+
+|   | ifcnext | IfcConvert |
+|---|---|---|
+| Bảng (CSV, Excel, SQLite, Parquet, DuckDB, JSON) | có | không |
+| Tiến độ Primavera P6 | có | không |
+| OBJ, glTF / GLB | có | có |
+| STL, USD | có | không |
+| DAE, STEP, IGES, SVG, TTL | không | có |
+| Chạy trong trình duyệt | có | không |

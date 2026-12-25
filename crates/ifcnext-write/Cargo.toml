@@ -1,6 +1,6 @@
 [package]
 name = "ifcnext-write"
-description = "Streaming IFC4 / IFC2X3 STEP writer fed by host geometry (meshes, extrusions)"
+description = "Streaming IFC2X3 / IFC4 / IFC4X3 STEP writer fed by host geometry (meshes, extrusions)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

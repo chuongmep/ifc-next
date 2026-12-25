@@ -13,13 +13,12 @@ use common::{Server, LOCAL};
 use ifcnext_ops::{ops, Object};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 
 const MODEL: &str = "wall_opening.ifc";
 
 /// Model operations with no MCP tool of their own. Remove an entry when its tool is added.
-const NOT_IN_MCP: &[&str] = &["tree", "props", "fields", "units", "entities"];
+const NOT_IN_MCP: &[&str] = &["props", "units", "entities"];
 
 /// One request per model operation, as its arguments without `op` and `model`.
 fn cases() -> Vec<(&'static str, Value)> {
@@ -55,7 +54,7 @@ fn data_dir() -> PathBuf {
 }
 
 fn serve() -> Server {
-    common::launch(Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["serve", "--root"]).arg(data_dir()).args(["--bind", LOCAL]).env_remove("IFCNEXT_TOKEN"))
+    common::launch(common::ifcnext().args(["serve", "--root"]).arg(data_dir()).args(["--bind", LOCAL]).env_remove("IFCNEXT_TOKEN"))
 }
 
 fn open(path: &Path) -> Arc<dyn Object> {
@@ -97,7 +96,7 @@ fn records(ndjson: &str) -> Value {
 
 /// JSON output of the CLI.
 fn cli_json(args: &[&str]) -> Value {
-    let o = Command::new(env!("CARGO_BIN_EXE_ifcnext")).args(["-f", "json"]).args(args).output().unwrap();
+    let o = common::ifcnext().args(["-f", "json"]).args(args).output().unwrap();
     assert!(o.status.success(), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
     serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{args:?}: {e}: {}", String::from_utf8_lossy(&o.stdout)))
 }
@@ -153,7 +152,30 @@ fn mcp_answers_as_the_operations() {
         let call = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool, "arguments": with(&args, "model", json!(MODEL))}});
         let reply = rpc(&server.addr, call);
         assert_eq!(reply["result"]["isError"], false, "{op}: {reply}");
-        let got = reply["result"]["structuredContent"].clone();
+        let mut got = reply["result"]["structuredContent"].clone();
+        if op == "group" {
+            // what the tool adds, as it may leave groups out
+            let added = got.as_object_mut().unwrap();
+            assert_eq!((added.remove("groups"), added.remove("truncated")), (Some(json!(1)), Some(json!(false))));
+        }
+        if op == "info" {
+            let added = got.as_object_mut().unwrap();
+            assert_eq!((added.remove("project"), added.remove("units").unwrap()["LENGTHUNIT"].is_string()), (Some(json!("Demo École")), true));
+        }
+        if op == "fields" {
+            let added = got.as_object_mut().unwrap();
+            added.remove("truncated");
+            let total = added.remove("total").unwrap();
+            let list = added["properties"].as_array_mut().unwrap();
+            assert_eq!(total, list.len());
+            let units: Vec<Value> = list.iter_mut().filter_map(|p| p.as_object_mut().unwrap().remove("unit")).collect();
+            assert!(!units.is_empty());
+        }
+        if op == "tree" {
+            // an outline: the elements are counted, not listed (tested in serve.rs)
+            assert_eq!(got["tree"][0]["id"], expected(&model, op, false, &args)[0]["id"]);
+            continue;
+        }
         // lists come wrapped in an object: MCP results are objects
         let got = match op {
             "get" => got["entities"].clone(),
@@ -171,6 +193,7 @@ fn cli_answers_as_the_operations() {
     let op = |name: &str, args: Value| expected(&model, name, name == "elements", &args);
 
     assert_eq!(cli_json(&["tree", file]), op("tree", json!({})));
+    assert_eq!(cli_json(&["fields", file, "-t", "IfcWall"]), op("fields", json!({"types": ["IfcWall"]})));
     assert_eq!(cli_json(&["props", file, "--id", "100,300"]), op("props", json!({"ids": [100, 300]})));
     let elements = cli_json(&["elements", file, "--type", "IfcWall", "--select", "id,name,storey"]);
     assert_eq!(elements, op("elements", json!({"types": ["IfcWall"], "select": ["id", "name", "storey"]})));

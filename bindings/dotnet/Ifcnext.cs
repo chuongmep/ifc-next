@@ -53,7 +53,10 @@ internal static unsafe class Native
             if (!string.IsNullOrEmpty(env)) return NativeLibrary.Load(env);
             // NuGet's runtimes/<rid>/native/ next to this assembly: also found when a host
             // (Revit, Navisworks, a plug-in loader) does not read the add-in's deps.json
-            var dir = Path.GetDirectoryName(asm.Location) ?? "";
+            // An assembly inside a single-file app has no location: then next to the app. An empty
+            // folder would make the paths below relative, looked up in the current directory
+            var dir = Path.GetDirectoryName(asm.Location);
+            if (string.IsNullOrEmpty(dir)) dir = AppContext.BaseDirectory;
             var file = OperatingSystem.IsWindows() ? "ifcnext.dll" : OperatingSystem.IsMacOS() ? "libifcnext.dylib" : "libifcnext.so";
             var rid = Rid();
             var packaged = Path.Combine(dir, "runtimes", rid, "native", file);
@@ -63,7 +66,7 @@ internal static unsafe class Native
                 throw new DllNotFoundException($"ifcnext: no native library for {rid} (musl Linux, e.g. Alpine) is packaged; " +
                                                "build libifcnext.so for musl and set IFCNEXT_LIB to its path");
             var local = Path.Combine(dir, file);
-            if (dir.Length > 0 && File.Exists(local)) return NativeLibrary.Load(local);
+            if (File.Exists(local)) return NativeLibrary.Load(local);
             // deps.json probing and the assembly's directory only: never the current directory
             // or the OS search path (DLL planting)
             if (NativeLibrary.TryLoad(name, asm, DllImportSearchPath.AssemblyDirectory, out var h)) return h;
@@ -694,7 +697,7 @@ public sealed class Writer : Building
 
     /// <summary>Starts a new IFC file.</summary>
     /// <param name="path">Output <c>.ifc</c> path.</param>
-    /// <param name="schema"><c>"IFC4"</c> (default) or <c>"IFC2X3"</c>.</param>
+    /// <param name="schema"><c>"IFC4"</c> (default), <c>"IFC2X3"</c> or <c>"IFC4X3"</c>.</param>
     /// <param name="units">Length unit of every coordinate: <c>m</c>, <c>cm</c>, <c>mm</c>, <c>ft</c>, <c>in</c>.</param>
     /// <param name="options">A <see cref="WriterOptions"/> or an anonymous object (project, author, seed, ...).</param>
     public static Writer Create(string path, string schema = "IFC4", string units = "m", object? options = null) => new(path, schema, units, options);
@@ -1830,6 +1833,8 @@ public sealed class ConvertOptions : RequestFields
     public int? SplitMb { get; set; }
     /// <summary>glTF: the buffer inside the .gltf (base64) instead of a .bin next to it.</summary>
     public bool? Embed { get; set; }
+    /// <summary>CSV / TSV: for a file to open in Excel. Adds a byte order mark, and a ' before text that would run as a formula.</summary>
+    public bool? ForExcel { get; set; }
 }
 
 /// <summary>Options of <see cref="Model.Validate"/> and <see cref="Ifc.Validate"/>; null properties are left out.</summary>
@@ -1911,6 +1916,8 @@ public class ElementFields : RequestFields
     public double? OverallHeight { get; set; }
     /// <summary>OverallWidth (doors, windows).</summary>
     public double? OverallWidth { get; set; }
+    /// <summary>Attributes only this class has, by name, e.g. <c>{ ["NominalDiameter"] = 0.016 }</c>.</summary>
+    public Dictionary<string, object?>? Attributes { get; set; }
     /// <summary>Property sets: set name → property name → value, e.g.
     /// <c>{ ["Pset_WallCommon"] = new() { ["FireRating"] = "REI60" } }</c>.</summary>
     public Dictionary<string, Dictionary<string, object?>>? Psets { get; set; }

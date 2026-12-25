@@ -1,0 +1,65 @@
+---
+title: "Roadmap & limits"
+description: "What ifcnext does not cover yet, known limits, and what is planned next."
+updated: "2026-12-08"
+---
+
+<p class="lead">This page lists what is not covered yet and what we plan to build next. Knowing the limits up front saves you time.</p>
+
+## Shipped in 0.1
+
+<div class="checks">
+
+- Schema-agnostic STEP reader for IFC2X3, IFC4 and IFC4X3
+- Out-of-core engine: memory-mapped files, parallel index, saved index (measured up to 35.8 GB)
+- Agent and data CLI: `info`, `validate`, `index`, `query`, `elements`, `tree`, `props`, `convert`, `describe`
+- Element query engine with filters, projection, grouping and sums
+- Geometry kernel with booleans and robustness repairs; streaming GLB, OBJ and STL
+- Frozen C ABI v1 with JSON operations
+- Bindings tested for Rust, C, C++, Python, Node.js, Bun and .NET
+- IFC writer: library, ABI operations and `ifcnext write` (glTF / GLB / OBJ to IFC), with round-trip tests
+- [HTTP API](http-api.html) and [MCP server](mcp.html) (`ifcnext serve`, `ifcnext mcp`), tested end to end and with the official MCP Python SDK
+
+</div>
+
+## Shipped since
+
+<div class="checks">
+
+- Editing existing files of any size (`ifcnext edit`) and creating models from a JSON list (`ifcnext create`)
+- [Conversion](convert.html) to tables (CSV, Excel, SQLite, Parquet, DuckDB), Primavera P6 schedules, glTF and USD
+- [Data checks](validate.html) with your own rules or IDS 1.0 files, and clash detection
+- [Server](http-api.html): projects, API keys, versions of every file, buckets as the store, an OpenAPI document, and a Docker image for amd64 and arm64
+- WebAssembly package and [web viewer](web-viewer.html)
+- The Java, Kotlin, Go, Swift, Ruby and PHP bindings run in CI, like the others
+
+</div>
+
+## In progress
+
+| Item | Status |
+|---|---|
+| Exporters for Revit, ArchiCAD, Blender, SketchUp, Rhino and Tekla | <span class="badge wip">Written; not yet run inside the host applications</span> |
+| Long-standing upstream geometry issues, each with a regression test | <span class="badge wip">In progress</span> |
+
+## Next
+
+1. **More registries.** Released on PyPI, npm, NuGet, crates.io, RubyGems, GHCR, with a Go module tag and command line archives. Still to come: Maven Central, Packagist, a SwiftPM binary target and package managers for the command line (Homebrew, winget). See [CI/CD & releasing](releasing.html).
+2. **Out-of-core geometry.** Resolve placements on demand, so `convert` scales like the queries do.
+3. **ABI additions.** `ifcnext_free_ptr` for FFI systems that cannot pass structs by value; an allocator export for WASI; geometry operations (meshes as binary buffers).
+4. **Measured beyond 36 GB.** A 100+ GB run on a machine with enough disk.
+
+## Not covered (compared with IfcOpenShell)
+
+| Area | Notes |
+|---|---|
+| Python editing API (`ifcopenshell.api`) | Editing covers attributes, property and quantity sets, deleting elements and adding building elements. It does not move or re-shape existing geometry. |
+| BCF | Not planned yet |
+| SVG, Collada, STEP, IGES and HDF5 output | 3D output is GLB, glTF, OBJ, STL and USD |
+| `IfcIndexedColourMap` | Per-face colours are ignored; the element colour is used |
+
+## Known limits
+
+- File size up to 1 TiB, and up to 16 million distinct type names (see [Large models](large-models.html#limits)).
+- The BSP booleans are exact for typical walls and openings. With very complex operands they can produce more triangles than OpenCASCADE would.
+- Saved index files assume a little-endian 64-bit platform.

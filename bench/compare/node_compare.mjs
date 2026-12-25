@@ -55,7 +55,8 @@ const ifcnext = {
     const args = [...(p.threads ? ['-j', String(p.threads)] : []), '-f', 'json', 'convert', path, join(d, 'out.glb')];
     const r = spawnSync(process.env.IFCNEXT_CLI || 'ifcnext', args, { encoding: 'utf8' });
     if (r.status !== 0) throw new Error(r.stderr);
-    const s = JSON.parse(r.stdout);
+    const out = JSON.parse(r.stdout);
+    const s = out.geometry ?? out; // the CLI puts the counts under "geometry" since the convert tables
     return { products: s.products, triangles: s.triangles };
   },
   async write(_path, p) {

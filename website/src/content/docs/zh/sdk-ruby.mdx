@@ -1,0 +1,256 @@
+---
+title: "Ruby SDK 指南"
+badge: "草稿"
+description: "在 Ruby 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
+updated: "2026-12-11"
+source: "2f4d1b04fb68"
+---
+
+<p class="lead">使用 `gem install ifcnext` 安装。代码块会替你关闭模型，记录可以像任何 Enumerable 一样使用。</p>
+
+<Callout type="warn">
+
+**新 SDK** Ruby SDK 刚推出，使用量比其他 SDK 少。如果遇到问题，请 [提交 issue](https://github.com/chuongmep/ifc-next/issues/new/choose)。
+
+</Callout>
+
+## 1. 安装 {#1-install}
+
+```sh
+gem install ifcnext          # or in a Gemfile: gem "ifcnext"
+```
+
+一个 gem 内含适用于 Windows x64 和 ARM64、Linux x64 和 ARM64（glibc 2.17+）、macOS x64 和 ARM64 的原生库。需要 Ruby 3.1+；它使用标准库中的 Fiddle，因此 无需编译任何东西。
+
+```ruby
+require "ifcnext"
+```
+
+环境要求：Ruby 3.1+，无需其他 gem。
+
+## 2. 完整示例 {#2-complete-example}
+
+示例打开一个模型，打印其 schema，统计墙的数量，流式读取墙和楼板的记录，按楼层分组， 并演示错误是如何返回的。后面的章节逐一解释各个部分。
+
+```ruby source="bindings/ruby/example.rb"
+# ifcnext from Ruby (3.1+, Fiddle from the standard library): the example used in the docs
+# (site/docs/sdk-ruby.html).
+# usage: ruby example.rb <model.ifc>   (from source: ruby -I bindings/ruby, with IFCNEXT_LIB=<library>)
+require "ifcnext"                                       # gem install ifcnext
+
+Ifcnext.open(ARGV.fetch(0)) do |m|                      # closed at the end of the block
+  info = m.info
+  puts "schema #{info["schema"]}, #{info["entities"]} entities"
+
+  puts "walls: #{m.count(types: ["IfcWall"])}"          # answered from the index
+
+  # elements: a lazy Enumerable of hashes
+  m.elements(types: %w[IfcWall IfcSlab], select: %w[id name storey]).each do |rec|
+    puts "#{rec["id"]} #{rec["name"]} #{rec["storey"]}"
+  end
+
+  # group by storey and count (any other operation by name: m.call("op", ...))
+  m.group(by: ["storey"], types: %w[IfcWall IfcSlab])["rows"].each do |row|
+    puts "#{row["keys"][0]}: #{row["count"]} elements"
+  end
+
+  # errors are Ifcnext::Error with a machine-readable code
+  begin
+    m.elements(where: ["bad filter"])
+  rescue Ifcnext::Error => e
+    puts "error: #{e.code}"
+  end
+end
+```
+
+### 运行 {#run-it}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+ruby example.rb C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+ruby example.rb ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+### 预期输出 {#expected-output}
+
+使用示例模型 `crates/ifcnext-core/tests/data/wall_opening.ifc` 时：
+
+```text source="bindings/example_output.txt"
+schema IFC4, 69 entities
+walls: 1
+100 Wall 'A' Level 1
+300 Slab Level 1
+Level 1: 2 elements
+error: bad_request
+```
+
+## 3. 查询 {#3-queries}
+
+所有语言共用[查询指南](querying.html)中的查询模型：
+
+| 参数 | 含义 | 示例值 |
+|---|---|---|
+| `types` | 精确的 IFC 类；子类型需自行列出（[原因](querying.html)） | `["IfcWall", "IfcSlab"]` |
+| `where` | 筛选条件，须全部满足（[语法](querying.html)） | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | 每条记录的字段（`id`、`type`、`name`、`storey`、`Pset.Prop`…） | `["id", "name", "storey"]` |
+| `limit` | 读取 N 条记录后停止 | `100` |
+
+没有类型化辅助方法的操作，通过通用调用传入操作名和参数，参数格式见 [操作参考](c-abi.html)。示例中的 `group` 就是这样调用的。库中新增的操作 可以直接使用，无需更新绑定。
+
+### 属性值：带单位与不带单位 {#units}
+
+属性（property）和工程量（quantity）的值按原样返回：数字采用文件自身的单位，另有文本和布尔值。选择 `props` 可获得构件的所有属性集，也可以用 `Pset.Property` 选择单个字段。要把数字和 单位一起显示，调用 `m.units(fields)`：它返回每个有单位的字段的单位（优先使用属性上声明的单位，否则使用项目中 该类数值的单位）。文本、布尔值和计数没有单位。不传字段时只返回项目的单位。
+
+```ruby
+fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
+unit = m.units(fields)["fields"] # {"Qto_WallBaseQuantities.Length" => "mm"}: text has no unit
+m.elements(types: ["IfcWall"], select: ["name", *fields]).each do |w|
+  fields.each do |f|
+    puts "#{w["name"]} #{f} = #{w[f]}"                 # without unit
+    puts "#{w["name"]} #{f} = #{w[f]} #{unit[f]}".strip # with unit
+  end
+end
+
+puts "length unit: #{m.units["project"]["LENGTHUNIT"]}"
+```
+
+对示例模型，输出为：
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+数值不会被换算：以毫米为单位的模型中，长度仍是毫米。过滤器如何比较数值，见 [数值与单位](querying.html#units)。
+
+## 4. 空间树 {#tree}
+
+`m.tree` 以树的形式返回模型结构：项目，其下是场地、 建筑、楼层和空间，再往下是各自包含的构件。每个节点都有 `id`、`type`、`name` 和 `guid`，以及 `children`。可用它填充应用中的树视图，或逐层遍历模型。
+
+```ruby
+def show(node, depth = 0)
+  puts "#{"  " * depth}#{node["type"]} #{node["name"]}"
+  node["children"].each { |child| show(child, depth + 1) }
+end
+
+m.tree.each { |root| show(root) }
+```
+
+对示例模型的输出：
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. 碰撞检测 {#clash}
+
+`m.clash(tests)` 对一个模型中的元素进行相互检查。每个测试有一个 `kind`：`hard`（元素重叠）、`clearance`（距离小于 `tolerance` 米）或 `duplicate`（同一元素出现两次）。`a` 和 `b` 用 `types` 和 `where` 选择两侧的元素，与查询相同；没有 `b` 时，检查 `a` 内的每一对元素。 `Ifcnext.clash(models, tests)` 可同时检查多个文件，例如建筑模型对机电（MEP）模型。
+
+```ruby
+tests = [
+  { "name" => "beam in wall", "kind" => "hard", "a" => { "types" => ["IfcBeam"] }, "b" => { "types" => ["IfcWall"] } },
+  { "name" => "rail near wall", "kind" => "clearance", "tolerance" => 0.05,
+    "a" => { "types" => ["IfcMember"] }, "b" => { "types" => ["IfcWall"] } },
+]
+report = m.clash(tests)
+report["tests"].each do |t|
+  puts "#{t["test"]["name"]}: #{t["count"]} clashes"
+  t["clashes"].each { |c| puts "  #{c["a"]["name"]} x #{c["b"]["name"]}, distance #{c["distance"]} m" }
+end
+```
+
+对示例模型 `crates/ifcnext-core/tests/data/clash.ifc`，输出为：
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+距离以米为单位，与文件的单位无关：负数表示元素重叠的深度，正数表示剩余的间隙。每个碰撞还包含两个元素的 `id`、`guid`、`type` 和 `storey`，以及用于缩放定位的 `point` 和 `box`。所有测试选项见 [clash 参考](cli.html#clash)。
+
+## 6. 流式读取与资源释放 {#6-streaming-and-cleanup}
+
+`elements` 是惰性的 Enumerable：`each`、`lazy.select`、`first(10)` 都只读取所需的部分。`open` 的代码块形式会关闭模型。
+
+模型只需打开一次并重复使用：有保存好的索引时，即使是非常大的文件， 打开也只需几毫秒（见[大型模型](large-models.html)）。
+
+## 7. 错误 {#7-errors}
+
+失败时抛出带 `#code` 的 `Ifcnext::Error`；请求错误在创建流时即抛出。
+
+错误码在所有语言中都相同：`bad_request`、`io`、`ifc`、`unknown_op`……详见 [错误参考](errors.html)。
+
+### 日志与问题报告 {#logging}
+
+库会在内存中保留最近 500 条日志记录，也可以把日志写入文件或 stderr，作用于 整个进程；它从不记录模型内容或机密信息。`IFCNEXT_LOG` 和 `IFCNEXT_LOG_FILE` 环境变量可在启动时完成相同的设置。提交问题报告时请附上诊断报告（版本、平台、日志设置、最近的 记录、最后一个错误）。详见[日志与诊断](logging.html)。
+
+```ruby
+Ifcnext.set_log(level: "debug", file: "ifcnext.log")  # file: nil stops writing to a file
+Ifcnext.log_records(0).each { |r| puts "#{r["level"]} #{r["message"]}" }
+report = Ifcnext.diagnostics(recent: 200)             # attach this to bug reports
+puts JSON.pretty_generate(report)
+```
+
+省略 `file` 会保留当前文件（`Ifcnext::KEEP`）。
+
+## 8. API 参考 {#8-api-reference}
+
+| 调用 | 返回 | 说明 |
+|---|---|---|
+| `Ifcnext.open(path) { \|m\| }` | Model | 带代码块时，结束后关闭模型 |
+| `m.info` | Hash |   |
+| `m.count(types:, where:)` | Integer |   |
+| `m.elements(types:, where:, select:, limit:)` | Hash 的 Enumerable | 惰性 |
+| `m.clash(tests, name: nil)` | Hash | 碰撞检测：`tests` 与 [ifcnext clash](cli.html#clash) 相同 |
+| `Ifcnext.clash(models, tests)` | Hash | 多个文件一起检测；`models` 为路径或 `{path, name}` |
+| `m.convert(output, **options)` | Hash | 转换为文件：表格、P6 进度计划或 3D，格式由扩展名决定；选项与 [转换](convert.html) 相同 |
+| `m.convert_bytes(format, **options)` | \[String, Hash\] | 在内存中转换（除 obj 和 duckdb 外的所有格式） |
+| `Ifcnext.convert(path, output, **options)` | Hash | 转换文件而不保持其打开；`Ifcnext.convert_formats` 列出支持的格式 |
+| `m.validate(rules, **options)` | Hash | 按规则检查数据（公式、规则对象、规则集、规则文本或 IDS 文件）；选项与 [校验](validate.html) 相同 |
+| `m.evaluate(formula, types:, where:, limit:)` | Array | 公式在每个构件上的值 |
+| `Ifcnext.validate(path, rules, **options)` | Hash | 校验文件而不保持其打开；`Ifcnext.check_formula(formula)` 编译公式 |
+| `m.call(op, **args), m.stream(op, **args)` | Object, Enumerable | 任意操作 |
+| `Ifcnext.call(op, **args)` | Object | 无状态操作，例如 `version` |
+| `m.units(fields)` | Hash | [属性值与单位](#units) |
+| `Ifcnext::Error` | StandardError | `#code`, `#detail` |
+| `m.tree` | Array\<Hash\> | [空间树](#tree) |
+
+## 9. 创建 IFC 文件 {#writing}
+
+绑定也能写出 IFC：`Writer` 为每种建造操作提供一个方法（楼层、带门窗的墙、 楼板、空间、柱、梁、盒体、构件、洞口、pset），另有一步完成的 `create(path, ops)`。绑定的冒烟测试会写出一面带 一扇门和一扇窗的墙以及一块楼板，再读回来。Ruby 代码和操作语言见 [创建 IFC 文件](create-ifc.html)。
+
+## 要开发 ifcnext 本身？ {#from-source}
+
+以上内容都使用已发布的包。如需修改引擎或绑定，或要支持没有 预编译库的平台，请参阅[从源码构建：Ruby](build-from-source.html#ruby)。
+
+## 下一步 {#next-steps}
+
+<Cards>
+<Card href="querying.html" title="查询构件">筛选、字段和分组详解。</Card>
+<Card href="create-ifc.html" title="创建 IFC 文件">墙、门、窗、楼板和房间。</Card>
+<Card href="c-abi.html" title="操作">所有操作及其参数。</Card>
+<Card href="bindings.html" title="全部 SDK">12 种语言绑定的状态。</Card>
+</Cards>

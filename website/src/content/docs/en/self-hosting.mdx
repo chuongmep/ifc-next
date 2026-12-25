@@ -1,0 +1,469 @@
+---
+title: "Self-hosting"
+badge: "new"
+description: "Run your own ifcnext server for a team: one binary or Docker, HTTP API and MCP on one port, token auth, TLS via a reverse proxy."
+updated: "2026-12-10"
+---
+
+<p class="lead">You can run ifcnext on your own machine or server. Your models never leave your infrastructure. One binary serves the [HTTP API](http-api.html) and the [MCP server](mcp.html) on one port. There is no database, no account and no telemetry.</p>
+
+## Choose a setup
+
+<Cards>
+<Card href="#on-your-own-computer" title="Your computer">Agents and scripts on this machine only. No token, nothing exposed.</Card>
+<Card href="#docker" title="Docker">A server for a team: one container, a folder of models, a token.</Card>
+<Card href="#linux-service-systemd" title="Linux service">The binary under systemd, without Docker.</Card>
+<Card href="#environments" title="Dev and prod">Every environment in one `ifcnext.toml`: one machine, or one each.</Card>
+<Card href="#your-domain" title="Your domain">HTTPS on `bim.example.com` with Caddy, certificates included.</Card>
+<Card href="#storage" title="Storage">A folder, S3, R2, Google Cloud, Azure, MinIO on your own server: step by step.</Card>
+</Cards>
+
+## On your own computer
+
+```sh
+# install the command line first: see installation.html
+ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine only
+```
+
+For an agent on the same computer, you don't need a server: `ifcnext mcp --root DIR` runs over stdio (see [MCP](mcp.html#connect-a-client)).
+
+## Docker
+
+Every release publishes an image for `linux/amd64` and `linux/arm64` to GitHub Container Registry, tagged with the version (such as `0.7.0`), its minor version and `latest`:
+
+```sh
+docker pull ghcr.io/chuongmep/ifc-next:latest
+```
+
+To build it yourself from a clone instead: `docker build -t ghcr.io/chuongmep/ifc-next:latest .`
+
+Then you need only the [`compose.yaml`](https://github.com/chuongmep/ifc-next/blob/main/compose.yaml) file and a token.
+
+```sh
+mkdir ifcnext && cd ifcnext
+curl -fsSLO https://raw.githubusercontent.com/chuongmep/ifc-next/main/compose.yaml
+mkdir models                                         # put your .ifc files here
+echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" > .env
+docker compose up -d                                 # starts the image (pulls it once it is published)
+
+curl -H "Authorization: Bearer $(cut -d= -f2 .env)" http://localhost:8080/api/v1/models
+```
+
+Or without Compose:
+
+```sh
+TOKEN=$(openssl rand -hex 32)                       # clients send: Authorization: Bearer $TOKEN
+docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
+  -e IFCNEXT_TOKEN="$TOKEN" --restart unless-stopped ghcr.io/chuongmep/ifc-next
+```
+
+To serve models straight from a bucket instead of a folder, give the location as `--root` and the credentials as variables (see [Read from S3, Azure, HTTP](cloud-storage.html#serve)):
+
+```sh
+docker run -d --name ifcnext -p 8080:8080 -e IFCNEXT_TOKEN="$TOKEN" \
+  -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_REGION \
+  ghcr.io/chuongmep/ifc-next serve --root s3://models/projects --bind 0.0.0.0:8080
+```
+
+| Image tag | Contents |
+|---|---|
+| `latest` | The newest release (the default in `compose.yaml`) |
+| `X.Y.Z`, `X.Y` | A release, or the newest patch of a minor version. Pin one of these in production. |
+| `edge` | The `main` branch, rebuilt on every commit |
+
+Every setting goes in `.env` (see [`.env.example`](https://github.com/chuongmep/ifc-next/blob/main/.env.example)), so you never edit `compose.yaml`. Run `docker compose up -d` again after a change.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `IFCNEXT_TOKEN` | this, or an admin login | The bearer token clients send ([Authorization](http-api.html#authorization)) |
+| `IFCNEXT_ADMIN_USER` | none | The admin's username, to log in with `POST /api/v1/auth/login` ([Admin login](http-api.html#login)) |
+| `IFCNEXT_ADMIN_PASSWORD` | none | The admin's password, at least 12 characters. Logins and download links are signed with `.ifcnext/login/secret.json` in the store. If the server reports that file as damaged, delete it and start again: everyone logs in again, and the links made before end. |
+| `IFCNEXT_VERSION` | `latest` | Image tag |
+| `IFCNEXT_PORT` | `8080` | Port on the host. With `IFCNEXT_DOMAIN` the default is `127.0.0.1:8080`: only this machine reaches it without HTTPS. A value you set is used as it is |
+| `IFCNEXT_MODELS` | `./models` | Folder with the `.ifc` files, served as `/data` |
+| `IFCNEXT_STORE` | `/data` | A bucket instead: `s3://bucket/prefix`, `gs://…`, `az://account/container/…`, with its credentials in `.env` (`AWS_*`, `GCS_HMAC_*`, `AZURE_STORAGE_*`; step by step for each provider: [Storage providers](#storage)) |
+| `IFCNEXT_MEMORY_MB` | 40% of the container's memory | Memory the open models may take ([Memory](#memory)) |
+| `IFCNEXT_DOMAIN` | none | Your domain, for `docker compose --profile https up -d` ([below](#your-domain)) |
+| `IFCNEXT_CACHE_MAX_MB` | `10240` | Disk kept for models fetched from a bucket (the `ifcnext-cache` volume) |
+| `IFCNEXT_ALLOW_UPLOAD` | `false` | `true` enables `PUT /api/v1/files/{path}` |
+| `IFCNEXT_ALLOW_WRITE` | `false` | `true` enables `create` and `edit` (HTTP and MCP) |
+| `IFCNEXT_MAX_UPLOAD_MB` | `1024` | Largest upload in MB; `0`: no limit |
+| `IFCNEXT_MAX_MODEL_MB` | `4096` | Largest model held in memory in MB (a `.ifc.gz` once unpacked, a model from a bucket); `0`: no limit |
+| `IFCNEXT_LOG` | `info` | Log level printed to `docker logs`: one line per request at `info`; [Logging & bug reports](logging.html) |
+| `IFCNEXT_CORS` | none | Browser origins allowed to call the API, comma separated |
+| `IFCNEXT_USER` | `10001:10001` | The `uid:gid` the server runs as. With writes on, it must own the models folder (see below) |
+
+For example, a server that accepts uploads and edits:
+
+```sh
+IFCNEXT_TOKEN=3f9c…
+IFCNEXT_ALLOW_UPLOAD=true
+IFCNEXT_ALLOW_WRITE=true
+IFCNEXT_USER=1000:1000          # Linux: the owner of ./models, from: echo $(id -u):$(id -g)
+```
+
+<Callout>
+
+**Linux and writes** The container writes into the models folder as `IFCNEXT_USER`. If that user does not own the folder, the server prints a warning at start-up and refuses writes with `403`, naming the fix. Set `IFCNEXT_USER=$(id -u):$(id -g)`, or give the folder to uid 10001 (`sudo chown -R 10001:10001 models`). Docker Desktop on Windows and macOS needs neither.
+
+</Callout>
+
+- **Read-only by default.** Until you set `IFCNEXT_ALLOW_UPLOAD` or `IFCNEXT_ALLOW_WRITE`, the token only lets clients read.
+- **Hardened.** The container runs as a non-root user with a read-only root filesystem, no capabilities and `no-new-privileges`. Only the models folder is writable.
+- **Health.** The image has a `HEALTHCHECK` on `/health`, so `docker ps` shows `healthy` and orchestrators can wait for it.
+- **Update:** `docker compose pull && docker compose up -d`. The only state is your files.
+- **Licenses.** The image carries `COPYING`, `COPYING.LESSER` and `THIRD-PARTY-LICENSES.txt` in `/usr/share/licenses/ifcnext/`.
+- **Build it yourself:** `docker build -t ifcnext .` from a clone of the repository, then tag it as above or set `image: ifcnext` in `compose.yaml`.
+
+## Linux service (systemd)
+
+```sh
+sudo cp target/release/ifcnext /usr/local/bin/
+sudo useradd --system --home-dir /srv/ifc ifcnext
+sudo install -d -m 700 /etc/ifcnext
+echo "IFCNEXT_TOKEN=$(openssl rand -hex 32)" | sudo tee /etc/ifcnext/env >/dev/null
+sudo chmod 600 /etc/ifcnext/env
+sudo cp deploy/ifcnext.service /etc/systemd/system/
+sudo systemctl enable --now ifcnext
+```
+
+`deploy/ifcnext.service` runs the server as an unprivileged user with a read-only system (`ProtectSystem=strict`). Only the models folder is writable, which uploads need. The token is read from `/etc/ifcnext/env` (`EnvironmentFile=`, readable by root only); the service does not start without that file, nor with a token shorter than 16 characters or a placeholder such as `change-me`. Other settings (`IFCNEXT_ALLOW_UPLOAD`, `IFCNEXT_ALLOW_WRITE`, …) can go in the same file.
+
+## Dev and prod in one file {#environments}
+
+An `ifcnext.toml` lists the environments of a server: each has its own port, store and token, and the same API. Start from [`ifcnext.example.toml`](https://github.com/chuongmep/ifc-next/blob/main/ifcnext.example.toml):
+
+```toml
+[defaults]                       # every environment, unless it says otherwise
+uploads = true
+
+[env.dev]
+bind  = "127.0.0.1:8081"
+store = "./models-dev"           # a folder (relative to this file), s3://, gs://, az://
+token = { env = "IFCNEXT_DEV_TOKEN" }
+writes = true
+
+[env.prod]
+bind  = "127.0.0.1:8080"
+store = "s3://example-bim/ifc"
+token = { env = "IFCNEXT_PROD_TOKEN" }
+cors  = ["https://app.example.com"]
+[env.prod.credentials]           # this environment's storage account
+AWS_ACCESS_KEY_ID     = { env = "PROD_AWS_ACCESS_KEY_ID" }
+AWS_SECRET_ACCESS_KEY = { env = "PROD_AWS_SECRET_ACCESS_KEY" }
+AWS_REGION            = "eu-west-1"
+```
+
+```sh
+ifcnext serve --config ifcnext.toml --check      # open every store, check every token, then exit
+ifcnext serve --config ifcnext.toml              # one machine: every environment, one port each
+ifcnext serve --config ifcnext.toml --env prod   # a machine per environment: the same file
+```
+
+- **No secret in the file.** A value can be `{ env = "NAME" }` or `{ file = "path" }` (Docker and Kubernetes secrets), so the file can be committed with your code.
+- **A token for each.** Every environment needs a token, wherever it listens (it is usually on the internet through a proxy), or `no_auth = true` behind your own auth proxy. Short tokens and placeholders such as `change-me` are refused.
+- **Everything fails at start-up.** A misspelt key, a missing variable, a bucket that cannot be listed or wrong credentials stop the server before it opens a port, naming the environment.
+- **Variables work too.** `IFCNEXT_CONFIG` and `IFCNEXT_ENV` stand for `--config` and `--env`. Without a file, `IFCNEXT_ROOT`, `IFCNEXT_BIND` and `PORT` (set by Render, Railway, Cloud Run and Heroku; the server then listens on `0.0.0.0:$PORT`) set the store and the address.
+
+Uploaded, created and edited models are kept under an id in `.ifcnext/files` of each store, and a path written again is a new version (see [Files](http-api.html#files)). They are stored compressed (gzip), and unpacked once into a disk cache to be opened (`cache_dir`, by default the user's cache folder, trimmed past `cache_max_mb`, 10 GiB by default).
+
+## Storage providers {#storage}
+
+The store is where uploaded, created and edited models are kept: a folder, or a bucket of any provider below. Only settings change between them, never code. Each section says what to create at the provider and what to put in `.env` (Docker, see [`.env.example`](https://github.com/chuongmep/ifc-next/blob/main/.env.example)) or in the environment of `ifcnext serve`. In an [`ifcnext.toml`](#environments), the same names go in `[env.NAME.credentials]`, so dev and prod can use two providers.
+
+Then check the settings before you open the port; a missing bucket, a wrong key or a wrong region is named there:
+
+```sh
+docker compose run --rm ifcnext serve --check    # Docker
+ifcnext serve --check                            # the binary, with the same variables set
+```
+
+The key needs to list the bucket and to read objects; with uploads or writes on, to write and delete them too, under the prefix of `IFCNEXT_STORE`. Files are stored compressed under `<prefix>/.ifcnext/files`; other objects under the prefix are served by their path, read-only.
+
+### A folder (your own disk) {#storage-folder}
+
+Nothing to create: the default. Models are files in the folder, and uploads go to its `.ifcnext/files`. Back the folder up as you would any other.
+
+```sh
+IFCNEXT_MODELS=./models        # the folder on the host (Docker mounts it as /data)
+IFCNEXT_ALLOW_UPLOAD=true
+IFCNEXT_USER=1000:1000          # Linux: the owner of the folder (id -u):(id -g)
+```
+
+### Amazon S3 {#storage-aws}
+
+<Steps>
+
+1. Create a bucket (S3 › Create bucket), in the region where the server runs. Keep "Block all public access" on.
+
+2. Create an IAM user for ifcnext with this policy (replace `example-bim` and the prefix `ifc`), then an access key for it (Security credentials › Create access key):
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       { "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::example-bim",
+         "Condition": { "StringLike": { "s3:prefix": "ifc/*" } } },
+       { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+         "Resource": "arn:aws:s3:::example-bim/ifc/*" }
+     ]
+   }
+   ```
+
+3. In `.env`:
+
+   ```sh
+   IFCNEXT_STORE=s3://example-bim/ifc
+   AWS_ACCESS_KEY_ID=AKIA...
+   AWS_SECRET_ACCESS_KEY=...
+   AWS_REGION=eu-west-1            # the bucket's region
+   ```
+
+</Steps>
+
+On EC2, ECS or EKS with a role, short-lived keys work as well: also set `AWS_SESSION_TOKEN`.
+
+### Cloudflare R2 {#storage-r2}
+
+<Steps>
+
+1. R2 › Create bucket. Note the account id shown on the R2 overview page.
+
+2. R2 › Manage API tokens › Create API token: permission "Object Read & Write", applied to that bucket only. Copy the Access Key ID and the Secret Access Key (shown once).
+
+3. In `.env`:
+
+   ```sh
+   IFCNEXT_STORE=s3://example-bim/ifc
+   AWS_ENDPOINT_URL=https://<account-id>.r2.cloudflarestorage.com
+   AWS_REGION=auto
+   AWS_ACCESS_KEY_ID=...
+   AWS_SECRET_ACCESS_KEY=...
+   ```
+
+</Steps>
+
+R2 charges nothing for data going out, so clients downloading models cost nothing more.
+
+### Your own server: MinIO, Garage, Ceph {#storage-own-server}
+
+To keep the data on machines you own, run an S3-compatible server and point ifcnext at it. With MinIO:
+
+```sh
+docker run -d --name minio -p 9000:9000 -p 9001:9001 -v /srv/minio:/data \
+  -e MINIO_ROOT_USER=admin -e MINIO_ROOT_PASSWORD="$(openssl rand -hex 16)" \
+  quay.io/minio/minio server /data --console-address :9001
+# in the console (http://host:9001): create the bucket "bim", then Access Keys › Create access key
+```
+
+```sh
+IFCNEXT_STORE=s3://bim/ifc
+AWS_ENDPOINT_URL=http://10.0.0.5:9000     # the MinIO address, as the ifcnext machine reaches it
+AWS_REGION=us-east-1                      # MinIO's default region
+AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=...
+```
+
+Garage: `AWS_ENDPOINT_URL=http://host:3900` and `AWS_REGION=garage` (its `s3_region`). Ceph RGW: the gateway's address, and its zonegroup as the region (often `default`). Use `http://` only on a private network; across the internet, put HTTPS in front.
+
+### Other S3-compatible providers {#storage-s3-compatible}
+
+Create a bucket and an access key with read and write access to it, then set the endpoint and the region from this table (`<region>` is the bucket's region, as the provider names it):
+
+| Provider | `AWS_ENDPOINT_URL` | `AWS_REGION` | Key |
+|---|---|---|---|
+| Backblaze B2 | `https://s3.<region>.backblazeb2.com` | `us-west-004`, … | App Keys › Add a New Application Key: keyID and applicationKey |
+| Wasabi | `https://s3.<region>.wasabisys.com` | `eu-central-1`, … | Access Keys › Create new access key |
+| DigitalOcean Spaces | `https://<region>.digitaloceanspaces.com` | `nyc3`, … | API › Spaces Keys |
+| Hetzner Object Storage | `https://<location>.your-objectstorage.com` | `fsn1`, `nbg1`, `hel1` | Security › S3 credentials |
+| Scaleway | `https://s3.<region>.scw.cloud` | `fr-par`, … | IAM › API keys |
+| OVHcloud | `https://s3.<region>.io.cloud.ovh.net` | `gra`, … | Object Storage › S3 users |
+| Tencent COS | `https://cos.<region>.myqcloud.com` | `ap-guangzhou`, … | API keys (SecretId, SecretKey); also `AWS_S3_ADDRESSING_STYLE=virtual` |
+| Alibaba Cloud OSS | `https://oss-<region>.aliyuncs.com` | as OSS's S3 guide gives it | AccessKey ID and secret; also `AWS_S3_ADDRESSING_STYLE=virtual` |
+
+```sh
+IFCNEXT_STORE=s3://example-bim/ifc
+AWS_ENDPOINT_URL=https://s3.eu-central-1.wasabisys.com
+AWS_REGION=eu-central-1
+AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=...
+```
+
+A bucket is addressed as `endpoint/bucket`, which every provider above takes except the two marked `virtual` (`bucket.endpoint`). A region that does not match gives a signature error at `--check`.
+
+### Google Cloud Storage {#storage-gcs}
+
+<Steps>
+
+1. Cloud Storage › Buckets › Create.
+
+2. Create a service account, and give it the role "Storage Object Admin" on the bucket (Bucket › Permissions › Grant access).
+
+3. Cloud Storage › Settings › Interoperability › Create a key for a service account: choose it, and copy the access key and the secret.
+
+4. In `.env`:
+
+   ```sh
+   IFCNEXT_STORE=gs://example-bim/ifc
+   GCS_HMAC_ACCESS_ID=GOOG1E...
+   GCS_HMAC_SECRET=...
+   ```
+
+</Steps>
+
+### Azure Blob Storage {#storage-azure}
+
+<Steps>
+
+1. Create a storage account and a container in it (Data storage › Containers › + Container), private.
+
+2. Container › Shared access tokens: permissions Read, Add, Create, Write, Delete and List, an expiry date, then Generate SAS token and URL; copy the "Blob SAS token". (Or use the account's key: Security + networking › Access keys › key1, which gives access to the whole account.)
+
+3. In `.env`:
+
+   ```sh
+   IFCNEXT_STORE=az://exampleaccount/bim/ifc     # account / container / prefix
+   AZURE_STORAGE_SAS_TOKEN=sv=2024-11-04&ss=...  # or AZURE_STORAGE_KEY=<key1>
+   ```
+
+</Steps>
+
+A SAS token stops working on its expiry date: put a reminder in your calendar, or use the key. For Azurite or a sovereign cloud, set `AZURE_STORAGE_BLOB_ENDPOINT` (Azurite: `http://127.0.0.1:10000/devstoreaccount1`).
+
+## Memory
+
+A model is memory-mapped from a file on disk: a plain `.ifc` where it is, and a `.ifc.gz`, a stored file or a model in a bucket from a copy unpacked into the cache folder. It then takes about 16 bytes of memory per entity (a 150 MB model of 3.4 million entities: about 50 MB); its pages are the system's to drop. The open models of the whole server stay under `memory_mb` (`--memory-mb`, `IFCNEXT_MEMORY_MB`): the least recently used close to make room. By default it is 40% of the machine's memory, or of the container's limit, so a 2 GB machine runs with nothing to set. `GET /health` shows what the models take (`memory_mb.models`) and the limit; when it is always full, give the server more.
+
+| Machine | Settings |
+|---|---|
+| 2 GB | none (`memory_mb` 800; measured: ten 150 MB models opened at once peak at 840 MB) |
+| 8 GB | none (3200), or `memory_mb = 6000` on a machine that runs nothing else |
+| Several environments | `[defaults] memory_mb` is the whole server's; an `[env.prod] memory_mb` is that environment's own, and the others share the rest |
+
+The disk holds the store's compressed files and the unpacked copies in the cache: give the cache folder room for the models open at once, plus `cache_max_mb`.
+
+## HTTPS on your domain {#your-domain}
+
+<Steps>
+
+1. Point a DNS record of the domain (`bim.example.com`) at the machine, and open ports 80 and 443.
+
+2. With Docker: `echo "IFCNEXT_DOMAIN=bim.example.com" >> .env`, then `docker compose --profile https up -d`. Compose starts Caddy with [`deploy/Caddyfile`](https://github.com/chuongmep/ifc-next/blob/main/deploy/Caddyfile); it gets the certificate and renews it.
+
+3. Without Docker: [install Caddy](https://caddyserver.com/docs/install) and give each environment a site in `/etc/caddy/Caddyfile`:
+
+   ```sh
+   bim.example.com      { reverse_proxy 127.0.0.1:8080 }
+   dev.bim.example.com  { reverse_proxy 127.0.0.1:8081 }
+   ```
+
+4. Check: `curl -H "Authorization: Bearer $TOKEN" https://bim.example.com/api/v1/models`
+
+</Steps>
+
+## HTTPS with a reverse proxy
+
+ifcnext speaks plain HTTP. Put it behind a proxy that terminates TLS, so that tokens never cross a network in clear text. Bind ifcnext to `127.0.0.1` and let the proxy face the internet: only the proxy should reach ifcnext's port. `ifcnext serve` prints a warning when `--bind` is not a loopback address. Its built-in HTTP server has fixed limits (request line and each header 8 KiB, 100 headers, 30 s to send the head, `--max-connections` open connections), drops a client that sends nothing of a body for 30 s or takes nothing of a reply for 60 s, and has a [rate limit](http-api.html#rate-limits) per API key and per address, but no TLS and no limit on how long a whole request takes: the proxy adds those.
+
+<Callout type="warn">
+
+**Exposing serve beyond localhost** Do not put `ifcnext serve` directly on a public network. Run it behind a reverse proxy such as nginx or Caddy that terminates TLS and limits request rates and body sizes per client, and always set a token (`IFCNEXT_TOKEN`), even behind the proxy. Only an identity-aware proxy that authenticates every request itself replaces it (`--no-auth`, see the security model below).
+
+</Callout>
+
+<Tabs>
+<Tab label="Caddy">
+
+```sh
+# Caddyfile: automatic HTTPS certificates
+{
+    servers {
+        max_header_size 16KB
+        timeouts {
+            read_header 10s
+            read_body 60s
+        }
+    }
+}
+ifc.example.com {
+    request_body {
+        max_size 1GiB                # largest upload (ifcnext's default: 1024 MB)
+    }
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+</Tab>
+<Tab label="nginx">
+
+```sh
+server {
+    listen 443 ssl;
+    server_name ifc.example.com;
+    # ssl_certificate ... ; ssl_certificate_key ... ;
+    client_max_body_size 1024m;      # largest upload (ifcnext's default: 1024 MB)
+    large_client_header_buffers 4 16k;
+    client_header_timeout 10s;
+    client_body_timeout 60s;         # between two reads, not the whole upload
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_buffering off;         # stream NDJSON as it is produced
+        proxy_read_timeout 1h;       # long exports of huge models
+    }
+}
+```
+
+</Tab>
+</Tabs>
+
+### A domain shared with a website {#api-path}
+
+The API is under `/api/v1`, and `/api/health` and `/api/mcp` answer as `/health` and `/mcp`, so the proxy of a domain may send `/api/*` to ifcnext and everything else to the website. Clients then use `https://example.com/api/v1` and MCP clients `https://example.com/api/mcp`. The paths of 0.4 (`/v1/...`) still work.
+
+```sh
+# Caddyfile: the site at /, ifcnext at /api/*
+example.com {
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8080
+    }
+    handle {
+        root * /srv/www
+        file_server
+    }
+}
+
+# nginx: inside the server { } above
+location /api/ {
+    proxy_pass http://127.0.0.1:8080;   # no path: /api/... reaches ifcnext as it is
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+}
+```
+
+## Security model
+
+- **Local by default.** Without `--bind`, the server listens on `127.0.0.1` only. Binding any other address requires a token (`IFCNEXT_TOKEN`), or an explicit `--no-auth` when your proxy already authenticates. See [Authorization](http-api.html#authorization).
+- **Read-only unless you say otherwise.** Uploads need `--allow-upload`, and `create` / `edit` need `--allow-write`. Without them, a token holder can only read. Nothing is overwritten: every upload, create and edit adds a version, recorded only once its file is complete.
+- **Confined to one folder.** Model paths are relative to `--root`, separated by `/` (`\` is read as `/`). Empty, `.` and `..` parts, absolute paths, drive letters and symlinks that point outside the folder are refused with `403 forbidden`. Under a bucket or web root this also keeps clients away from other paths on the host, other buckets and other containers.
+- **Bounded memory.** Models are memory-mapped: a `.ifc.gz` or a model from `s3://`, `az://` or `https://` is unpacked to the cache folder first, up to `--max-model-mb` (`IFCNEXT_MAX_MODEL_MB`, default 4096; larger ones get `413 too_large`). The open models stay under `--memory-mb` (see [Memory](#memory)). Uploads stop at `--max-upload-mb` (default 1024), request bodies held at once at 64 MB (more get `503`), and one conversion runs at a time. Streams are produced in bounded batches, and at most `--max-models` models are kept open.
+- **A key for each.** Whoever has the server's token is an admin. Give people and programs [API keys](http-api.html#api-keys) instead: each may read, write or administer only the projects and folders you name, may expire, and is revoked without a restart. Or let an identity-aware proxy (OAuth2 Proxy, Cloudflare Access, Tailscale) decide who comes in, and use `--no-auth`: then everyone it lets in has the same access.
+
+## Large models on a server
+
+<Steps>
+
+1. Copy the file to the server, or upload it with `PUT /api/v1/files/…`.
+2. Build its index once: `ifcnext index /srv/ifc/big.ifc`. This took 70 s for a 38 GB file in the [benchmarks](benchmarks.html), and later opens take milliseconds.
+3. Give the machine enough RAM for the parts of the file that queries touch. The operating system pages the file in and out as needed, so a model larger than RAM still works, only more slowly.
+
+</Steps>
+
+## Operating it
+
+| Need | How |
+|---|---|
+| Health check | `GET /health`: 200 with the version, never needs a token |
+| Logs | One start-up line on stderr. With `-v` (or `IFCNEXT_LOG=info`) one line per request, without query, headers or token; or use the proxy's access log. See [Logging](logging.html#server-request-logs). |
+| Upgrade | Replace the binary or rebuild the image, then restart. There is no state besides your files. |
+| Concurrency | `-j N` requests work on models at once (default: all cores). A slow client never blocks the others; over 512 requests in progress get `503 busy`. |
+| Several folders or buckets | One [`ifcnext.toml`](#environments) with an environment for each, or serve their common parent. |

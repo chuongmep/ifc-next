@@ -1,0 +1,104 @@
+---
+title: "安装"
+description: "在 Windows、Linux 和 macOS 上安装 ifcnext 命令行工具和你所用语言的包：无需编译器，无需构建。"
+updated: "2026-12-22"
+source: "3cb22e541d76"
+---
+
+<p class="lead">选择你想使用 ifcnext 的方式，运行一条命令即可。每个下载包都已包含所需的一切：无需编译器，无需构建。</p>
+
+## 命令行 {#cli}
+
+打开终端，粘贴适用于你系统的那一行。它只为当前用户安装一个文件 `ifcnext`，无需管理员权限。AI 智能体（Claude、VS Code…）也通过命令行工具连接。分步说明以及你应该看到的内容：[安装命令行工具](install-cli.html)。
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$ irm https://ifcnext.org/install.ps1 | iex
+```
+
+然后打开一个新终端，以便找到它。
+
+</Tab>
+<Tab label="macOS / Linux">
+
+```sh
+$ curl -fsSL https://ifcnext.org/install.sh | sh
+```
+
+</Tab>
+</Tabs>
+
+<p id="verify">检查是否可用：</p>
+
+```sh verify
+$ ifcnext --version
+ifcnext 0.7.0
+```
+
+以后要更新，运行 `ifcnext upgrade`，或再次运行同一条安装命令。下一步：阅读[快速入门](quickstart.html)，或通过 [MCP](mcp.html#connect-a-client) 连接 AI 智能体。
+
+## 其他方式 {#other}
+
+| 我想在这里使用 ifcnext | 操作 |
+|---|---|
+| Python | `pip install ifcnext` |
+| JavaScript / TypeScript（Node.js、Bun） | `npm install @chuongmep/ifcnext` |
+| 浏览器（WebAssembly、网页查看器） | `npm install @chuongmep/ifcnext-web` |
+| C# / .NET | `dotnet add package Ifcnext` |
+| Rust | `cargo add ifcnext` |
+| Ruby | `gem install ifcnext` |
+| Java、Kotlin、C、C++、Go、PHP、Swift | [从 GitHub Releases 下载](#packages) |
+| 供团队使用的服务器 | Docker：参见[自托管](self-hosting.html#docker) |
+
+## 各语言的库 {#packages}
+
+每份指南都从安装步骤和一个可直接复制的完整示例开始。
+
+| 语言 | 安装 | 指南 |
+|---|---|---|
+| Python | `pip install ifcnext` | [Python](sdk-python.html) |
+| JavaScript / TypeScript | `npm install @chuongmep/ifcnext` 或 `bun add @chuongmep/ifcnext` | [JavaScript](sdk-javascript.html) |
+| C# / .NET | `dotnet add package Ifcnext` | [C#](sdk-csharp.html) |
+| Rust | `cargo add ifcnext` | [Rust](sdk-rust.html) |
+| Ruby | `gem install ifcnext` | [Ruby](sdk-ruby.html) |
+| Java、Kotlin | [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 中的 `.jar` | [Java](sdk-java.html)、[Kotlin](sdk-kotlin.html) |
+| C、C++ | [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 中的 `ifcnext-c-<version>-<platform>.zip` | [C](sdk-c.html)、[C++](sdk-cpp.html) |
+| Go | `go get github.com/chuongmep/ifc-next/bindings/go` 以及 C 压缩包 | [Go](sdk-go.html) |
+| PHP | [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 中的 `ifcnext-php-<version>.zip` | [PHP](sdk-php.html) |
+| Swift | [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 中的源码以及 C 压缩包 | [Swift](sdk-swift.html) |
+
+支持的系统：Windows、macOS 和 Linux，x64 和 ARM64 架构（包括 Apple Silicon）。
+
+## 更多选项 {#more-options}
+
+<details>
+<summary>安装指定版本，或安装到其他文件夹</summary>
+
+在运行安装命令之前设置：`IFCNEXT_VERSION=0.7.0` 指定版本， `IFCNEXT_INSTALL=<folder>` 指定其他文件夹。脚本会用该发布版本的 `SHA256SUMS.txt` 校验下载内容。它安装到 `~/.local/bin`（macOS、Linux）或 `%LOCALAPPDATA%\Programs\ifcnext`（Windows，并加入用户的 `PATH`）。
+
+</details>
+
+<details>
+<summary>手动下载命令行工具</summary>
+
+从 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 下载 `ifcnext-cli-<version>-<platform>.zip`（Windows）或 `.tar.gz`（macOS、Linux），解压后把 `ifcnext` 放到 `PATH` 中的某个文件夹。在 macOS 上，用浏览器下载的文件需要执行一次 `xattr -d com.apple.quarantine ifcnext`。
+
+</details>
+
+<details>
+<summary>Docker 或 Cargo</summary>
+
+Docker：`docker run --rm -v "$PWD:/data" ghcr.io/chuongmep/ifc-next:latest info /data/model.ifc`；该镜像默认启动 HTTP 服务器（[自托管](self-hosting.html#docker)）。Rust 用户也可以用 `cargo install ifcnext-cli` 编译安装。
+
+</details>
+
+<details>
+<summary>卸载</summary>
+
+删除可执行文件（`~/.local/bin/ifcnext`，Windows 上则删除文件夹 `%LOCALAPPDATA%\Programs\ifcnext`）。 在此之前，可用 `ifcnext doctor --clean-all` 清空其[缓存](large-models.html#cache)，这是它自行写入的唯一其他位置。
+
+</details>
+
+要开发 ifcnext 本身？参见[从源码构建](build-from-source.html)。

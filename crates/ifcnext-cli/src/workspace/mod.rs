@@ -38,11 +38,10 @@ use paths::{check_rel, client_path, is_own};
 use root::Root;
 use serde_json::Value as Json;
 use std::collections::HashMap;
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 /// A remote model in the cache is checked for a new version (one `HEAD`
 /// request) at most this often.
@@ -54,6 +53,8 @@ pub struct Workspace {
     loader: Loader,
     /// Whether `create`, `edit` and `convert` to a file may write.
     writable: bool,
+    /// See [`Workspace::with_dry_runs`].
+    dry_runs: bool,
     /// The files the API wrote (uploads, `create`, `edit`).
     files: Files,
     /// Whether a saved index (`<file>.ifcx`) may be used to open models.
@@ -95,7 +96,7 @@ impl Workspace {
     pub fn with_credentials(root: &Path, max_models: usize, creds: Option<&HashMap<String, String>>) -> io::Result<Workspace> {
         let root = Root::open(root, creds)?;
         let use_index = !root.is_remote();
-        Ok(Workspace { root, cache: ModelCache::new(max_models), loader: Loader::default(), writable: false, files: Files::new(None, 0), use_index, projects: Registry::new(access::PROJECTS), keys: Registry::new(access::KEYS) })
+        Ok(Workspace { root, cache: ModelCache::new(max_models), loader: Loader::default(), writable: false, dry_runs: false, files: Files::new(None, 0), use_index, projects: Registry::new(access::PROJECTS), keys: Registry::new(access::KEYS) })
     }
 
     /// Where files of a remote root are copied before they are opened, and
@@ -175,6 +176,18 @@ impl Workspace {
         self.writable
     }
 
+    /// Without writes: still take `create`, `edit` and `convert` to a file as
+    /// dry runs, which say what would change and write nothing.
+    pub fn with_dry_runs(mut self, on: bool) -> Workspace {
+        self.dry_runs = on;
+        self
+    }
+
+    /// Whether [`Workspace::with_dry_runs`] is all there is: no writes.
+    pub fn is_dry_run_only(&self) -> bool {
+        self.dry_runs && !self.writable
+    }
+
     /// The served root, for messages.
     pub fn root_display(&self) -> String {
         self.root.display()
@@ -244,8 +257,7 @@ impl Session {
             return self.remote_model(base, client, rel).map_err(|e| self.hide_server_paths(e));
         }
         let path = self.root.resolve(rel)?;
-        let md = fs::metadata(&path).map_err(|e| OpError::io(e.to_string(), &e))?;
-        let stamp = format!("{:?}:{}", md.modified().unwrap_or(SystemTime::UNIX_EPOCH), md.len());
+        let stamp = ifcnext::cache::file_version(&path).map_err(|e| OpError::io(e.to_string(), &e))?;
         // opening a large file without an index takes a while: other models are served meanwhile
         self.cache.open_once(&path, &stamp, || self.load(Source::File { path: &path, use_index: self.use_index })).map_err(|e| self.hide_server_paths(e))
     }
@@ -294,7 +306,9 @@ impl Session {
             let path = self.root.resolve(&rel)?;
             req["rules_file"] = Json::String(path.to_string_lossy().into_owned());
         }
-        ops::validate::rule_set(&req)?; // refuse bad rules before opening the model
+        if !ops::validate::is_schema(&req) {
+            ops::validate::rule_set(&req)?; // refuse bad rules before opening the model
+        }
         self.model(model_arg(&req)?)?.call("validate", &req, &[])
     }
 

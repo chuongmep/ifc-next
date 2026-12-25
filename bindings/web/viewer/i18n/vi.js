@@ -30,6 +30,7 @@ export default {
   "settings.invertZoom": "Đảo chiều lăn chuột", "settings.pivot": "Xoay quanh điểm dưới con trỏ", "settings.orbitSelection": "Xoay quanh đối tượng đang chọn",
   "settings.display": "Hiển thị", "settings.units": "Hiện đơn vị", "settings.ghost": "Làm mờ phần còn lại khi chọn", "settings.navCube": "Khối điều hướng", "settings.stats": "Thống kê",
   "settings.language": "Ngôn ngữ", "settings.reset": "Khôi phục mặc định",
+  "settings.storage": "Mô hình lưu trong trình duyệt", "settings.storageUsed": "{used} / tối đa {limit}, {models} mô hình", "settings.storageClean": "Dọn bớt", "settings.storageClear": "Xoá hết",
   "tree.title": "Cấu trúc", "tree.search": "Lọc theo tên, loại hoặc #id", "tree.empty": "Mở một mô hình để xem cấu trúc.",
   "tree.reading": "Đang đọc cấu trúc…", "tree.none": "Không có mục nào khớp.", "tree.noStructure": "Mô hình này không có cấu trúc không gian.",
   "tree.more": "Hiện thêm {n}", "tree.show": "Hiện", "tree.hide": "Ẩn", "tree.isolate": "Chỉ hiện mục này", "tree.fit": "Phóng tới",

@@ -96,6 +96,25 @@ impl Root {
         Ok(real_parent)
     }
 
+    /// An error when `dest`, a file about to be written, or a file of the same
+    /// name next to it (`out.bin`, `out.part2.glb`) is a link out of the served
+    /// folder or into the server's own: a link is written through. `rel` is
+    /// `dest` as the client named it.
+    pub(super) fn refuse_link_out(&self, rel: &str, dest: &Path) -> OpResult<()> {
+        let (Some(parent), Some(stem)) = (dest.parent(), dest.file_stem()) else { return Ok(()) };
+        let stem = stem.to_string_lossy().to_lowercase();
+        let links = fs::read_dir(parent).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_symlink()));
+        for link in links.filter(|e| e.file_name().to_string_lossy().to_lowercase().starts_with(&stem)) {
+            let to = ifcnext_write::atomic::real_path(&link.path());
+            // (a link may name a file that does not exist yet)
+            let real = fs::canonicalize(&to).ok().or_else(|| Some(fs::canonicalize(to.parent()?).ok()?.join(to.file_name()?)));
+            if !real.is_some_and(|r| r.starts_with(&self.folder) && !self.is_own(&r)) {
+                return Err(OpError::new(ErrorCode::Forbidden, format!("{rel:?} is a link out of the served folder")));
+            }
+        }
+        Ok(())
+    }
+
     /// Whether `path` (in the served folder) is the server's own folder or in it.
     fn is_own(&self, path: &Path) -> bool {
         path.strip_prefix(&self.folder).is_ok_and(is_own)

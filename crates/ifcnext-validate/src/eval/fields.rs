@@ -6,6 +6,8 @@ use crate::compile::{Access, BuiltinField};
 use crate::graph::Rel;
 use crate::value::Value;
 use ifcnext::query::{Record, FieldValue};
+use ifcnext_write::schema::{self as s, tables};
+use ifcnext_write::Schema;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -62,53 +64,19 @@ pub(crate) fn known_attrs(ty: &str, schema: &str) -> Vec<&'static str> {
 }
 
 /// Position of the attribute `lower` (lower case) of an entity of type `ty`,
-/// from the schema tables (the `IfcRoot` / `IfcObject` / `IfcElement` /
-/// `IfcTypeObject` attributes, spatial elements, materials, ...), plus the
-/// IFC4 door and window operation types the tables leave out.
+/// from the schema.
 fn schema_attr(ty: &str, lower: &str, rooted: bool, schema: &str) -> Option<usize> {
-    use ifcnext_write::schema as s;
-    let sch = ifcnext_write::Schema::parse(schema).unwrap_or_default();
-    if let Some((i, _)) = s::attribute(ty, s::family(ty, rooted, true), lower, sch) {
-        return Some(i);
-    }
-    if sch != ifcnext_write::Schema::Ifc4 {
-        return None;
-    }
-    match (ty, lower) {
-        ("IFCDOOR", "operationtype") | ("IFCWINDOW", "partitioningtype") => Some(11),
-        ("IFCDOOR", "userdefinedoperationtype") | ("IFCWINDOW", "userdefinedpartitioningtype") => Some(12),
-        ("IFCDOORTYPE", "operationtype") | ("IFCWINDOWTYPE", "partitioningtype") => Some(10),
-        ("IFCDOORTYPE" | "IFCWINDOWTYPE", "parametertakesprecedence") => Some(11),
-        ("IFCDOORTYPE", "userdefinedoperationtype") | ("IFCWINDOWTYPE", "userdefinedpartitioningtype") => Some(12),
-        _ => None,
-    }
+    s::attribute(ty, s::family(ty, rooted, true), lower, Schema::of_file(schema)).map(|x| x.0)
 }
 
 /// Position of the `PredefinedType` attribute of an entity of type `ty`
-/// with `n` attributes: from the schema tables where they know the entity,
-/// else the last attribute (where IFC4 puts it for most elements and types).
+/// with `n` attributes: from the schema, or for an entity of no schema the
+/// last attribute (where most elements and types have it).
 fn predefined_index(ty: &str, n: usize, schema: &str) -> Option<usize> {
-    use ifcnext_write::schema::{self as s, Family};
-    let sch = ifcnext_write::Schema::parse(schema).unwrap_or_default();
-    let fam = if s::SPATIAL.contains(&ty) {
-        Family::Spatial
-    } else if s::is_type_name(ty) {
-        Family::TypeObject
+    if tables::all().iter().any(|t| t.has(ty)) {
+        schema_attr(ty, "predefinedtype", true, schema)
     } else {
-        Family::Element
-    };
-    if let Some((i, _)) = s::attribute(ty, fam, "PredefinedType", sch) {
-        return Some(i);
-    }
-    match ty {
-        // spatial elements without one (storeys, buildings, sites in IFC4)
-        _ if fam == Family::Spatial => None,
-        // FlowDirection, PredefinedType, SystemType
-        "IFCDISTRIBUTIONPORT" => Some(8),
-        // PredefinedType, then OperationType / PartitioningType, ...
-        "IFCDOOR" | "IFCWINDOW" => Some(10),
-        "IFCDOORTYPE" | "IFCWINDOWTYPE" => Some(9),
-        _ => n.checked_sub(1),
+        n.checked_sub(1)
     }
 }
 
@@ -131,7 +99,7 @@ fn from_step(v: &ifcnext::Value) -> Value {
 }
 
 /// A record value as a formula value. Lists become lists; a bounded value
-/// becomes the list `(lower, upper)`.
+/// becomes the list `(lower, upper)`, with its set point last if it has one.
 fn from_val(v: &FieldValue) -> Value {
     match v {
         FieldValue::Null => Value::Null,
@@ -140,7 +108,8 @@ fn from_val(v: &FieldValue) -> Value {
         FieldValue::Str(s) => Value::str(s.as_str()),
         FieldValue::Json(j) => match serde_json::from_str::<serde_json::Value>(j) {
             Ok(serde_json::Value::Object(o)) if o.contains_key("upper") || o.contains_key("lower") => {
-                Value::list(vec![from_json(o.get("lower").unwrap_or(&serde_json::Value::Null)), from_json(o.get("upper").unwrap_or(&serde_json::Value::Null))])
+                let bounds = ["lower", "upper"].map(|k| from_json(o.get(k).unwrap_or(&serde_json::Value::Null)));
+                Value::list(bounds.into_iter().chain(o.get("set_point").map(from_json)).collect())
             }
             Ok(x) => from_json(&x),
             Err(_) => Value::str(j.as_str()),

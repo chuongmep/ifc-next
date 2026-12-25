@@ -1,0 +1,259 @@
+---
+title: "JavaScript / TypeScript SDK 指南"
+description: "在 JavaScript / TypeScript 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
+updated: "2026-12-11"
+source: "28c03efb1479"
+---
+
+<p class="lead">用 `npm install @chuongmep/ifcnext` 安装。一个包同时支持 Windows、Linux 和 macOS，自带 TypeScript 类型，可在 Node.js 和 Bun 上运行。</p>
+
+## 1. 安装 {#1-install}
+
+```sh
+npm install @chuongmep/ifcnext        # or: bun add @chuongmep/ifcnext
+```
+
+一个包覆盖所有平台（Windows x64 和 ARM64、Linux x64 和 ARM64（glibc 2.17+）、macOS x64 和 ARM64）；唯一的依赖 koffi 自带预编译二进制文件。需要 Node.js 18+ 或 Bun 1.1+，无需编译器。
+
+```js
+const ifcnext = require("@chuongmep/ifcnext");
+// TypeScript / ESM: import * as ifcnext from "@chuongmep/ifcnext";
+```
+
+环境要求：Node.js 18+ 或 Bun 1.1+；无需编译器。
+
+## 2. 完整示例 {#2-complete-example}
+
+示例打开一个模型，打印其 schema，统计墙的数量，流式读取墙和楼板的记录，按楼层分组， 并演示错误是如何返回的。后面的章节逐一解释各个部分。
+
+```js source="bindings/node/example.js"
+// ifcnext from Node.js / Bun: the example used in the docs (site/docs/sdk-javascript.html).
+// usage: IFCNEXT_LIB=<path to ifcnext library> node example.js <model.ifc>
+"use strict";
+const ifcnext = require("@chuongmep/ifcnext"); // npm install @chuongmep/ifcnext
+
+const m = ifcnext.open(process.argv[2]);
+try {
+  const info = m.info();
+  console.log(`schema ${info.schema}, ${info.entities} entities`);
+
+  console.log("walls:", m.count({ types: ["IfcWall"] })); // answered from the index
+
+  // elements: a lazy iterator of plain objects; breaking out frees the native stream
+  for (const rec of m.elements({ types: ["IfcWall", "IfcSlab"], select: ["id", "name", "storey"] })) {
+    console.log(rec.id, rec.name, rec.storey);
+  }
+
+  // group by storey and count, like SQL GROUP BY
+  for (const row of m.group({ types: ["IfcWall", "IfcSlab"], by: ["storey"] }).rows) {
+    console.log(`${row.keys[0]}: ${row.count} elements`);
+  }
+
+  // errors are IfcError with a machine-readable code
+  try {
+    m.elements({ where: ["bad filter"] });
+  } catch (e) {
+    if (!(e instanceof ifcnext.IfcError)) throw e;
+    console.log("error:", e.code);
+  }
+} finally {
+  m.close();
+}
+```
+
+### 运行 {#run-it}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+node example.js C:\models\model.ifc      # or: bun example.js ...
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+node example.js ./model.ifc               # or: bun example.js ...
+```
+
+</Tab>
+</Tabs>
+
+同一个文件可在 Node.js 和 Bun 上运行。
+
+### 预期输出 {#expected-output}
+
+使用示例模型 `crates/ifcnext-core/tests/data/wall_opening.ifc` 时：
+
+```text source="bindings/example_output.txt"
+schema IFC4, 69 entities
+walls: 1
+100 Wall 'A' Level 1
+300 Slab Level 1
+Level 1: 2 elements
+error: bad_request
+```
+
+## 3. 查询 {#3-queries}
+
+所有语言共用[查询指南](querying.html)中的查询模型：
+
+| 参数 | 含义 | 示例值 |
+|---|---|---|
+| `types` | 精确的 IFC 类；子类型需自行列出（[原因](querying.html)） | `["IfcWall", "IfcSlab"]` |
+| `where` | 筛选条件，须全部满足（[语法](querying.html)） | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | 每条记录的字段（`id`、`type`、`name`、`storey`、`Pset.Prop`…） | `["id", "name", "storey"]` |
+| `limit` | 读取 N 条记录后停止 | `100` |
+
+没有类型化辅助方法的操作，通过通用调用传入操作名和参数，参数格式见 [操作参考](c-abi.html)。示例中的 `group` 就是这样调用的。库中新增的操作 可以直接使用，无需更新绑定。
+
+### 属性值：带单位与不带单位 {#units}
+
+属性（property）和工程量（quantity）的值按原样返回：数字采用文件自身的单位，另有文本和布尔值。选择 `props` 可获得构件的所有属性集，也可以用 `Pset.Property` 选择单个字段。要把数字和 单位一起显示，调用 `m.units(fields)`：它返回每个有单位的字段的单位（优先使用属性上声明的单位，否则使用项目中 该类数值的单位）。文本、布尔值和计数没有单位。不传字段时只返回项目的单位。
+
+```js
+const fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"];
+const unit = m.units(fields).fields; // { "Qto_WallBaseQuantities.Length": "mm" }: text has no unit
+for (const w of m.elements({ types: ["IfcWall"], select: ["name", ...fields] })) {
+  for (const f of fields) {
+    console.log(w.name, f, "=", w[f]);                              // without unit
+    console.log(w.name, f, "=", `${w[f]} ${unit[f] ?? ""}`.trim()); // with unit
+  }
+}
+
+console.log("length unit:", m.units().project.LENGTHUNIT);
+```
+
+对示例模型，输出为：
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+数值不会被换算：以毫米为单位的模型中，长度仍是毫米。过滤器如何比较数值，见 [数值与单位](querying.html#units)。
+
+## 4. 空间树 {#tree}
+
+`m.tree()` 以树的形式返回模型结构：项目，其下是场地、 建筑、楼层和空间，再往下是各自包含的构件。每个节点都有 `id`、`type`、`name` 和 `guid`，以及 `children`。可用它填充应用中的树视图，或逐层遍历模型。
+
+```js
+function show(node, depth = 0) {
+  console.log("  ".repeat(depth) + node.type, node.name);
+  for (const child of node.children) show(child, depth + 1);
+}
+
+for (const root of m.tree()) show(root);
+```
+
+对示例模型的输出：
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. 碰撞检测 {#clash}
+
+`m.clash(tests)` 对一个模型中的元素进行相互检查。每个测试有一个 `kind`：`hard`（元素重叠）、`clearance`（距离小于 `tolerance` 米）或 `duplicate`（同一元素出现两次）。`a` 和 `b` 用 `types` 和 `where` 选择两侧的元素，与查询相同；没有 `b` 时，检查 `a` 内的每一对元素。 `ifcnext.clash(models, tests)` 可同时检查多个文件，例如建筑模型对机电（MEP）模型。
+
+```js
+const tests = [
+  { name: "beam in wall", kind: "hard", a: { types: ["IfcBeam"] }, b: { types: ["IfcWall"] } },
+  { name: "rail near wall", kind: "clearance", tolerance: 0.05, a: { types: ["IfcMember"] }, b: { types: ["IfcWall"] } },
+];
+const report = m.clash(tests);
+for (const t of report.tests) {
+  console.log(`${t.test.name}: ${t.count} clashes`);
+  for (const c of t.clashes) console.log(`  ${c.a.name} x ${c.b.name}, distance ${c.distance} m`);
+}
+```
+
+对示例模型 `crates/ifcnext-core/tests/data/clash.ifc`，输出为：
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+距离以米为单位，与文件的单位无关：负数表示元素重叠的深度，正数表示剩余的间隙。每个碰撞还包含两个元素的 `id`、`guid`、`type` 和 `storey`，以及用于缩放定位的 `point` 和 `box`。所有测试选项见 [clash 参考](cli.html#clash)。
+
+## 6. 流式读取与资源释放 {#6-streaming-and-cleanup}
+
+`elements()` 是惰性迭代器。在 `for…of` 中 `break`、`return` 或抛出异常都会关闭原生流。模型不会被自动垃圾回收：请像示例那样在 `finally` 中关闭它。
+
+模型只需打开一次并重复使用：有保存好的索引时，即使是非常大的文件， 打开也只需几毫秒（见[大型模型](large-models.html)）。
+
+## 7. 错误 {#7-errors}
+
+失败时抛出带 `.code` 的 `ifcnext.IfcError`；请求错误在创建流时即抛出。
+
+错误码在所有语言中都相同：`bad_request`、`io`、`ifc`、`unknown_op`……详见 [错误参考](errors.html)。
+
+### 日志与问题报告 {#logging}
+
+库会在内存中保留最近 500 条日志记录，也可以把日志写入文件或 stderr，作用于 整个进程；它从不记录模型内容或机密信息。`IFCNEXT_LOG` 和 `IFCNEXT_LOG_FILE` 环境变量可在启动时完成相同的设置。提交问题报告时请附上诊断报告（版本、平台、日志设置、最近的 记录、最后一个错误）。详见[日志与诊断](logging.html)。
+
+```js
+ifcnext.setLog({ level: "debug", file: "ifcnext.log" }); // file: null stops writing to a file
+for (const r of ifcnext.logRecords(0)) console.log(r.level, r.message);
+const report = ifcnext.diagnostics(200);                 // attach this to bug reports
+console.log(JSON.stringify(report, null, 2));
+```
+
+## 8. API 参考 {#8-api-reference}
+
+| 调用 | 返回 | 说明 |
+|---|---|---|
+| `ifcnext.open(path)` | Model | 用完后调用 `m.close()` |
+| `m.info()` | object |   |
+| `m.count({ types, where })` | number |   |
+| `m.get(ids)` | object\[\] |   |
+| `m.elements({ types, where, select, limit })` | 对象迭代器 | 配合 `for…of` 使用 |
+| `m.entities(type)` | 迭代器 | 原始实体 |
+| `m.clash(tests, name?)` | ClashReport | 碰撞检测：`tests` 与 [ifcnext clash](cli.html#clash) 相同 |
+| `ifcnext.clash(models, tests)` | ClashReport | 多个文件一起检测；`models` 为路径或 `{path, name}` |
+| `m.convert(output, options?)` | ConvertReport | 转换为文件：表格、P6 进度计划或 3D，格式由扩展名决定；选项与 [转换](convert.html) 相同 |
+| `m.convertBytes(format, options?)` | \{data: Buffer, report\} | 在内存中转换（除 obj 和 duckdb 外的所有格式） |
+| `ifcnext.convert(path, output, options?)` | ConvertReport | 转换文件而不保持其打开；`ifcnext.convertFormats()` 列出支持的格式 |
+| `m.validate(rules, options?)` | ValidationReport | 按规则检查数据（公式、规则对象、规则集、规则文本或 IDS 文件）；选项与 [校验](validate.html) 相同 |
+| `m.evaluate(formula, {types, where, limit}?)` | EvaluatedValue\[\] | 公式在每个构件上的值 |
+| `ifcnext.validate(path, rules, options?)` | ValidationReport | 校验文件而不保持其打开；`ifcnext.checkFormula(formula?)` 编译公式 |
+| `m.call(op, args), m.stream(op, args)` | any，迭代器 | 任意操作 |
+| `ifcnext.call(op, args)` | any | 无状态操作，例如 `version` |
+| `m.units(fields)` | UnitsResult | [属性值与单位](#units) |
+| `ifcnext.IfcError` | Error 子类 | `.code` |
+| `m.tree()` | TreeNode\[\] | [空间树](#tree) |
+
+## 服务器 {#servers}
+
+调用是同步的，有索引的查询很快（毫秒级）。在 Web 服务器中进行耗时较长的扫描时，请放到 `worker_threads` worker 中运行，以免阻塞事件循环。
+
+## 9. 创建 IFC 文件 {#writing}
+
+绑定也能写出 IFC：`Writer` 为每种建造操作提供一个方法（楼层、带门窗的墙、 楼板、空间、柱、梁、盒体、构件、洞口、pset），另有一步完成的 `create(path, ops)`。绑定的冒烟 测试会写出一面带 一扇门和一扇窗的墙以及一块楼板，再读回来。JavaScript / TypeScript 代码和操作语言见 [创建 IFC 文件](create-ifc.html)。
+
+## 要开发 ifcnext 本身？ {#from-source}
+
+以上内容都使用已发布的包。如需修改引擎或绑定，或要支持没有 预编译库的平台，请参阅[从源码构建：JavaScript / TypeScript](build-from-source.html#javascript)。
+
+## 下一步 {#next-steps}
+
+<Cards>
+<Card href="querying.html" title="查询构件">筛选、字段和分组详解。</Card>
+<Card href="create-ifc.html" title="创建 IFC 文件">墙、门、窗、楼板和房间。</Card>
+<Card href="c-abi.html" title="操作">所有操作及其参数。</Card>
+<Card href="bindings.html" title="全部 SDK">12 种语言绑定的状态。</Card>
+</Cards>

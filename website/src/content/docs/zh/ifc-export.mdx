@@ -1,0 +1,106 @@
+---
+title: "从任意应用导出 IFC"
+badge: "beta"
+description: "ifcnext IFC 写入器，以及面向 Revit、ArchiCAD、Blender、SketchUp、Rhino、Tekla 和任意 glTF/OBJ 来源的导出器。"
+updated: "2026-12-08"
+source: "f40dcbb6c279"
+---
+
+<p class="lead">ifcnext 自带流式 IFC 写入器。导出器从宿主应用的 API 获取几何和数据，再交给写入器。写入器通过 C ABI 调用，因此可以从 C#（Revit、Tekla）、Python（ArchiCAD、Blender、Rhino）、Ruby（SketchUp）或任何其他语言调用。</p>
+
+<Callout type="warn">
+
+**状态** 写入器库（`crates/ifcnext-write`）、它的 ABI 操作、各 SDK 中的写入器以及 `ifcnext write` / `ifcnext create` 命令均已可用并经过测试。宿主应用导出器仍在开发中；下方的状态表准确列出了哪些已经可用。如需从零开始建模建筑（墙、门、窗、楼板、房间），请参阅[创建 IFC 文件](create-ifc.html)。
+
+</Callout>
+
+## 为什么要自己写导出器？ {#why-write-our-own-exporter}
+
+- **一个写入器服务所有宿主。**每个应用只需提供其 API 所知道的信息：楼层、构件、网格或拉伸体、类型、材料和属性。IFC 的正确性集中在一处保证。
+- **输出可预测。**相同的输入得到相同的 IFC4（或 IFC2X3）结构，无论来自哪个工具。每个文件都会用 ifcnext 读回进行检查。
+- **内存占用恒定。**实体一添加就立即写出。写入器只为最后写入的关系实体保留 id（每个构件 8 字节）。
+- **为没有 IFC 导出的宿主提供支持。**任何能生成 glTF 或 OBJ 外加一个 JSON 元数据文件的工具，都能生成 IFC。
+
+## 架构 {#architecture}
+
+```text
+ Revit (C#) ──┐
+ Tekla (C#) ──┤
+ ArchiCAD (Py)┤   JSON ops + binary meshes   ┌───────────────────────┐
+ Blender (Py)─┼──────────────────────────────▶  ifcnext C ABI         │
+ Rhino (Py) ──┤   writer.new / storey /      │  → crates/ifcnext-write│──▶ model.ifc
+ SketchUp(Rb)─┤   element / mesh / pset /    └───────────────────────┘        │
+ glTF/OBJ ────┘   finish                                                     ▼
+ (ifcnext write)                                         ifcnext validate / elements (round trip)
+```
+
+## 写入器生成的内容 {#what-the-writer-produces}
+
+<table>
+<tr><th>部分</th><th>IFC4, IFC4X3</th><th>IFC2X3</th></tr>
+<tr><td>文件头和单位</td><td colspan="2">FILE_DESCRIPTION / FILE_NAME / FILE_SCHEMA；SI 单位：可配置的长度单位（例如米或毫米）、平方米和立方米、弧度、千克</td></tr>
+<tr><td>空间结构</td><td colspan="2">IfcProject → IfcSite → IfcBuilding → IfcBuildingStorey，以及包含关系</td></tr>
+<tr><td>构件</td><td colspan="2">任意 IfcProduct 类（IfcWall、IfcDoor、IfcBuildingElementProxy…），带 IFC 压缩 base64 形式的 GlobalId、局部定位、名称和标记</td></tr>
+<tr><td>网格几何</td><td>`IfcTriangulatedFaceSet`</td><td>`IfcFacetedBrep` / `IfcShellBasedSurfaceModel`</td></tr>
+<tr><td>参数化几何</td><td colspan="2">由轮廓生成的 `IfcExtrudedAreaSolid`</td></tr>
+<tr><td>类型、材料</td><td colspan="2">类型对象及 `IfcRelDefinesByType`；材料及 `IfcRelAssociatesMaterial`</td></tr>
+<tr><td>属性、工程量</td><td colspan="2">`IfcPropertySet` 和 `IfcElementQuantity`，及 `IfcRelDefinesByProperties`</td></tr>
+</table>
+
+## 在 Rust 中使用写入器 {#using-the-writer-from-rust}
+
+```rust
+use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.7"
+
+let mut w = Writer::create("out.ifc", Options::default())?;
+let l1 = w.add_storey(&StoreyDef { name: "Level 1".into(), elevation: 0.0, ..Default::default() })?;
+let body = w.add_extrusion(&Extrusion::rectangle(4.0, 0.2, 3.0))?;   // 4 m × 0.2 m × 3 m
+w.add_element(&ElementDef {
+    class: "IfcWall".into(),
+    name: Some("W1".into()),
+    storey: Some(l1),
+    items: vec![body],
+    ..Default::default()
+})?;
+w.finish()?;   // writes the relationships and closes the file
+```
+
+## ABI 操作 {#the-abi-operations}
+
+在其他语言中，写入器是一个用 `ifcnext_new` 创建的对象。网格以二进制输入传递，因此大量几何数据从不经过 JSON：
+
+| 操作 | 请求 | 用途 |
+|---|---|---|
+| `writer.new` | `{"op":"writer.new","path","schema":"IFC4"\|"IFC2X3"\|"IFC4X3","project"?,"site"?,"building"?}` | 创建文件及其空间根节点 |
+| `storey` | `{"op":"storey","name","elevation"}` | 添加楼层；返回其 id |
+| `mesh` | `{"op":"mesh","vertices":n,"triangles":m}` + 二进制 `f64 xyz…, u32 ijk…` | 添加三角网格；返回几何 id |
+| `element` | `{"op":"element","class","name","storey","items":[…],"placement"?,"type"?,"material"?}` | 添加一个产品 |
+| `pset` | `{"op":"pset","element","name","properties":{…}}` | 附加属性或工程量 |
+| `finish` | `{"op":"finish"}` | 写入关系，关闭文件，返回摘要 |
+
+这些操作发布后，确切的字段将写在 `docs/ABI.md` 中，并由 `{"op":"version"}` 返回。在此之前，上面的结构只是设计，而非约定。
+
+## 宿主应用 {#host-applications}
+
+| 宿主 | 语言 / API | 方案 | 状态 |
+|---|---|---|---|
+| 写入器库 | Rust | `crates/ifcnext-write` | <span class="badge ok">已实现</span>，已通过往返测试 |
+| 通过 glTF/OBJ 的任意工具 | CLI | `ifcnext write model.glb meta.json out.ifc` | <span class="badge wip">开发中</span> |
+| Autodesk Revit | C# 插件，Revit API | 构件几何（`GeometryElement` → 三角面）、标高、类别 → IFC 类、参数 → pset | <span class="badge wip">开发中</span>；已在实际 Revit 会话中验证，仅回滚模式 |
+| Graphisoft ArchiCAD | Python，ArchiCAD JSON API | 通过 API 获取构件、楼层和属性；几何通过 glTF/OBJ 导出加元数据获取 | <span class="badge wip">开发中</span> |
+| Blender | Python 插件 | 网格对象和集合 → 构件和楼层；自定义属性 → pset | <span class="badge wip">开发中</span> |
+| SketchUp | Ruby 扩展 | 组和组件 → 构件；标记 → 楼层 | <span class="badge wip">开发中</span> |
+| Rhino | Python / RhinoCommon | 网格化的 Brep；图层 → 楼层或类；用户文本 → pset | <span class="badge wip">开发中</span> |
+| Tekla Structures | C#，Tekla Open API | 零件 → 带实体几何和截面的构件 | <span class="badge wip">开发中</span> |
+
+每个导出器将放在 `exporters/<host>/` 中，附带该应用的安装步骤，并明确说明其是否经过测试。
+
+## 验证 {#verification}
+
+写入器生成的每个 IFC 文件都会由 ifcnext 读取器读回：
+
+- `ifcnext validate` 必须报告没有问题（语法、重复 id、悬空引用）。
+- 构件数量、名称、楼层和属性值必须与写入的内容一致（`ifcnext elements`）。
+- 每个构件的几何都必须能够三角化（`ifcnext convert`，0 失败）。
+
+这些检查在 `crates/ifcnext-write/tests/roundtrip.rs` 中运行。

@@ -1,0 +1,106 @@
+---
+title: "Kiến trúc"
+description: "ifcnext được xây dựng thế nào: các crate, phân tích file, chỉ mục, truy vấn, geometry kernel, exporter và C ABI, cùng các quyết định thiết kế chính."
+updated: "2026-12-08"
+source: "8179632a6dcd"
+---
+
+<p class="lead">ifcnext có phần lõi nhỏ và các lớp ngoài mỏng. Một thư viện Rust làm toàn bộ công việc. CLI, C ABI và mọi binding ngôn ngữ đều là các lớp mỏng phía trên nó. Trang này dành cho người đóng góp và cho bất kỳ ai muốn biết vì sao nó nhanh.</p>
+
+## Cấu trúc repository {#repository-layout}
+
+| Đường dẫn | Là gì |
+|---|---|
+| `crates/ifcnext-core` | Thư viện: STEP parser, chỉ mục, mô hình, truy vấn, metadata, đơn vị, geometry kernel, exporter |
+| `crates/ifcnext` | Crate mà người dùng Rust thêm vào: re-export `ifcnext-core`, cùng `ifcnext-write`, `-edit`, `-clash`, `-convert`, `-validate` dưới dạng module |
+| `crates/ifcnext-write` | Bộ ghi IFC dạng stream <span class="tag">beta</span> |
+| `crates/ifcnext-edit` | Sửa file có sẵn: các thay đổi là một lớp phủ trên file gốc đã được map |
+| `crates/ifcnext-clash` | Phát hiện va chạm |
+| `crates/ifcnext-convert` | Chuyển mô hình sang bảng, tiến độ và file 3D |
+| `crates/ifcnext-validate` | Kiểm tra dữ liệu theo luật và IDS |
+| `crates/ifcnext-ops` | Bộ thao tác: mỗi tính năng là một thao tác JSON có tên, nằm trong một bảng dùng chung cho C ABI, module trình duyệt, HTTP API và MCP server |
+| `crates/ifcnext-ffi` | C ABI: 8 hàm trên `ifcnext-ops`, header `include/ifcnext.h` |
+| `crates/ifcnext-wasm` | Module WebAssembly của package web |
+| `crates/ifcnext-cli` | Binary `ifcnext`: các lệnh (`cmd/`), định dạng output, quy ước lỗi, HTTP API (`http/`) và MCP server (`mcp.rs`) |
+| `bindings/` | Mỗi ngôn ngữ một thư mục, cùng `test_all.ps1` |
+| `bench/` | Benchmark khả năng mở rộng và kết quả |
+| `docs/`, `site/` | Tài liệu tham chiếu Markdown và website này |
+
+## Các module của thư viện {#library-modules}
+
+| Module | Trách nhiệm |
+|---|---|
+| `step.rs` | Tokenizer STEP zero-copy: quét statement (`memchr`), giải mã tham số thành các giá trị mượn buffer của file, giải mã chuỗi (`\X2\`, `\X\`, `\S\`) |
+| `model/` | File memory-mapped, bộ xây chỉ mục song song, bảng id dense/sparse, vị trí theo từng kiểu, chỉ mục lưu sẵn |
+| `query/` | Bản ghi phần tử, ngôn ngữ lọc, select/group/sum, các đường tắt từ chỉ mục |
+| `meta.rs` | Header, đơn vị, cây không gian, bộ thuộc tính |
+| `geom/` | Geometry kernel: placement (`placement.rs`), profile (`profile.rs`), đường cong (`curve.rs`), solid và brep (`solid.rs`), phép boolean (`csg.rs`), lỗ mở (`opening.rs`), màu (`style.rs`) |
+| `tess.rs`, `mesh.rs` | Tam giác hóa đa giác (ear clipping có lỗ), hàn lưới, định hướng, sửa T-junction |
+| `export.rs` | Bộ ghi OBJ, STL và GLB dạng stream |
+| `math.rs` | Vector, phép biến đổi, phần đại số tuyến tính nhỏ mà kernel cần |
+
+## Đọc một file {#reading-a-file}
+
+<Steps>
+
+1. **Map.** File được memory-map bằng `memmap2`. Không có gì bị sao chép. Hệ điều hành nạp các trang khi chúng được chạm tới và có thể loại bỏ chúng khi thiếu bộ nhớ.
+2. **Header.** Phần header được phân tích để lấy schema, mô tả và ứng dụng.
+3. **Chia.** Phần DATA được cắt thành các chunk tại ranh giới statement (`;` theo sau là một `#` mới).
+4. **Quét song song.** Mỗi chunk được một worker rayon quét bằng `memchr` để tìm `#id=TYPE(`. Một callback ghi offset và kiểu của từng entity vào một lô gọn. Không có vector riêng cho từng entity và không phân tích tham số.
+5. **Gộp.** Các lô được gộp theo thứ tự. Nếu một id xuất hiện hai lần, lần đầu tiên được giữ và bản trùng được đếm lại. Trong trường hợp hiếm khi ranh giới chunk rơi vào giữa một chuỗi nhiều dòng, một lượt quét tuần tự sẽ thay thế, nên tính đúng đắn không bao giờ phụ thuộc vào may rủi.
+6. **Sắp xếp.** Id trở thành một bảng dense (`slot = id − base`) khi chúng liên tục, và một bảng sparse đã sắp xếp trong trường hợp ngược lại. Mỗi slot là một `u64`: `(offset << 24) | type_id`. Danh sách vị trí theo từng kiểu (CSR) cho `by_type` trong O(count).
+7. **Giải mã lười.** Khoảng tham số của một entity được tìm lại từ offset của nó khi được đọc (`args_at`), và chỉ khi đó mới được giải mã.
+
+</Steps>
+
+### Chỉ mục lưu sẵn {#the-saved-index}
+
+Lần mở đầu tiên của một file lớn ghi chính các bảng đó vào [cache](large-models.html#cache): một magic number, phiên bản định dạng, độ dài và thời điểm sửa đổi của file IFC, và các section căn lề 8 byte. Khi mở, chỉ mục được memory-map và dùng trực tiếp qua một lớp trừu tượng `Store<T>`, có thể là một `Vec` sở hữu hoặc một slice được map. Đó là lý do mở một mô hình 36 GB chỉ mất 0.07 s và gần như không tốn bộ nhớ. Chỉ mục được ghi vào file tạm rồi đổi tên, nên việc ghi là nguyên tử.
+
+## Truy vấn {#queries}
+
+Một truy vấn tính ra tập `NeededFields` từ các trường được chọn và các bộ lọc: thuộc tính trực tiếp, property, không gian, type, vật liệu. Sau đó nó chỉ xây các bảng quan hệ cần thiết (ví dụ `IfcRelContainedInSpatialStructure` cho `storey`), và stream bản ghi theo lô 65,536 tới một sink có thể dừng sớm. `count` và `group by type` không có bộ lọc được trả lời từ chỉ mục theo kiểu mà không cần đọc entity nào.
+
+## Pipeline hình học {#geometry-pipeline}
+
+```text
+ products ──▶ placements (resolved once, cached)
+          ──▶ representation items ──▶ profiles / curves / solids / breps
+          ──▶ mapped items: meshed once, instanced with a transform
+          ──▶ openings: BSP booleans in object space
+          ──▶ repair: weld, orient by signed volume, fix T-junctions
+          ──▶ batch of 4,096 shapes ──▶ writer thread (GLB / OBJ / STL)
+```
+
+Các product được chia lưới song song bằng rayon. Mỗi product được cô lập: lỗi hay panic trong một product được bắt và đếm lại, và quá trình chuyển đổi vẫn tiếp tục. Phép boolean chạy trong hệ tọa độ cục bộ của phần tử, nên tọa độ georeference hàng triệu mét không làm mất độ chính xác dấu phẩy động.
+
+## Lớp ABI {#the-abi-layer}
+
+`ifcnext-ops` hiện thực các đối tượng (model, writer, editor) sau một trait `Object` với `describe`, `call` và `stream`; `ifcnext-ffi` đưa chúng ra ngoài qua 8 hàm C. Mỗi hàm được export đều được bọc trong một guard bắt panic và chuyển chúng thành status `-2`. Stream giữ một `Arc` tới đối tượng của nó, đó là lý do một mô hình có thể được đóng trong khi stream của nó vẫn đang được đọc. Các thao tác stream chạy trên một worker thread nối bằng channel có giới hạn, nên bộ nhớ luôn bị chặn trên trong khi bên gọi duyệt kết quả.
+
+## Server {#the-server}
+
+`ifcnext serve` dùng [axum](https://github.com/tokio-rs/axum) trên hyper và tokio, nằm trong `crates/ifcnext-cli/src/http/`. Một request lần lượt đi qua các phần sau:
+
+<Steps>
+
+1. **Kết nối** (`conn.rs`). Tối đa `--max-connections` kết nối cùng lúc, có giới hạn cho kích thước phần đầu request và cho client không hoạt động. Tất cả chạy trước khi kiểm tra token.
+2. **Kiểm tra** (`checks.rs`, `limits.rs`). `Host`, `Origin` và CORS, rồi người gọi là ai, rồi giới hạn tốc độ.
+3. **Route** (`routes/`). Mỗi nhóm endpoint một module. Handler là async và chỉ chờ; phần đọc kho hoặc xử lý mô hình chạy trên thread blocking, tối đa `-j` request xử lý mô hình cùng lúc.
+4. **Session** (`workspace/`). Thư mục hoặc bucket được phục vụ cùng với người gọi. Mọi mô hình đều được truy cập qua đây, nên phạm vi của API key được kiểm tra ở một nơi, cho cả HTTP và MCP.
+5. **Thao tác** (`ifcnext-ops`). Chính là hàm mà C ABI gọi.
+
+</Steps>
+
+[Tài liệu OpenAPI](http-api.html#endpoints) được tạo từ chính các bảng của server, và một test hỏi router về mọi method và đường dẫn trong đó.
+
+## Các quyết định chính {#key-decisions}
+
+| Quyết định | Lý do | Đánh đổi |
+|---|---|---|
+| Truy cập theo vị trí, không phụ thuộc schema | Không cần sinh code; mọi file IFC2X3/IFC4/IFC4X3 đều chạy; binary nhỏ | Không có kiểu compile-time cho từng entity |
+| Memory mapping thay vì đọc file | Kích thước file bị giới hạn bởi ổ đĩa, không phải RAM | Hiệu năng ở lượt quét đầu phụ thuộc vào page cache của hệ điều hành và tốc độ ổ đĩa |
+| Offset + kiểu gói trong một `u64` | Khoảng 12 byte chỉ mục cho mỗi entity | Giới hạn kích thước file 1 TiB, 16 M tên kiểu |
+| Thao tác JSON trên một ABI cố định | Binding chỉ viết một lần; thêm tính năng không bao giờ làm hỏng chúng | Chi phí mã hóa JSON mỗi lời gọi; dữ liệu khối lớn dùng buffer nhị phân phụ |
+| Tự viết phép boolean BSP và tessellation | Không cần OpenCASCADE; tất định và nhanh cho tường và lỗ mở | Có thể sinh nhiều tam giác hơn OpenCASCADE với các toán hạng rất phức tạp; các mặt cong được xấp xỉ trong 1 mm |
+| Trường bản ghi tính lười | Đếm và select hẹp vẫn nhanh trên file khổng lồ | Truy vấn đầu tiên cần property phải trả chi phí xây chỉ mục property |

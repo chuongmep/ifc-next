@@ -1,0 +1,102 @@
+---
+title: "Language bindings"
+badge: "beta"
+description: "Use ifcnext from Rust, C, C++, Python, Node.js, Bun, TypeScript, WebAssembly, .NET, Java, Kotlin, Go, Swift, Ruby and PHP."
+updated: "2026-12-08"
+---
+
+<p class="lead">ifcnext works from 12 language families. Every binding wraps the same [8-function C ABI](c-abi.html). Each one is a few hundred lines, and none needs to change when new features are added. Pick the language your team already uses.</p>
+
+## Status
+
+Each binding has a smoke test. `bindings/test_all.ps1` builds the library and runs every test for which a toolchain is installed. Each test checks the ABI version, `version`, `info`, `count`, `get`, the `elements` stream and two error cases against the sample model. CI runs them all on Linux, macOS and Windows (Swift: Linux and macOS):
+
+| Language | Install | Mechanism | Dependencies | Status |
+|---|---|---|---|---|
+| [Rust](sdk-rust.html) | `cargo add ifcnext` | The `ifcnext` crate itself | — | <span class="badge ok">Tested</span> |
+| [C](sdk-c.html) | C archive | `ifcnext.h` | — | <span class="badge ok">Tested</span> |
+| [C++](sdk-cpp.html) | C archive | Header-only RAII wrapper, C++17 | — | <span class="badge ok">Tested</span> |
+| [Python](sdk-python.html) | `pip install ifcnext` | ctypes (standard library) | none, no compile step | <span class="badge ok">Tested</span> |
+| [Node.js / TypeScript](sdk-javascript.html) | `npm install @chuongmep/ifcnext` | [koffi](https://koffi.dev) FFI + `.d.ts` | koffi (prebuilt) | <span class="badge ok">Tested</span> |
+| Bun | `bun add @chuongmep/ifcnext` | Same file as Node | koffi | <span class="badge ok">Tested</span> |
+| [.NET (C#, F#, VB)](sdk-csharp.html) | `dotnet add package Ifcnext` | P/Invoke + System.Text.Json, net8.0+ | none | <span class="badge ok">Tested</span> |
+| [Java](sdk-java.html) | `io.github.chuongmep:ifcnext` | Foreign Function & Memory API (JDK 22+) | none | <span class="badge ok">Tested</span> |
+| [Kotlin](sdk-kotlin.html) | `io.github.chuongmep:ifcnext-kotlin` | On top of the Java binding | JDK 22+ | <span class="badge ok">Tested</span> |
+| [Go](sdk-go.html) | from source | cgo | C toolchain | <span class="badge ok">Tested</span> |
+| [Swift](sdk-swift.html) | from source | SwiftPM system library | — | <span class="badge ok">Tested</span> |
+| [Ruby](sdk-ruby.html) | `gem install ifcnext` | Fiddle (standard library), Ruby 3.1+ | none | <span class="badge ok">Tested</span> |
+| [PHP](sdk-php.html) | Composer zip | FFI extension, PHP 8.1+ | ffi.enable=1 | <span class="badge ok">Tested</span> |
+| [WebAssembly (browser)](web-viewer.html) | `npm install @chuongmep/ifcnext-web` | Its own module, opens files from bytes | none | <span class="badge ok">Tested</span> |
+
+<Callout>
+
+**Drafts** The Java, Kotlin, Go, Swift, Ruby and PHP guides are marked as drafts because those bindings are newer. They pass the same tests as the others but have had less use. If something does not work, [open an issue](https://github.com/chuongmep/ifc-next/issues/new/choose).
+
+</Callout>
+
+## How every binding works
+
+<Steps>
+
+1. **Load** `ifcnext.dll` / `libifcnext.so` / `libifcnext.dylib`. It is looked up in the `IFCNEXT_LIB` environment variable first, then in the package (`native/<os>-<arch>/`), then next to the binding, then on the system loader path.
+2. **Check** that `ifcnext_abi_version()` returns 1.
+3. **Generic core**: `call(op, args)` and `stream(op, args)` on any handle. Each returned buffer is copied and released, and `{"error":{…}}` becomes a native exception or error value carrying `code`.
+4. **Typed helpers** on `Model`: `open`, `info`, `count`, `get`, `elements` (stream), `entities` (stream) and `close`, plus the stateless `version`.
+
+</Steps>
+
+Because of the generic core, an operation added to the library later can be used right away, for example `m.call("group", by=["storey"])`, without updating the binding.
+
+## Guides per language
+
+Each language has its own guide: setup, loading the library, a complete example with its expected output, queries, streaming, errors and an API table. Every example does the same thing, so you can compare languages line by line. The examples are run by `bindings/test_all.ps1 -Examples`, and the site check fails if a page and its example file differ.
+
+<Cards>
+<Card href="sdk-python.html" title="Python">pip install ifcnext</Card>
+<Card href="sdk-javascript.html" title="JavaScript / TypeScript">npm install @chuongmep/ifcnext</Card>
+<Card href="sdk-csharp.html" title="C# / .NET">dotnet add package Ifcnext</Card>
+<Card href="sdk-cpp.html" title="C++">Header-only, RAII, C++17</Card>
+<Card href="sdk-c.html" title="C">The 8-function ABI itself</Card>
+<Card href="sdk-rust.html" title="Rust">The engine crate, no FFI</Card>
+<Card href="sdk-java.html" title="Java">FFM API, JDK 22+ (draft)</Card>
+<Card href="sdk-kotlin.html" title="Kotlin">On the Java binding (draft)</Card>
+<Card href="sdk-go.html" title="Go">cgo (draft)</Card>
+<Card href="sdk-swift.html" title="Swift">SwiftPM (draft)</Card>
+<Card href="sdk-ruby.html" title="Ruby">gem install ifcnext (draft)</Card>
+<Card href="sdk-php.html" title="PHP">FFI extension (draft)</Card>
+</Cards>
+
+The source code of every binding, with build commands for each platform, is in `bindings/<language>/`. `bindings/README.md` has the notes for each language.
+
+## Known ABI items
+
+Writing 12 bindings against one ABI found three issues. They are tracked openly:
+
+| Issue | Impact | Status |
+|---|---|---|
+| The typedef `ifcnext_stream` clashed with the function `ifcnext_stream()`, so the header did not compile as C or C++ | C, C++, Swift, Go | <span class="badge ok">Fixed</span> header-only (`struct ifcnext_stream` / `ifcnext_stream_t`); the binary ABI is unchanged |
+| `ifcnext_free` takes a struct by value | Ruby's Fiddle cannot pass structs by value, so it relies on the platform calling convention | <span class="badge wip">Planned</span>: add `ifcnext_free_ptr(ifcnext_bytes*)` |
+| WebAssembly needs an exported allocator and an "open from bytes" operation | WASM | <span class="badge ok">Fixed</span>: the browser module has its own allocator, and `open.stream` opens a model from bytes |
+
+## Packaging
+
+You install a package and use it: the native library for Windows x64/ARM64, Linux x64/ARM64 (glibc 2.17+) and macOS x64/ARM64 is inside, so there is nothing to build and no `IFCNEXT_LIB` to set.
+
+| Language | Package | Clean-install test |
+|---|---|---|
+| Python | wheel per platform, `pip install ifcnext` | <span class="badge ok">PASS</span> Windows x64 |
+| Node.js / Bun | one npm package, `npm install @chuongmep/ifcnext` | <span class="badge ok">PASS</span> Windows x64 |
+| .NET | NuGet `Ifcnext` (`runtimes/<rid>/native`) | <span class="badge ok">PASS</span> Windows x64 |
+| C / C++ | `ifcnext-c-<version>-<platform>.zip`: headers + libraries | <span class="badge ok">PASS</span> Windows x64 (MSVC) |
+| Rust | crate `ifcnext` | <span class="badge ok">PASS</span> `cargo package` builds |
+| Java / Kotlin | jars `io.github.chuongmep:ifcnext`, `ifcnext-kotlin` | <span class="badge wip">CI only</span> |
+| Ruby | gem `ifcnext` | <span class="badge wip">CI only</span> |
+| PHP | Composer package as a zip (artifact repository) | <span class="badge wip">CI only</span> |
+| Go | module `github.com/chuongmep/ifc-next/bindings/go`, tagged with each release; library from the C archive | — |
+| Swift | none yet: from source, library from the C archive | — |
+
+Every package contains `COPYING`, `COPYING.LESSER` and `THIRD-PARTY-LICENSES.txt` (see [Licence](introduction.html#licence)).
+
+`packaging/build.py` builds every package from the CI-built libraries and `packaging/test_packages.py` installs each one in an empty project, with nothing from the repository on the path, runs the documented example and compares its output. CI (`.github/workflows/ci.yml`) does this on Windows, Linux and macOS for every commit; a version tag attaches the packages to a GitHub Release and publishes them to PyPI, npm, NuGet, RubyGems and crates.io; Maven Central is not set up yet (see [CI/CD & releasing](releasing.html)).
+
+The install command for each language is on [Installation](installation.html#packages).

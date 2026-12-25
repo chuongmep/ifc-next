@@ -14,7 +14,7 @@
 //! | `convert` | `convert` | [`ifcnext-convert`](https://docs.rs/ifcnext-convert): CSV, Excel, SQLite, Parquet, DuckDB, XER, OBJ, STL, glTF, USD |
 //! | `validate` | `validate` | [`ifcnext-validate`](https://docs.rs/ifcnext-validate): data checks with rules and IDS |
 //!
-//! `ifcnext = { version = "0.6", default-features = false }` keeps only the reader.
+//! `ifcnext = { version = "0.7", default-features = false }` keeps only the reader.
 //!
 //! # Read and query
 //!
@@ -150,7 +150,7 @@
 #[doc(inline)]
 pub use ifcnext_core::*;
 
-/// Create new IFC4 / IFC2X3 files: the streaming writer and the JSON building
+/// Create new IFC2X3, IFC4 and IFC4X3 files: the streaming writer and the JSON building
 /// operations (the [`ifcnext-write`](https://docs.rs/ifcnext-write) crate).
 #[cfg(feature = "write")]
 pub use ifcnext_write as write;

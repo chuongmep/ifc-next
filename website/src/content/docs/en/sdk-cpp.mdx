@@ -1,0 +1,273 @@
+---
+title: "C++ SDK guide"
+description: "Use ifcnext from C++: install, load the library, query elements, stream, handle errors. Complete example with expected output."
+updated: "2026-12-11"
+---
+
+<p class="lead">Use ifcnext from C++ with one header: models close themselves, records come in a range-for loop and errors are exceptions.</p>
+
+## 1. Install
+
+Use the same archive as C: `ifcnext-c-0.7.0-<platform>.zip` from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) contains `include/ifcnext.hpp`, a header-only C++17 wrapper.
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+cl /EHsc /std:c++17 /I include app.cpp lib\ifcnext.dll.lib
+copy lib\ifcnext.dll .
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+c++ -std=c++17 -I include app.cpp -L lib -lifcnext -Wl,-rpath,'$ORIGIN/lib' -o app
+```
+
+</Tab>
+</Tabs>
+
+Requirements: C++17 compiler.
+
+## 2. Complete example
+
+The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey and shows how an error arrives. The sections after it explain each part.
+
+```cpp source="bindings/cpp/example.cpp"
+// ifcnext from C++17: the example used in the docs (site/docs/sdk-cpp.html).
+//
+// Build (MSVC): cl /EHsc /std:c++17 /I <repo>\crates\ifcnext-ffi\include /I <repo>\bindings\cpp example.cpp <repo>\target\release\ifcnext.dll.lib
+// Build (gcc):  c++ -std=c++17 -I <repo>/crates/ifcnext-ffi/include -I <repo>/bindings/cpp example.cpp -L <repo>/target/release -lifcnext
+// Run:          example <model.ifc>
+//
+// Results are JSON text (std::string): parse them with nlohmann::json, simdjson, boost::json, ...
+#include <iostream>
+
+#include "ifcnext.hpp"
+
+int main(int argc, char** argv) {
+    if (argc < 2) return 2;
+    try {
+        ifcnext::Model m(argv[1]);  // closed automatically (RAII)
+
+        // typed helper: arguments are JSON array text
+        std::cout << "walls: " << m.count(R"(["IfcWall"])") << "\n";
+
+        // a stream of JSON records, usable with range-for
+        for (const std::string& rec : m.elements(R"(["IfcWall","IfcSlab"])", "", R"(["id","name","storey"])"))
+            std::cout << rec << "\n";
+
+        // any operation by name
+        std::cout << m.call(R"({"op":"group","types":["IfcWall","IfcSlab"],"by":["storey"]})") << "\n";
+
+        // errors throw ifcnext::Error with a machine-readable code
+        try {
+            m.elements("", R"(["bad filter"])");
+        } catch (const ifcnext::Error& e) {
+            std::cout << "error: " << e.code() << "\n";
+        }
+    } catch (const ifcnext::Error& e) {
+        std::cerr << e.what() << "\n";
+        return 1;
+    }
+    return 0;
+}
+```
+
+### Run it
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+.\app.exe C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+./app ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+The example compiles without warnings with MSVC `/W4`.
+
+### Expected output
+
+For the sample model `crates/ifcnext-core/tests/data/wall_opening.ifc`. Replies are printed as JSON text; parse them with nlohmann::json, simdjson or boost::json.
+
+```text source="bindings/cpp/example.out"
+walls: 1
+{"id":100,"name":"Wall 'A'","storey":"Level 1"}
+{"id":300,"name":"Slab","storey":"Level 1"}
+{"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}
+error: bad_request
+```
+
+## 3. Queries
+
+All languages share the query model of the [querying guide](querying.html):
+
+| Argument | Meaning | Example value |
+|---|---|---|
+| `types` | Exact IFC classes; list subtypes yourself ([why](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `where` | Filters, all must match ([syntax](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | Fields of each record (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
+| `limit` | Stop after N records | `100` |
+
+Operations without a typed helper go through the generic call with the operation name and its arguments as in the [operation reference](c-abi.html). The example does this for `group`. New operations added to the library work right away, without updating the binding.
+
+### Property values, with and without units {#units}
+
+Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select `props` for every property set of an element, or one field as `Pset.Property`. To show a number with its unit, ask `m.units(fields)`: it gives the unit of each field that has one (the unit named on the property, else the project's unit for that kind of value). Text, booleans and counts have no unit. Without fields it gives only the project's units.
+
+```cpp
+std::vector<std::string> fields = {"Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"};
+auto unit = m.units(fields).fields(); // {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+for (const auto& w : m.elements(R"(["IfcWall"])", "", R"(["name", "Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"])")) {
+    for (const auto& f : fields) {
+        auto v = w.value(f);
+        std::string value = !v ? "" : v->is_string() ? v->as_string() : v->dump();
+        std::cout << w.name().value_or("") << ' ' << f << " = " << value << '\n';                               // without unit
+        std::cout << w.name().value_or("") << ' ' << f << " = " << value << (unit.count(f) ? " " + unit[f] : "") << '\n'; // with unit
+    }
+}
+
+std::cout << "length unit: " << m.units().project()["LENGTHUNIT"] << '\n';
+```
+
+For the sample model it prints:
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+Values are not converted: a length in a model in millimetres is in millimetres. See [Values and units](querying.html#units) for how filters compare values.
+
+## 4. Spatial tree {#tree}
+
+`m.tree()` returns the model's structure as a tree: the project, then site, building, storeys and spaces, then the elements in each. Every node has an `id`, its `type`, `name` and `guid`, and its `children`. Use it to fill a tree view in an app or to walk a model storey by storey.
+
+```cpp
+void show(const ifcnext::TreeNode& node, int depth = 0) {
+    std::cout << std::string(depth * 2, ' ') << node.type() << ' ' << node.name() << '\n';
+    for (const auto& child : node.children()) show(child, depth + 1);
+}
+
+for (const auto& root : m.tree()) show(root);
+```
+
+For the sample model it prints:
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. Clash detection {#clash}
+
+`m.clash(tests_json)` checks the elements of a model against each other. Each test has a `kind`: `hard` (elements overlap), `clearance` (closer than `tolerance` metres) or `duplicate` (the same element twice). Its `a` and `b` pick the two sides with `types` and `where`, as in queries; without `b`, every pair within `a` is checked. `ifcnext::clash(models_json, tests_json)` checks several files together, for example architecture against MEP.
+
+```cpp
+auto report = m.clash(R"([
+  {"name": "beam in wall", "kind": "hard", "a": {"types": ["IfcBeam"]}, "b": {"types": ["IfcWall"]}},
+  {"name": "rail near wall", "kind": "clearance", "tolerance": 0.05,
+   "a": {"types": ["IfcMember"]}, "b": {"types": ["IfcWall"]}}
+])");
+for (const auto& t : report.tests()) {
+    std::cout << t.test()["name"].as_string() << ": " << t.count() << " clashes\n";
+    for (const auto& c : t.clashes())
+        std::cout << "  " << c.a().name() << " x " << c.b().name() << ", distance " << c.distance() << " m\n";
+}
+```
+
+For the sample model `crates/ifcnext-core/tests/data/clash.ifc` it prints:
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+Distances are in metres whatever the file's units: negative is how deep the elements overlap, positive the gap left. Each clash also has both elements' `id`, `guid`, `type` and `storey`, and a `point` and `box` to zoom to. Every test option is in the [clash reference](cli.html#clash).
+
+## 6. Streaming and cleanup
+
+`Stream` owns the native stream and closes it in its destructor, also when you `break` out of the loop or an exception is thrown. `Model` must outlive its streams.
+
+Open a model once and reuse it: with a saved index opening takes milliseconds even for very large files (see [large models](large-models.html)).
+
+## 7. Errors
+
+Every failure throws `ifcnext::Error`; `code()` is the machine-readable code from the [error table](errors.html).
+
+Codes are the same in every language: `bad_request`, `io`, `ifc`, `unknown_op`, … See the [error reference](errors.html).
+
+### Logging and bug reports {#logging}
+
+The library keeps its last 500 log records in memory and can also write them to a file or to stderr, for the whole process; it never logs model contents or secrets. The `IFCNEXT_LOG` and `IFCNEXT_LOG_FILE` environment variables set the same at start-up. The diagnostics report (version, platform, log settings, recent records, last error) is what to attach to a bug report. Details on [Logging and diagnostics](logging.html).
+
+```cpp
+ifcnext::set_log("debug", "ifcnext.log");          // level, file, to_stderr; nullopt keeps a value
+for (const auto& r : ifcnext::log_records(0))          // the records kept in memory
+    std::cout << r.level() << " " << r.message() << "\n";
+ifcnext::stop_log_file();
+std::cout << ifcnext::diagnostics(200) << "\n";       // attach this to bug reports
+```
+
+The stderr setting is called `to_stderr`: `stderr` is a macro on some compilers.
+
+## 8. API reference
+
+| Call | Returns | Notes |
+|---|---|---|
+| `ifcnext::Model m(path)` | Model | Throws `ifcnext::Error`; closes itself (RAII) |
+| `m.info()` | std::string (JSON) |   |
+| `m.count(types_json, where_json)` | int64_t | Arguments are JSON array text, `""` to omit |
+| `m.get({ids…})` | std::string (JSON) |   |
+| `m.elements(types_json, where_json, select_json)` | Stream | Range-for over `std::string` records |
+| `m.clash(tests_json, name = "")` | ClashReport | Clash detection: `tests` as in [ifcnext clash](cli.html#clash) |
+| `ifcnext::clash(models_json, tests_json)` | ClashReport | Several files checked together; `models` are paths or `{path, name}` |
+| `m.convert(output, options_json = "{}")` | ConvertReport | Convert to a file: tables, a P6 schedule or 3D, the format from the extension; options as in [Convert](convert.html) |
+| `m.convert_bytes(format, options_json)` | ConvertedBytes | Convert in memory (every format but obj and duckdb) |
+| `ifcnext::convert(path, output, options_json)` | ConvertReport | Convert a file without keeping it open; `ifcnext::convert_formats()` lists the formats |
+| `m.validate(rules, options_json = "{}")` | ValidationReport | Check the data against rules (rules as JSON or rule text, or an IDS file); options as in [Validate](validate.html) |
+| `m.evaluate(formula, types, where, limit)` | std::vector\<EvaluatedValue\> | A formula's value on each element |
+| `ifcnext::validate(path, rules, options_json)` | ValidationReport | Validate a file without keeping it open; `ifcnext::check_formula(formula)` compiles a formula |
+| `m.call(request_json), m.stream(request_json)` | std::string, Stream | Any operation |
+| `ifcnext::call_static(request_json)` | std::string | Stateless operations such as `version` |
+| `ifcnext::Error::code(), message()` | const std::string& |   |
+| `m.units(fields)` | UnitsResult | [Property values and units](#units) |
+| `m.tree()` | std::vector\<TreeNode\> | [Spatial tree](#tree) |
+
+## 9. Create IFC files {#writing}
+
+The binding also writes IFC: a `Writer` with one method per building operation (storey, wall with doors and windows, slab, space, column, beam, box, element, opening, pset) and a one-call `create(path, ops)`. The smoke test of the binding writes a wall with a door and a window plus a slab and reads it back. The C++ code and the operation language are on [Create IFC files](create-ifc.html).
+
+## Working on ifcnext itself? {#from-source}
+
+Everything above uses the published packages. To change the engine or the binding, or to target a platform without a prebuilt library, see [Build from source: C++](build-from-source.html#cpp).
+
+## Next steps
+
+<Cards>
+<Card href="querying.html" title="Querying elements">Filters, fields and grouping in detail.</Card>
+<Card href="create-ifc.html" title="Create IFC files">Walls, doors, windows, slabs and rooms.</Card>
+<Card href="c-abi.html" title="Operations">Every operation and its arguments.</Card>
+<Card href="bindings.html" title="All SDKs">Status of the 12 language bindings.</Card>
+</Cards>

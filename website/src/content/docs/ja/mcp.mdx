@@ -1,0 +1,138 @@
+---
+title: "AI エージェント向け MCP サーバー"
+badge: "新機能"
+description: "ifcnext の Model Context Protocol サーバーを使い、stdio または HTTP 経由で Claude などの AI エージェントに IFC モデルの読み取りアクセスを提供します。"
+updated: "2026-12-13"
+source: "ae0b6230800c"
+---
+
+<p class="lead">ifcnext には [Model Context Protocol](https://modelcontextprotocol.io) サーバーが含まれています。Claude などの MCP クライアントは、IFC モデルの要素を直接一覧・集計・グループ化・読み取りできます。回答はインデックスから得られるため、エージェントはサンプルから推測するのではなく、1 GB のモデルでも数ミリ秒で正確な合計を得られます。</p>
+
+<Callout>
+
+**検証済み** 公式の MCP Python SDK（`mcp` 1.28.1）で `ifcnext mcp`（stdio）と `ifcnext serve`（`/mcp`、streamable HTTP）に接続し、ツールを一覧して呼び出しました。 `crates/ifcnext-cli/tests/serve.rs` の Rust テストが両方のトランスポートをカバーしており、下の stdio の例はドキュメントのチェックのたびに実行されます。
+
+</Callout>
+
+## 2 つの実行方法 {#two-ways-to-run-it}
+
+| トランスポート | コマンド | 使う場面 |
+|---|---|---|
+| stdio | `ifcnext mcp --root DIR` | エージェントがモデルと同じマシンで動く場合（Claude Desktop、Claude Code、VS Code、Cursor など）。ネットワークでは何も待ち受けません。 |
+| Streamable HTTP | `ifcnext serve --root DIR`、エンドポイント `/mcp` | モデルが[セルフホスト](self-hosting.html)したサーバー上にあり、チームやリモートのエージェントで共有する場合。[HTTP API](http-api.html) も同じポートで動きます。 |
+
+## クライアントを接続する {#connect-a-client}
+
+<Tabs>
+<Tab label="Claude Code">
+
+```sh
+# local models (stdio)
+claude mcp add ifcnext -- ifcnext mcp --root /path/to/models
+
+# a self-hosted server (HTTP)
+claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+</Tab>
+<Tab label="Claude Desktop">
+
+`claude_desktop_config.json` に次を追加し（Settings → Developer → Edit config）、Claude Desktop を再起動します。
+
+```json
+{
+  "mcpServers": {
+    "ifcnext": {
+      "command": "C:\\tools\\ifcnext.exe",
+      "args": ["mcp", "--root", "C:\\Projects\\IFC"]
+    }
+  }
+}
+```
+
+</Tab>
+<Tab label="VS Code">
+
+ワークスペースの `.vscode/mcp.json`：
+
+```json
+{
+  "servers": {
+    "ifcnext": {
+      "type": "stdio",
+      "command": "ifcnext",
+      "args": ["mcp", "--root", "${workspaceFolder}/models"]
+    }
+  }
+}
+```
+
+</Tab>
+<Tab label="Any client">
+
+stdio：`ifcnext mcp --root DIR` を実行します。クライアントは 1 行に 1 つの JSON-RPC メッセージを stdin に書き込み、stdout から応答を読みます。ログは stderr に出力されます。
+
+HTTP：`Authorization: Bearer TOKEN` を付けて JSON-RPC メッセージを `https://HOST/mcp` に POST します。応答は `application/json` で、通知には `202 Accepted` が返ります。
+
+</Tab>
+</Tabs>
+
+## ツール {#tools}
+
+クエリ用のツールは読み取り専用（`readOnlyHint`）で、`--root` 以下のファイルを対象にします。 `ifc_create` はそこに新しいファイルを書き込み、`ifc_edit` は既存のファイルを変更し（その場で、または新しいファイルに）、`ifc_convert` は変換したコピーを書き込みます。これらが書き込むのは `--allow-write` を指定したときだけです。そうしないと、モデル内のテキストがエージェントを誘導してファイルを変更させかねないためです。
+
+### ドライラン {#dry-run}
+
+`--allow-write` がないとき、`ifcnext mcp` はこの 3 つのツールを**ドライラン**として提供します。呼び出しは検査されてメモリ上で実行され、何が変わるかが返ります：エンティティの数と、最初の 50 個のステートメントの変更前と変更後です。何も書き込まれず、エージェントが書き込みを有効にすることもできません。結果を確認し、保存したいときにサーバーを `--allow-write` 付きで起動してください。
+
+`--allow-write` があるときも、`dry_run: true` で同じ報告が得られます。ツールの説明文は、まずこれを実行して変更内容を見せるようエージェントに指示します。`--allow-write` のない `ifcnext serve` はこれらのツールを提供しません。
+
+| ツール | 引数 | 戻り値 |
+|---|---|---|
+| `ifc_list_models` | なし | モデルのパス、サイズ、保存済みインデックスの有無 |
+| `ifc_info` | `model` | スキーマ、プロジェクト名、単位、エンティティ数、IFC タイプごとの件数 |
+| `ifc_tree` | `model`, `spaces` | プロジェクト、敷地、建物、階と、それぞれにある要素のタイプごとの件数。`spaces: true` でスペースも一覧に含めます |
+| `ifc_fields` | `model`, `types`, `where`, `search`, `limit` | 一致する要素が持つプロパティと数量を、`where` と `select` で使う名前で返します。それぞれを持つ要素の数と単位も付きます。`search` で名前に含まれる文字を指定できます |
+| `ifc_count` | `model`, `types`, `where` | `{"count": n}`。階または container のフィルターがあると `spatial` と `warnings` も返します：階がないため数えられない要素の数、壁と別の階にあるドアや窓、ファイルが途切れていそうかどうか（[階ごとの件数](querying.html#storey-coverage)） |
+| `ifc_group` | `model`, `by`, `types`, `where`, `sum`, `limit` | グループごとの件数と合計（例：階ごと、タイプごと）。最大 `limit` グループ（既定 100）で、それより多い場合は大きいものから返し、グループ数は `groups` に入ります |
+| `ifc_elements` | `model`, `types`, `where`, `select`, `limit`, `offset` | 最大 `limit` 件のレコード（既定 100、最大 5000）の 1 ページと、一致する総数 `total`。`truncated` が true の間は `next_offset` で次のページを取得します。`select` がなければレコードはフィールドのみでプロパティを含まず、`"props"` ですべて追加されます |
+| `ifc_clash` | `model` または `models`, `tests`, `limit` | 1 つのモデル内、または複数モデル間の干渉チェック（ハード、クリアランス、重複）。[ifcnext clash](cli.html#clash) と同じで、すべての干渉を数え、テストごとに先頭の `limit` 件（既定 50）を両方の要素、距離、安定したキーとともに一覧します |
+| `ifc_get` | `model`, `ids` | 参照をたどるための生の STEP エンティティ |
+| `ifc_create` | `path`, `ops`, `units`, `schema`, `project`, `overwrite`, ... | 新しい `.ifc`（ドアと窓付きの壁、スラブ、スペース、柱、梁、家具）を書き出し、その概要を返します。[IFC ファイルの作成](create-ifc.html)を参照 |
+| `ifc_edit` | `model`, `ops`, `output`, `overwrite` | モデルを編集し（属性、プロパティ、数量、要素の削除、階への要素の追加）、その場または `output` にアトミックに保存します。変更内容と操作ごとの結果を返します。[IFC ファイルの編集](edit-ifc.html)を参照 |
+| `ifc_convert` | `model`, `output`, `format`, `types`, `where`, `tables`, `wide`, `select`, `activities`, `overwrite`, ... | モデルを提供フォルダーに、テーブル（CSV、Excel、SQLite、Parquet、JSON）、Primavera P6 スケジュール（XER）、または 3D（GLB、glTF、OBJ、STL、USD）として書き出します。形式は `output` の拡張子で決まります。レポート（ファイル、テーブルとその行数、ジオメトリの集計）を返します。[変換](convert.html)を参照 |
+
+各結果は `structuredContent` と JSON テキストの両方で返されます。不正なフィルターやモデルが見つからないといったツール内のエラーは、`isError: true` と通常の[エラーコード](errors.html)を持つ結果として返るため、エージェントはメッセージを読んで自分で修正できます。フィルターの構文は[クエリガイド](querying.html)と同じです。サーバーの `instructions` とツールの説明がエージェントにそれを説明します。
+
+## 手で試す {#try-it-by-hand}
+
+MCP のセッションはただの JSON-RPC なので、`printf` で stdio サーバーを操作できます。
+
+```sh verify
+$ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"wall_opening.ifc","types":["IfcWall"]}}}' | ifcnext mcp --root crates/ifcnext-core/tests/data
+ifcnext 0.7.0 MCP server on stdio, serving …
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.7.0"}}}
+{"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}
+```
+
+1 行目は stderr に出る起動ログで、stdout には JSON-RPC だけが流れます。同じメッセージは HTTP でも使えます。
+
+```sh verify
+$ curl -s http://localhost:8080/mcp -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ifc_elements","arguments":{"model":"wall_opening.ifc","types":["IfcWall","IfcSlab"],"select":["id","name"],"limit":1}}}'
+{"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"…","type":"text"}],"isError":false,"structuredContent":{"count":1,"next_offset":1,"records":[{"id":100,"name":"Wall 'A'"}],"total":2,"truncated":true}}}
+```
+
+## エージェントが答えられること {#what-agents-can-answer}
+
+- 「各階にドアはいくつありますか？」には、`types=["IfcDoor"]` と `by=["storey"]` を指定した `ifc_group` を使います。モデルがどの階にも置いていないドアはキーが空の行になり、その数を警告が伝えるので、エージェントは完全に見える数字ではなく「Level 3 に 42、どの階にもないものが 17」と答えられます。
+- 「外壁の正味体積の合計」には、 `where=["Pset_WallCommon.IsExternal=true"]` と `sum=["Qto_WallBaseQuantities.NetVolume"]` を指定した `ifc_group` を使います。
+- 「耐火等級のプロパティがないドアはどれですか？」には、 `where=["!Pset_DoorCommon.FireRating?"]` を指定した `ifc_elements` を使います。
+- 「モデルの 2 つのバージョンを比較して」では、両方のファイルに `ifc_group` を呼び出して結果を比較します。
+- 「ダクトが梁に当たっている箇所はありますか？どこですか？」には、 `models=["arch.ifc","mep.ifc"]` と `IfcDuct*` から `IfcBeam` へのハードテストを指定した `ifc_clash` を使い、返された id に対して `ifc_elements` を呼びます。
+
+## プロトコルの詳細 {#protocol-details}
+
+- プロトコルバージョンは 2025-11-25、2025-06-18、2025-03-26、2024-11-05 です。サーバーは、クライアントが要求したバージョンをサポートしていればそのバージョンで、そうでなければ最新のバージョンで応答します。
+- メソッド：`initialize`、`ping`、`tools/list`、`tools/call`、および空の `resources/list` と `prompts/list`。JSON-RPC のバッチも受け付けます。
+- JSON-RPC のリクエストオブジェクトではないメッセージ（数値、文字列、空のバッチ `[]`、文字列でない `method`、オブジェクトや配列の `id`）には、エラー `-32600` Invalid Request が返ります。そのようなメッセージのバッチにはエラーの配列が返ります。クライアントから送られたレスポンスは無視されます。
+- HTTP：サーバーはプッシュしないため、`GET /mcp` は 405 を返し、すべての応答は単一の JSON レスポンスです。トークンが設定されている場合、`/mcp` は `/api/v1` と同様にそれを要求します。

@@ -1,0 +1,105 @@
+---
+title: "Architecture"
+description: "How ifcnext is built: crates, parsing, the index, queries, the geometry kernel, exporters and the C ABI, with key design decisions."
+updated: "2026-12-08"
+---
+
+<p class="lead">ifcnext has a small core and thin edges. One Rust library does all the work. The CLI, the C ABI and every language binding are thin layers on top of it. This page is for contributors and for anyone who wants to know why it is fast.</p>
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `crates/ifcnext-core` | The library: STEP parser, index, model, queries, metadata, units, geometry kernel, exporters |
+| `crates/ifcnext` | The crate Rust users add: re-exports `ifcnext-core`, and `ifcnext-write`, `-edit`, `-clash`, `-convert`, `-validate` as modules |
+| `crates/ifcnext-write` | The streaming IFC writer <span class="tag">beta</span> |
+| `crates/ifcnext-edit` | Editing existing files: the changes are an overlay on the mapped original |
+| `crates/ifcnext-clash` | Clash detection |
+| `crates/ifcnext-convert` | Models to tables, schedules and 3D files |
+| `crates/ifcnext-validate` | Rule-based data checks and IDS |
+| `crates/ifcnext-ops` | The operation set: every feature as a named JSON operation, in one table that the C ABI, the browser module, the HTTP API and the MCP server share |
+| `crates/ifcnext-ffi` | The C ABI: 8 functions over `ifcnext-ops`, the header `include/ifcnext.h` |
+| `crates/ifcnext-wasm` | The WebAssembly module of the web package |
+| `crates/ifcnext-cli` | The `ifcnext` binary: commands (`cmd/`), output formats, error contract, the HTTP API (`http/`) and the MCP server (`mcp.rs`) |
+| `bindings/` | One folder per language, plus `test_all.ps1` |
+| `bench/` | Scaling benchmarks and results |
+| `docs/`, `site/` | Markdown references and this website |
+
+## Library modules
+
+| Module | Responsibility |
+|---|---|
+| `step.rs` | Zero-copy STEP tokenizer: statement scanning (`memchr`), argument decoding into values that borrow the file buffer, string decoding (`\X2\`, `\X\`, `\S\`) |
+| `model/` | Memory-mapped file, parallel index builder, dense/sparse id tables, per-type positions, saved index |
+| `query/` | Element records, the filter language, select/group/sum, fast paths from the index |
+| `meta.rs` | Header, units, spatial tree, property sets |
+| `geom/` | Geometry kernel: placements (`placement.rs`), profiles (`profile.rs`), curves (`curve.rs`), solids and breps (`solid.rs`), booleans (`csg.rs`), openings (`opening.rs`), colours (`style.rs`) |
+| `tess.rs`, `mesh.rs` | Polygon triangulation (ear clipping with holes), mesh welding, orientation, T-junction repair |
+| `export.rs` | Streaming OBJ, STL and GLB writers |
+| `math.rs` | Vectors, transforms, the small linear algebra the kernel needs |
+
+## Reading a file
+
+<Steps>
+
+1. **Map.** The file is memory-mapped with `memmap2`. Nothing is copied. The OS loads pages as they are touched and can evict them under memory pressure.
+2. **Header.** The header section is parsed for schema, description and application.
+3. **Split.** The DATA section is cut into chunks on statement boundaries (`;` followed by a new `#`).
+4. **Scan in parallel.** Each chunk is scanned with `memchr` for `#id=TYPE(` by a rayon worker. A callback records the offset and type of each entity into a compact batch. There are no per-entity vectors and no argument parsing.
+5. **Merge.** Batches are merged in order. If an id appears twice, the first occurrence wins and the duplicate is counted. In the rare case where a chunk boundary falls inside a multi-line string, a sequential scan takes over, so correctness never depends on luck.
+6. **Lay out.** Ids become a dense table (`slot = id − base`) when they are compact, and a sorted sparse table otherwise. Each slot is a `u64`: `(offset << 24) | type_id`. Per-type position lists (CSR) give `by_type` in O(count).
+7. **Decode lazily.** An entity's argument range is found again from its offset when it is read (`args_at`), and only then is it decoded.
+
+</Steps>
+
+### The saved index
+
+The first open of a large file writes the same tables to the [cache](large-models.html#cache): a magic number, a format version, the IFC file's length and modification time, and 8-byte-aligned sections. On open, the index is memory-mapped and used directly through a `Store<T>` abstraction that is either an owned `Vec` or a mapped slice. That is why opening a 36 GB model takes 0.07 s and almost no memory. It is written to a temporary file and renamed, so it is atomic.
+
+## Queries
+
+A query computes a `NeededFields` set from its selected fields and filters: attributes, properties, spatial, types, material. It then builds only the relationship maps it needs (for example `IfcRelContainedInSpatialStructure` for `storey`), and streams records in batches of 65,536 to a sink that can stop early. `count` and `group by type` without filters are answered from the per-type index without reading any entity.
+
+## Geometry pipeline
+
+```text
+ products ──▶ placements (resolved once, cached)
+          ──▶ representation items ──▶ profiles / curves / solids / breps
+          ──▶ mapped items: meshed once, instanced with a transform
+          ──▶ openings: BSP booleans in object space
+          ──▶ repair: weld, orient by signed volume, fix T-junctions
+          ──▶ batch of 4,096 shapes ──▶ writer thread (GLB / OBJ / STL)
+```
+
+Products are meshed in parallel with rayon. Each product is isolated: an error or a panic in one product is caught and counted, and the conversion continues. Booleans run in the element's local coordinate system, so georeferenced coordinates of millions of metres do not destroy floating-point precision.
+
+## The ABI layer
+
+`ifcnext-ops` implements objects (model, writer, editor) behind an `Object` trait with `describe`, `call` and `stream`; `ifcnext-ffi` hands them out through the 8 C functions. Each exported function is wrapped in a guard that catches panics and turns them into status `-2`. Streams hold an `Arc` of their object, which is why a model can be closed while its stream is still being read. Streaming operations run on a worker thread connected by a bounded channel, so memory stays bounded while the caller iterates.
+
+## The server
+
+`ifcnext serve` is [axum](https://github.com/tokio-rs/axum) on hyper and tokio, in `crates/ifcnext-cli/src/http/`. A request passes these parts in order:
+
+<Steps>
+
+1. **Connection** (`conn.rs`). At most `--max-connections` at a time, with bounds on the size of the request head and on idle clients. All of it runs before the token is checked.
+2. **Checks** (`checks.rs`, `limits.rs`). `Host`, `Origin` and CORS, then who is asking, then the rate limit.
+3. **Route** (`routes/`). One module per group of endpoints. Handlers are async and only wait; what reads a store or works on a model runs on a blocking thread, with at most `-j` working on models at a time.
+4. **Session** (`workspace/`). The served folder or bucket together with the caller. Every model is reached through it, so the scopes of an API key are checked in one place, for HTTP and MCP alike.
+5. **Operation** (`ifcnext-ops`). The same function the C ABI calls.
+
+</Steps>
+
+The [OpenAPI document](http-api.html#endpoints) is made from the server's own tables, and a test asks the router for every method and path in it.
+
+## Key decisions
+
+| Decision | Why | Trade-off |
+|---|---|---|
+| Schema-agnostic, position-based access | No code generation; any IFC2X3/IFC4/IFC4X3 file works; a small binary | No compile-time types per entity |
+| Memory mapping instead of reading | File size is bounded by disk, not RAM | Performance depends on the OS page cache and disk speed on the first scan |
+| Offset + type packed in one `u64` | About 12 bytes per entity of index | File size limit of 1 TiB, 16 M type names |
+| JSON operations over a frozen ABI | Bindings are written once; adding features never breaks them | JSON encoding cost per call; bulk data uses the binary side buffer |
+| Own BSP booleans and tessellation | No OpenCASCADE; deterministic and fast for walls and openings | May produce more triangles than OpenCASCADE on very complex operands; curved surfaces are approximated within 1 mm |
+| Lazy record fields | Counts and narrow selects stay fast on huge files | The first query that needs properties pays to build the property index |

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d57239f59678">
+<meta name="ifcnext-source" content="bdd2dee75135">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI リファレンス · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。">
@@ -147,7 +147,7 @@ duplicate id #1
 #3: syntax error at offset 8 in `((0.,0.)`
 3 entities checked, 3 problem(s)</code></pre>
 <p>JSON の形: <code>{"entities", "problem_count", "problems": [..], "valid"}</code>。これはファイルの構造を検証するもので、
-EXPRESS の where ルールは検証しません（<a href="roadmap.html">ロードマップ</a>を参照）。</p>
+IFC スキーマと WHERE ルールは検証しません。それには <a href="validate.html#schema"><code>--schema</code></a> を使います。</p>
 
 <h2 id="index">index</h2>
 <pre data-lang="sh"><code>ifcnext index FILE [-o, --output PATH]</code></pre>
@@ -181,6 +181,14 @@ EXPRESS の where ルールは検証しません（<a href="roadmap.html">ロー
 <pre data-lang="sh" data-verify><code>$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey
 100	Wall 'A'	Level 1</code></pre>
 
+<h2 id="fields">fields</h2>
+<pre data-lang="sh"><code>ifcnext fields FILE [-t TYPES] [-w FILTER]... [--search TEXT]</code></pre>
+<p>要素が持つプロパティと数量を、<code>-s</code>、<code>-w</code>、<code>-g</code> で使う名前で一覧表示し、それぞれを持つ要素の数を示します。<code>-t</code> と <code>-w</code> は <a href="#elements">elements</a> と同じように要素を選び、<code>--search TEXT</code> はその文字を含む名前だけを残します。該当がなければコード 1 で終了します。</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext fields crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
+Pset_WallCommon.FireRating	1
+Pset_WallCommon.IsExternal	1
+Qto_WallBaseQuantities.Length	1</code></pre>
+
 <h2 id="tree">tree</h2>
 <pre data-lang="sh"><code>ifcnext tree FILE</code></pre>
 <p><code>IfcRelAggregates</code>、<code>IfcRelNests</code>、
@@ -211,7 +219,7 @@ IFCPROJECT #1 "Demo École"
                 [--tables T,..] [--wide | --narrow] [-s COLUMNS] [--no-properties]
                 [--activities tasks|elements] [--duckdb PROGRAM]
                 [--exclude T,..] [--no-openings] [--segments N] [--y-up | --z-up] [--center]
-                [--glb-split-mb N] [--embed]
+                [--glb-split-mb N] [--embed] [--instances N] [--for-excel]
 ifcnext convert --formats</code></pre>
 <p>出力の拡張子（または <code>--to</code>）の形式でモデルを書き出します：テーブル、Primavera P6 スケジュール、または 3D。
 既存の出力は <code>-n</code> を指定しない限り置き換えられ、ファイルは完成した時点で初めて現れます。概要は stderr に出力され、

@@ -66,6 +66,7 @@ mod conn;
 mod content;
 mod limits;
 mod openapi;
+mod proxies;
 mod reply;
 mod request;
 mod routes;
@@ -80,12 +81,13 @@ use axum::http::{header as names, Extensions, HeaderMap, HeaderValue, Method, St
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::Router;
-use checks::{caller_of, check_host_and_origin, client_ip, cors_headers, credentials, Identity};
+use checks::{caller_of, check_host_and_origin, cors_headers, credentials, Identity};
 use futures_util::FutureExt;
 use hyper::body::{Body as HttpBody, Frame, Incoming, SizeHint};
 use ifcnext_ops::log::Timer;
 use ifcnext_ops::{ErrorCode, OpError, OpResult};
 use limits::{count, rate_limits, Limiter};
+pub use proxies::TrustedProxies;
 use reply::ApiError;
 use request::{body_length, link_params, route_uri, RoutePath};
 use std::io;
@@ -375,7 +377,7 @@ async fn auth(State(app): State<App>, req: Request, next: Next) -> Response {
         }
         // wrong credentials are counted per address: guessing keys is slow
         Err(e) => {
-            let (rate, counted) = count(&app.limiter, &format!("ip:{}", request_ip(&head.headers, &head.extensions)), app.cfg.settings.rate_limit_anonymous);
+            let (rate, counted) = count(&app.limiter, &format!("ip:{}", request_ip(&app, &head.headers, &head.extensions)), app.cfg.settings.rate_limit_anonymous);
             (rate, Err(counted.err().unwrap_or(e)))
         }
     };
@@ -399,7 +401,7 @@ async fn identify(app: &App, req: &Parts) -> Result<Identity, OpError> {
         let valid = readable && blocking(move || Ok(app.cfg.links.get(app.ws.store(), false).map_err(|e| no_secret(&e))?.is_some_and(|l| l.verify(&path, &expires, &sig)))).await?;
         return if valid { Ok((Caller::Token, None)) } else { Err(OpError::new(ErrorCode::Unauthorized, "expired or invalid download link: ask for a new one (GET .../link)")) };
     }
-    let ip = request_ip(&req.headers, &req.extensions);
+    let ip = request_ip(app, &req.headers, &req.extensions);
     let given = credentials(&req.headers);
     if given.is_some_and(crate::access::is_api_key) {
         let (app, given) = (app.clone(), given.map(str::to_string));
@@ -415,7 +417,7 @@ fn no_secret(e: &OpError) -> OpError {
     OpError::new(ErrorCode::Io, "the server cannot read its signing secret now: retry")
 }
 
-/// The address of the client that sent a request.
-fn request_ip(headers: &HeaderMap, extensions: &Extensions) -> String {
-    extensions.get::<Peer>().map_or_else(|| "unknown".to_string(), |p| client_ip(headers, p.0))
+/// The address of the client that sent a request (behind trusted proxies: see [`TrustedProxies`]).
+fn request_ip(app: &App, headers: &HeaderMap, extensions: &Extensions) -> String {
+    extensions.get::<Peer>().map_or_else(|| "unknown".to_string(), |p| app.cfg.settings.trusted_proxies.client_ip(headers, p.0).to_string())
 }

@@ -5,7 +5,9 @@ pub mod convert;
 pub mod create_edit;
 pub mod describe;
 pub mod doctor;
+pub mod doctor_cache;
 pub mod elements;
+pub mod fields;
 pub mod index;
 pub mod keys;
 pub mod info;
@@ -13,9 +15,10 @@ pub mod props;
 pub mod query;
 pub mod serve;
 pub mod tree;
+pub mod upgrade;
 pub mod validate;
 
-use crate::cli::Format;
+use crate::cli::{Format, Shown};
 use crate::error::Fail;
 use ifcnext::{Model, OpenOptions};
 use std::path::Path;
@@ -25,11 +28,13 @@ use std::time::Instant;
 /// What every command gets from the global flags.
 pub struct Ctx {
     pub fmt: Format,
+    /// `--format`, when it was given.
+    pub shown: Option<Shown>,
     pub no_index: bool,
 }
 
 impl Ctx {
-    /// Open `p` (with its saved index unless `--no-index`); also the seconds it took.
+    /// Open `p` (with its saved index, or saving it, unless `--no-index`); also the seconds it took.
     /// `-` reads the model from standard input, and a gzip file (`.ifc.gz`) is
     /// unpacked: both into memory, so `curl ... | ifcnext info -` needs no file.
     /// So are `https://`, `s3://` and `az://` locations (see `remote`).
@@ -44,7 +49,7 @@ impl Ctx {
         } else if ifcnext_ops::ops::model::is_gzip_file(p) {
             read(&mut std::io::BufReader::new(std::fs::File::open(p)?), p)?
         } else {
-            Model::open_with(p, &OpenOptions { use_index: !self.no_index, ..OpenOptions::default() })?
+            if self.no_index { Model::open_with(p, &OpenOptions::default())? } else { Model::open(p)? }
         };
         Ok((m, t.elapsed().as_secs_f64()))
     }

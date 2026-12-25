@@ -39,7 +39,7 @@ fn vec3(v: &Json, what: &str) -> Result<[f64; 3]> {
 pub fn options(v: &Json) -> Result<Options> {
     let mut o = Options::default();
     if let Some(x) = args::optional_str(v, "schema") {
-        o.schema = Schema::parse(x).ok_or_else(|| Error::refused(format!("unsupported schema {x:?} (IFC4 or IFC2X3)")))?;
+        o.schema = Schema::parse(x).ok_or_else(|| Error::refused(format!("unsupported schema {x:?} (IFC4, IFC2X3 or IFC4X3)")))?;
     }
     if let Some(x) = args::optional_str(v, "units").or_else(|| args::optional_str(v, "length_unit")) {
         o.length_unit = LengthUnit::parse(x).ok_or_else(|| Error::refused(format!("unsupported length unit {x:?} (m, cm, mm, ft, in)")))?;
@@ -148,6 +148,15 @@ pub fn psets(v: Option<&Json>) -> Result<Vec<PropertySet>> {
     let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(vec![]) };
     let o = v.as_object().ok_or_else(|| Error::refused("psets must be an object {\"Pset\": {\"Prop\": value}}"))?;
     o.iter().map(|(name, props)| Ok(PropertySet { name: name.clone(), properties: properties(props)? })).collect()
+}
+
+/// `{"NominalDiameter": 0.016, "SteelGrade": "B500B"}` → attributes of a class.
+fn attributes(v: Option<&Json>) -> Result<Vec<(String, PropValue)>> {
+    let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(vec![]) };
+    if !v.is_object() {
+        return err("attributes must be an object {\"Name\": value}");
+    }
+    properties(v)
 }
 
 /// `{"Prop": value}` → properties (nulls skipped).
@@ -539,6 +548,7 @@ impl<W: Write> Session<W> {
             color: color(req.get("color").unwrap_or(&Json::Null))?,
             overall_height: optional_number(req, "overall_height")?,
             overall_width: optional_number(req, "overall_width")?,
+            attributes: attributes(req.get("attributes"))?,
             psets: psets(req.get("psets"))?,
             quantities: quantity_sets(req.get("quantities"))?,
         })
@@ -729,6 +739,7 @@ impl<W: Write> Session<W> {
             element_type: optional_string(req, "element_type"),
             predefined_type: optional_string(req, "predefined_type"),
             tag: optional_string(req, "tag"),
+            attributes: attributes(req.get("attributes"))?,
             guid: optional_string(req, "guid"),
             key: optional_string(req, "key"),
             material,

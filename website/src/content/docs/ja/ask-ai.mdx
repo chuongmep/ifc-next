@@ -1,0 +1,87 @@
+---
+title: "AI アシスタントにモデルについて聞く（MCP）"
+description: "ifcnext の MCP サーバーで Claude Desktop や Claude Code を IFC モデルにつなぎ、ふだんの言葉で質問します。"
+updated: "2026-12-22"
+source: "0c1c01ac4a93"
+---
+
+<p class="lead">MCP を使うと、AI アシスタントが ifcnext をツールとして使えます。「各階にドアはいくつある？」と聞くと、アシスタントがモデルから正確な答えを取ってきます。</p>
+
+[コマンドライン](install-cli.html) と、Claude Desktop や Claude Code などの MCP クライアントが必要です。
+
+<Steps>
+
+1. **IFC ファイルを 1 つのフォルダーにまとめます。** 例：`C:\Projects\IFC` や `~/Projects/IFC`。アシスタントに見えるのはこのフォルダーのファイルだけです。
+2. **ifcnext のフルパスを調べます。** ターミナルで：
+
+   <Tabs>
+   <Tab label="Windows (PowerShell)">
+
+   ```powershell
+   $ (Get-Command ifcnext).Source
+   ```
+
+   </Tab>
+   <Tab label="macOS">
+
+   ```sh
+   $ command -v ifcnext
+   ```
+
+   </Tab>
+   <Tab label="Linux">
+
+   ```sh
+   $ command -v ifcnext
+   ```
+
+   </Tab>
+   </Tabs>
+
+   `ifcnext.exe` または `ifcnext` で終わるパスが表示されます。それをコピーします。
+
+3. **アシスタントをつなぎます。**
+
+   <Tabs>
+   <Tab label="Claude Desktop">
+
+   **Settings → Developer → Edit config** を開きます。次の内容を `claude_desktop_config.json` に貼り付け、2 つのパスを自分のものにします。Windows では `\` をそれぞれ `\\` と書きます。
+
+   ```json
+   {
+     "mcpServers": {
+       "ifcnext": {
+         "command": "C:\\tools\\ifcnext.exe",
+         "args": ["mcp", "--root", "C:\\Projects\\IFC"]
+       }
+     }
+   }
+   ```
+
+   ファイルを保存します。Claude Desktop を終了し、もう一度起動します。
+
+   </Tab>
+   <Tab label="Claude Code">
+
+   フォルダーのパスを指定して、これを 1 回実行します：
+
+   ```sh
+   $ claude mcp add ifcnext -- ifcnext mcp --root /path/to/models
+   ```
+
+   </Tab>
+   </Tabs>
+
+4. **接続を確かめます。** *どの IFC モデルが見えますか？* と聞きます。アシスタントがフォルダーのファイルをサイズ付きで一覧にします。
+5. **質問します。** 例：*apartment.ifc の各階にドアはいくつありますか？* アシスタントが階ごとの数を答えます。どの階にも属さないドアがあれば、その数も伝えます。
+
+</Steps>
+
+<p class="done"><b>完了：</b>AI アシスタントが IFC モデルを読み、それについての質問に答えるようになりました。</p>
+
+## 知っておくと便利なこと {#good-to-know}
+
+- アシスタントは読み取りしかできません。変更を頼むと、何が変わるかだけを答え（[ドライラン](mcp.html#dry-run)）、書き込みはしません。ファイルの作成・編集・変換を許可するには、`args` に `"--allow-write"` を加えます（コマンドなら `--allow-write`）。信頼できるフォルダーだけにしてください。モデルの中の文字がアシスタントを誘導することがあります。
+- 他に試せる質問：*外壁の正味体積の合計*、*耐火等級のないドアは？*、*梁にぶつかっているダクトはある？*
+- VS Code、Cursor などのクライアントや、チーム用のサーバー：[MCP サーバー](mcp.html#connect-a-client) を見てください。
+- アシスタントに ifcnext が見えない？ [トラブルシューティング](troubleshooting.html#ai-assistant) を見てください。

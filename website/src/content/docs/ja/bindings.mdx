@@ -1,0 +1,103 @@
+---
+title: "言語バインディング"
+badge: "ベータ"
+description: "Rust、C、C++、Python、Node.js、Bun、TypeScript、WebAssembly、.NET、Java、Kotlin、Go、Swift、Ruby、PHP から ifcnext を使う。"
+updated: "2026-12-08"
+source: "07d16c160610"
+---
+
+<p class="lead">ifcnext は 12 の言語ファミリーから使えます。どのバインディングも同じ [8 関数の C ABI](c-abi.html) をラップしています。それぞれ数百行程度で、新機能が追加されても変更は不要です。チームですでに使っている 言語を選んでください。</p>
+
+## 状況 {#status}
+
+各バインディングにはスモークテストがあります。`bindings/test_all.ps1` はライブラリをビルドし、 ツールチェーンがインストールされているテストをすべて実行します。各テストはサンプルモデルに対して ABI バージョン、`version`、`info`、`count`、 `get`、`elements` ストリーム、2 つのエラーケースを確認します。 CI が Linux、macOS、Windows ですべて実行します（Swift は Linux と macOS）：
+
+| 言語 | インストール | 仕組み | 依存関係 | 状況 |
+|---|---|---|---|---|
+| [Rust](sdk-rust.html) | `cargo add ifcnext` | `ifcnext` クレートそのもの | — | <span class="badge ok">テスト済み</span> |
+| [C](sdk-c.html) | C アーカイブ | `ifcnext.h` | — | <span class="badge ok">テスト済み</span> |
+| [C++](sdk-cpp.html) | C アーカイブ | ヘッダーのみの RAII ラッパー、C++17 | — | <span class="badge ok">テスト済み</span> |
+| [Python](sdk-python.html) | `pip install ifcnext` | ctypes（標準ライブラリ） | なし、コンパイル不要 | <span class="badge ok">テスト済み</span> |
+| [Node.js / TypeScript](sdk-javascript.html) | `npm install @chuongmep/ifcnext` | [koffi](https://koffi.dev) FFI + `.d.ts` | koffi（ビルド済み） | <span class="badge ok">テスト済み</span> |
+| Bun | `bun add @chuongmep/ifcnext` | Node と同じファイル | koffi | <span class="badge ok">テスト済み</span> |
+| [.NET (C#, F#, VB)](sdk-csharp.html) | `dotnet add package Ifcnext` | P/Invoke + System.Text.Json, net8.0+ | なし | <span class="badge ok">テスト済み</span> |
+| [Java](sdk-java.html) | `io.github.chuongmep:ifcnext` | Foreign Function & Memory API (JDK 22+) | なし | <span class="badge ok">テスト済み</span> |
+| [Kotlin](sdk-kotlin.html) | `io.github.chuongmep:ifcnext-kotlin` | Java バインディングの上に構築 | JDK 22+ | <span class="badge ok">テスト済み</span> |
+| [Go](sdk-go.html) | ソースから | cgo | C ツールチェーン | <span class="badge ok">テスト済み</span> |
+| [Swift](sdk-swift.html) | ソースから | SwiftPM のシステムライブラリ | — | <span class="badge ok">テスト済み</span> |
+| [Ruby](sdk-ruby.html) | `gem install ifcnext` | Fiddle（標準ライブラリ）、Ruby 3.1+ | なし | <span class="badge ok">テスト済み</span> |
+| [PHP](sdk-php.html) | Composer の zip | FFI 拡張、PHP 8.1+ | ffi.enable=1 | <span class="badge ok">テスト済み</span> |
+| [WebAssembly（ブラウザー）](web-viewer.html) | `npm install @chuongmep/ifcnext-web` | 独自のモジュール。バイト列からファイルを開く | なし | <span class="badge ok">テスト済み</span> |
+
+<Callout>
+
+**ドラフト** Java、Kotlin、Go、Swift、Ruby、PHP のガイドは、バインディングが新しいためドラフトとしています。ほかと同じテストに合格していますが、利用実績はまだ少なめです。動かないことがあれば [issue を作成](https://github.com/chuongmep/ifc-next/issues/new/choose)してください。
+
+</Callout>
+
+## バインディングの仕組み {#how-every-binding-works}
+
+<Steps>
+
+1. `ifcnext.dll` / `libifcnext.so` / `libifcnext.dylib` を**読み込む**。まず `IFCNEXT_LIB` 環境変数、次にパッケージ内（`native/<os>-<arch>/`）、次に バインディングの隣、最後にシステムのローダーパスの順で探します。
+2. `ifcnext_abi_version()` が 1 を返すことを**確認する**。
+3. **汎用コア**：任意のハンドルに対する `call(op, args)` と `stream(op, args)`。返されたバッファーはコピーしてから 解放され、`{"error":{…}}` は `code` を持つ言語ネイティブの例外またはエラー値になります。
+4. `Model` の**型付きヘルパー**：`open`、`info`、`count`、`get`、 `elements`（ストリーム）、`entities`（ストリーム）、`close`、そして状態を持たない `version`。
+
+</Steps>
+
+汎用コアがあるので、後からライブラリに追加された操作も、バインディングを更新せずにすぐ使えます。たとえば `m.call("group", by=["storey"])` です。
+
+## 言語別ガイド {#guides-per-language}
+
+言語ごとにガイドがあります：セットアップ、ライブラリの読み込み、期待される出力付きの完全な例、クエリ、 ストリーミング、エラー、API 表です。どの例も同じ処理をするので、言語を 1 行ずつ比較できます。 例は `bindings/test_all.ps1 -Examples` で実行され、ページと例のファイルが異なるとサイトのチェックが 失敗します。
+
+<Cards>
+<Card href="sdk-python.html" title="Python">pip install ifcnext</Card>
+<Card href="sdk-javascript.html" title="JavaScript / TypeScript">npm install @chuongmep/ifcnext</Card>
+<Card href="sdk-csharp.html" title="C# / .NET">dotnet add package Ifcnext</Card>
+<Card href="sdk-cpp.html" title="C++">ヘッダーのみ、RAII、C++17</Card>
+<Card href="sdk-c.html" title="C">8 関数の ABI そのもの</Card>
+<Card href="sdk-rust.html" title="Rust">エンジンのクレート、FFI なし</Card>
+<Card href="sdk-java.html" title="Java">FFM API、JDK 22+（ドラフト）</Card>
+<Card href="sdk-kotlin.html" title="Kotlin">Java バインディング上（ドラフト）</Card>
+<Card href="sdk-go.html" title="Go">cgo（ドラフト）</Card>
+<Card href="sdk-swift.html" title="Swift">SwiftPM（ドラフト）</Card>
+<Card href="sdk-ruby.html" title="Ruby">gem install ifcnext（ドラフト）</Card>
+<Card href="sdk-php.html" title="PHP">FFI 拡張（ドラフト）</Card>
+</Cards>
+
+各バインディングのソースコードとプラットフォームごとのビルドコマンドは `bindings/<language>/` にあります。 言語ごとの注意点は `bindings/README.md` にあります。
+
+## 既知の ABI の課題 {#known-abi-items}
+
+1 つの ABI に対して 12 のバインディングを書いたところ、3 つの課題が見つかりました。公開で追跡しています。
+
+| 課題 | 影響 | 状況 |
+|---|---|---|
+| typedef の `ifcnext_stream` が関数 `ifcnext_stream()` と衝突し、ヘッダーが C や C++ としてコンパイルできなかった | C, C++, Swift, Go | <span class="badge ok">修正済み</span> ヘッダーのみの変更（`struct ifcnext_stream` / `ifcnext_stream_t`）。バイナリ ABI は変わらない |
+| `ifcnext_free` が構造体を値渡しで受け取る | Ruby の Fiddle は構造体を値渡しできないため、プラットフォームの呼び出し規約に依存している | <span class="badge wip">予定</span>：`ifcnext_free_ptr(ifcnext_bytes*)` を追加 |
+| WebAssembly にはエクスポートされたアロケーターと「バイト列から開く」操作が必要 | WASM | <span class="badge ok">修正済み</span>：ブラウザーモジュールは独自のアロケーターを持ち、`open.stream` がバイト列からモデルを開く |
+
+## パッケージ {#packaging}
+
+パッケージをインストールすればそのまま使えます。Windows x64/ARM64、Linux x64/ARM64（glibc 2.17+）、 macOS x64/ARM64 用のネイティブライブラリが入っているので、ビルドするものも、設定する `IFCNEXT_LIB` もありません。
+
+| 言語 | パッケージ | クリーンインストールのテスト |
+|---|---|---|
+| Python | プラットフォームごとの wheel、`pip install ifcnext` | <span class="badge ok">PASS</span> Windows x64 |
+| Node.js / Bun | 1 つの npm パッケージ、`npm install @chuongmep/ifcnext` | <span class="badge ok">PASS</span> Windows x64 |
+| .NET | NuGet `Ifcnext` (`runtimes/<rid>/native`) | <span class="badge ok">PASS</span> Windows x64 |
+| C / C++ | `ifcnext-c-<version>-<platform>.zip`：ヘッダー + ライブラリ | <span class="badge ok">PASS</span> Windows x64 (MSVC) |
+| Rust | クレート `ifcnext` | <span class="badge ok">PASS</span> `cargo package` がビルド成功 |
+| Java / Kotlin | jar：`io.github.chuongmep:ifcnext`, `ifcnext-kotlin` | <span class="badge wip">CI のみ</span> |
+| Ruby | gem `ifcnext` | <span class="badge wip">CI のみ</span> |
+| PHP | zip 形式の Composer パッケージ（artifact リポジトリ） | <span class="badge wip">CI のみ</span> |
+| Go | モジュール `github.com/chuongmep/ifc-next/bindings/go`、リリースごとにタグ付け。ライブラリは C アーカイブから | — |
+| Swift | まだなし：ソースから。ライブラリは C アーカイブから | — |
+
+すべてのパッケージに `COPYING`、`COPYING.LESSER`、`THIRD-PARTY-LICENSES.txt` が含まれます （[ライセンス](introduction.html#licence)を参照）。
+
+`packaging/build.py` は CI でビルドされたライブラリからすべてのパッケージを作り、 `packaging/test_packages.py` はリポジトリのものを一切パスに含めない空のプロジェクトにそれぞれをインストールして、 ドキュメントの例を実行し、出力を比較します。CI（`.github/workflows/ci.yml`）はコミットごとに Windows、Linux、macOS でこれを行います。バージョンタグを付けると、パッケージが GitHub Release に添付され、 PyPI、npm、NuGet、RubyGems、crates.io に公開されます。Maven Central はまだ設定されていません（[CI/CD とリリース](releasing.html)を参照）。
+
+各言語のインストールコマンドは[インストール](installation.html#packages)にあります。

@@ -1,0 +1,913 @@
+---
+title: "Web 查看器与 UI 框架"
+badge: "新"
+description: "基于 ifcnext WebAssembly 的现成浏览器 IFC 查看器：工具栏、面板、右键菜单、导航立方体、属性、剖切、设置、流式几何的加载界面、主题、多语言和扩展系统。"
+updated: "2026-12-22"
+source: "6bb12b3c2949"
+---
+
+<p class="lead">`ifcnext-viewer.js` 只需一次调用就能在浏览器中得到完整的 IFC 查看器：支持环绕、平移和缩放的 3D 视图、工具栏、浮动面板、右键菜单、导航立方体、模型结构树、构件类型、属性、剖切面、剖切框、设置，以及在几何流式到达时即时显示的加载界面。每个部分都可替换：颜色和尺寸是 CSS token，文本是可翻译的表，功能则是可以移除、配置或自行编写的扩展。</p>
+
+<Callout type="tip">
+
+**只想看看模型？**[在浏览器中打开模型](open-in-browser.html)无需安装。[使用查看器](#using)解释每个按钮。
+
+</Callout>
+
+<Cards>
+<Card title="">
+
+**查看器**
+
+3D 视图、模型、选择、可见性、相机、命令和事件。
+
+</Card>
+<Card title="">
+
+**扩展**
+
+每个功能都是一个扩展。可加载、卸载、配置，或自己编写。
+
+</Card>
+<Card title="">
+
+**UI 部件**
+
+工具栏、面板、右键菜单、提示消息和加载界面，全部由 token 控制样式。
+
+</Card>
+<Card title="">
+
+**主题**
+
+浅色、深色、自动或自定义；任何 token 都能在运行时修改。
+
+</Card>
+</Cards>
+
+## 快速开始 {#quick-start}
+
+查看器即 npm 包 `@chuongmep/ifcnext-web`，需要 three.js（0.160 或更高版本）。给它一个有尺寸的元素，然后打开模型。使用打包工具（Vite、webpack、esbuild、Next.js）时：
+
+```sh
+$ npm install @chuongmep/ifcnext-web three
+```
+
+```js
+import { Viewer } from "@chuongmep/ifcnext-web/viewer";
+
+const viewer = await Viewer.create("#app");
+await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc or .ifc.gz
+```
+
+也可以在普通 HTML 页面中通过 CDN 使用，无需构建步骤：
+
+```html
+<div id="app" style="height: 100vh"></div>
+
+<script type="importmap">
+{ "imports": {
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.7.0/ifcnext-viewer.js",
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+} }
+</script>
+<script type="module">
+  import { Viewer } from "@chuongmep/ifcnext-web/viewer";
+
+  const viewer = await Viewer.create("#app");
+  await viewer.load("models/house.ifc");
+</script>
+```
+
+<p id="embed">也可以像 jQuery 一样，只用一个普通的 `<script>` 标签：不需要 import map，也不需要 `type="module"`。 `ifcnext-embed.js` 从自身所在位置加载查看器，从 jsDelivr 加载 three.js，然后打开所有带 `data-ifcnext` 的元素；`IfcNext.create(container, options)` 接受 `Viewer.create` 的选项以及要打开的模型 `src`，并返回查看器的 promise：</p>
+
+```html
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.7"></script>
+
+<!-- opened on its own -->
+<div data-ifcnext="models/house.ifc" style="height: 480px"></div>
+
+<!-- or from your script -->
+<div id="app" style="height: 100vh"></div>
+<script>
+  IfcNext.create("#app", { src: "models/house.ifc", theme: "dark" })
+    .then((viewer) => viewer.on("selection", (e) => console.log(e)));
+</script>
+```
+
+script 标签可用 `data-three="URL"` 指定另一个 three.js 模块，用 `data-auto="false"` 不自动打开任何内容。 `IfcNext.load()` 完成后会设置 `IfcNext.Viewer` 和 `IfcNext.THREE`；每个元素会触发 `ifcnext:ready`（或 `ifcnext:error`），并把查看器保存在 `element.ifcnextViewer` 中。
+
+包中自带引擎（`ifcnext.wasm`、`ifcnext-mt.wasm`），并会在脚本旁边找到它，无论来自 `node_modules` 还是 CDN；worker 同样从 CDN 启动。打包工具必须原样复制包中的文件（Vite：将其加入 `optimizeDeps.exclude`），因为脚本按 URL 加载 `.wasm` 文件和 worker。
+
+`Viewer.create` 会加载样式表（`ifcnext-viewer.css`，位于脚本旁边），在 worker 中启动引擎并加载默认扩展。不会上传任何内容：文件由 WebAssembly 在浏览器中读取。`examples/web-viewer/index.html` 是用这种方式构建的完整页面（文件选择、拖放、URL 中的 `?file=`）。
+
+<Callout>
+
+**线程** 用 `Cross-Origin-Opener-Policy: same-origin` 和 `Cross-Origin-Embedder-Policy: require-corp` 两个响应头提供页面，引擎就会用上所有 CPU 核心（`examples/web-viewer/serve.mjs` 就是这样做的）。没有这两个头也能运行，只是每个 worker 单线程。
+
+</Callout>
+
+
+### 试一试 {#try-it}
+
+完整的查看器，与 `Viewer.create` 创建的一样：工具栏、模型树、属性、剖切。在文档自己的 Markdown 中，它就是 `<View3D tools>`（[编写文档](writing-docs.html)）。
+
+<View3D src="/samples/apartment.ifc" height="520" tools caption="完整查看器中的 apartment.ifc" />
+
+## 使用查看器 {#using}
+
+这一部分面向在查看器中浏览模型的用户；本页其余部分面向把查看器嵌入页面的开发者。以下内容在 `examples/web-viewer` 中使用默认选项即可按描述工作。
+
+底部的工具栏从左到右依次为：**主视图**、**环绕**、**平移**、**框选**、**视图** · **模型结构**、**构件类型**、**数据表** · **剖切**、**剖切框** · **属性** · **设置**，最后是一个收起工具栏的箭头。鼠标指向按钮可看到其名称和快捷键。每个面板都可以拖动标题移动、拖动角落调整大小、用标题栏中的箭头折叠、用 × 关闭；再次打开时会回到上次的位置。
+
+### 打开模型 {#use-open}
+
+1. 点击右上角的 **打开 .ifc** 并选择文件，或把 `.ifc`（或 `.ifc.gz`）文件拖放到页面任意位置。也可以通过链接打开：`?file=models/house.ifc`。
+2. 左下角的状态条显示加载进度。片刻后模型出现并逐步补全；在其余部分到达期间，你就可以旋转视图、选择构件和打开面板。
+
+文件不会离开你的电脑：它在浏览器中读取。
+
+### 在一个视图中查看多个模型 {#use-models}
+
+1. 先按上面的方法打开第一个模型。然后在工具栏中打开**模型**并点击**添加模型**，或者按住 <kbd>Shift</kbd> 拖入更多文件。一次选择或拖入多个文件时，它们会一起打开；包含多个文件的链接也一样：`?file=arch.ifc&file=mep.ifc`。
+2. 每个模型按它自己的坐标放置，所以同一项目的模型（建筑、结构、机电）会像绘制时那样对齐。
+3. 在模型面板中，每一行是一个模型及其构件数：眼睛图标显示或隐藏它，靶心图标缩放到它，叉号关闭它。第一个模型决定视图的原点，所以没有关闭按钮：要重新开始，请打开另一个文件。
+4. 其他功能都作用于所有模型：选择、隐藏和隔离，结构树（每个模型一个根节点），数据表（添加**模型**列），属性（带模型名称），以及碰撞检测（视图中的模型相互检查）。
+
+### 移动视图 {#use-move}
+
+- **旋转**：按住左键拖动。选中构件时视图绕它旋转。
+- **平移**：按住右键或中键拖动（或 Shift + 左键拖动）。
+- **缩放**：滚轮朝鼠标下方的点缩放。双击构件会向它移近一半距离，该点随后成为视图旋转的中心。
+- **返回**：**主视图**（<kbd>Home</kbd>）回到初始视角；<kbd>F</kbd> 使整个模型充满视图。
+- **标准视图**：**视图** 按钮（顶视、前视、右视……、3D 视图），按键 <kbd>T</kbd>、<kbd>1</kbd>、<kbd>3</kbd>、<kbd>I</kbd>，或点击右上角立方体的某个面。
+- 触摸屏上：单指旋转，双指捏合缩放、拖动平移。
+
+所有鼠标操作和按键都列在 [导航与快捷键](#navigation) 中。
+
+### 选择构件并查看属性 {#use-select}
+
+1. 点击一个构件。它会变成蓝色，其他不变。（如果想让其余构件淡化，打开 **设置 › 选择时淡化其余构件**。）
+2. **属性** 面板随即打开，显示名称、IFC 类和 `[STEP id]`，然后每个属性集和工程量集各一个折叠区，最后是标识符（GlobalId 等）。在 **筛选属性** 中输入可查找值；点击某个值或其右侧的复制图标即可复制。
+3. Ctrl + 点击（或 Shift + 点击）可添加或移除构件。选中多个时，面板按类型计数并列出它们：点击其中一个查看其属性。
+4. 要框选一个区域，按 <kbd>R</kbd>（或按住 Ctrl）拖出矩形。从左向右拖，选中完全在框内的构件；从右向左拖，接触到的也会选中。
+5. <kbd>Esc</kbd> 清除选择。
+
+右键单击会打开鼠标下方构件的菜单：**隔离**、**隐藏**、隐藏同类型的 **全部隐藏**、**缩放到选择**、**围绕选择创建剖切框**、**在结构中显示**、**属性**、**全部显示**。
+
+### 在结构中查找构件 {#use-tree}
+
+1. 打开 **模型结构**。它显示项目、场地、建筑和楼层。
+2. 用箭头展开一个楼层。其内容按类分组：`IfcSpace`、`IfcWall`、`IfcDoor`、`IfcWindow`……，每组显示所含数量。
+3. **点击一个分组** 即可全部选中，例如该楼层的所有墙。用箭头展开可看到每个构件；单击选中，双击缩放到它。
+4. 行尾的按钮（鼠标指向该行时显示）可 **缩放到** 它、**只显示它**，以及 **隐藏** 或显示它。
+5. 在 **按名称、类型或 #id 筛选** 中输入，可在整棵树中查找行（例如 `door`、`IfcWall` 或 `#4512`）。
+6. 搜索框旁的按钮可用其他方式对树分组：按 **标高**、**类别**、类型、**材料**，或你输入的任何字段或属性（`Pset_WallCommon.FireRating`）。
+
+反过来，在视图中点击构件会在树中展开到它所在的行。
+
+### 显示和隐藏整个类 {#use-types}
+
+**构件类型** 列出模型中的类及其颜色和数量。每行的按钮可隐藏、显示或隔离整个类（所有家具、所有空间……）；**全部显示** 恢复一切。
+
+### 隐藏、隔离与恢复显示 {#use-hide}
+
+- <kbd>H</kbd> 隐藏所选；<kbd>Shift</kbd>+<kbd>I</kbd> 只显示所选。
+- <kbd>Shift</kbd>+<kbd>H</kbd>（或右键菜单中的 **全部显示**）恢复显示全部。
+
+### 使用数据表 {#use-table}
+
+1. 打开 **数据表**：沿视图底部显示，每个构件一行。
+2. **列** 用于添加或移除列：属性字段（名称、类、类型、标高、材料、GlobalId……）以及模型中的所有属性和工程量。输入名称可查找，或输入 `Pset.Property` 后按 Enter 添加其他任意列。
+3. 点击表头排序；再点一次降序，第三次取消排序。拖动表头边缘调整列宽。
+4. **筛选行**、构件类型列表和 **行**（全部、可见或已选构件）用于缩小行范围。
+5. 点击行会在视图中选中对应构件，操作方式与电子表格相同：Ctrl + 点击添加一行，Shift + 点击选择连续行，Ctrl + A 选择所有显示的行。双击（或 Enter）缩放到该构件。
+6. **导出** 将当前显示的内容下载为 CSV，或复制后粘贴到电子表格。
+
+### 用剖切面切开模型 {#use-section}
+
+1. 点击 **剖切**。模型在高度中间被水平切开：即平面剖切。虚线轮廓标出剖切面的位置。
+2. 要移动剖切面，上下拖动其中心的 **双向箭头**，或使用面板中的 **位置**。
+3. 要倾斜剖切面，拖动中心周围的 **两个圆环** 之一；按住 Shift 以 15° 为步长旋转。
+4. **轴** X、Y 或 Z 改变剖切方向（并把倾斜的剖切面摆正）；**翻转** 保留另一半；**重置** 把剖切面摆正并放回中间。
+5. 剖切到位后关闭面板：模型保持剖切状态，箭头和圆环消失。要取消剖切，再次打开 **剖切** 并关闭 **剖切面**。
+
+当你正对剖切面的箭头方向观察时（例如从顶部看平面剖切），箭头无法拖动；稍微转动视图，或使用 **位置**。
+
+### 用剖切框查看内部 {#use-box}
+
+1. 点击 **剖切框**（<kbd>B</kbd>）。整个模型外出现一个框，六个面上各有一个锥形手柄：红色为 X，绿色为 Y，蓝色为 Z（向上）。
+2. 拖动 **锥形手柄** 推拉该面。先点击锥形手柄，即可用方向键移动它（Shift：更快）。
+3. 拖动 **中心的箭头或方块** 可整体移动剖切框而不改变大小。
+4. 要快速框住一个房间或一部分：选中它，然后按 <kbd>Shift</kbd>+<kbd>B</kbd>（或面板或右键菜单中的 **围绕选择创建剖切框**）。
+5. 面板中每个轴有一对 **起** / **止** 滑块，还有 **轮廓**，以及恢复整个模型的 **重置**。
+6. 关闭面板会保留剖切框并隐藏手柄。要移除它，再次打开 **剖切框** 并关闭开关。
+
+剖切面和剖切框可以同时使用，两者都会生效。
+
+### 更改外观与操作方式 {#use-settings}
+
+**设置** 包括主题（浅色、深色或自动）、强调色、背景色和选择颜色、语言、缩放和环绕速度、反转滚轮缩放、视图旋转中心，以及显示内容（导航立方体、数值旁的单位、选择时淡化其余构件、统计信息）。你的选择保存在当前浏览器中；**恢复默认** 可撤销这些设置。
+
+## 整体结构 {#anatomy}
+
+```text
+Viewer                     the 3D view, model, selection, camera, commands, events
+├── Navigation             mouse, touch and wheel: orbit (around the selection), pan, zoom to the cursor, fly to
+├── Toolbar                groups of buttons: navigation, model, tools, settings
+├── Panel (any number)     floating windows: drag by the title, resize from the corner
+├── ContextMenu            right click; extensions add items
+├── loading UI             top progress bar, splash card, status pill
+└── extensions             ifc.navCube, ifc.modelTree, ifc.modelBrowser, ifc.properties,
+                           ifc.dataTable, ifc.section, ifc.sectionBox, ifc.clash, ifc.settings,
+                           ifc.stats, and yours
+```
+
+用户能做的每件事都是一个 [命令](#commands)（`viewer.run("view.top")`），发生的每件事都是一个 [事件](#events)（`viewer.on("selection", …)`），因此你自己的 UI 可以驱动并跟随查看器，而无需触及其内部实现。
+
+### 文件 {#files}
+
+每个部件一个模块，因此每个都可以单独阅读、替换或省略。`ifcnext-viewer.js` 和 `ifcnext-viewer.css` 是入口；它们只是汇集下面这些文件。
+
+```text
+@chuongmep/ifcnext-web (bindings/web in the repository)
+├── ifcnext-viewer.js        export * from "./viewer/index.js"
+├── ifcnext-viewer.css       @import of viewer/styles/*.css
+├── ifcnext-embed.js         one classic <script>: window.IfcNext (loads the viewer)
+└── viewer/
+    ├── index.js             registers the built-in extensions, exports every class
+    ├── core/
+    │   ├── viewer.js        Viewer: model, selection, visibility, clipping, camera, commands, loading
+    │   ├── navigation.js    Navigation: pointer, touch and wheel
+    │   ├── defaults.js      Viewer.defaults
+    │   ├── themes.js        light and dark, accents
+    │   ├── views.js         standard view directions
+    │   ├── icons.js         Viewer.icons
+    │   ├── axes.js          the model's axes (Z up) ↔ the scene's (Y up)
+    │   ├── dom.js           el(), icon(), prettyType(), colours, storage
+    │   ├── emitter.js       on / once / off / emit
+    │   ├── console.js       the console commands (window.ifc)
+    │   ├── models.js        several models in one view: ids, tiles, viewer.data
+    │   └── registry.js      extension classes by id
+    ├── ui/                  toolbar.js, panel.js, context-menu.js, tooltip.js
+    ├── extensions/          extension.js (base class) and one file per built-in:
+    │                        nav-cube, model-tree, model-browser, properties,
+    │                        data-table, section, section-box, settings, stats, models
+    ├── i18n/                index.js, en.js, vi.js
+    └── styles/              tokens.css (every token, light and dark), base, controls,
+                             toolbar, panel, forms, lists, tree, table, loading, navcube,
+                             menu, hud, motion
+```
+
+只需要某个部件时可以直接导入，例如 `import { Panel } from "./viewer/ui/panel.js"`，也可以单独链接各样式表来代替 `ifcnext-viewer.css`（`tokens.css` 和 `base.css` 始终需要）。
+
+`ifcnext-viewer.js` 导出 `Viewer`、`Extension`、`PanelExtension`、所有内置扩展类（`ModelTreeExtension`、`PropertiesExtension`……）、UI 部件（`Toolbar`、`ToolbarGroup`、`Button`、`Panel`、`ContextMenu`、`Tooltip`、`Navigation`、`Emitter`）以及辅助函数 `el`、`icon`、`prettyType`、`cssColor`、`formatValue` 和 `shortcutKeys`。多个模型相关：`ModelsExtension`、`ModelData`、`localId`、`globalId`、`modelIndex` 和 `ID_SPACE`。
+
+## 选项 {#options}
+
+所有选项都是可选的。默认值在 `Viewer.defaults` 中。
+
+| 选项 | 默认值 | 说明 |
+|---|---|---|
+| `theme` | `"light"` | `"light"`、`"dark"`、`"auto"`（跟随系统）、`Viewer.defineTheme` 定义的名称，或 `{base, tokens}` |
+| `locale` | `"en"` | 所有文本的语言：`"en"`、`"vi"` 或你添加的语言（见[下文](#languages)） |
+| `strings` | `{}` | 此查看器的文本覆盖，按键名指定，适用于任何语言 |
+| `toolbar` | `"bottom"` | 工具栏位置：`bottom`、`top`、`left`、`right`（`false` 隐藏）；或 `{position, size}`，其中 `size` 为 `"sm"`、`"md"` 或 `"lg"`（36、44 或 52px 按钮）；`collapsible`（默认 `true`：末端有一个箭头，可将工具栏收起到只剩该箭头）、`collapsed`（初始为收起状态；否则保持用户上次的状态）、`remember`（默认 `true`） |
+| `homeView` | `"iso"` | 主视图按钮对应的视图：`iso`、`top`、`front`……或方向 `[x, y, z]`（场景坐标轴，Y 向上） |
+| `extensions` | 十个内置扩展 | 启动时按顺序加载的扩展：`["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.models", "ifc.properties", "ifc.dataTable", "ifc.section", "ifc.sectionBox", "ifc.clash", "ifc.settings"]`。加入 `"ifc.stats"` 显示统计框；`[]` 得到一个空白视图。 |
+| `extensionOptions` | `{}` | 按扩展 id 指定的选项，例如 `{"ifc.navCube": {position: "top-left"}}` |
+| `shortcuts` | 见[快捷键](#shortcuts) | 按键 → 命令 id；与默认值合并，因此 `{t: null}` 可移除一个 |
+| `navigation` | `{zoomSpeed: 1, orbitSpeed: 1, invertZoom: false, pivot: true, orbitSelection: true, flySpeed: 1}` | `orbitSelection`：选中构件时绕其环绕；`pivot`：否则绕鼠标下方的点而非中心环绕 |
+| `css` | `true` | 加载 `ifcnext-viewer.css`；传入 URL 则加载另一个文件；`false` 不加载（需自行链接） |
+| `contextMenu` | `true` | 右键菜单 |
+| `units` | `true` | 在属性、数据表及其导出中，数值旁显示单位（`4,000 mm`、`19.74 m²`）；`false`：只显示数字。用户可在设置中切换；代码中用 `viewer.setShowUnits(on)`。 |
+| `ghost` | `false` | 选中构件时淡化其他所有构件（半透明，保留各自颜色），使所选构件即使在墙后也很醒目。关闭时只有所选构件变色。用户可在设置中切换；代码中用 `viewer.setGhost(on)`。 |
+| `console` | `false` | 在 `window.ifc` 中提供浏览器控制台的简短命令（字符串：换一个名字），用于查看模型和调试页面（[控制台命令](#console)）。`ifcnext-embed.js` 会为它的第一个查看器开启。 |
+| `status`, `splash` | `true`, `false` | 从开始加载起显示在左下角的状态条；在第一批几何显示前位于中间的卡片（[加载界面](#loading)） |
+| `maxPixelRatio` | `2` | 设备像素比上限（越清晰越慢） |
+| `memory` | 1.5 GB | 几何的 GPU 内存预算；超出后释放视野外的 tile |
+| `three` | `import("three")` | three.js 模块（如果不在 import map 中） |
+| `engine`, `engineOptions` | 新建引擎 | 在多个查看器之间共享一个 `IfcEngine`，或向 `IfcEngine.create` 传递选项 |
+| `renderer` | `{}` | 额外的 `WebGLRenderer` 选项 |
+| `tokens` | `{}` | 初始的 token 覆盖，与 `setTokens` 相同（[主题](#themes)） |
+
+```js
+const viewer = await Viewer.create("#app", {
+  theme: "auto",
+  locale: "vi",
+  toolbar: "left",
+  extensions: [...Viewer.defaults.extensions, "ifc.stats"],
+  extensionOptions: {
+    "ifc.navCube": { position: "bottom-right" },
+    "ifc.properties": { autoOpen: false },
+    "ifc.settings": { persist: false },
+  },
+  shortcuts: { s: "view.home" },
+  navigation: { zoomSpeed: 1.5, invertZoom: true },
+});
+```
+
+## 加载界面 {#loading}
+
+大型模型分块到达，因此查看器会在每个阶段告诉用户正在发生什么：
+
+| 阶段 | 显示内容 |
+|---|---|
+| 读取或下载文件 | 3D 视图立即出现；左下角的状态条显示“正在下载 64 / 166 MB”及百分比；顶部有一条细进度条 |
+| 准备（索引、tile） | 状态条：“正在准备模型…”，然后是“正在构建几何：120 / 240 个构件”。第一个 tile 很小（25,000 个三角形，之后每个是前一个的两倍），因此模型很快就会显示并逐步补全 |
+| 几何上屏 | 状态条显示“正在加载几何：9 / 15 部分”，顶部进度条持续移动 |
+| 绘制其余部分 | 状态条显示“正在绘制…”，直到所有可见 tile 都已上屏 |
+| 错误 | 中间出现一张红色卡片，显示错误信息和“关闭”按钮 |
+
+一旦知道模型范围就会自动缩放到合适视图，在其余部分加载期间你可以环绕、选择和打开面板。要自制加载界面，关闭内置界面并监听以下事件：
+
+```js
+const viewer = await Viewer.create("#app", { splash: false, status: false });
+viewer.on("model-loading", ({ name }) => myBar.start(name));
+viewer.on("loading", ({ phase, fraction, text }) => myBar.update(fraction, text));
+// phase: read, download, cache, prepare, tiles, then stream and draw (every 150 ms), done; fraction may be null
+viewer.on("first-view", () => myBar.hideOverlay());                                   // first geometry drawn
+viewer.on("model-loaded", ({ name }) => myBar.done());
+viewer.on("error", ({ error }) => myBar.fail(error.message));
+```
+
+`viewer.loading` 随时保存相同的状态（`{active, name, phase, streamPhase, done, total, fraction, text, error}`；几何流式传输期间 `phase` 为 `"stream"`，`streamPhase` 用于区分 `"stream"` 和 `"draw"`）。卡片、进度条和状态条的外观来自 `.ifc-splash`、`.ifc-progress` 和 `.ifc-status` 类。
+
+## 多个模型 {#models}
+
+`viewer.add(source, options)` 在视图中打开另一个模型，与已打开的模型并列；参数与 `load` 相同。第一个模型（`load`）决定原点，之后添加的每个模型都从自己的坐标移到这个原点，所以同一项目的模型能对齐。每次添加会等待之前的加载完成，并在模型加载完成后返回该模型。
+
+```js
+const viewer = await Viewer.create("#app");
+await viewer.load("models/architecture.ifc");
+const mep = await viewer.add("models/mep.ifc");   // { index, name, engine, visible, ready, products, … }
+
+viewer.models.map((m) => m.name);                // ["architecture.ifc", "mep.ifc"]
+viewer.setModelVisible(mep, false);               // or by name: setModelVisible("mep.ifc", false)
+viewer.fitModel("architecture.ifc");
+viewer.removeModel(mep);                          // its engine and GPU memory go
+viewer.on("model-added", ({ model }) => console.log("added", model.name));
+```
+
+每个模型都有自己的引擎（自己的 worker 和自己的 IFC 副本），所有模型绘制在同一个场景中：拾取、框选、隐藏、隔离、淡化其余部分、剖切面和剖切框在多个模型上的效果与在一个模型上相同。添加的模型的 STEP id 在查看器中会偏移，因此 id 永不冲突：第一个模型的 id 保持不变，第 *n* 个模型的 id 是 `n * 2**32 + id`。`viewer.localId(product)` 返回它在自己文件中的 id，`viewer.modelOf(product)` 返回它所属的模型。
+
+`viewer.data` 同时查询所有模型，调用方式与引擎相同：`elements`、`group`、`tree`、`info`、`units`、`properties`。记录带有 `model`（模型名称）和查看器的 id；计数会相加；结构树中每个模型一个根节点；只有当所有模型一致时才给出字段的单位（不一致时为 `null`；`models` 列出每个模型的单位）。只打开一个模型时，它的回答与引擎完全相同。结构树、数据表、属性面板和控制台命令都使用它。
+
+```js
+const walls = await viewer.data.elements({ types: ["IfcWall"], select: ["id", "name", "model"] });
+viewer.select(walls.filter((w) => w.model === "mep.ifc").map((w) => w.id));
+const counts = await viewer.data.group({ by: ["type"] });   // the counts of every model, added up
+```
+
+使用单标签脚本时，一个 JSON 列表即可在一个视图中打开多个模型，`src` 中的列表也一样：
+
+```html
+<div data-ifcnext='["architecture.ifc", "mep.ifc"]' style="height: 480px"></div>
+<script>IfcNext.create("#app", { src: ["architecture.ifc", "mep.ifc"] });</script>
+```
+
+注意：只有当文件使用相同坐标时模型才会对齐（查看器不会手动移动模型）；每个模型占用的内存与单独打开时相同；只有当所有模型使用同一单位时，数据表才在列标题中显示单位（属性面板总是显示每个构件自己的单位）；关闭第一个模型会关闭所有模型。
+
+## 主题与设计 token {#themes}
+
+UI 的每种颜色、尺寸、圆角、阴影和时长都是 `.ifc-viewer` 上名为 `--ifc-*` 的 CSS 自定义属性。3D 背景和选择颜色也是 token，因此改一处就能改变整个查看器的样式。在 JavaScript 中，token 用 camelCase 命名（`--ifc-text-muted` → `textMuted`）。
+
+| Token | 浅色 | 用途 |
+|---|---|---|
+| `accent` | `#14967e` | 激活的按钮、开关、滑块、进度、链接。`accentHover`、`accentSoft`、`accentInk`（浅色填充上的强调色文本）和 `focus` 由它混合而来。 |
+| `onAccent` | `#ffffff` | 强调色上的文本 |
+| `canvas` | `#eef1f0` | 3D 视图的背景 |
+| `selection` | `#2563eb` | 选中构件的颜色 |
+| `ghostOpacity`, `ghostTint`, `ghost` | `0.25`, `0`, `#9aa3ad` | 选中构件时其他构件的显示（`ghost` 选项）：显示的程度，以及混入多少 `ghost` 颜色（1 为纯灰） |
+| `surface`, `surfaceSolid`, `surface2`, `panelBg` | 白色 90% / 白色 / `#f3f6f5` / 白色 97% | 工具栏和菜单（毛玻璃）；不透明表面；输入框、卡片和填充；面板 |
+| `text`, `textMuted`, `textFaint` | `#15201d` / `#5d6b67` / `#8a9692` | 文本、标签、提示 |
+| `border`, `borderStrong`, `hover` | 半透明 | 线条、输入框边框、悬停填充 |
+| `hoverSolid`, `selectedSolid` | 混合色 | 指针下的行和选中的行（不透明，以便行按钮叠放其上） |
+| `tooltipBg`, `tooltipText` | `#1b2522` / `#f3f7f6` | 工具提示 |
+| `danger`, `success` | `#d93a2f` / `#16a34a` | 错误和确认 |
+| `font`, `fontMono`, `fontSize`, `fontSizeSm`, `fontSizeXs`, `line` | Inter / 系统字体，13 / 12 / 11px | 字体排印 |
+| `radius`, `radiusMd`, `radiusSm`, `radiusXs` | 6 / 5 / 4 / 3px | 面板；卡片和输入框；小按钮和行；标签和按键 |
+| `buttonSize`, `buttonRadius`, `iconSize`, `toolbarPadding` | 44 / 4 / 20 / 6px | 工具栏按钮（正方形）及其图标；工具栏使用面板的 `radius` |
+| `buttonSizeSm`, `iconSizeSm`, `rowHeight`, `treeIndent` | 30 / 16 / 32 / 16px | 小按钮（面板标题栏、表单）、列表行、树每级的缩进 |
+| `gap` | 12px | 浮动部件到边缘的距离 |
+| `panelWidth`, `panelHeight`, `navcubeSize` | 320 / 440 / 78px | 面板默认尺寸、导航立方体尺寸 |
+| `shadow`, `shadowSm`, `blur`, `scrim` |   | 浮动部件；毛玻璃模糊；加载卡片后面的遮罩 |
+| `ease`, `fast`, `slow` | 140 / 320ms | 动画（对要求减少动态效果的用户关闭） |
+| `zHud`, `zPanel`, `zToolbar`, `zOverlay`, `zMenu` | 15 … 50 | 各层的堆叠顺序 |
+
+有四种修改方式，从最快到最完整：
+
+```js
+// 1. at run time, on top of any theme (null removes an override)
+viewer.setTokens({ accent: "#2563eb", radius: "12px", canvas: "#ffffff" });
+
+// 2. a named theme, usable in options.theme and setTheme
+Viewer.defineTheme("brand", { base: "dark", tokens: { accent: "#e11d48", canvas: "#0b0f14", selection: "#22d3ee" } });
+viewer.setTheme("brand");
+
+// 3. light, dark or auto
+viewer.setTheme("dark");
+
+// 4. read a token, e.g. to colour your page to match
+document.body.style.background = viewer.token("canvas");
+viewer.on("theme", () => (document.body.style.background = viewer.token("canvas")));
+```
+
+也可以用 CSS，无需 JavaScript，并可与你自己的样式表配合：
+
+```css
+.ifc-viewer { --ifc-accent: #2563eb; --ifc-radius: 4px; --ifc-font: "IBM Plex Sans", sans-serif; }
+.ifc-viewer[data-theme="dark"] { --ifc-canvas: #0d1117; }
+.ifc-toolbar { --ifc-button-size: 52px; --ifc-button-radius: 50%; }   /* round buttons */
+.ifc-viewer { --ifc-panel-width: 360px; }                          /* every panel's first size */
+```
+
+设置面板允许用户选择主题、强调色、背景色和选择颜色、语言以及导航速度；这些选择保存在 `localStorage` 中（用 `persist: false` 关闭）。
+
+## 导航与快捷键 {#navigation}
+
+| 输入 | 作用 |
+|---|---|
+| 左键拖动 | 环绕：选中构件时绕所选构件（点击时的那个点）环绕，否则绕鼠标下方的点环绕。使用平移工具时为平移。 |
+| 右键拖动、中键拖动、Shift + 拖动 | 平移（右键单击而不移动则打开右键菜单） |
+| Ctrl（Cmd）+ 左键拖动，或使用选择工具（<kbd>R</kbd>）时左键拖动 | 框选。从左向右（实线框）：完全在框内的构件，包括被其他构件遮挡的。从右向左（虚线框）：接触到的也会选中，以绘制范围为准。按住 Shift 加入选择，按住 Alt 从选择中移除。使用选择工具时中键用于环绕。 |
+| 滚轮 | 朝鼠标下方的点缩放；靠近表面时减速，且不会穿过表面 |
+| 单击；Ctrl（Cmd）/ Shift + 单击 | 选择；加入或移出选择 |
+| 双击 | 保持方向向点击点飞近一半距离；该点成为环绕中心（点击空白处无效） |
+| 右键单击 | 右键菜单 |
+| 单指；双指 | 环绕；捏合缩放、拖动平移 |
+
+<p id="shortcuts">默认按键（查看器获得焦点时）：</p>
+
+| 按键 | 命令 | 按键 | 命令 |
+|---|---|---|---|
+| <kbd>F</kbd> | `view.fit` | <kbd>Home</kbd> | `view.home` |
+| <kbd>H</kbd> | `selection.hide` | <kbd>Shift</kbd>+<kbd>H</kbd> | `visibility.showAll` |
+| <kbd>Shift</kbd>+<kbd>I</kbd> | `selection.isolate` | <kbd>Esc</kbd> | `selection.clear` |
+| <kbd>T</kbd>, <kbd>7</kbd> | `view.top` | <kbd>I</kbd> | `view.iso` |
+| <kbd>1</kbd> | `view.front` | <kbd>3</kbd> | `view.right` |
+| <kbd>B</kbd> | `view.sectionBox`（来自 `ifc.sectionBox`） | <kbd>Shift</kbd>+<kbd>B</kbd> | `selection.sectionBox`（来自 `ifc.sectionBox`） |
+| <kbd>C</kbd> | `view.clash`（来自 `ifc.clash`） |   |   |
+| <kbd>R</kbd> | `tool.select` | <kbd>Shift</kbd>+<kbd>F</kbd> | `view.fitSelection` |
+
+按键按 `ctrl+alt+shift+meta+key` 的顺序书写，键名小写：`{ "ctrl+k": "my.command" }`。
+
+## 命令 {#commands}
+
+命令是具名的操作：按钮、菜单项和按键都运行命令，因此一个 id 可同时用于三者。
+
+| Id | 作用 |
+|---|---|
+| `view.fit` | 保持方向，使模型充满视图 |
+| `view.home` | 转到 `homeView` |
+| `view.top`, `view.bottom`, `view.front`, `view.back`, `view.left`, `view.right`, `view.iso` | 标准视图 |
+| `selection.clear`, `selection.hide`, `selection.isolate` | 作用于所选 |
+| `visibility.showAll` | 恢复显示全部 |
+| `tool.orbit`, `tool.pan`, `tool.select` | 左键拖动的作用：环绕、平移或绘制选择矩形（再次 `tool.select` 回到环绕） |
+| `view.fitSelection` | 缩放到所选（按每个构件自身的包围盒） |
+| `view.sectionBox` | 打开或关闭剖切框（来自 `ifc.sectionBox`） |
+| `selection.sectionBox` | 围绕所选创建剖切框，类似 Revit 的 Selection Box（来自 `ifc.sectionBox`） |
+
+```js
+viewer.addCommand("my.walls", () => {
+  for (const [type] of viewer.types()) viewer.setTypeVisible(type, type === "IFCWALL");
+});
+viewer.options.shortcuts["w"] = "my.walls";
+viewer.run("my.walls");
+```
+
+## 事件 {#events}
+
+`viewer.on(name, fn)` 返回一个用于移除监听器的函数；`once` 和 `off` 的用法与常规相同。
+
+| 事件 | 数据 | 触发时机 |
+|---|---|---|
+| `model-loading` | `{name, source}` | 模型开始打开 |
+| `loading` | `{phase, done, total, fraction, text}` | 加载进度 |
+| `manifest` | `{manifest}` | 已知范围、tile 和类型 |
+| `tile` | `{index}` | 一个几何 tile 到达 |
+| `first-view` | `{ms}` | 第一批几何已上屏 |
+| `model-loaded` | `{name, …}` | 打开完成 |
+| `model-unloaded` | `{}` | 模型已关闭 |
+| `model-adding` | `{model, source}` | 一个模型开始在已打开的模型旁边打开（`add`） |
+| `model-added` | `{model, …}` | 它已打开完成 |
+| `model-removed` | `{model}` | 一个模型已关闭（`removeModel`） |
+| `error` | `{error, name}` | 打开失败 |
+| `selection` | `{selection, product}` | 选择已改变（`product`：最后一个，或 `null`） |
+| `visibility` | `{hidden}`, `{shown}`, `{isolated}`, `{all}`, `{model, visible}`, `{type, visible}` 或 `{type, isolated: true}` | 有内容被隐藏或显示 |
+| `click` | `{x, y, hit, event}` | 在视图上单击（`hit`：`{product, point}` 或 `null`） |
+| `properties` | `{product, entity, properties, units}` | 属性面板读取了一个构件 |
+| `camera` | `{camera}` | 相机移动 |
+| `render` | `{complete}` | 绘制了一帧 |
+| `resize` | `{width, height}` | 视图尺寸改变 |
+| `tool` | `{tool}` | 选择了环绕、平移或选择工具 |
+| `select-rect` | `{rect, crossing, found}` | 框选结束（在此之前触发 `selection`） |
+| `theme`, `locale` | `{theme, base}`, `{locale}` | 主题、token 或语言改变 |
+| `panel` | `{id, visible, collapsed}` | 面板打开、关闭、折叠或展开 |
+| `toolbar` | `{collapsed}` | 工具栏收起或展开 |
+| `tree-group` | `{group}` | 结构树改用其他方式分组 |
+| `table-columns` | `{columns}` | 数据表的列改变 |
+| `units` | `{show}` | 单位显示被打开或关闭 |
+| `ghost` | `{ghost}` | 淡化效果被打开或关闭 |
+| `navcube` | `{visible}` | 导航立方体被显示或隐藏 |
+| `context-menu` | `{context, items}` | 菜单已打开 |
+| `section`, `section-box`, `settings` | 新状态（`section-box` 还提供 `box`，一个世界坐标 `Box3`） | 来自剖切、剖切框和设置扩展 |
+| `extension-loaded`, `extension-unloaded` | `{id, extension}` | 扩展加载或卸载 |
+| `dispose` | `{}` | 查看器正在被移除 |
+
+## 扩展 {#extensions}
+
+扩展是带有 `load()` 和 `unload()` 的类。它用 `Extension` 的辅助方法创建的东西（按钮、面板、监听器、菜单项、命令、叠加层）会在卸载时自动移除。
+
+```js
+import { Viewer, Extension, el } from "@chuongmep/ifcnext-web/viewer";
+
+class WallCounter extends Extension {
+  load() {
+    const v = this.viewer;
+    // a panel and a toolbar button that opens it
+    this.panel = this.createPanel({ id: "walls", title: "Walls", icon: "layers", height: 160 });
+    const button = this.addButton("tools", { id: "walls", icon: "layers", tooltip: "Wall counter", toggle: true,
+      onClick: () => this.panel.toggle() });
+    this.panel.on("show", () => button.setActive(true));
+    this.panel.on("hide", () => button.setActive(false));
+
+    const count = el("div", { style: { fontSize: "28px", fontWeight: 700 } });
+    this.panel.content.append(count, el("p", { text: "walls in the model" }));
+    const update = () => (count.textContent = v.types().find(([type]) => type === "IFCWALL")?.[1] ?? 0);
+    this.listen("model-loaded", update);
+    update();
+
+    // a context menu item and a command with a key
+    this.addCommand("walls.only", () => this.only(), "shift+w");
+    this.addMenuItems(({ product }) => [
+      product?.type === "IFCWALL" && { label: "Only walls", icon: "isolate", onClick: () => this.only() },
+    ]);
+  }
+  only() {
+    for (const [type] of this.viewer.types()) this.viewer.setTypeVisible(type, type === "IFCWALL");
+  }
+  unload() {
+    this.viewer.showAll();
+  }
+}
+
+Viewer.registerExtension("demo.walls", WallCounter);
+const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.extensions, "demo.walls"] });
+// later: await viewer.unloadExtension("demo.walls");  viewer.getExtension("demo.walls")
+```
+
+| `Extension` 成员 | 说明 |
+|---|---|
+| `viewer`, `options`, `id` | 查看器、传入的选项（来自 `extensionOptions` 或 `loadExtension(id, options)`）、id |
+| `load()`, `unload()` | 需要重写；可以是 `async`。`load` 抛出异常或返回 `false` 会使加载失败，并撤销它已创建的内容。 |
+| `addButton(group, spec)` | 该分组中的一个工具栏[按钮](#toolbar)（分组不存在时自动创建） |
+| `createPanel(spec)` | 一个[面板](#panels) |
+| `listen(event, fn)` | 一个查看器事件 |
+| `addMenuItems(fn)` | 一个[右键菜单](#context-menu)提供者 |
+| `addCommand(id, run, shortcut?)` | 一个命令及其按键 |
+| `addOverlay(element)` | 覆盖在视图上的任意元素 |
+| `onCleanup(fn)` | 卸载时需要撤销的其他任何内容 |
+| `t(key, vars)` | 查看器当前语言下的一条文本 |
+| `replaceKeepingFocus(parent, ...children)` | 重新填充元素而不丢失其内部焦点（用于每次变化都重绘的面板） |
+
+扩展类也可以不注册直接加载：`await viewer.loadExtension(WallCounter, options)`；此时它以 `WallCounter.id` 标识，否则以类名标识（`viewer.unloadExtension("WallCounter")`）。对于带面板和打开该面板的工具栏按钮的功能，改为继承 `PanelExtension`，并在 `load()` 中调用 `this._panelButton("tools", {id, icon, tooltip, title, shortcut, width, height, …})`：它会同时创建两者（`this.panel`、`this.button`），在面板显示时保持按钮按下状态，并接受 `open`、`panel` 和 `button`（按钮的覆盖项）选项，所有带面板的内置扩展都是如此。
+
+### 内置扩展 {#built-in}
+
+#### `ifc.navCube` {#ext-ifc-navcube}
+
+随相机转动的立方体；点击某个面切换到该视图。设置中的开关（显示）可显示或隐藏它，选择会被记住
+
+选项
+: `position`（`top-right`、`top-left`、`bottom-right`、`bottom-left`）、`home`（`true`：立方体下方显示主视图按钮；默认 `false`，工具栏中已有一个）
+
+方法
+: `setVisible(on)`、`visible`；事件 `navcube`
+
+#### `ifc.modelTree` {#ext-ifc-modeltree}
+
+以树形显示模型。默认按空间结构：项目、场地、建筑、楼层、空间及其中的构件；每个楼层或空间下，其空间和构件按类分组（IfcSpace、IfcWall、IfcDoor……：点击一组即全部选中），位置的计数是其中的构件数（选项 `classes: false` 则按原始顺序列出）。搜索框旁的按钮（图标表示当前分组方式）打开菜单，可改用其他方式分组：按标高（再按类别）、按类别、按类型、按材料，或按输入的任意字段或属性（`object_type`、`Pset_WallCommon.FireRating`……，并根据模型给出建议）。用户的选择会被记住。单击选中某个分支下的全部内容，双击缩放到它；每行有可见性、隔离和缩放按钮；标题栏中有全部展开和全部折叠；可按名称、类型或 `#id` 筛选；支持方向键。在 3D 中点击构件会在树中展开到它；菜单中有“在结构中显示”。
+
+选项
+: `group`（初始分组：`"structure"`（默认）、`"level"`、`"category"`，或字段如 `"type_name"`、`"material"`、`"Pset_WallCommon.IsExternal"`）、`groups`（菜单项：上述值、表示手动输入字段的 `"custom"`，或 `{value, label, icon}`）、`remember`（默认 `true`）、`expand`（初始展开的层级，默认 3）、`page`（一次显示的子项数，默认 200）、`classes`（默认 `true`：结构中的类分组）、`label(node)`、`open`、`panel`
+
+方法
+: `setGroup(group)`、`group`、`reveal(id)`、`expandAll(on)`、`idsOf(node)`、`find(id)`、`select(node, {add})`、`zoomTo(node)`、`tree`
+
+#### `ifc.modelBrowser` {#ext-ifc-modelbrowser}
+
+构件类型及其颜色和数量；可筛选；显示、隐藏和隔离某个类型
+
+选项
+: `open`、`panel`（面板选项）
+
+方法
+: `isolateType(type)`、`panel`
+
+#### `ifc.models` {#ext-ifc-models}
+
+视图中的模型：第一个模型和后来添加的模型，每个都显示构件数（加载时显示转圈）。眼睛图标显示或隐藏模型，靶心图标缩放到它，叉号关闭它（第一个模型没有叉号：它决定视图的原点）。**添加模型**可在同一视图中打开更多 IFC 文件。
+
+选项
+: `accept`（可选的文件类型，默认 `".ifc,.gz"`）、`open`、`panel`
+
+方法
+: `addFiles(files)`, `panel`
+
+#### `ifc.properties` {#ext-ifc-properties}
+
+所选构件：面板标题为其名称，下方是 IFC 类和 `[STEP id]`。然后每个属性集和工程量集一个折叠区（数值带单位；复杂属性和工程量，例如材料层的，展平为 `Layer: Width`），最后是标识符（GlobalId、STEP id、类、描述、对象类型、标记）。用户关闭的折叠区在切换构件时保持关闭。可筛选；点击某个值或其右侧的复制图标（会变成对勾）即可复制。选中多个时：显示每种类型的数量和列表，点击其中一个查看它。
+
+选项
+: `autoOpen`（默认 `true`：选择时自动打开，但用户关闭后不再自动打开，直到用户再次打开它）、`open`、`panel`
+
+方法
+: `panel`、`closed`（已关闭的折叠区）
+
+#### `ifc.dataTable` {#ext-ifc-datatable}
+
+以表格显示模型构件（沿底部的面板）：每个构件一行，每个字段一列。列按钮列出属性字段（名称、IFC 类、类型、标高、材料、GlobalId……）以及模型中按集合分组的所有属性和工程量，并可搜索；输入 `Pset.Property` 后按 Enter 可添加其他任意列。点击表头排序（再点：降序，第三次：取消排序），拖动边缘调整列宽。可按文本、构件类型以及全部 / 可见 / 已选行筛选。行在 3D 中选中对应构件，操作方式与电子表格相同（没有自身形状的行，例如楼层，会选中其包含的构件）：单击选中一行，Ctrl（Cmd）+ 单击添加或移除一行，Shift + 单击选择从上次点击行起的连续行，Ctrl + A 选择所有显示的行；双击或 Enter 缩放到构件，方向键移动（配合 Shift：扩展选择）。可将当前显示内容导出为 CSV 文件，或复制后粘贴到电子表格。显示单位时（`units` 选项、设置），数字在单元格和导出中都带单位；表头始终显示单位。行分页显示（100、250、500、1,000 或全部，在底部选择），并且只绘制可见的行：一万个构件时排序、筛选和翻页只需几毫秒。模型加载完成后数据在后台读取，因此表格可立即打开。在 3D 中选中构件会把它所在的行滚动到视野中（并切换到对应页）。类型对象（`IfcWallType`……）不包含在内。列、列宽和每页行数会被记住。
+
+选项
+: `columns`（初始列，默认 `["id", "name", "type", "type_name", "storey", "material"]`；可为引擎 `elements` 的任意字段：`id`、`guid`、`name`、`type`、`type_name`、`object_type`、`storey`、`container`、`material`、`tag`、`description`，或 `Pset.Property`）、`pageSize`（默认 250；0：只有一页）、`prefetch`（默认 `true`）、`typeObjects`（默认 `false`）、`remember`（默认 `true`）、`open`、`panel`
+
+方法
+: `setColumns(fields)`、`columns`、`setScope("all" | "visible" | "selected")`、`setType(type)`、`setPage(n)`、`setPageSize(n)`、`page`、`pages`、`reveal(id)`、`selectAll()`、`rows()`、`toCSV()`、`toTSV()`、`download(name)`、`copy()`、`refresh()`
+
+#### `ifc.section` {#ext-ifc-section}
+
+沿模型 X、Y 或 Z 方向的剖切面（默认 Z 向上：平面剖切），带滑块和翻转。打开该工具即启用剖切面；关闭面板会保留剖切（用开关关闭）。面板打开时，视图中剖切面上的双向箭头可沿法线滑动它，两个圆环可绕其自身轴旋转它（<kbd>Shift</kbd>：以 15° 为步长）；轴按钮和重置会将它摆正。
+
+选项
+: `grips`（箭头和圆环，默认 `true`）、`open`、`panel`
+
+方法
+: `set({enabled, axis, t, flip, rotation})`（`rotation`：模型坐标轴下的四元数 `[x, y, z, w]`）、`reset()`、`state`
+
+#### `ifc.sectionBox` {#ext-ifc-sectionbox}
+
+剖切框（裁剪框）：只绘制框内的内容，使用模型坐标轴（Z 向上）。打开该工具即启用剖切框；关闭面板会保留剖切及其轮廓（只有锥形手柄和操纵器隐藏，直到再次打开）。用开关关闭它，或用 `reset()` 恢复到整个模型。每个轴两个滑块、一个轮廓、“围绕选择”（菜单中也有）；按键 <kbd>B</kbd>；<kbd>Shift</kbd>+<kbd>B</kbd> 使其贴合所选（例如框选之后）。可与剖切面同时使用。视图中每个面上都有一个锥形手柄（按轴着色：X 红、Y 绿、Z 蓝），用于推拉该面；让其获得焦点即可用方向键操作（<kbd>Shift</kbd>：更快）。中心的操纵器可整体移动剖切框：箭头沿轴移动，方块在平面内移动。
+
+选项
+: `outline`（默认 `true`）、`grips`（锥形手柄和操纵器，默认 `true`）、`open`、`panel`
+
+方法
+: `set({enabled, min, max, outline})`（模型 X、Y、Z 范围的 0..1 比例）、`setBox(box3)`、`box()`、`fitSelection()`、`reset()`、`state`
+
+#### `ifc.clash` {#ext-ifc-clash}
+
+碰撞检测（<kbd>C</kbd>）。**测试**：快速预设（全部、结构 × 机电、机电净距、重复）或自定义：类型（硬碰撞、净距、重复）、以 mm 为单位的容差、每一方的构件类型（搜索模型中的类型；用 <kbd>Enter</kbd> 输入通配模式）、添加其他 IFC 文件后每一方所属的模型，以及要忽略的内容（属于同一整体的部件、同一标高上的构件对）。测试会被记住，并可保存为 JSON 或从 JSON 加载（即 [CLI](cli.html#clash) 的 `--rules` 格式）。**结果**：每个测试一张卡片（点击筛选）、未处理 / 已批准 / 已解决、搜索，碰撞按深度从深到浅排列；点击一项（或 <kbd>↑</kbd> <kbd>↓</kbd>）选中这对构件，A 为红色、B 为蓝色，标出碰撞点并将相机对准；<kbd>Space</kbd> 批准；隔离、重新运行（已消失的碰撞变为已解决，已批准的保持已批准）、CSV。在使用多线程模块的独立 worker 中运行，因此视图保持流畅。面板一打开就在那里对模型生成网格（测试下方有一行提示），因此第一次运行只需检测；之后的运行复用这些网格。添加到视图中的模型会按原样参与检查（标为“视图中”），碰撞的构件无论属于哪个模型都会着色。
+
+选项
+: `open`、`panel`
+
+方法
+: `addTest(spec)`、`run()`、`focus(i)`、`tests`、`results`
+
+#### `ifc.settings` {#ext-ifc-settings}
+
+主题、强调色、背景、选择颜色、语言、导航、显示（导航立方体、选择时淡化其余构件、显示单位、统计信息）。提供多种语言时才显示语言列表。
+
+选项
+: `persist`（默认 `true`）、`storageKey`、`locales`、`open`、`panel`
+
+方法
+: `set(patch)`、`reset()`、`values`、`defaults`
+
+#### `ifc.stats` {#ext-ifc-stats}
+
+在角落显示 schema、构件数、三角形数、tile 数、GPU 内存、加载时间、线程数。默认不加载：将其加入 `extensions`，或稍后调用 `viewer.loadExtension("ifc.stats")`（用户也可以在设置中打开）
+
+初始按标高分组、并带有自定义标签的结构树：
+
+```text
+Viewer.create(el, {
+  extensionOptions: {
+    "ifc.modelTree": {
+      group: "level",                                   // or "category", "type_name", "Pset_WallCommon.FireRating", …
+      groups: ["structure", "level", "category", { value: "Pset_WallCommon.FireRating", label: "Fire rating", icon: "tag" }, "custom"],
+    },
+  },
+});
+viewer.getExtension("ifc.modelTree").setGroup("material"); // later, from your own UI
+```
+
+门的数据表，包含耐火等级和宽度，保存为不带单位的 CSV：
+
+```text
+const table = viewer.getExtension("ifc.dataTable");
+table.setColumns(["name", "storey", "Pset_DoorCommon.FireRating", "Qto_DoorBaseQuantities.Width"]);
+table.setType("IFCDOOR");
+viewer.setShowUnits(false);   // "900" rather than "900 mm", in the table and the file
+table.panel.show();
+await table.refresh();
+table.download("doors.csv");
+```
+
+`panel` 选项会传给扩展的面板，例如 `{"ifc.properties": {panel: {dock: "left", width: 380}}}`。要修改内置扩展，继承其类：`class MyProps extends PropertiesExtension {…}`，然后在 `Viewer.create` 之前用相同的 id 注册它。
+
+## 工具栏 {#toolbar}
+
+`viewer.toolbar` 包含若干分组（`navigation`、`model`、`tools`、`settings`），之间用分隔线隔开；每个分组包含按钮。
+
+按钮为圆角正方形（默认 44px，图标 20px）。切换型按钮的按下状态用强调色调和细边环表示；工具提示显示其名称、快捷键，以及可选的一行补充说明。
+
+```js
+const group = viewer.toolbar.addGroup("export", { index: 2 });   // position among the groups
+const b = group.addButton({
+  id: "screenshot",
+  icon: "copy",                        // a name from Viewer.icons, SVG markup, or an element
+  tooltip: () => viewer.t("my.shot"),  // text or function (re-read when the language changes)
+  description: "Saves the view as PNG",// a second, quieter line in the tooltip
+  shortcut: "shift+p",                 // shown in the tooltip as keys
+  label: "PNG",                        // optional text next to the icon (a wider button)
+  badge: 3,                            // a count on the corner; true: a dot
+  variant: "default",                  // "primary" (filled) or "danger"
+  color: "#7c3aed",                    // this button's own accent
+  toggle: false, active: false,
+  onClick: (event, button) => viewer.toast("Clicked " + button.id),
+});
+b.setDisabled(true); b.setVisible(false); b.setActive(true);
+b.setBadge(null); b.setIcon("info"); b.setTooltip("Snapshot", "Saves the view"); b.setShortcut("p");
+viewer.toolbar.getButton("section").setVisible(false);          // hide a built-in button
+viewer.toolbar.removeGroup("export");
+viewer.toolbar.setPosition("right");
+viewer.toolbar.setSize("lg");                                   // sm, md, lg
+viewer.toolbar.setCollapsed(true);                              // fold it; viewer.toolbar.collapsed; event "toolbar" {collapsed}
+```
+
+用 `command` 代替 `onClick` 时，按钮运行一个[命令](#commands)，其工具提示显示该命令的快捷键：`{ id: "fit", icon: "fit", tooltip: "Fit", command: "view.fit" }`。
+
+图标：在创建查看器之前添加或替换，`Viewer.icons.camera = '<path d="…"/>'`（24×24、以描边绘制的 SVG 的内部标记：会继承按钮颜色），或把完整的 `<svg viewBox="…">…</svg>` 或一个元素作为 `icon` 传入。
+
+要修改按钮样式，在 CSS 中设置它们的 token；每个按钮读取自己的 token，因此可以作用于单个按钮、一个分组或全部按钮：
+
+```css
+.ifc-btn[data-id="screenshot"] {
+  --ifc-btn-accent: #7c3aed;        /* pressed state, badge, primary fill */
+  --ifc-btn-radius: 50%;            /* round */
+}
+.ifc-toolbar-group[data-group="export"] .ifc-btn { --ifc-btn-color: #0f766e; }   /* icon colour at rest */
+/* also: --ifc-btn-size, --ifc-btn-icon, --ifc-btn-hover, --ifc-btn-active-bg, --ifc-btn-active-color */
+```
+
+任何带 `data-tip` 的元素都会获得相同的工具提示（配合 `data-tip-key`、`data-tip-desc` 和 `data-tip-side`），因此你的面板按钮可以与工具栏保持一致。
+
+## 面板 {#panels}
+
+面板是浮动窗口：拖动标题移动，拖动角落调整大小，点击即可置于最前。它在所在一侧的第一个空闲位置打开，并记住用户上次放置的位置。
+
+```js
+import { Panel, el } from "@chuongmep/ifcnext-web/viewer";
+
+const p = new Panel(viewer, {
+  id: "notes",              // also the key under which its place is saved
+  title: "Notes",           // text or function
+  icon: "info",
+  dock: "left",             // where it opens first: left, right or bottom (centred, above the toolbar)
+  width: 300, height: 240,  // or x, y to place it
+  resizable: true, closable: true, remember: true,
+  collapsible: true,        // an arrow in the head (or a double click on the title) folds it to its head
+  flush: false,             // true: no padding in the body
+});
+p.content.append(el("textarea.ifc-input", { rows: 6 }));
+p.setSubtitle("3 notes");                                  // a small second line under the title
+p.addAction({ id: "clear", icon: "reset", tooltip: "Clear", onClick: () => {} });   // a button in the head
+p.show(); p.hide(); p.toggle(); p.setTitle("My notes");
+p.collapse(true); p.collapse(false); p.collapse();          // fold to the head, open, switch; p.collapsed
+p.on("show", …); p.on("hide", …); p.on("collapse", ({ collapsed }) => …);
+p.dispose();
+```
+
+面板内部可使用样式表中现成的部件：`.ifc-field`（同一行的标签和控件）、`.ifc-section-title`、`.ifc-input`、`.ifc-search`、`.ifc-segmented`、`.ifc-switch`、`.ifc-range`、`.ifc-swatches`、`.ifc-list` 和 `.ifc-row`（配合 `.ifc-row-label`、用于悬停时显示按钮的 `.ifc-row-actions`、`.ifc-dot`）、`.ifc-badge`、`.ifc-chip`（`.accent`、`.mono`、`.yes`、`.no`）、`.ifc-kv`（键值表）、`.ifc-group`（可折叠的 `<details>`）、`.ifc-empty`（一个图标加一行文字）、`.ifc-panel-toolbar`（`flush` 面板滚动时固定在顶部的栏，用于放搜索框）以及 `.ifc-btn`（配合 `.primary`、`.outline`、`.ghost`、`.small`、`.tiny`、`.icon`）。`viewer/extensions/` 中的内置面板用到了所有这些部件。
+
+## 右键菜单 {#context-menu}
+
+提供者是一个接收点击上下文并返回菜单项的函数；菜单按顺序显示所有提供者的菜单项。假值项会被跳过，因此 `cond && item` 可以直接使用。
+
+```js
+const remove = viewer.contextMenu.addProvider(({ product, point }) => [
+  { separator: true },
+  product && { label: `Copy GlobalId`, icon: "copy", onClick: async () => {
+    const { entity } = await viewer.properties(product);   // entity.args[0] is the GlobalId
+    navigator.clipboard.writeText(entity.args[0]);
+  } },
+  { label: "Delete", icon: "close", danger: true, disabled: !product, shortcut: "Del", onClick: … },
+]);
+// open any list of items at a point (the Views button does this)
+viewer.contextMenu.show(x, y, { items: [{ label: "One", onClick: … }] });
+// a choice under a button: a heading, ticked items (checked), aligned with the button's end
+viewer.contextMenu.show(0, 0, { below: button, items: [
+  { heading: "Sort by" },
+  { label: "Name", icon: "tag", checked: true, onClick: … },
+  { label: "Level", icon: "levels", checked: false, onClick: … },
+] });
+```
+
+## 语言 {#languages}
+
+内置英语和越南语。每条文本都有一个键名；缺失的键回退到英语。
+
+```js
+// add a language before or after creating the viewer
+Viewer.strings.de = { ...Viewer.strings.en, "toolbar.home": "Startansicht", "menu.hide": "Ausblenden" };
+viewer.setLocale("de");
+
+// change a few texts for one viewer
+await Viewer.create("#app", { strings: { "model.title": "Building", "loading.title": "Opening {name}" } });
+```
+
+键名位于 `Viewer.strings.en`。`{name}` 形式的占位符由查看器填充。`viewer.t(key, vars)` 读取当前语言下的文本，供你自己的 UI 使用。
+
+## 控制台命令 {#console}
+
+要在浏览器开发者工具（F12）中查看模型或调试页面，请开启控制台命令。它们是查看器已有查询（`viewer.engine.elements()`、`select()`、`isolate()` 等）的简短名称，并以表格打印结果：
+
+```js
+const viewer = await Viewer.create("#app", { console: true });   // window.ifc
+await viewer.load("models/house.ifc");
+```
+
+使用 `ifcnext-embed.js` 时，第一个查看器已经带有这些命令（在 script 标签上写 `data-console="false"`：不提供；`data-console="bim"`：放在 `window.bim`）。然后在控制台中：
+
+```js
+ifc.help()                                   // every command
+ifc.info()                                   // schema, size, entity counts
+ifc.models()                                 // the models open (viewer.add adds one)
+ifc.tree(3)                                  // the spatial structure, 3 levels
+ifc.find("IfcWall", "storey=Level 1")        // a table: id, type, name, storey, material
+ifc.find("IfcWall", "Pset_WallCommon.IsExternal=true", { limit: 10 })
+ifc.count("IfcDoor")                         // 3
+ifc.group("type")                            // counts by type
+ifc.group(["storey", "type"], "IfcWall")
+ifc.select("IfcDoor")                        // select and highlight; ifc.select() clears
+ifc.select("door")                           // text: a name contains it
+ifc.select(299, 309)                         // STEP ids
+ifc.isolate("IfcWall", "IfcSlab")            // show only these; ifc.show() shows all again
+ifc.hide("IfcSpace")
+ifc.zoom("IfcStair")                         // select and frame
+ifc.selected                                 // [{ id, type }]
+ifc.props()                                  // properties of the selection, as tables
+ifc.units("Qto_WallBaseQuantities.Length")   // project units and those of fields
+const walls = await ifc.find("IfcWall")      // every command also returns its data
+```
+
+查询可按任意顺序组合：实体类型（`"IfcWall"`、`"IfcWall,IfcSlab"`）、过滤条件 `FIELD OP VALUE`（`"storey=Level 1"`、`"name~door"`、 `"Qto_WallBaseQuantities.NetVolume>2.5"`；必须全部满足）、其他文本（名称包含该文本）、STEP id 以及查询对象（`{types, where, limit}`）。每个命令都返回其数据的 promise，要保留结果请使用 `await`。模型仍在加载时输入的命令会等待加载完成。
+
+不通过控制台使用同样的命令，用于你自己的代码或测试：
+
+```js
+import { consoleCommands } from "@chuongmep/ifcnext-web/viewer";
+
+const q = consoleCommands(viewer, { quiet: true });   // nothing printed, nothing global
+const external = await q.find("IfcWall", "Pset_WallCommon.IsExternal=true");
+```
+
+## 查看器参考 {#api}
+
+| 成员 | 说明 |
+|---|---|
+| `Viewer.create(container, options)` | 创建查看器（异步）。`container`：元素或选择器。 |
+| `Viewer.registerExtension(id, cls)`, `unregisterExtension(id)`, `extensions` | 扩展注册表 |
+| `Viewer.defineTheme(name, {base, tokens})`, `themes`, `accents` | 主题；设置中提供的强调色 |
+| `Viewer.icons`, `strings`, `defaults` | 图标、文本、默认选项 |
+| `load(source, {name, …})` | 打开模型（会关闭已打开的模型）。加载完成后 resolve。其他选项传给引擎（`types`、`exclude`……）。 |
+| `unload()` | 关闭模型；仍在进行的加载所交付的内容会被丢弃 |
+| `add(source, {name, …})` | 在视图中打开另一个模型，与已打开的模型并列（尚未打开任何模型时等同于 `load`）。模型加载完成后返回该模型。[多个模型](#models) |
+| `models`、`getModel(m)` | 已打开的模型，第一个在前：`{index, name, engine, visible, ready, products, …}`；按条目、名称或 index 取其中一个 |
+| `removeModel(m)`、`setModelVisible(m, visible)`、`fitModel(m)` | 关闭、显示或隐藏、缩放到一个模型（关闭第一个模型会关闭所有模型） |
+| `data` | 对所有已打开模型的查询：`elements`、`group`、`tree`、`info`、`units`、`properties` |
+| `modelOf(product)`、`localId(product)` | 句柄或 id 所属的模型；它在自己文件中的 STEP id |
+| `model`, `modelName`, `info`, `loading` | `IfcTileScene`、其名称、已知信息（`schema`、`products`……）、加载状态 |
+| `types()` | 构件类型：`[[type, count]]`，数量多的在前 |
+| `properties(product)` | 构件的 `{entity, properties, units}`（异步；`units` 按集合和属性组织：`{Qto_WallBaseQuantities: {Length: "mm"}}`）：`entity.args` 是其 STEP 属性，`properties` 是按名称组织的属性集 |
+| `hitTest(x, y)` | 视图中某点下的 `{product, point}`，或 `null` |
+| `select(products, {add, point})`, `selection` | 选择句柄或 STEP id（`null` 清除；`add`：在当前选择中切换这些项；尚未加载部分的 id 会被忽略）；`point`：拾取位置，即环绕中心。选择是句柄 `{id, type, tile, row}` 的列表。 |
+| `shortcutLabel(command)` | 命令快捷键面向用户的显示形式（`"Shift+F"`），来自 `options.shortcuts`；快捷键的大小写和修饰键顺序不限（`"Shift+Ctrl+E"`） |
+| `selectionCenter()` | 选中构件时环绕所围绕的点 |
+| `selectionBox()` | 所选的包围盒（由每个构件自身包围盒得到的 `Box3`），或 `null` |
+| `selectRect(x0, y0, x1, y1, {mode, add, remove})` | 选择视图矩形内的内容（以画布左上角为原点的 CSS 像素）。`mode`：`"window"`、`"crossing"` 或 `"auto"`（按拖动方向）。返回找到的句柄。 |
+| `hide(products)`, `show(products)`, `isolate(products)`, `showAll()` | 句柄或 STEP id 的可见性；id 对尚未加载的部分同样有效。不带参数时，`hide` 和 `isolate` 作用于所选。 |
+| `setClipPlanes(owner, planes)` | 用 `THREE.Plane` 剖切视图；每个所有者（`"section"`、`"sectionBox"`、你自己的）各有一组，全部同时生效。`null` 移除某个所有者的剖切面。 |
+| `setTypeVisible(type, visible)`, `isTypeVisible(type)` | 按 IFC 类型控制可见性（`"IFCWALL"`） |
+| `fit({box, direction, animate})`, `setView(view, {animate})` | 使模型或某个框充满视图；标准视图或方向（场景坐标轴，Y 向上） |
+| `camera`, `navigation` | three.js 相机；`Navigation`（`target`、`flyTo`、`setTool`、速度） |
+| `scene`, `renderer`, `canvas`, `THREE` | three.js 对象，用于添加你自己的 3D 内容（修改后调用 `invalidate()`） |
+| `setTheme(theme)`, `setTokens(tokens)`, `token(name)` | [主题与 token](#themes) |
+| `setLocale(locale)`, `t(key, vars)` | [语言](#languages) |
+| `setGhost(on)`, `ghost` | 选中构件时将其他构件变灰（`ghost` 选项） |
+| `setShowUnits(on)`, `showUnits` | 数值旁显示单位，或只显示数字（`units` 选项） |
+| `formatValue(value, {unit, digits, plain})` | 按查看器的显示方式格式化属性值：数字四舍五入（3 位小数）并按语言分组（`plain`：不分组），布尔值显示为是 / 否，显示单位时附加单位。供你自己的面板使用。 |
+| `addCommand(id, fn)`, `run(id, …args)`, `commands` | [命令](#commands) |
+| `toolbar`, `panels`, `contextMenu` | UI 部件（`panels` 是按 id 组织的 `Map`） |
+| `loadExtension(id \| class, options)`, `unloadExtension(id)`, `getExtension(id)` | [扩展](#extensions) |
+| `toast(text, {kind, ms})` | 顶部的简短消息（`kind`：`""`、`"error"`） |
+| `root`, `container` | 查看器的元素（`.ifc-viewer`）及其父元素 |
+| `resize()`, `invalidate()` | 重新读取尺寸（自动进行）；重新绘制 |
+| `options`, `engine`, `theme`, `locale` | 当前使用的选项（`options.shortcuts` 可在运行时修改）、`IfcEngine`（[底层](#lower-level)）、当前主题和语言 |
+| `dispose()` | 移除查看器、其扩展及其引擎（如果引擎由它创建） |
+
+## 底层 {#lower-level}
+
+查看器基于两个模块构建，你也可以单独使用它们，搭配自己的 three.js 场景和 UI：`ifcnext-worker.js`（`IfcEngine`：在 worker 中打开并流式传输模型，带浏览器缓存）和 `ifcnext-three.js`（`IfcTileScene`：在内存预算内绘制 tile，在 GPU 上拾取构件，并隐藏、隔离和高亮构件）。`viewer.engine` 就是这个 `IfcEngine`：除几何外，它还支持 `elements({types, where, select, limit})`（扁平记录，即数据表显示的内容）、`units(fields)`（`{project: {LENGTHUNIT: "mm", …}, fields: {"Qto_WallBaseQuantities.Length": "mm"}}`）、`group({types, where, by, sum})`（按字段计数和求和）、`info()`、`tree()` 和 `properties(id)`。参见 `bindings/web/README.md` 和 `examples/web-viewer`。

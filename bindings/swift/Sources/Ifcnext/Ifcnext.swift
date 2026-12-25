@@ -74,6 +74,12 @@ func check(_ status: Int32, _ json: Data) throws -> Any? {
 func request(_ op: String, _ args: [String: Any?]) throws -> String {
     var r: [String: Any] = ["op": op]
     for (k, v) in args { if let v = v { r[k] = v } }
+    // checked first: JSONSerialization.data ends the app on such a value (an Objective-C
+    // exception, which Swift cannot catch)
+    guard JSONSerialization.isValidJSONObject(r) else {
+        throw IfcError(code: "bad_request",
+                       message: "\(op): a value cannot be written as JSON (NaN, infinity, a Date, an optional in an array)")
+    }
     return String(decoding: try JSONSerialization.data(withJSONObject: r), as: UTF8.self)
 }
 
@@ -752,7 +758,7 @@ public final class Writer: Building {
     /// Starts a new IFC file.
     /// - Parameters:
     ///   - path: Output `.ifc` path.
-    ///   - schema: "IFC4" (default) or "IFC2X3".
+    ///   - schema: "IFC4" (default), "IFC2X3" or "IFC4X3".
     ///   - units: Length unit of every coordinate: m, cm, mm, ft, in.
     ///   - options: Writer request fields (project, author, seed, ...; see `WriterOptions`).
     public init(path: String, schema: String = "IFC4", units: String = "m", options: [String: Any] = [:]) throws {
@@ -765,7 +771,7 @@ public final class Writer: Building {
     /// Starts a new IFC file with typed options.
     /// - Parameters:
     ///   - path: Output `.ifc` path.
-    ///   - schema: "IFC4" (default) or "IFC2X3".
+    ///   - schema: "IFC4" (default), "IFC2X3" or "IFC4X3".
     ///   - units: Length unit of every coordinate: m, cm, mm, ft, in.
     ///   - options: Project, site, building, author, seed, ...
     public convenience init(path: String, schema: String = "IFC4", units: String = "m", options: WriterOptions) throws {
@@ -1908,6 +1914,8 @@ public struct ElementFields: RequestOptions {
     public var overallHeight: Double?
     /// OverallWidth (doors, windows).
     public var overallWidth: Double?
+    /// Attributes only this class has, by name, e.g. `["NominalDiameter": 0.016]`.
+    public var attributes: [String: Any]?
     /// Property sets: set name -> property name -> value, e.g. `["Pset_WallCommon": ["FireRating": "REI60"]]`.
     public var psets: [String: [String: Any]]?
     /// Quantity sets: set name -> quantity name -> value (kind from the name, or `["type": "volume", "value": 2.4]`).
@@ -1933,6 +1941,7 @@ public struct ElementFields: RequestOptions {
                 extrusions: [[String: Any]]? = nil,
                 overallHeight: Double? = nil,
                 overallWidth: Double? = nil,
+                attributes: [String: Any]? = nil,
                 psets: [String: [String: Any]]? = nil,
                 quantities: [String: [String: Any]]? = nil,
                 extra: [String: Any] = [:]) {
@@ -1953,6 +1962,7 @@ public struct ElementFields: RequestOptions {
         self.extrusions = extrusions
         self.overallHeight = overallHeight
         self.overallWidth = overallWidth
+        self.attributes = attributes
         self.psets = psets
         self.quantities = quantities
         self.extra = extra
@@ -1978,6 +1988,7 @@ public struct ElementFields: RequestOptions {
         put(&d, "extrusions", extrusions)
         put(&d, "overall_height", overallHeight)
         put(&d, "overall_width", overallWidth)
+        put(&d, "attributes", attributes)
         put(&d, "psets", psets)
         put(&d, "quantities", quantities)
         for (k, v) in extra { d[k] = v }
@@ -2088,6 +2099,8 @@ public struct WallOptions: RequestOptions {
     public var overallHeight: Double?
     /// OverallWidth (doors, windows).
     public var overallWidth: Double?
+    /// Attributes only this class has, by name, e.g. `["NominalDiameter": 0.016]`.
+    public var attributes: [String: Any]?
     /// Property sets: set name -> property name -> value, e.g. `["Pset_WallCommon": ["FireRating": "REI60"]]`.
     public var psets: [String: [String: Any]]?
     /// Quantity sets: set name -> quantity name -> value (kind from the name, or `["type": "volume", "value": 2.4]`).
@@ -2119,6 +2132,7 @@ public struct WallOptions: RequestOptions {
                 extrusions: [[String: Any]]? = nil,
                 overallHeight: Double? = nil,
                 overallWidth: Double? = nil,
+                attributes: [String: Any]? = nil,
                 psets: [String: [String: Any]]? = nil,
                 quantities: [String: [String: Any]]? = nil,
                 extra: [String: Any] = [:]) {
@@ -2145,6 +2159,7 @@ public struct WallOptions: RequestOptions {
         self.extrusions = extrusions
         self.overallHeight = overallHeight
         self.overallWidth = overallWidth
+        self.attributes = attributes
         self.psets = psets
         self.quantities = quantities
         self.extra = extra
@@ -2176,6 +2191,7 @@ public struct WallOptions: RequestOptions {
         put(&d, "extrusions", extrusions)
         put(&d, "overall_height", overallHeight)
         put(&d, "overall_width", overallWidth)
+        put(&d, "attributes", attributes)
         put(&d, "psets", psets)
         put(&d, "quantities", quantities)
         for (k, v) in extra { d[k] = v }
@@ -2230,6 +2246,8 @@ public struct SlabOptions: RequestOptions {
     public var overallHeight: Double?
     /// OverallWidth (doors, windows).
     public var overallWidth: Double?
+    /// Attributes only this class has, by name, e.g. `["NominalDiameter": 0.016]`.
+    public var attributes: [String: Any]?
     /// Property sets: set name -> property name -> value, e.g. `["Pset_WallCommon": ["FireRating": "REI60"]]`.
     public var psets: [String: [String: Any]]?
     /// Quantity sets: set name -> quantity name -> value (kind from the name, or `["type": "volume", "value": 2.4]`).
@@ -2260,6 +2278,7 @@ public struct SlabOptions: RequestOptions {
                 extrusions: [[String: Any]]? = nil,
                 overallHeight: Double? = nil,
                 overallWidth: Double? = nil,
+                attributes: [String: Any]? = nil,
                 psets: [String: [String: Any]]? = nil,
                 quantities: [String: [String: Any]]? = nil,
                 extra: [String: Any] = [:]) {
@@ -2285,6 +2304,7 @@ public struct SlabOptions: RequestOptions {
         self.extrusions = extrusions
         self.overallHeight = overallHeight
         self.overallWidth = overallWidth
+        self.attributes = attributes
         self.psets = psets
         self.quantities = quantities
         self.extra = extra
@@ -2315,6 +2335,7 @@ public struct SlabOptions: RequestOptions {
         put(&d, "extrusions", extrusions)
         put(&d, "overall_height", overallHeight)
         put(&d, "overall_width", overallWidth)
+        put(&d, "attributes", attributes)
         put(&d, "psets", psets)
         put(&d, "quantities", quantities)
         for (k, v) in extra { d[k] = v }
@@ -2365,6 +2386,8 @@ public struct SpaceOptions: RequestOptions {
     public var overallHeight: Double?
     /// OverallWidth (doors, windows).
     public var overallWidth: Double?
+    /// Attributes only this class has, by name, e.g. `["NominalDiameter": 0.016]`.
+    public var attributes: [String: Any]?
     /// Property sets: set name -> property name -> value, e.g. `["Pset_WallCommon": ["FireRating": "REI60"]]`.
     public var psets: [String: [String: Any]]?
     /// Quantity sets: set name -> quantity name -> value (kind from the name, or `["type": "volume", "value": 2.4]`).
@@ -2393,6 +2416,7 @@ public struct SpaceOptions: RequestOptions {
                 extrusions: [[String: Any]]? = nil,
                 overallHeight: Double? = nil,
                 overallWidth: Double? = nil,
+                attributes: [String: Any]? = nil,
                 psets: [String: [String: Any]]? = nil,
                 quantities: [String: [String: Any]]? = nil,
                 extra: [String: Any] = [:]) {
@@ -2416,6 +2440,7 @@ public struct SpaceOptions: RequestOptions {
         self.extrusions = extrusions
         self.overallHeight = overallHeight
         self.overallWidth = overallWidth
+        self.attributes = attributes
         self.psets = psets
         self.quantities = quantities
         self.extra = extra
@@ -2444,6 +2469,7 @@ public struct SpaceOptions: RequestOptions {
         put(&d, "extrusions", extrusions)
         put(&d, "overall_height", overallHeight)
         put(&d, "overall_width", overallWidth)
+        put(&d, "attributes", attributes)
         put(&d, "psets", psets)
         put(&d, "quantities", quantities)
         for (k, v) in extra { d[k] = v }
@@ -2498,6 +2524,8 @@ public struct ColumnOptions: RequestOptions {
     public var overallHeight: Double?
     /// OverallWidth (doors, windows).
     public var overallWidth: Double?
+    /// Attributes only this class has, by name, e.g. `["NominalDiameter": 0.016]`.
+    public var attributes: [String: Any]?
     /// Property sets: set name -> property name -> value, e.g. `["Pset_WallCommon": ["FireRating": "REI60"]]`.
     public var psets: [String: [String: Any]]?
     /// Quantity sets: set name -> quantity name -> value (kind from the name, or `["type": "volume", "value": 2.4]`).
@@ -2528,6 +2556,7 @@ public struct ColumnOptions: RequestOptions {
                 extrusions: [[String: Any]]? = nil,
                 overallHeight: Double? = nil,
                 overallWidth: Double? = nil,
+                attributes: [String: Any]? = nil,
                 psets: [String: [String: Any]]? = nil,
                 quantities: [String: [String: Any]]? = nil,
                 extra: [String: Any] = [:]) {
@@ -2553,6 +2582,7 @@ public struct ColumnOptions: RequestOptions {
         self.extrusions = extrusions
         self.overallHeight = overallHeight
         self.overallWidth = overallWidth
+        self.attributes = attributes
         self.psets = psets
         self.quantities = quantities
         self.extra = extra
@@ -2583,6 +2613,7 @@ public struct ColumnOptions: RequestOptions {
         put(&d, "extrusions", extrusions)
         put(&d, "overall_height", overallHeight)
         put(&d, "overall_width", overallWidth)
+        put(&d, "attributes", attributes)
         put(&d, "psets", psets)
         put(&d, "quantities", quantities)
         for (k, v) in extra { d[k] = v }
@@ -2629,6 +2660,8 @@ public struct BeamOptions: RequestOptions {
     public var overallHeight: Double?
     /// OverallWidth (doors, windows).
     public var overallWidth: Double?
+    /// Attributes only this class has, by name, e.g. `["NominalDiameter": 0.016]`.
+    public var attributes: [String: Any]?
     /// Property sets: set name -> property name -> value, e.g. `["Pset_WallCommon": ["FireRating": "REI60"]]`.
     public var psets: [String: [String: Any]]?
     /// Quantity sets: set name -> quantity name -> value (kind from the name, or `["type": "volume", "value": 2.4]`).
@@ -2655,6 +2688,7 @@ public struct BeamOptions: RequestOptions {
                 extrusions: [[String: Any]]? = nil,
                 overallHeight: Double? = nil,
                 overallWidth: Double? = nil,
+                attributes: [String: Any]? = nil,
                 psets: [String: [String: Any]]? = nil,
                 quantities: [String: [String: Any]]? = nil,
                 extra: [String: Any] = [:]) {
@@ -2676,6 +2710,7 @@ public struct BeamOptions: RequestOptions {
         self.extrusions = extrusions
         self.overallHeight = overallHeight
         self.overallWidth = overallWidth
+        self.attributes = attributes
         self.psets = psets
         self.quantities = quantities
         self.extra = extra
@@ -2702,6 +2737,7 @@ public struct BeamOptions: RequestOptions {
         put(&d, "extrusions", extrusions)
         put(&d, "overall_height", overallHeight)
         put(&d, "overall_width", overallWidth)
+        put(&d, "attributes", attributes)
         put(&d, "psets", psets)
         put(&d, "quantities", quantities)
         for (k, v) in extra { d[k] = v }

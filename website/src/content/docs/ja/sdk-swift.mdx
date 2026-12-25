@@ -1,0 +1,269 @@
+---
+title: "Swift SDK ガイド"
+badge: "ドラフト"
+description: "Swift から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
+updated: "2026-12-11"
+source: "31db291f9d98"
+---
+
+<p class="lead">Swift から ifcnext を使います。エラーはスローされ、レコードはループで回せるシーケンスとして届きます。</p>
+
+<Callout type="warn">
+
+**新しい SDK** Swift SDK は新しく、ほかの SDK ほど使われていません。うまく動かない場合は [Issue を作成](https://github.com/chuongmep/ifc-next/issues/new/choose)してください。
+
+</Callout>
+
+## 1. インストール {#1-install}
+
+SwiftPM はリポジトリのサブフォルダーにあるパッケージを取り込めないため、リリースのソースをダウンロードし （`git clone --depth 1 --branch v0.7.0 https://github.com/chuongmep/ifc-next`、または [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) のソースアーカイブ）、`Package.swift` に `bindings/swift` をローカル依存として追加します。
+
+```swift
+.package(path: "../ifc-next/bindings/swift"),
+// target dependency:
+.product(name: "Ifcnext", package: "swift")
+```
+
+### ライブラリの置き場所 {#where-the-library-goes}
+
+このバインディングはビルド時にライブラリをリンクする（`-lifcnext`）ため、 `IFCNEXT_LIB` はありません。実行時には OS のローダーがライブラリを見つける必要があります。実行ファイルの隣に置くか、そのフォルダーを `PATH`（Windows）、`LD_LIBRARY_PATH`（Linux）、`DYLD_LIBRARY_PATH`（macOS）に追加してください。リンカーには `-Xlinker -L<dir>` でフォルダーを渡します。
+
+要件：Swift 5.9+（macOS、Linux、Windows）。
+
+## 2. 完全な例 {#2-complete-example}
+
+この例はモデルを開き、スキーマを表示し、壁を数え、壁とスラブのレコードをストリーミングし、階ごとにグループ化し、 エラーがどのように返るかを示します。各部分は後続のセクションで説明します。
+
+```swift source="bindings/swift/Sources/Example/main.swift"
+// ifcnext from Swift: the example used in the docs (site/docs/sdk-swift.html).
+// swift run -Xlinker -L<dir with the library> Example <model.ifc>
+import Foundation
+import Ifcnext
+
+do {
+    let m = try Model(path: CommandLine.arguments[1])
+    defer { m.close() }
+
+    let info = try m.info()
+    print("schema \(info.schema ?? ""), \(info.entities) entities")
+
+    print("walls: \(try m.count(types: ["IfcWall"]))")   // answered from the index
+
+    // elements: a lazy sequence of typed records; each item is a Result, so a mid-stream error surfaces per record
+    for item in try m.elements(types: ["IfcWall", "IfcSlab"], select: ["id", "name", "storey"]) {
+        let r = try item.get()
+        print("\(r.id ?? 0) \(r.name ?? "") \(r.storey ?? "")")
+    }
+
+    // group by storey and count
+    let g = try m.group(by: ["storey"], types: ["IfcWall", "IfcSlab"])
+    for row in g.rows {
+        let key: String? = row.keys.first ?? nil
+        print("\(key ?? ""): \(row.count) elements")
+    }
+
+    // errors are IfcError with a machine-readable code
+    do { _ = try m.elements(where: ["bad filter"]) } catch let e as IfcError { print("error: \(e.code)") }
+} catch {
+    print(error)
+    exit(1)
+}
+```
+
+### 実行する {#run-it}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+# ifcnext-c-0.7.0-win-x64.zip unzipped to C:\ifcnext-c
+$env:PATH = "C:\ifcnext-c\lib;$env:PATH"
+swift run -Xlinker -LC:\ifcnext-c\lib Example C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+# ifcnext-c-0.7.0-<platform>.zip unzipped to ~/ifcnext-c
+export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
+swift run -Xlinker -L$HOME/ifcnext-c/lib Example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+### 期待される出力 {#expected-output}
+
+サンプルモデル `crates/ifcnext-core/tests/data/wall_opening.ifc` の場合：
+
+```text source="bindings/example_output.txt"
+schema IFC4, 69 entities
+walls: 1
+100 Wall 'A' Level 1
+300 Slab Level 1
+Level 1: 2 elements
+error: bad_request
+```
+
+## 3. クエリ {#3-queries}
+
+すべての言語は[クエリガイド](querying.html)と同じクエリモデルを使います。
+
+| 引数 | 意味 | 値の例 |
+|---|---|---|
+| `types` | IFC クラスの完全一致。サブタイプは自分で列挙します（[理由](querying.html)） | `["IfcWall", "IfcSlab"]` |
+| `where` | フィルター。すべてに一致する必要があります（[構文](querying.html)） | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | 各レコードのフィールド（`id`, `type`, `name`, `storey`, `Pset.Prop`…） | `["id", "name", "storey"]` |
+| `limit` | N 件のレコードで停止 | `100` |
+
+型付きヘルパーのない操作は、汎用の呼び出しに操作名と引数を渡して実行します。引数は [操作リファレンス](c-abi.html)のとおりです。例では `group` でこれを行っています。ライブラリに追加された 新しい操作は、バインディングを更新しなくてもすぐに使えます。
+
+### プロパティ値：単位あり・単位なし {#units}
+
+プロパティと数量（quantity）の値はそのまま返ります：数値はファイル自身の単位、ほかにテキストと真偽値です。 `props` を選ぶと要素のすべてのプロパティセットを、`Pset.Property` で 1 つのフィールドを取得できます。数値を 単位付きで表示するには `try m.units(fields)` を使います：単位を持つ各フィールドの単位を返します（プロパティに指定された単位、なければ その種類の値に対するプロジェクトの単位）。テキスト、真偽値、個数には単位がありません。フィールドを渡さないとプロジェクトの単位だけを返します。
+
+```swift
+let fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
+let unit = try m.units(fields).fields // ["Qto_WallBaseQuantities.Length": "mm"]: text has no unit
+for item in try m.elements(types: ["IfcWall"], select: ["name"] + fields) {
+    let w = try item.get() // each item is a Result: a mid-stream error surfaces here
+    for f in fields {
+        let value = w.value(f).map { "\($0)" } ?? ""
+        print("\(w.name ?? "") \(f) = \(value)")                                                        // without unit
+        print("\(w.name ?? "") \(f) = \(value) \(unit[f] ?? "")".trimmingCharacters(in: .whitespaces)) // with unit
+    }
+}
+
+let project = try m.units().project
+print("length unit: \(project["LENGTHUNIT"] ?? "")")
+```
+
+サンプルモデルでの出力：
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+値は換算されません：ミリメートル単位のモデルでは長さはミリメートルのままです。フィルターが値をどう比較するかは [値と単位](querying.html#units)を参照してください。
+
+## 4. 空間ツリー {#tree}
+
+`try m.tree()` はモデルの構造をツリーとして返します。プロジェクト、次にサイト、 建物、階、スペース、そしてそれぞれに含まれる要素です。各ノードは `id`、`type`、`name`、 `guid`、`children` を持ちます。アプリのツリービューを埋めたり、モデルを階ごとにたどったりするのに使えます。
+
+```swift
+func show(_ node: TreeNode, _ depth: Int = 0) {
+    print(String(repeating: "  ", count: depth) + "\(node.type) \(node.name)")
+    node.children.forEach { show($0, depth + 1) }
+}
+
+try m.tree().forEach { show($0) }
+```
+
+サンプルモデルでは次のように出力されます。
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. 干渉チェック {#clash}
+
+`try m.clash(tests:)` はモデル内の要素同士をチェックします。各テストには `kind` があります：`hard`（要素が重なる）、`clearance`（`tolerance` メートルより近い）、`duplicate`（同じ要素が 2 回ある）。`a` と `b` は、クエリと同じく `types` と `where` で両側の要素を選びます。`b` がなければ `a` 内のすべてのペアをチェックします。 `try clash(models:tests:)` は複数のファイルをまとめてチェックします（例：意匠モデルと設備（MEP）モデル）。
+
+```swift
+let tests: [[String: Any]] = [
+    ["name": "beam in wall", "kind": "hard", "a": ["types": ["IfcBeam"]], "b": ["types": ["IfcWall"]]],
+    ["name": "rail near wall", "kind": "clearance", "tolerance": 0.05,
+     "a": ["types": ["IfcMember"]], "b": ["types": ["IfcWall"]]],
+]
+let report = try m.clash(tests: tests)
+for t in report.tests {
+    print("\(t.test["name"] as? String ?? ""): \(t.count) clashes")
+    for c in t.clashes { print("  \(c.a.name) x \(c.b.name), distance \(c.distance) m") }
+}
+```
+
+サンプルモデル `crates/ifcnext-core/tests/data/clash.ifc` での出力：
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+距離はファイルの単位にかかわらずメートルです：負の値は要素が重なっている深さ、正の値は残っている隙間です。各干渉には両方の要素の `id`、`guid`、`type`、`storey` と、ズーム用の `point` と `box` も含まれます。テストのすべてのオプションは [clash リファレンス](cli.html#clash)にあります。
+
+## 6. ストリーミングと後片付け {#6-streaming-and-cleanup}
+
+`Records` の各項目は `Result` なので、ストリームの途中で起きたエラーはその項目で現れます（`try item.get()`）。ストリームは終わりに達したとき、または `Records` が解放されたときに閉じます。
+
+モデルは一度開いて再利用してください。保存済みのインデックスがあれば、非常に大きなファイルでも 数ミリ秒で開けます（[大規模モデル](large-models.html)を参照）。
+
+## 7. エラー {#7-errors}
+
+関数は `IfcError` を `throw` します。`catch let e as IfcError` で捕捉し、`e.code` を読み取ってください。
+
+コードはすべての言語で共通です：`bad_request`、`io`、`ifc`、`unknown_op`、… [エラーリファレンス](errors.html)を参照してください。
+
+### ログとバグ報告 {#logging}
+
+ライブラリは直近 500 件のログレコードをメモリに保持し、プロセス全体でファイルや stderr にも書き出せます。 モデルの内容や秘密情報はログに残しません。`IFCNEXT_LOG` と `IFCNEXT_LOG_FILE` 環境変数で起動時に同じ設定ができます。バグ報告には診断レポート（バージョン、プラットフォーム、ログ設定、最近の レコード、最後のエラー）を添付してください。詳しくは[ログと診断](logging.html)を参照してください。
+
+```swift
+_ = try setLog(level: "debug", file: "ifcnext.log") // nil keeps a value
+for r in try logRecords(since: 0) { print(r.level ?? "", r.message ?? "") }
+_ = try stopLogFile()
+print(try diagnostics(recent: 200))                 // attach this to bug reports
+```
+
+## 8. API リファレンス {#8-api-reference}
+
+| 呼び出し | 戻り値 | 備考 |
+|---|---|---|
+| `try Model(path:)` | Model | `close()` を呼ぶ（または `defer`） |
+| `try m.info()` | \[String: Any\] |   |
+| `try m.count(types:, where:)` | Int |   |
+| `try m.get([ids])` | \[Any\] |   |
+| `try m.elements(types:, where:, select:, limit:)` | Records | `Result<Any, Error>` の `Sequence` |
+| `try m.clash(tests:name:)` | ClashReport | 干渉チェック：`tests` は [ifcnext clash](cli.html#clash) と同じ |
+| `try clash(models:tests:)` | ClashReport | 複数ファイルをまとめてチェック。`models` はパスまたは `{path, name}` |
+| `try m.convert(output, options:)` | ConvertReport | ファイルに変換：テーブル、P6 スケジュール、または 3D。形式は拡張子で決まる。オプションは [変換](convert.html) を参照 |
+| `try m.convertBytes(format, options:)` | (data: Data, report: ConvertReport) | メモリ上で変換（obj と duckdb 以外のすべての形式） |
+| `try convert(path:output:options:)` | ConvertReport | ファイルを開いたままにせずに変換。`convertFormats()` で形式の一覧を取得 |
+| `try m.validate(_:options:)` | ValidationReport | ルール（式、ルールオブジェクト、ルールセット、ルールテキスト、または IDS ファイル）でデータをチェック。オプションは [検証](validate.html) を参照 |
+| `try m.evaluate(_:types:where:limit:)` | \[FormulaValue\] | 各要素での式の値 |
+| `try validate(path:rules:options:)` | ValidationReport | ファイルを開いたままにせずに検証。`checkFormula(_:)` で式をコンパイル |
+| `try m.call(op, args), try m.stream(op, args)` | Any?, Records | 任意の操作 |
+| `try call(op, args)` | Any? | `version` などの状態を持たない操作 |
+| `try m.units(fields)` | UnitsResult | [プロパティ値と単位](#units) |
+| `IfcError` | Error | `.code`, `.message` |
+| `try m.tree()` | \[TreeNode\] | [空間ツリー](#tree) |
+
+## 9. IFC ファイルの作成 {#writing}
+
+バインディングは IFC の書き出しもできます。建築操作ごとに 1 つのメソッド（階、ドアと窓付きの壁、 スラブ、スペース、柱、梁、ボックス、要素、開口、pset）を持つ `Writer` と、1 回で済む `create(path, ops)` です。バインディングの スモークテストでは、ドアと窓のある壁と スラブを書き出して読み戻します。Swift のコードと操作言語については [IFC ファイルの作成](create-ifc.html)を参照してください。
+
+## ifcnext 自体を開発する場合 {#from-source}
+
+ここまでの内容はすべて公開済みのパッケージを使います。エンジンやバインディングを変更する場合や、ビルド済みライブラリのない プラットフォームを対象にする場合は、[ソースからのビルド：Swift](build-from-source.html#swift)を参照してください。
+
+## 次のステップ {#next-steps}
+
+<Cards>
+<Card href="querying.html" title="要素のクエリ">フィルター、フィールド、グループ化の詳細。</Card>
+<Card href="create-ifc.html" title="IFC ファイルの作成">壁、ドア、窓、スラブ、部屋。</Card>
+<Card href="c-abi.html" title="操作">すべての操作とその引数。</Card>
+<Card href="bindings.html" title="すべての SDK">12 言語のバインディングの状況。</Card>
+</Cards>

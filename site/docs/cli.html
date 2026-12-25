@@ -146,7 +146,7 @@ duplicate id #1
 #3: syntax error at offset 8 in `((0.,0.)`
 3 entities checked, 3 problem(s)</code></pre>
 <p>JSON shape: <code>{"entities", "problem_count", "problems": [..], "valid"}</code>. This checks the file structure. It does
-not check EXPRESS where-rules (see <a href="roadmap.html">roadmap</a>).</p>
+not check the IFC schema and its WHERE rules: <code>--schema</code> <a href="validate.html#schema">does</a>.</p>
 
 <h2 id="index">index</h2>
 <pre data-lang="sh"><code>ifcnext index FILE [-o, --output PATH]</code></pre>
@@ -180,6 +180,14 @@ An entity whose arguments cannot be decoded is an <code>ifc</code> error (exit c
 <pre data-lang="sh" data-verify><code>$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey
 100	Wall 'A'	Level 1</code></pre>
 
+<h2 id="fields">fields</h2>
+<pre data-lang="sh"><code>ifcnext fields FILE [-t TYPES] [-w FILTER]... [--search TEXT]</code></pre>
+<p>Lists the properties and quantities the elements have, with the names that <code>-s</code>, <code>-w</code> and <code>-g</code> take, and how many of the elements have each. <code>-t</code> and <code>-w</code> choose the elements as in <a href="#elements">elements</a>; <code>--search TEXT</code> keeps the names with that text. Exits with code 1 when there are none.</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext fields crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
+Pset_WallCommon.FireRating	1
+Pset_WallCommon.IsExternal	1
+Qto_WallBaseQuantities.Length	1</code></pre>
+
 <h2 id="tree">tree</h2>
 <pre data-lang="sh"><code>ifcnext tree FILE</code></pre>
 <p>Prints the spatial decomposition, following <code>IfcRelAggregates</code>, <code>IfcRelNests</code> and
@@ -210,7 +218,7 @@ written to a file.</p>
                 [--tables T,..] [--wide | --narrow] [-s COLUMNS] [--no-properties]
                 [--activities tasks|elements] [--duckdb PROGRAM]
                 [--exclude T,..] [--no-openings] [--segments N] [--y-up | --z-up] [--center]
-                [--glb-split-mb N] [--embed]
+                [--glb-split-mb N] [--embed] [--instances N] [--for-excel]
 ifcnext convert --formats</code></pre>
 <p>Writes the model in the format of the output's extension (or <code>--to</code>): tables, a Primavera P6 schedule or 3D.
 An existing output is replaced unless <code>-n</code> is given, and the file appears only when complete. The summary goes

@@ -1,0 +1,264 @@
+---
+title: "Hướng dẫn Kotlin SDK"
+badge: "bản nháp"
+description: "Dùng ifcnext từ Kotlin: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
+updated: "2026-12-11"
+source: "e24f193b27c7"
+---
+
+<p class="lead">Dùng ifcnext từ Kotlin với tham số đặt tên, `use { }` để đóng mô hình và sequence cho các bản ghi.</p>
+
+<Callout type="warn">
+
+**SDK mới** SDK Kotlin còn mới và được dùng ít hơn các SDK khác. Nếu có gì không chạy, hãy [mở một issue](https://github.com/chuongmep/ifc-next/issues/new/choose).
+
+</Callout>
+
+## 1. Cài đặt {#1-install}
+
+```kotlin
+implementation("io.github.chuongmep:ifcnext-kotlin:0.7.0")   // pulls io.github.chuongmep:ifcnext
+```
+
+Các extension Kotlin trên package Java, vốn chứa thư viện native cho Windows x64 và ARM64, Linux x64 và ARM64 (glibc 2.17+), macOS x64 và ARM64. Cần Java 22+; chạy với `--enable-native-access=ALL-UNNAMED`.
+
+<Callout type="warn">
+
+**Chưa có trên Maven Central** Trong lúc chờ, hãy tải các file từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) (release nào cũng đính kèm) và cài đặt như sau:
+
+```kotlin
+implementation(files("libs/ifcnext-0.7.0.jar", "libs/ifcnext-kotlin-0.7.0.jar"))
+```
+
+</Callout>
+
+Yêu cầu: Kotlin 1.9+ trên JDK 22+.
+
+## 2. Ví dụ đầy đủ {#2-complete-example}
+
+Ví dụ mở một mô hình, in schema, đếm số tường, đọc dạng stream các bản ghi tường và sàn, nhóm chúng theo tầng và cho thấy lỗi được trả về thế nào. Các phần sau giải thích từng bước.
+
+```kotlin source="bindings/kotlin/src/Example.kt"
+// ifcnext from Kotlin/JVM (JDK 22+): the example used in the docs (site/docs/sdk-kotlin.html).
+// kotlinc -cp ../java/out src/Ifcnext.kt src/Example.kt -d out
+// java --enable-native-access=ALL-UNNAMED -cp "out;../java/out;<kotlin-stdlib.jar>" ExampleKt <model.ifc>
+import dev.ifcnext.kotlin.IfcException
+import dev.ifcnext.kotlin.IfcModel
+
+fun main(args: Array<String>) {
+    IfcModel.open(args[0]).use { m ->                    // closed at the end
+        println("walls: ${m.count(types = listOf("IfcWall"))}")
+
+        // a lazy Sequence of typed records (it.id, it.name, it.storey; printed as JSON)
+        m.elements(types = listOf("IfcWall", "IfcSlab"), select = listOf("id", "name", "storey"))
+            .forEach(::println)
+
+        // group by storey: rows of keys, count, sums; any other operation by JSON request with m.call(...)
+        println(m.group(by = listOf("storey"), types = listOf("IfcWall", "IfcSlab")))
+
+        // errors are IfcException with a machine-readable code
+        try {
+            m.elements(where = listOf("bad filter"))
+        } catch (e: IfcException) {
+            println("error: ${e.code}")
+        }
+    }
+}
+```
+
+### Chạy ví dụ {#run-it}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$env:IFCNEXT_LIB = "C:\ifc-next\target\release\ifcnext.dll"
+javac -d bindings\java\out bindings\java\src\dev\ifcnext\Ifcnext.java
+kotlinc -cp bindings\java\out bindings\kotlin\src\Ifcnext.kt bindings\kotlin\src\Example.kt -include-runtime -d example.jar
+java --enable-native-access=ALL-UNNAMED -cp "example.jar;bindings\java\out" ExampleKt C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+export IFCNEXT_LIB=$PWD/target/release/libifcnext.so
+javac -d bindings/java/out bindings/java/src/dev/ifcnext/Ifcnext.java
+kotlinc -cp bindings/java/out bindings/kotlin/src/Ifcnext.kt bindings/kotlin/src/Example.kt -include-runtime -d example.jar
+java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out ExampleKt ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+### Kết quả mong đợi {#expected-output}
+
+Với mô hình mẫu `crates/ifcnext-core/tests/data/wall_opening.ifc`. Kết quả được in dưới dạng văn bản JSON (kotlinx.serialization hoặc Moshi đều phân tích được).
+
+```text source="bindings/kotlin/example.out"
+walls: 1
+{"id":100,"name":"Wall 'A'","storey":"Level 1"}
+{"id":300,"name":"Slab","storey":"Level 1"}
+{"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}
+error: bad_request
+```
+
+## 3. Truy vấn {#3-queries}
+
+Mọi ngôn ngữ dùng chung mô hình truy vấn trong [hướng dẫn truy vấn](querying.html):
+
+| Tham số | Ý nghĩa | Giá trị ví dụ |
+|---|---|---|
+| `types` | Đúng các lớp IFC được liệt kê; tự liệt kê các kiểu con ([vì sao](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `where` | Bộ lọc, phải khớp tất cả ([cú pháp](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | Các trường của mỗi bản ghi (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
+| `limit` | Dừng sau N bản ghi | `100` |
+
+Các operation chưa có hàm hỗ trợ riêng được gọi qua lời gọi chung, với tên operation và các tham số như trong [tài liệu tham chiếu operation](c-abi.html). Ví dụ làm vậy với `group`. Operation mới thêm vào thư viện dùng được ngay, không cần cập nhật binding.
+
+### Giá trị thuộc tính, có và không có đơn vị {#units}
+
+Giá trị của property và quantity trả về dạng thô: số theo đơn vị của chính file, chữ và true/false. Chọn `props` để lấy mọi property set của một phần tử, hoặc một trường dạng `Pset.Property`. Muốn hiện số kèm đơn vị, gọi `m.units(fields)`: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị ghi trên property, nếu không có thì là đơn vị của dự án cho loại giá trị đó). Chữ, true/false và số đếm không có đơn vị. Gọi không kèm trường thì chỉ nhận đơn vị của dự án.
+
+```kotlin
+val fields = listOf("Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating")
+val unit = m.units(fields).fields // {Qto_WallBaseQuantities.Length=mm}: text has no unit
+for (w in m.elements(types = listOf("IfcWall"), select = listOf("name") + fields)) {
+    for (f in fields) {
+        println("${w.name} $f = ${w.get(f)}")                            // without unit
+        println("${w.name} $f = ${w.get(f)} ${unit[f] ?: ""}".trimEnd()) // with unit
+    }
+}
+
+println("length unit: ${m.units().project["LENGTHUNIT"]}")
+```
+
+Với mô hình mẫu, kết quả là:
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+Giá trị không được quy đổi: chiều dài trong mô hình tính bằng milimét thì vẫn là milimét. Xem [Giá trị và đơn vị](querying.html#units) để biết bộ lọc so sánh giá trị thế nào.
+
+## 4. Cây không gian {#tree}
+
+`m.tree()` trả về cấu trúc của mô hình dưới dạng cây: dự án, rồi khu đất, công trình, các tầng và không gian, rồi các phần tử trong từng mục. Mỗi nút có `id`, `type`, `name` và `guid`, cùng `children`. Dùng nó để hiển thị cây trong ứng dụng hoặc duyệt mô hình theo từng tầng.
+
+```kotlin
+fun show(node: TreeNode, depth: Int = 0) {
+    println("  ".repeat(depth) + "${node.type} ${node.name}")
+    node.children.forEach { show(it, depth + 1) }
+}
+
+m.tree().forEach { show(it) }
+```
+
+Với mô hình mẫu, kết quả in ra:
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. Phát hiện va chạm {#clash}
+
+`m.clash(tests)` kiểm tra các phần tử của một mô hình với nhau. Mỗi test có một `kind`: `hard` (phần tử chồng lên nhau), `clearance` (gần nhau hơn `tolerance` mét) hoặc `duplicate` (cùng một phần tử hai lần). `a` và `b` chọn hai phía bằng `types` và `where`, như trong truy vấn; không có `b` thì mọi cặp trong `a` đều được kiểm tra. `IfcModel.clash(models, tests)` kiểm tra nhiều file cùng lúc, ví dụ kiến trúc với MEP.
+
+```kotlin
+val tests = listOf(
+    mapOf("name" to "beam in wall", "kind" to "hard",
+          "a" to mapOf("types" to listOf("IfcBeam")), "b" to mapOf("types" to listOf("IfcWall"))),
+    mapOf("name" to "rail near wall", "kind" to "clearance", "tolerance" to 0.05,
+          "a" to mapOf("types" to listOf("IfcMember")), "b" to mapOf("types" to listOf("IfcWall"))),
+)
+val report = m.clash(tests)
+for (t in report.tests) {
+    println("${t.test["name"]}: ${t.count} clashes")
+    for (c in t.clashes) println("  ${c.a.name} x ${c.b.name}, distance ${c.distance} m")
+}
+```
+
+Với mô hình mẫu `crates/ifcnext-core/tests/data/clash.ifc`, kết quả là:
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+Khoảng cách tính bằng mét, bất kể đơn vị của file: số âm là độ sâu hai phần tử chồng lên nhau, số dương là khoảng hở còn lại. Mỗi va chạm còn có `id`, `guid`, `type` và `storey` của cả hai phần tử, cùng `point` và `box` để zoom tới. Mọi tùy chọn của test có trong [tài liệu tham khảo clash](cli.html#clash).
+
+## 6. Stream và giải phóng tài nguyên {#6-streaming-and-cleanup}
+
+`elements()` trả về một `Sequence` lazy; stream native đóng lại khi sequence được duyệt hết. `use { }` đóng mô hình.
+
+Mở mô hình một lần rồi dùng lại: khi có chỉ mục đã lưu, việc mở chỉ mất vài mili giây kể cả với file rất lớn (xem [mô hình lớn](large-models.html)).
+
+## 7. Lỗi {#7-errors}
+
+Lỗi ném ra `IfcException` kèm `.code`; lỗi của yêu cầu được ném ra khi gọi `elements()`.
+
+Mã lỗi giống nhau ở mọi ngôn ngữ: `bad_request`, `io`, `ifc`, `unknown_op`, … Xem [tài liệu tham chiếu lỗi](errors.html).
+
+### Ghi log và báo lỗi {#logging}
+
+Thư viện giữ 500 bản ghi log gần nhất trong bộ nhớ và có thể ghi chúng ra file hoặc stderr, cho toàn bộ tiến trình; nó không bao giờ ghi nội dung mô hình hay thông tin bí mật. Các biến môi trường `IFCNEXT_LOG` và `IFCNEXT_LOG_FILE` đặt cùng các thiết lập đó khi khởi động. Báo cáo chẩn đoán (phiên bản, nền tảng, thiết lập log, các bản ghi gần đây, lỗi cuối cùng) là thứ cần đính kèm khi báo lỗi. Chi tiết tại [Ghi log và chẩn đoán](logging.html).
+
+```kotlin
+IfcModel.setLog(level = "debug", file = "ifcnext.log")  // null keeps a value
+IfcModel.logRecords(since = 0).forEach { println("${it.level} ${it.message}") }
+IfcModel.stopLogFile()
+println(IfcModel.diagnostics(recent = 200).json())    // attach this to bug reports
+```
+
+## 8. Tham chiếu API {#8-api-reference}
+
+| Lời gọi | Trả về | Ghi chú |
+|---|---|---|
+| `IfcModel.open(path)` | IfcModel | `AutoCloseable`: `.use { m -> }` |
+| `m.info()` | String (JSON) |   |
+| `m.count(types = , where = )` | Long |   |
+| `m.get(vararg ids)` | String (JSON) |   |
+| `m.elements(types = , where = , select = , limit = )` | Sequence\<String\> | Lazy |
+| `m.clash(tests, name = null)` | ClashReport | Phát hiện va chạm (clash): `tests` như trong [ifcnext clash](cli.html#clash) |
+| `IfcModel.clash(models, tests)` | ClashReport | Kiểm tra nhiều file cùng lúc; `models` là đường dẫn hoặc `{path, name}` |
+| `m.convert(output, options = emptyMap())` | ConvertReport | Chuyển đổi ra file: bảng, tiến độ P6 hoặc 3D, định dạng lấy theo phần mở rộng; tùy chọn giống như trong [Chuyển đổi](convert.html) |
+| `m.convertBytes(format, options = emptyMap())` | ConvertedBytes | Chuyển đổi trong bộ nhớ (mọi định dạng trừ obj và duckdb) |
+| `IfcModel.convert(path, output, options)` | ConvertReport | Chuyển đổi một file mà không giữ nó mở; `IfcModel.convertFormats()` liệt kê các định dạng |
+| `m.validate(rules, options = emptyMap())` | ValidationReport | Kiểm tra dữ liệu theo quy tắc (công thức, đối tượng quy tắc, bộ quy tắc, văn bản quy tắc hoặc file IDS); tùy chọn giống như trong [Kiểm tra](validate.html) |
+| `m.evaluate(formula, types, where, limit)` | List\<FormulaValue\> | Giá trị của một công thức trên từng phần tử |
+| `IfcModel.validate(path, rules, options)` | ValidationReport | Kiểm tra một file mà không giữ nó mở; `IfcModel.checkFormula(formula)` biên dịch một công thức |
+| `m.call(request), m.stream(request)` | String, Sequence\<String\> | Mọi operation |
+| `IfcModel.version()` | String |   |
+| `m.units(fields)` | UnitsResult | [Giá trị thuộc tính và đơn vị](#units) |
+| `IfcException` | typealias của exception Java | `.code` |
+| `m.tree()` | List\<TreeNode\> | [Cây không gian](#tree) |
+
+## 9. Tạo file IFC {#writing}
+
+Binding cũng ghi được IFC: một `Writer` với một phương thức cho mỗi thao tác dựng hình (tầng, tường có cửa đi và cửa sổ, sàn, không gian, cột, dầm, khối hộp, phần tử, lỗ mở, pset) và hàm `create(path, ops)` chỉ cần một lời gọi. Smoke test của binding ghi một bức tường có một cửa đi và một cửa sổ cùng một sàn, rồi đọc lại. Mã Kotlin và ngôn ngữ operation có tại [Tạo file IFC](create-ifc.html).
+
+## Phát triển chính ifcnext? {#from-source}
+
+Mọi thứ ở trên dùng các package đã phát hành. Để sửa engine hoặc binding, hoặc nhắm tới một nền tảng chưa có thư viện build sẵn, xem [Build từ mã nguồn: Kotlin](build-from-source.html#kotlin).
+
+## Bước tiếp theo {#next-steps}
+
+<Cards>
+<Card href="querying.html" title="Truy vấn phần tử">Chi tiết về bộ lọc, trường và nhóm.</Card>
+<Card href="create-ifc.html" title="Tạo file IFC">Tường, cửa đi, cửa sổ, sàn và phòng.</Card>
+<Card href="c-abi.html" title="Operation">Mọi operation và tham số của chúng.</Card>
+<Card href="bindings.html" title="Tất cả SDK">Trạng thái của 12 binding ngôn ngữ.</Card>
+</Cards>

@@ -1,0 +1,278 @@
+---
+title: "Java SDK ガイド"
+badge: "ドラフト"
+description: "Java から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
+updated: "2026-12-11"
+source: "33250d084d9d"
+---
+
+<p class="lead">Java 22+ から ifcnext を使います。クラスは 1 つで、ネイティブ側でコンパイルするものはありません。結果は JSON テキストなので、使い慣れた JSON ライブラリで扱えます。</p>
+
+<Callout type="warn">
+
+**新しい SDK** Java SDK は新しく、ほかの SDK ほど使われていません。うまく動かない場合は [Issue を作成](https://github.com/chuongmep/ifc-next/issues/new/choose)してください。
+
+</Callout>
+
+## 1. インストール {#1-install}
+
+```xml
+<dependency>
+  <groupId>io.github.chuongmep</groupId>
+  <artifactId>ifcnext</artifactId>
+  <version>0.7.0</version>
+</dependency>
+```
+
+```kotlin
+implementation("io.github.chuongmep:ifcnext:0.7.0")   // Gradle
+```
+
+1 つの jar に Windows x64・ARM64、Linux x64・ARM64（glibc 2.17+）、macOS x64・ARM64 用のネイティブライブラリが入っており、初回使用時に一時ファイルへ展開されます。Java 22+（ Foreign Function & Memory API）が必要で、`--enable-native-access=ALL-UNNAMED` を付けて実行します。
+
+<Callout type="warn">
+
+**Maven Central にはまだありません** 公開されるまでは、[GitHub Releases](https://github.com/chuongmep/ifc-next/releases)（毎リリースに添付されています）からファイルをダウンロードし、次のようにインストールしてください。
+
+```sh
+mvn install:install-file -Dfile=ifcnext-0.7.0.jar -DpomFile=ifcnext-0.7.0.pom
+# Gradle without Maven: implementation(files("libs/ifcnext-0.7.0.jar"))
+```
+
+</Callout>
+
+要件：JDK 22+。
+
+## 2. 完全な例 {#2-complete-example}
+
+この例はモデルを開き、スキーマを表示し、壁を数え、壁とスラブのレコードをストリーミングし、階ごとにグループ化し、 エラーがどのように返るかを示します。各部分は後続のセクションで説明します。
+
+```java source="bindings/java/src/Example.java"
+// ifcnext from Java (JDK 22+): the example used in the docs (site/docs/sdk-java.html).
+// javac -d out src/dev/ifcnext/Ifcnext.java src/Example.java
+// java --enable-native-access=ALL-UNNAMED -cp out Example <model.ifc>      (IFCNEXT_LIB=<library>)
+import dev.ifcnext.Ifcnext;
+import dev.ifcnext.Ifcnext.IfcException;
+
+import java.util.List;
+
+public class Example {
+    public static void main(String[] args) {
+        try (Ifcnext.Model m = Ifcnext.open(args[0])) {         // closed at the end
+            // typed helpers; every reply also keeps its JSON text (json(), toString())
+            System.out.println("walls: " + m.count(List.of("IfcWall"), null));
+
+            // a lazy stream of typed records: rec.id(), rec.name(), rec.storey(); printed as JSON
+            // (closing it frees the native stream early)
+            try (var recs = m.elements(List.of("IfcWall", "IfcSlab"), null, List.of("id", "name", "storey"))) {
+                for (Ifcnext.ElementRecord rec : recs) System.out.println(rec);
+            }
+
+            // group by storey: rows() of keys(), count(), sums(); any other operation by JSON request with m.call(...)
+            System.out.println(m.group(List.of("storey"), List.of("IfcWall", "IfcSlab")));
+
+            // errors are IfcException with a machine-readable code
+            try {
+                m.elements(null, List.of("bad filter"), null);
+            } catch (IfcException e) {
+                System.out.println("error: " + e.code);
+            }
+        }
+    }
+}
+```
+
+### 実行する {#run-it}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+javac -cp ifcnext-0.7.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.7.0.jar;." Example C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+javac -cp ifcnext-0.7.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.7.0.jar:. Example ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+### 期待される出力 {#expected-output}
+
+サンプルモデル `crates/ifcnext-core/tests/data/wall_opening.ifc` の場合です。応答は JSON テキストとして出力されます（Jackson、Gson、org.json で解析できます）。
+
+```text source="bindings/java/example.out"
+walls: 1
+{"id":100,"name":"Wall 'A'","storey":"Level 1"}
+{"id":300,"name":"Slab","storey":"Level 1"}
+{"by":["storey"],"rows":[{"count":2,"keys":["Level 1"],"sums":[]}],"sum":[]}
+error: bad_request
+```
+
+## 3. クエリ {#3-queries}
+
+すべての言語は[クエリガイド](querying.html)と同じクエリモデルを使います。
+
+| 引数 | 意味 | 値の例 |
+|---|---|---|
+| `types` | IFC クラスの完全一致。サブタイプは自分で列挙します（[理由](querying.html)） | `["IfcWall", "IfcSlab"]` |
+| `where` | フィルター。すべてに一致する必要があります（[構文](querying.html)） | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | 各レコードのフィールド（`id`, `type`, `name`, `storey`, `Pset.Prop`…） | `["id", "name", "storey"]` |
+| `limit` | N 件のレコードで停止 | `100` |
+
+型付きヘルパーのない操作は、汎用の呼び出しに操作名と引数を渡して実行します。引数は [操作リファレンス](c-abi.html)のとおりです。例では `group` でこれを行っています。ライブラリに追加された 新しい操作は、バインディングを更新しなくてもすぐに使えます。
+
+### プロパティ値：単位あり・単位なし {#units}
+
+プロパティと数量（quantity）の値はそのまま返ります：数値はファイル自身の単位、ほかにテキストと真偽値です。 `props` を選ぶと要素のすべてのプロパティセットを、`Pset.Property` で 1 つのフィールドを取得できます。数値を 単位付きで表示するには `m.units(fields)` を使います：単位を持つ各フィールドの単位を返します（プロパティに指定された単位、なければ その種類の値に対するプロジェクトの単位）。テキスト、真偽値、個数には単位がありません。フィールドを渡さないとプロジェクトの単位だけを返します。
+
+```java
+List<String> fields = List.of("Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating");
+Map<String, String> unit = m.units(fields).fields(); // {Qto_WallBaseQuantities.Length=mm}: text has no unit
+List<String> select = new ArrayList<>(List.of("name"));
+select.addAll(fields);
+for (Ifcnext.ElementRecord w : m.elements(List.of("IfcWall"), null, select)) {
+    for (String f : fields) {
+        System.out.println(w.name() + " " + f + " = " + w.get(f));                                         // without unit
+        System.out.println((w.name() + " " + f + " = " + w.get(f) + " " + unit.getOrDefault(f, "")).strip()); // with unit
+    }
+}
+
+System.out.println("length unit: " + m.units().project().get("LENGTHUNIT"));
+```
+
+サンプルモデルでの出力：
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+値は換算されません：ミリメートル単位のモデルでは長さはミリメートルのままです。フィルターが値をどう比較するかは [値と単位](querying.html#units)を参照してください。
+
+## 4. 空間ツリー {#tree}
+
+`m.tree()` はモデルの構造をツリーとして返します。プロジェクト、次にサイト、 建物、階、スペース、そしてそれぞれに含まれる要素です。各ノードは `id`、`type`、`name`、 `guid`、`children` を持ちます。アプリのツリービューを埋めたり、モデルを階ごとにたどったりするのに使えます。
+
+```java
+static void show(Ifcnext.TreeNode node, int depth) {
+    System.out.println("  ".repeat(depth) + node.type() + " " + node.name());
+    for (Ifcnext.TreeNode child : node.children()) show(child, depth + 1);
+}
+
+for (Ifcnext.TreeNode root : m.tree()) show(root, 0);
+```
+
+サンプルモデルでは次のように出力されます。
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. 干渉チェック {#clash}
+
+`m.clash(tests)` はモデル内の要素同士をチェックします。各テストには `kind` があります：`hard`（要素が重なる）、`clearance`（`tolerance` メートルより近い）、`duplicate`（同じ要素が 2 回ある）。`a` と `b` は、クエリと同じく `types` と `where` で両側の要素を選びます。`b` がなければ `a` 内のすべてのペアをチェックします。 `Ifcnext.clash(models, tests)` は複数のファイルをまとめてチェックします（例：意匠モデルと設備（MEP）モデル）。
+
+```java
+List<Map<String, Object>> tests = List.of(
+    Map.of("name", "beam in wall", "kind", "hard",
+           "a", Map.of("types", List.of("IfcBeam")), "b", Map.of("types", List.of("IfcWall"))),
+    Map.of("name", "rail near wall", "kind", "clearance", "tolerance", 0.05,
+           "a", Map.of("types", List.of("IfcMember")), "b", Map.of("types", List.of("IfcWall"))));
+Ifcnext.ClashReport report = m.clash(tests);
+for (Ifcnext.ClashTestResult t : report.tests()) {
+    System.out.println(t.test().get("name") + ": " + t.count() + " clashes");
+    for (Ifcnext.Clash c : t.clashes())
+        System.out.println("  " + c.a().name() + " x " + c.b().name() + ", distance " + c.distance() + " m");
+}
+```
+
+サンプルモデル `crates/ifcnext-core/tests/data/clash.ifc` での出力：
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+距離はファイルの単位にかかわらずメートルです：負の値は要素が重なっている深さ、正の値は残っている隙間です。各干渉には両方の要素の `id`、`guid`、`type`、`storey` と、ズーム用の `point` と `box` も含まれます。テストのすべてのオプションは [clash リファレンス](cli.html#clash)にあります。
+
+## 6. ストリーミングと後片付け {#6-streaming-and-cleanup}
+
+`Records` は遅延評価です。ストリームの終わりで自動的に閉じます。途中で閉じるには try-with-resources を使います。モデルも try-with-resources で閉じられます。
+
+モデルは一度開いて再利用してください。保存済みのインデックスがあれば、非常に大きなファイルでも 数ミリ秒で開けます（[大規模モデル](large-models.html)を参照）。
+
+## 7. エラー {#7-errors}
+
+失敗すると `code` フィールドを持つ `IfcException`（非チェック例外）がスローされます。リクエストのエラーはストリームの作成時にスローされます。
+
+コードはすべての言語で共通です：`bad_request`、`io`、`ifc`、`unknown_op`、… [エラーリファレンス](errors.html)を参照してください。
+
+### ログとバグ報告 {#logging}
+
+ライブラリは直近 500 件のログレコードをメモリに保持し、プロセス全体でファイルや stderr にも書き出せます。 モデルの内容や秘密情報はログに残しません。`IFCNEXT_LOG` と `IFCNEXT_LOG_FILE` 環境変数で起動時に同じ設定ができます。バグ報告には診断レポート（バージョン、プラットフォーム、ログ設定、最近の レコード、最後のエラー）を添付してください。詳しくは[ログと診断](logging.html)を参照してください。
+
+```java
+Ifcnext.setLog("debug", "ifcnext.log", null);       // null keeps a value
+for (Ifcnext.LogRecord r : Ifcnext.logRecords(0)) System.out.println(r.level() + " " + r.message());
+Ifcnext.stopLogFile();
+System.out.println(Ifcnext.diagnostics(200).json()); // attach this to bug reports
+```
+
+## 8. API リファレンス {#8-api-reference}
+
+| 呼び出し | 戻り値 | 備考 |
+|---|---|---|
+| `Ifcnext.open(path)` | Ifcnext.Model | `AutoCloseable` |
+| `m.info()` | String (JSON) |   |
+| `m.count(types, where)` | long | リストを省略するには `null` |
+| `m.get(long... ids)` | String (JSON) |   |
+| `m.elements(types, where, select[, limit])` | Records | `Iterable<String>` + `AutoCloseable` |
+| `m.clash(tests), m.clash(tests, name)` | ClashReport | 干渉チェック：`tests` は [ifcnext clash](cli.html#clash) と同じ |
+| `Ifcnext.clash(models, tests)` | ClashReport | 複数ファイルをまとめてチェック。`models` はパスまたは `{path, name}` |
+| `m.convert(output), m.convert(output, options)` | ConvertReport | ファイルに変換：テーブル、P6 スケジュール、または 3D。形式は拡張子で決まる。オプションは [変換](convert.html) を参照 |
+| `m.convertBytes(format, options)` | ConvertedBytes | メモリ上で変換（obj と duckdb 以外のすべての形式） |
+| `Ifcnext.convert(path, output, options)` | ConvertReport | ファイルを開いたままにせずに変換。`Ifcnext.convertFormats()` で形式の一覧を取得 |
+| `m.validate(rules, options)` | ValidationReport | ルール（式、ルールオブジェクト、ルールセット、ルールテキスト、または IDS ファイル）でデータをチェック。オプションは [検証](validate.html) を参照 |
+| `m.evaluate(formula, types, where, limit)` | List\<FormulaValue\> | 各要素での式の値 |
+| `Ifcnext.validate(path, rules, options)` | ValidationReport | ファイルを開いたままにせずに検証。`Ifcnext.checkFormula(formula)` で式をコンパイル |
+| `m.call(requestJson), m.stream(requestJson)` | String, Records | 任意の操作 |
+| `Ifcnext.version(), Ifcnext.call(requestJson)` | String | 状態を持たない操作 |
+| `m.units(fields)` | Ifcnext.UnitsResult | [プロパティ値と単位](#units) |
+| `Ifcnext.IfcException` | RuntimeException | `.code` フィールド |
+| `m.tree()` | List\<Ifcnext.TreeNode\> | [空間ツリー](#tree) |
+
+## 9. IFC ファイルの作成 {#writing}
+
+バインディングは IFC の書き出しもできます。建築操作ごとに 1 つのメソッド（階、ドアと窓付きの壁、 スラブ、スペース、柱、梁、ボックス、要素、開口、pset）を持つ `Writer` と、1 回で済む `create(path, ops)` です。バインディングの スモークテストでは、ドアと窓のある壁と スラブを書き出して読み戻します。Java のコードと操作言語については [IFC ファイルの作成](create-ifc.html)を参照してください。
+
+## ifcnext 自体を開発する場合 {#from-source}
+
+ここまでの内容はすべて公開済みのパッケージを使います。エンジンやバインディングを変更する場合や、ビルド済みライブラリのない プラットフォームを対象にする場合は、[ソースからのビルド：Java](build-from-source.html#java)を参照してください。
+
+## 次のステップ {#next-steps}
+
+<Cards>
+<Card href="querying.html" title="要素のクエリ">フィルター、フィールド、グループ化の詳細。</Card>
+<Card href="create-ifc.html" title="IFC ファイルの作成">壁、ドア、窓、スラブ、部屋。</Card>
+<Card href="c-abi.html" title="操作">すべての操作とその引数。</Card>
+<Card href="bindings.html" title="すべての SDK">12 言語のバインディングの状況。</Card>
+</Cards>

@@ -1,0 +1,117 @@
+---
+title: "コントリビューション"
+description: "ifcnext のビルド、テスト、コントリビューションの方法：開発環境、品質基準、コードの場所、このドキュメントの更新方法。"
+updated: "2026-12-08"
+source: "6324c26a8c09"
+---
+
+<p class="lead">コントリビューションを歓迎します：サンプルファイル付きのバグ報告、ジオメトリの修正、バインディング、エクスポーター、ドキュメント。このページでは、コードの扱い方と、変更がマージされるまでに必要なことを説明します。</p>
+
+## 開発環境 {#development-setup}
+
+```sh
+$ cargo build --workspace
+$ cargo test --workspace                       # unit, integration, CLI and C ABI tests
+$ cargo clippy --workspace --all-targets -- -D warnings
+```
+
+便利な追加コマンド：
+
+```sh
+$ cargo run --release --example gen -- bench.ifc 20000      # synthetic model (~54 MB)
+$ cargo run --release --example audit -- real.ifc           # geometry audit of a real file
+$ powershell -File bindings/test_all.ps1                     # all language bindings
+$ node site/tools/check.mjs                                  # docs: links, examples, search index
+```
+
+## 品質基準 {#the-quality-bar}
+
+私たちのルールは**「主張するのではなく、示す」**です。すべての変更には根拠を添えてください。
+
+- **バグ修正**には、修正前に失敗し修正後に通るテストを含めます。ジオメトリの場合は、最小限の IFC フィクスチャを `crates/ifcnext-core/tests/` に追加し、「パニックしない」だけでなく体積、バウンディングボックス、閉じているかどうかを検証します。
+- **性能の変更**には、`bench/measure.ps1` または `bench/scale.ps1` による変更前後の数値と、出力が変わらないことの証明（たとえば変換後のファイルの SHA-256 ハッシュが一致すること）を含めます。
+- **新しい CLI オプション**は自動的に `ifcnext describe` に現れます。 `crates/ifcnext-cli/tests/cli.rs` に CLI テストを追加し、このサイトでオプションを説明してください。
+- **新しい ABI 操作**は `crates/ifcnext-ops/src/ops/` に追加し、`docs/ABI.md` に記載し、ABI の往復テストでカバーします。8 つの C 関数は安定したままです（[互換性](c-abi.html#compatibility)を参照）。モデル操作は `MODEL_OPS` の 1 行です。すべてのフロントエンドがこの表を読み、HTTP 文書に対応する行があることをテストが確認します。
+- **バインディング**は、「テスト済み」と呼ぶ前に、実際のツールチェーンで `bindings/test_all.ps1` が PASS を報告する必要があります。
+- `-D warnings` 付きで Clippy の警告がないこと。
+
+## コードの場所 {#where-things-live}
+
+| 変更したいもの | 編集するファイル |
+|---|---|
+| 解析、インデックス、保存済みインデックスの形式 | `crates/ifcnext-core/src/step.rs`, `model/` |
+| 要素レコード、フィルター、グループ化 | `crates/ifcnext-core/src/query/` |
+| 表現タイプのジオメトリ | `crates/ifcnext-core/src/geom/`（`solid.rs`、`profile.rs`、`curve.rs`、`csg.rs`） |
+| 三角形分割とメッシュの修復 | `crates/ifcnext-core/src/tess.rs`, `mesh.rs` |
+| 出力形式：メッシュ、その他すべて | `crates/ifcnext-core/src/export.rs`; `crates/ifcnext-convert/src/` |
+| 作成、編集、干渉チェック、変換、検証 | `crates/ifcnext-write/src/`, `crates/ifcnext-edit/src/`, `crates/ifcnext-clash/src/`, `crates/ifcnext-convert/src/`, `crates/ifcnext-validate/src/` |
+| CLI コマンドとそのオプション | `crates/ifcnext-cli/src/cli.rs`, `cmd/` |
+| CLI のエラーの約束事 | `crates/ifcnext-cli/src/error.rs` |
+| HTTP エンドポイント | `crates/ifcnext-cli/src/http/routes/`, `openapi.rs` |
+| MCP ツール | `crates/ifcnext-cli/src/mcp.rs` |
+| 公開するフォルダー：モデル、アップロード、開いているモデル | `crates/ifcnext-cli/src/workspace/` |
+| 操作（C ABI、SDK、HTTP、MCP） | `crates/ifcnext-ops/src/ops/` |
+| 言語バインディング | `bindings/<language>/` |
+| アプリケーション向けエクスポーター | `exporters/<host>/` |
+| このウェブサイト | `site/`（下記を参照） |
+
+## 変更を送る {#sending-a-change}
+
+<Steps>
+
+1. リポジトリをフォークし、`dev` からブランチを作ります：`git switch -c my-fix origin/dev`。
+2. サインオフ付きでコミットします（`git commit -s`。[ライセンス](#licensing-of-contributions)を参照）。
+3. `dev`（`main` ではなく）に対してプルリクエストを作成します。CI が Windows、Linux、macOS でテストします。
+
+</Steps>
+
+`dev` は作業が行われるブランチです。`main` はユーザーに届くもので、ドキュメントサイトとすべてのリリースはここから作られ、出荷の準備ができたら `dev` がマージされます。
+
+## バグを報告する {#reporting-a-bug}
+
+<Steps>
+
+1. 失敗するコマンドを `-f json` 付きで実行し、出力全体と終了コードを控えます。
+2. ジオメトリの問題なら、`cargo run --release --example audit -- file.ifc` を実行し、影響を受ける id を記録します（`convert` に `-vv` を付けても一覧されます）。
+3. 可能ならファイルを小さくしてください：`ifcnext query file.ifc '#id'` で関係するエンティティがわかります。
+4. ifcnext のバージョン（`ifcnext --version`）、OS、ファイルを書き出したアプリケーションを記載してください。
+
+</Steps>
+
+## ドキュメントを編集する {#working-on-the-docs}
+
+サイトは 1 つのスタイルシートと 1 つのスクリプトを使うプレーンな HTML です。ビルド手順はなく、ディスクからでも GitHub Pages のような静的ホストからでも動きます。
+
+| ファイル | 目的 |
+|---|---|
+| `site/index.html` | トップページ |
+| `site/docs/*.html` | 1 ページ 1 ファイル。ページの `<main>` の内容だけを含む |
+| `site/assets/app.js` | サイドバー（`NAV` リスト）、トップバー、目次、検索、タブ、コピーボタン、ダークモード |
+| `site/assets/style.css` | ライト・ダーク両方のすべてのスタイル |
+| `site/assets/search-index.js` | 生成された検索インデックス。編集しないでください |
+| `site/tools/check.mjs` | リンク、アンカー、ナビゲーションをチェックし、例を実行し、検索インデックスを再構築する |
+
+ページを追加するには、既存のページをコピーして `data-page`、`<title>`、内容を変更し、 `app.js` の `NAV` に追加してから、チェックを実行します。ターミナルの例に `data-verify` を付けると、その出力が実際のバイナリと比較されます。実行時間のように変わる部分には `…` と書きます。
+
+```html
+<pre data-lang="sh" data-verify><code>$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+…</code></pre>
+```
+
+```sh
+$ cargo build --release
+$ node site/tools/check.mjs
+# … pages, … in sidebar, … search entries, … examples run
+# OK
+```
+
+## 生成・コピーされるファイル {#generated-and-copied-files}
+
+- `THIRD-PARTY-LICENSES.txt` は、バイナリに組み込まれる Rust クレートのライセンスの一覧です。 `python packaging/third_party.py` で生成され、古くなっていると CI が失敗します。 `Cargo.lock` を変更したら、これを実行して結果をコミットしてください。
+- `bindings/go/ifcnext.h`、`bindings/go/COPYING*`、`crates/ifcnext-core/COPYING*` は、 `crates/ifcnext-ffi/include/ifcnext.h` とルートの `COPYING*` のコピーで、パッケージングの単体テストによって同一に保たれています。元のファイルを編集してからコピーしてください。
+- SDK のページ（`sdk-*.html`）は `node site/tools/gen-sdk.mjs` から、検索インデックスは `node site/tools/check.mjs` から生成されます。
+
+## コントリビューションのライセンス {#licensing-of-contributions}
+
+ifcnext は LGPL-3.0-or-later でライセンスされており、コントリビューションも同じライセンスで受け付けます（inbound = outbound）。 すべてのコミットにはサインオフが必要です（`git commit -s` で `Signed-off-by: Your Name <you@example.com>` が追加されます）。これにより [Developer Certificate of Origin](https://developercertificate.org/) を証明します：変更を自分で書いたか、このライセンスで提出する権利を持っているということです。セキュリティの問題は issue ではなく非公開で報告してください。リポジトリのルートにある `SECURITY.md` を参照してください。

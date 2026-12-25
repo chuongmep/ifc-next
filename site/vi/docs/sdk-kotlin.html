@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="fcf9de706a19">
+<meta name="ifcnext-source" content="768a5d09c922">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn Kotlin SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Kotlin: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -28,13 +28,13 @@ hãy <a href="https://github.com/chuongmep/ifc-next/issues/new/choose">mở mộ
 </div>
 
 <h2 id="1-install">1. Cài đặt</h2>
-<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext-kotlin:0.6.0")   // pulls io.github.chuongmep:ifcnext</code></pre>
+<pre data-lang="kotlin"><code>implementation("io.github.chuongmep:ifcnext-kotlin:0.7.0")   // pulls io.github.chuongmep:ifcnext</code></pre>
 <p>Các extension Kotlin trên package Java, vốn chứa thư viện native cho Windows x64 và ARM64, Linux x64 và ARM64 (glibc 2.17+), macOS x64 và ARM64. Cần Java 22+; chạy với
 <code>--enable-native-access=ALL-UNNAMED</code>.</p>
 <div class="callout warn">
 <strong>Chưa có trên Maven Central</strong>
 Trong lúc chờ, hãy tải các file từ <a href="https://github.com/chuongmep/ifc-next/releases">GitHub Releases</a> (release nào cũng đính kèm) và cài đặt như sau:
-<pre data-lang="kotlin"><code>implementation(files("libs/ifcnext-0.6.0.jar", "libs/ifcnext-kotlin-0.6.0.jar"))</code></pre>
+<pre data-lang="kotlin"><code>implementation(files("libs/ifcnext-0.7.0.jar", "libs/ifcnext-kotlin-0.7.0.jar"))</code></pre>
 </div>
 <p>Yêu cầu: Kotlin 1.9+ trên JDK 22+.</p>
 

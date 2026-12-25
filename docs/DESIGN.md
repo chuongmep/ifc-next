@@ -102,11 +102,9 @@ The following parts of IfcOpenShell have no equivalent here:
   existing geometry, re-assign containers, types or materials, edit classification,
   documents, systems or structural models, or purge unused geometry
 * predefined property sets (`IfcDoorPanelProperties`, `IfcWindowLiningProperties`, ...): listed by name, attributes not read
-* the EXPRESS rule and where-rule validator
 * BCF (IDS 1.0 files are checked by `ifcnext validate --rules FILE.ids`)
 * SVG, Collada, STEP, IGES and HDF5 output
-* `IfcPcurve` on a surface of revolution or extrusion
-* `IfcIndexedColourMap`
+* `IfcIndexedColourMap` (a colour per face of a face set)
 
 The BSP booleans are exact for typical walls and openings. For very complex
 operands they may produce more triangles than OpenCASCADE would.

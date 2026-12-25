@@ -395,6 +395,42 @@ impl Surface {
         Surface::new(Transform::IDENTITY, Kind::Net(net), axes, eps, s)
     }
 
+    /// The parameter along the curve the surface is swept from of the curve's
+    /// point `p`; `None` for a surface that is not swept.
+    pub fn along(&self, p: V3) -> Option<f64> {
+        let x = self.params(p, None);
+        match self.kind {
+            Kind::Revolution(_) => Some(x[1]),
+            Kind::Extrusion(..) => Some(x[0]),
+            _ => None,
+        }
+    }
+
+    /// Keep the part between `a` and `b` of parameter `k`, whose lines need not
+    /// be evenly spaced: those between stay where they are.
+    pub fn clip_lines(&mut self, k: usize, a: f64, b: f64) {
+        let axis = &mut self.axes[k];
+        let (a, b) = (a.min(b), a.max(b));
+        let (lo, hi) = axis.ends();
+        let near = 1e-9 * (hi - lo);
+        if a <= lo + near && b >= hi - near {
+            return; // all of it
+        }
+        let (a, b) = (a.max(lo), b.min(hi));
+        if b - a <= near {
+            return;
+        }
+        let pole = [axis.pole[0] && a - lo <= near, axis.pole[1] && hi - b <= near];
+        let between = axis.lines.iter().copied().filter(|t| *t > a + near && *t < b - near);
+        let lines = std::iter::once(a).chain(between).chain([b]).collect();
+        *axis = Axis { pole, ..Axis::new(lines) };
+    }
+
+    /// Keep the heights from `a` to `b` of an extruded surface.
+    pub fn set_heights(&mut self, a: f64, b: f64) {
+        self.axes[1] = Axis::new(vec![a.min(b), a.max(b)]);
+    }
+
     /// Keep the part between `a` and `b` of parameter `k` of a surface with
     /// evenly spaced lines (none of the swept ones).
     pub fn clip(&mut self, k: usize, a: f64, b: f64) {

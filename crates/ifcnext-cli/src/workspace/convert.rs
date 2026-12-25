@@ -47,7 +47,10 @@ impl Session {
             let obj = self.model(model_arg(&req)?)?;
             return obj.call("convert", &req, &[]).map_err(|e| self.hide_server_paths(e));
         };
-        self.require_writable("converting to")?;
+        let dry_run = self.wants_dry_run(&req, "converting to")?;
+        if let Some(m) = req.as_object_mut() {
+            m.remove("dry_run");
+        }
         if self.root.is_remote() {
             return Err(OpError::new(ErrorCode::Forbidden, format!("converting to files needs a local --root: this server reads its models from {} (download the result instead: convert without \"output\")", self.root.display())));
         }
@@ -58,7 +61,21 @@ impl Session {
         let model = model_arg(&req)?.to_string();
         // a missing model creates no folder
         let obj = self.model(&model)?;
+        if dry_run {
+            let overwrites = self.root.folder().join(&relp).exists();
+            if overwrites && req.get("overwrite").and_then(Json::as_bool) != Some(true) {
+                return Err(OpError::new(ErrorCode::Exists, format!("{} exists (pass \"overwrite\": true to replace it)", client_path(&out_rel))));
+            }
+            let count = obj.call("count", &json!({"types": req.get("types"), "where": req.get("where"), "select": req.get("select")}), &[]).map_err(|e| self.hide_server_paths(e))?;
+            let count: Json = serde_json::from_slice(&count.json).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?;
+            let mut reply = json!({"dry_run": true, "model": client_path(&model), "files": [client_path(&out_rel)], "replaces": overwrites, "elements": count["count"]});
+            if let Some(w) = count.get("warnings") {
+                reply["warnings"] = w.clone();
+            }
+            return Ok(ifcnext_ops::Out::json(reply));
+        }
         let dest = self.root.make_parent(&out_rel, &self.root.folder().join(&relp))?.join(relp.file_name().unwrap_or_default());
+        self.root.refuse_link_out(&out_rel, &dest)?;
         req["output"] = json!(dest.to_string_lossy());
         // messages name the output as the client does: relative, with `/`
         let os_parent = dest.parent().and_then(|p| p.strip_prefix(self.root.folder()).ok()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
@@ -93,7 +110,7 @@ fn convert_args(args: &Json) -> OpResult<Json> {
     if m.get("duckdb").is_some_and(|v| !v.is_null()) {
         return Err(OpError::new(ErrorCode::Forbidden, "the duckdb program is the server's (IFCNEXT_DUCKDB or the PATH): \"duckdb\" cannot be set by a client"));
     }
-    for k in ["overwrite", "wide", "properties", "openings", "y_up", "center", "embed"] {
+    for k in ["overwrite", "wide", "properties", "openings", "y_up", "center", "embed", "for_excel", "dry_run"] {
         if let Some(Json::String(v)) = m.get(k) {
             let b = match v.to_ascii_lowercase().as_str() {
                 "true" | "1" | "yes" | "" => true,
@@ -103,7 +120,7 @@ fn convert_args(args: &Json) -> OpResult<Json> {
             m.insert(k.into(), json!(b));
         }
     }
-    for k in ["segments", "split_mb"] {
+    for k in ["segments", "split_mb", "instances"] {
         if let Some(Json::String(v)) = m.get(k) {
             let n: u64 = v.parse().map_err(|_| OpError::new(ErrorCode::BadRequest, format!("{k:?} must be an integer")))?;
             m.insert(k.into(), json!(n));

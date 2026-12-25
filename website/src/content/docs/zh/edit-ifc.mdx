@@ -1,0 +1,111 @@
+---
+title: "编辑 IFC 文件"
+badge: "新"
+description: "在任意语言、CLI 或 AI 智能体（MCP）中修改已有 IFC 文件的特性、属性和工程量，删除构件并添加新构件，无需将文件载入内存。"
+updated: "2026-12-08"
+source: "40e103e02826"
+---
+
+<p class="lead">打开已有的 IFC2X3、IFC4 或 IFC4X3 文件，修改特性（attribute）值、属性和工程量，删除构件，向其楼层添加新的墙、楼板或柱，然后保存到原文件或新文件。文件从不整体载入内存：你没有改动的每个实体都从原文件逐字节复制。</p>
+
+相同的操作在各处都可用：
+
+- **SDK**：每种语言都有 `Editor` 对象，以及一步完成的 `edit(input, output, ops)`。
+- **CLI**：`ifcnext edit model.ifc ops.json [-o out.ifc]`。
+- **AI 智能体**：MCP 工具 `ifc_edit`（参见 [MCP 服务器](mcp.html)）。
+- **HTTP**：在 `ifcnext serve --allow-write` 上调用 `POST /api/v1/edit`。
+- **C ABI**：`ifcnext_new(r, "{\"op\":\"editor.open\",\"path\":…}")`，然后调用 `ifcnext_call`（参见 [C ABI](c-abi.html)）。
+
+## 操作 {#operations}
+
+构件通过 `#id`（数字或 `"#51"`）或 GlobalId 指定。
+
+| 操作 | 字段 | 作用 |
+|---|---|---|
+| `set_attribute` | `id`、`attribute`（名称或索引）和 `value`，或 `attributes` \{name: value\} | 设置直接特性（`Name`、`Description`、`Tag`、`PredefinedType`…）。接受字符串、数字、枚举（`".SOLID."`）、引用（`"#12"`）和 `null`（`$`）。 |
+| `set_property` | `element`、`pset`、`name` 和 `value`，或 `properties` \{name: value\} | 更新单个值、将其加入构件的属性集，或新建属性集。与其他构件共享的属性集会先被复制，因此其他构件的值保持不变。`null` 删除属性，空的属性集会被删除。 |
+| `set_quantity` | `element`、`qto`、`name` 和 `value`（`kind`：length、area、volume、count、weight、time），或 `quantities` | 对工程量集（`IfcElementQuantity`）做同样的操作。未指定 kind 时，沿用已有工程量的类型，或根据名称推断（`…Area` → area）。 |
+| `delete_element`（`delete`） | `id` 或 `ids` | 删除构件及仅属于它们的内容：洞口及填充洞口的门窗、它们的部件、附加的特征和端口、定位和形状，以及没有其他构件使用的属性集。所有引用它们的关系都会更新，变空时则被删除。被删除的楼层或建筑所包含的内容会移到其上级。 |
+| `wall`, `slab`, `space`, `column`, `beam`, `box`, `element`, `pset`, … | 与[创建 IFC 文件](create-ifc.html)中相同，`storey` 指定一个已有楼层 | 添加新构件。坐标相对于楼层的定位，因此无论场地坐标如何，都能与已有模型对齐。会复用已有的所有者历史、几何上下文、楼层、材料和类型。 |
+| `get`, `status` | `ids` | 读取实体的当前状态（包含你的修改），并统计变更情况。 |
+| `save` | `path`? | 写入文件。不指定路径时以原子方式替换原文件（先写入临时文件，同步后再重命名），之后可以继续编辑。 |
+
+新实体的编号排在文件中最大 id 之后。失败的操作会返回错误，并让编辑状态保持操作前的样子；在保存之前不会向磁盘写入任何内容。
+
+## 改造小公寓 {#renovating-the-small-flat}
+
+以[创建 IFC 文件](create-ifc.html)中的公寓为起点，这份规格删除隔墙（连同卧室门一起），重命名楼面板，为南墙设置防火等级，修改一项工程量，并添加一根柱：
+
+```json source="crates/ifcnext-edit/examples/renovate.json"
+{
+  "ops": [
+    {"op": "delete_element", "id": 245},
+    {"op": "set_attribute", "id": 294, "attributes": {"Name": "Ground floor", "Tag": "SL-01"}},
+    {"op": "set_property", "element": 51, "pset": "Pset_WallCommon", "properties": {"FireRating": "REI60", "AcousticRating": "45 dB"}},
+    {"op": "set_quantity", "element": 294, "qto": "Qto_SlabBaseQuantities", "name": "Width", "value": 250},
+    {"op": "column", "storey": "Level 1", "name": "New column", "at": [3000, 2000], "width": 300, "height": 3000, "material": "Concrete"}
+  ]
+}
+```
+
+```sh verify
+$ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc --overwrite
+wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 401 entities
+$ ifcnext edit flat.ifc crates/ifcnext-edit/examples/renovate.json -o flat2.ifc
+wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 29 deleted; 394 entities, 21000 bytes
+$ ifcnext validate flat2.ifc
+394 entities checked, 0 problem(s)
+$ ifcnext elements flat2.ifc -t IfcWall,IfcSlab,IfcColumn,IfcDoor -s type,name,Pset_WallCommon.FireRating
+IFCWALL	South	REI60
+IFCDOOR	Entrance
+IFCWALL	East
+IFCWALL	North
+IFCWALL	West
+IFCSLAB	Ground floor
+IFCCOLUMN	Corner post
+IFCCOLUMN	New column
+```
+
+省略 `-o` 即原地修改文件。只有指定 `--overwrite` 时才会替换已存在的输出文件，`-` 表示从 stdin 读取操作。
+
+## 在代码中使用 {#from-code}
+
+`Editor` 会保持原文件的内存映射，并在保存前把你的修改保留在内存中。每个操作都是一个方法，接受与上面 JSON 相同的字段（`set_properties` 和 `set_quantities` 接受一个映射）：
+
+```python
+import ifcnext
+
+with ifcnext.Editor("flat.ifc") as ed:
+    ed.set_property(51, "Pset_WallCommon", "FireRating", "REI60")   # id or GlobalId
+    ed.set_attribute(294, "Name", "Ground floor")
+    ed.delete(245)
+    ed.column(at=[3000, 2000], width=300, height=3000, storey="Level 1")
+    ed.save()                      # atomically, in place; or ed.save("flat2.ifc")
+
+ifcnext.edit("flat.ifc", ops, output="flat2.ifc")   # the whole list in one call
+```
+
+其他语言的写法见各 SDK 页面。在 C 中，用 `{"op":"editor.open","path":"flat.ifc"}` 打开编辑器，再把每个操作以 JSON 形式发送给 `ifcnext_call`。
+
+## 单位 {#units}
+
+编辑后的文件保留原有单位。你设置的数字（工程量、数值属性、新构件的坐标）会按你给出的值原样写入，并以文件的单位解释，因此请先读取单位，再把你的值换算过去：
+
+```python
+with ifcnext.open("flat.ifc") as m:
+    length_unit = m.units()["project"]["LENGTHUNIT"]      # e.g. "mm"
+
+TO_M = {"mm": 0.001, "cm": 0.01, "m": 1, "ft": 0.3048, "in": 0.0254}
+new_length_m = 4.2
+with ifcnext.Editor("flat.ifc") as ed:
+    ed.set_quantity(100, "Qto_WallBaseQuantities", "Length", new_length_m / TO_M[length_unit])   # 4200 in a mm file
+    ed.save()
+```
+
+## 面向 AI 智能体 {#for-ai-agents}
+
+`ifcnext mcp --root DIR --allow-write` 提供 `ifc_edit`（不带 `--allow-write` 时为[试运行](mcp.html#dry-run)）； `ifcnext serve` 只有在指定 `--allow-write` 时才提供它以及 `POST /api/v1/edit`。它接受 `model`、`ops`，以及可选的 `output` 和 `overwrite`，并返回每个操作的结果。像*“把 tower.ifc 中所有外墙的防火等级设为 REI90”*这样的提示，可以让智能体用 `ifc_elements` 找到这些墙，再用一次 `ifc_edit` 调用完成修改。路径始终限制在 `--root` 之内。
+
+## 大文件 {#big-files}
+
+编辑的开销取决于修改的规模，而不是文件的大小：打开时映射文件，所需的索引（哪些属性集属于哪个构件、GlobalId）在首次使用时通过并行扫描建立，保存时把未改动的字节区段流式写入新文件。

@@ -1,0 +1,133 @@
+---
+title: "CI/CD & phát hành"
+badge: "mới"
+description: "Cách ifcnext được kiểm thử ở mỗi commit, cách package cho mọi ngôn ngữ được build và phát hành, và cách tài liệu được đưa lên Cloudflare Pages."
+updated: "2026-12-08"
+source: "fe0ab5cd638f"
+---
+
+<p class="lead">Mỗi commit đều được kiểm thử bằng Rust và bằng từng ngôn ngữ. Mỗi package được build cho sáu nền tảng rồi cài vào một project sạch trên Windows, Linux và macOS. Một release là một tag: CI phát hành lên mọi registry. Nếu một registry lỗi, các registry khác không bị chặn, và lần chạy lại sẽ bỏ qua những gì đã phát hành.</p>
+
+<Callout type="warn">
+
+**Trạng thái** Mỗi release được phát hành lên GitHub Releases, PyPI, npm, NuGet, RubyGems, crates.io và GitHub Container Registry. Maven Central chưa được thiết lập: job của nó vẫn chạy nhưng không upload gì cho tới khi thêm các secret bên dưới.
+
+</Callout>
+
+## Workflows
+
+| File | Chạy khi | Làm gì |
+|---|---|---|
+| `.github/workflows/ci.yml` | mỗi lần push lên `main` hoặc `dev`, mỗi pull request | Kiểm tra phiên bản, unit test của phần đóng gói, `THIRD-PARTY-LICENSES.txt` và tài liệu sinh tự động phải cập nhật; test Rust + clippy + `cargo publish --dry-run` trên 3 hệ điều hành; unit test, smoke test và ví dụ trong tài liệu của từng binding trên 3 hệ điều hành (hai phần này chỉ chạy trên macOS sau khi push, không chạy trên pull request); sau đó là `build.yml` |
+| `.github/workflows/build.yml` | được ci và release gọi | Thư viện native cho 6 nền tảng, mọi package, `twine check`, kiểm tra Maven bundle, test cài đặt sạch của mọi package trên 3 hệ điều hành; các bản native cross-compile (linux-arm64, win-arm64, osx-x64) được test trên runner đúng kiến trúc của chúng |
+| `.github/workflows/release.yml` | tag `vX.Y.Z` (semver, ví dụ `v0.2.0`, `v0.2.0-rc.1`), hoặc chạy tay dưới dạng dry run | Tag phải khớp phiên bản; `build.yml`; GitHub Release kèm `SHA256SUMS.txt`; mỗi registry một job |
+| `.github/workflows/docker.yml` | push lên `main`, tag `vX.Y.Z`; pull request chỉ build | Image server cho amd64 và arm64 trên GitHub Container Registry: `edge` từ `main`, `X.Y.Z`, `X.Y` và `latest` từ một tag |
+| `.github/workflows/docs.yml` | thay đổi trong `site/`, `bindings/`, `crates/` trên `main`, `dev` hoặc một pull request | Build CLI, kiểm tra mọi link, anchor và ví dụ trên site (việc xuất bản do Cloudflare Pages đảm nhận, xem bên dưới) |
+| `.github/dependabot.yml` | hằng tuần | Pull request cập nhật cho actions, Cargo, npm và NuGet. CI test từng cái. |
+
+## Test trong CI {#tests-in-ci}
+
+| Tầng | Lệnh |
+|---|---|
+| Engine Rust, CLI, server, writer | `cargo test --workspace`, `cargo clippy -- -D warnings` |
+| Binding Python | `python -m unittest discover -s bindings/python -p "test_*.py"` |
+| Binding Node.js / Bun | `npm test` (node:test), `bun test ./test` |
+| Binding .NET | `dotnet test bindings/dotnet/Tests` (xUnit) |
+| Binding Go | `go test ./...` |
+| Cả 12 binding | `bindings/test_all.ps1` (smoke) và `-Examples` (đầu ra phải khớp tài liệu). CI truyền `-Require` với mọi ngôn ngữ nó cài, nên thiếu toolchain sẽ báo lỗi thay vì bị bỏ qua (chỉ wasm, và Swift trên Windows, được phép bỏ qua) |
+| Bản native arm64 | Trên `ubuntu-24.04-arm` và `windows-11-arm` (macOS được test trên chip Apple, `macos-15`; bản native cho Mac Intel được build nhưng không chạy test): `cargo test --workspace`, smoke test của Python, Node.js và .NET, và `test_packages.py --only python,node,nuget` |
+| Công cụ đóng gói | `python -m unittest discover -s packaging/tests`: hash RECORD của wheel, cấu trúc archive, Maven bundle, công cụ quản lý phiên bản |
+| Package | `packaging/test_packages.py`: cài từng package vào một project trống, chạy ví dụ, so sánh đầu ra |
+| Tài liệu | `node site/tools/check.mjs`: link, anchor, điều hướng, chạy mọi ví dụ |
+
+Tất cả đều chạy được ở máy local, với cùng các lệnh đó.
+
+## Tạo một release {#make-a-release}
+
+<Steps>
+
+1. **Đặt phiên bản** ở mọi nơi nó xuất hiện:
+
+   ```sh
+   python packaging/version.py set 0.2.0
+   python packaging/version.py check
+   ```
+
+2. **Commit và merge** qua một pull request, để CI chạy trên đó.
+
+3. **Dry run (tùy chọn)**: Actions \> release \> Run workflow với ô "Dry run" được tick. Nó build và test mọi thứ và chạy dry run riêng của từng registry (`npm publish --dry-run`, `cargo publish --dry-run`, …). Không có gì được upload.
+
+4. **Gắn tag** cho commit đã merge:
+
+   ```sh
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+5. **Phê duyệt** environment `release` (xem [Phê duyệt release](#release-approval-once)). Sau đó job của từng registry chạy độc lập.
+
+</Steps>
+
+Tag không khớp phiên bản trong `Cargo.toml` và `package.json` sẽ dừng release trước khi build bất cứ thứ gì. Nếu một registry lỗi (token hết hạn, sự cố dịch vụ), hãy sửa nguyên nhân và chỉ chạy lại job đó. Phiên bản đã phát hành sẽ được bỏ qua, không bao giờ bị push hai lần.
+
+## Phê duyệt release (một lần) {#release-approval-once}
+
+Mọi job phát hành trong `release.yml` (GitHub Release và từng registry) chạy trong environment `release`. GitHub tạo environment này ở lần dùng đầu tiên mà **không** có bảo vệ, nên cho tới khi được cấu hình, bất kỳ tag `vX.Y.Z` nào được push cũng sẽ phát hành khắp nơi. Trong Settings \> Environments \> `release`:
+
+- **Required reviewers**: một hoặc nhiều maintainer. Khi đó mỗi release (và mỗi dry run chạy tay) sẽ chờ phê duyệt sau khi `build.yml` đã pass.
+- **Deployment branches and tags**: chỉ những cái được chọn, rule tag `v*.*.*` và nhánh `main` (cho dry run).
+- **Environment secrets**: chuyển các secret của registry bên dưới từ repository secrets sang environment này, để chỉ những job đã được phê duyệt mới đọc được.
+
+Required reviewers trên repository private cần gói trả phí (Team hoặc Enterprise). Có thể thêm một tag ruleset (Settings \> Rules) để chỉ maintainer mới push được tag `v*`.
+
+## Thiết lập registry (một lần) {#registry-setup-once}
+
+Thêm các mục này trong Settings \> Secrets and variables \> Actions. Registry chưa có secret sẽ được bỏ qua kèm một thông báo, nên bạn có thể bật từng registry một.
+
+| Registry | Package | Secret | Ghi chú |
+|---|---|---|---|
+| GitHub Releases | mọi file + `SHA256SUMS.txt` | không có | Luôn bật |
+| PyPI | `ifcnext` | `PYPI_API_TOKEN` | Hoặc trusted publishing: thêm workflow này trên pypi.org (workflow `release.yml`, environment `release`) và đặt biến `PYPI_TRUSTED_PUBLISHING=true` |
+| npm (Node.js và Bun) | `@chuongmep/ifcnext` (npm từ chối `ifcnext` vì quá giống `i18next`) | `NPM_TOKEN` | Phát hành bằng `bun publish`: một granular access token trên npmjs.com (Access Tokens \> Generate New Token \> Granular, read and write, packages: all cho release đầu tiên, sau đó chỉ `@chuongmep/ifcnext`; scope là npm organization `chuongmep`; tick “bypass two-factor authentication”). Bun không ký provenance, nên khi package đã tồn tại hãy chuyển sang trusted publishing: trên npmjs.com, `@chuongmep/ifcnext` \> Settings \> Trusted Publisher, GitHub Actions (user `chuongmep`, repository `ifc-next`, workflow `release.yml`, environment `release`); đặt biến `NPM_TRUSTED_PUBLISHING=true` và xóa secret. Khi đó job chạy `npm publish` có provenance và không cần secret. |
+| npm (trình duyệt) | `@chuongmep/ifcnext-web`, engine WebAssembly và trình xem web | `NPM_TOKEN` | Cùng job và cùng hai cách như `@chuongmep/ifcnext`. Token cũng phải được phép phát hành package này (packages: all cho release đầu tiên của nó). Trusted publishing chỉ hoạt động khi package đã tồn tại: phát hành một lần bằng token, rồi thêm cùng Trusted Publisher đó trên `@chuongmep/ifcnext-web`. Các ví dụ nạp nó từ jsDelivr theo phiên bản mà `version.py set` ghi vào. |
+| NuGet | `Ifcnext` | `NUGET_USER` hoặc `NUGET_API_KEY` | Trusted publishing, không phải giữ key: trên nuget.org, tên của bạn \> Trusted Publishing \> Create (repository owner `chuongmep`, repository `ifc-next`, workflow file `release.yml`, environment `release`), sau đó đặt biến (hoặc secret) `NUGET_USER` = tên profile nuget.org của bạn (không phải e-mail). Cách này dùng được cả cho release đầu tiên. Hoặc dùng API key: `NUGET_API_KEY`, scope “Push new packages and package versions”, glob `Ifcnext`. Khi đặt cả hai, trusted publishing được dùng. |
+| RubyGems | `ifcnext` | `RUBYGEMS_API_KEY` | Chỉ scope push |
+| crates.io | `ifcnext` (một crate cho người dùng) và các phần của nó `ifcnext-core`, `ifcnext-write`, `ifcnext-edit`, `ifcnext-clash`, `ifcnext-ops`, `ifcnext-cli` | `CARGO_REGISTRY_TOKEN` | Mọi crate không có `publish = false`, dependency trước; phiên bản đã có sẽ được bỏ qua (`packaging/publish_crates.py`). Release thêm crate mới cần token có scope `publish-new` và `publish-update` cùng crate pattern `ifcnext*`; crates.io giới hạn tốc độ tạo crate mới, và job sẽ chờ khi được yêu cầu. Khi mọi crate đã tồn tại, trusted publishing có thể thay cho token: trên crates.io, với từng crate, Settings \> Trusted Publishing (repository `chuongmep/ifc-next`, workflow `release.yml`, environment `release`); đặt biến `CRATES_TRUSTED_PUBLISHING=true` và xóa secret |
+| Maven Central | `io.github.chuongmep:ifcnext`, `ifcnext-kotlin` | `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` | Một user token từ central.sonatype.com. Namespace `io.github.chuongmep` được xác minh bằng tài khoản GitHub. GPG public key phải có trên một key server. |
+
+PHP (Composer zip), archive C/C++ và archive dòng lệnh (`ifcnext-cli-*`, được `install.sh` / `install.ps1` sử dụng) được đính kèm vào GitHub Release. Packagist build package từ một git repository, nên không mang được thư viện native. Go module nằm trong `bindings/go`, nên mỗi release còn push thêm tag `bindings/go/vX.Y.Z` trên cùng commit, thứ mà `go get github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z` cần. Swift chưa có package (xem [lộ trình](roadmap.html)).
+
+Mọi package đều kèm `COPYING`, `COPYING.LESSER` và `THIRD-PARTY-LICENSES.txt`. File cuối được sinh bởi `python packaging/third_party.py` từ `Cargo.lock`; CI sẽ lỗi khi nó lỗi thời, nên hãy chạy lệnh này và commit sau mỗi lần thay đổi dependency.
+
+## Docker image (một lần) {#docker-image-once}
+
+Package mới trên GitHub Container Registry mặc định là private, bất kể repository công khai hay không. Sau lần push image đầu tiên, hãy chuyển nó sang public một lần: Package settings của package \> Change visibility \> Public. Trước đó `docker pull ghcr.io/chuongmep/ifc-next` cần đăng nhập. Image chứa các giấy phép trong `/usr/share/licenses/ifcnext/`.
+
+## Tài liệu trên Cloudflare Pages {#docs-site}
+
+Site trong `site/` là site tĩnh. Cloudflare Pages được kết nối với GitHub repository: nó tự lấy mọi lần push, nên việc xuất bản không tốn phút GitHub Actions nào và dùng được với repository private.
+
+| Push lên | Kết quả |
+|---|---|
+| `main` (một pull request đã merge) | Site chính thức được build và thay thế trong vòng một đến hai phút |
+| bất kỳ nhánh nào khác | Một bản preview ở địa chỉ riêng (`<branch>.<project>.pages.dev`); site chính thức không thay đổi |
+
+Bước build chạy `node site/tools/check.mjs --no-run` trước: một link hỏng, một anchor bị thiếu hay một trang bị bỏ sót khỏi sidebar sẽ làm build thất bại, và site chính thức giữ nguyên như cũ. Các ví dụ không được chạy ở đó (chúng cần binary `ifcnext`); hãy chạy `node site/tools/check.mjs` ở local, hoặc để `docs.yml` chạy, trước khi merge.
+
+`site/tools/build-demo.sh` build engine cho trình duyệt (tự cài Rust nếu máy chưa có) và đặt trình xem web vào `site/demo/`, thư mục nằm trong `.gitignore`. Nó chưa thuộc quá trình deploy. Để xuất bản bản demo, thêm `sh site/tools/build-demo.sh &&` trước `rm -rf site/tools` trong build command; nó tốn thêm khoảng một phút rưỡi, và rule `/demo/*` trong `site/_headers` đã đặt trang ở chế độ cross-origin isolated để engine dùng được mọi core.
+
+Thiết lập một lần, trong Cloudflare dashboard: Workers & Pages \> Create \> Pages \> **Import an existing Git repository**, chọn repository (GitHub app của Cloudflare cần quyền truy cập nó), rồi:
+
+| Thiết lập | Giá trị |
+|---|---|
+| Production branch | `main` |
+| Framework preset | None |
+| Build command | `node site/tools/check.mjs --no-run && rm -rf site/tools` |
+| Build output directory | `site` |
+| Environment variable | `NODE_VERSION` = `22` |
+
+`site/_headers` đặt các security header cho mọi trang và `site/404.html` là trang cho địa chỉ không tồn tại. Để rollback, mở Deployments của project trong dashboard và chọn **Rollback** trên một bản trước đó. Custom domain được thêm trong mục Custom domains của project. Project tên là `ifc-next`: site chính thức là [ifcnext.org](https://ifcnext.org), custom domain của project (địa chỉ Pages `ifc-next.pages.dev` vẫn phục vụ cùng site).
+
+## Bảo vệ main (khuyến nghị) {#protect-main-recommended}
+
+Settings \> Branches \> thêm một rule cho `main`: bắt buộc qua pull request và bắt buộc các check `ci` và `docs` phải pass. Khi đó CI kiểm soát mọi thay đổi, kể cả các bản cập nhật của Dependabot.

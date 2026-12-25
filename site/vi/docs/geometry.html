@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="06dff27e380e">
+<meta name="ifcnext-source" content="d5f763869f8d">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hình học &amp; chuyển đổi · Tài liệu ifcnext</title>
 <meta name="description" content="Chuyển hình học IFC sang GLB, glTF, OBJ, STL và USD bằng ifcnext: tùy chọn, hệ tọa độ, phạm vi hỗ trợ và hiệu năng.">
@@ -42,6 +42,7 @@ ra ngoài. Kết quả được ghi dạng stream, nên kể cả mô hình rấ
 <tr><td><code>--center</code></td><td>tắt</td><td>Dời tâm bounding box của mô hình về gốc tọa độ (thêm một lượt duyệt). Dùng cho mô hình có tham chiếu địa lý với tọa độ rất lớn.</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td>1536</td><td>Bắt đầu một <code>.partN.glb</code> mới khi buffer nhị phân vượt quá N MB (GLB giới hạn ở 4 GiB)</td></tr>
 <tr><td><code>--embed</code></td><td>tắt</td><td>glTF: buffer nằm bên trong <code>.gltf</code> (base64) thay vì một file <code>.bin</code> bên cạnh</td></tr>
+<tr><td><code>--instances N</code></td><td>0</td><td>Ghi một lần hình mà ít nhất N sản phẩm dùng chung (<code>IfcRepresentationMap</code>) và đặt nó bằng phép biến đổi của node: file nhỏ hơn (thường còn một nửa), hình vẽ ra giữ nguyên. 0: mỗi sản phẩm một bản sao</td></tr>
 <tr><td><code>-n</code></td><td>tắt</td><td>Giữ đầu ra đã có: thoát với mã 2 thay vì thay thế nó</td></tr>
 <tr><td><code>-v</code>, <code>-vv</code></td><td>tắt</td><td>Các tùy chọn log chung (xem <a href="logging.html">Ghi log</a>): <code>-vv</code> ghi log các product bị bỏ qua và cảnh báo của chúng</td></tr>
 <tr><td><code>-j N</code></td><td>mọi nhân</td><td>Số worker thread</td></tr>

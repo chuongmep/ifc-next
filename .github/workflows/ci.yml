@@ -2,6 +2,7 @@
 #   checks       version consistency, packaging unit tests, third-party licenses and
 #                generated docs up to date
 #   rust         unit and integration tests, clippy, crate packaging (Windows, Linux, macOS)
+#                (macOS, here and in bindings, only on a push to main or dev: its runners are few)
 #   convert      ifcnext-convert's outputs read back by the libraries other programs use
 #                (sqlite3, pyarrow, DuckDB, openpyxl, USD, pygltflib) and the duckdb program
 #   msrv         cargo check with the oldest supported Rust (rust-version in Cargo.toml)
@@ -26,17 +27,19 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  JAVA_VERSION: "22"
-  KOTLIN_VERSION: "2.1.0"
+  # preinstalled on the Ubuntu, Windows and macOS runners, so nothing is downloaded from
+  # Adoptium; packaging/build.py compiles with --release 22, the oldest supported version
+  JAVA_VERSION: "25"
+  KOTLIN_VERSION: "2.1.21" # 2.1.0 does not start on Java 25
 
 jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with: { python-version: "3.12" }
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: "20" }
       - name: one version everywhere
         run: python packaging/version.py check
@@ -47,9 +50,13 @@ jobs:
           bad=$(grep -rnE '^[[:space:]]+toolchain: ' .github/workflows | grep -vF "toolchain: \"$want\"" || true)
           [ -z "$bad" ] || { echo "::error::workflows must use Rust $want (rust-toolchain.toml):"; echo "$bad"; exit 1; }
           if grep -rnE 'uses:[[:space:]]+dtolnay/rust-toolchain@stable' .github/workflows; then echo "::error::use the pinned toolchain, not @stable"; exit 1; fi
+      - name: every action is pinned to a commit (Dependabot updates the commit and the version after it)
+        run: |
+          bad=$(grep -rnE '^[[:space:]]*(- )?uses:' .github | grep -vE 'uses: (\./|[^@ ]+@[0-9a-f]{40} # )' || true)
+          [ -z "$bad" ] || { echo "::error::pin these to a commit: uses: owner/action@<40 character SHA> # <version>"; echo "$bad"; exit 1; }
       - name: packaging unit tests (and the vendored copies of ifcnext.h and the license files are current)
         run: python -m unittest discover -s packaging/tests -v
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
       - name: THIRD-PARTY-LICENSES.txt matches Cargo.lock
@@ -64,15 +71,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15]
+        # a pull request is built and its packages are tested on macOS by build.yml only
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-15"]') }}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo test --workspace
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: the example on the crate page runs
@@ -92,12 +100,12 @@ jobs:
       DUCKDB_VERSION: "2.0.1"
       IFCNEXT_CONVERT_REQUIRE: readers,duckdb
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-python@v7
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with: { python-version: "3.12" }
       - name: the readers
         run: |
@@ -121,7 +129,7 @@ jobs:
     env:
       MSRV: "1.88.0"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: MSRV equals rust-version in Cargo.toml
         run: |
           want=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
@@ -133,14 +141,14 @@ jobs:
     name: web (WebAssembly)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
           targets: wasm32-unknown-unknown
           components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v7
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
       - run: cargo clippy -p ifcnext-wasm --target wasm32-unknown-unknown -- -D warnings
@@ -160,13 +168,13 @@ jobs:
         python: ["3.9", "3.14"]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # uv's standalone builds: setup-python has no 3.9 for the newest Ubuntu image
-      - uses: astral-sh/setup-uv@v10.4.2   # the project publishes no major-version tag
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv python install ${{ matrix.python }}
       - run: cargo build -p ifcnext-ffi
       - name: unit tests
@@ -179,31 +187,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # require: languages whose toolchain this job installs (or the image ships), so a
-        # SKIP fails the job. Not listed: wasm (not testable yet, see bindings/wasm/README.md)
-        # and swift on Windows (no Swift toolchain on the image).
-        include:
-          - os: ubuntu-latest
-            require: rust,c,cpp,python,node,bun,dotnet,java,kotlin,go,swift,ruby,php
-          - os: windows-latest
-            require: rust,c,cpp,python,node,bun,dotnet,java,kotlin,go,ruby,php
-          - os: macos-15
-            require: rust,c,cpp,python,node,bun,dotnet,java,kotlin,go,swift,ruby,php
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-15"]') }}
     runs-on: ${{ matrix.os }}
     env:
       IFCNEXT_FIXTURE: ${{ github.workspace }}/crates/ifcnext-core/tests/data/wall_opening.ifc
-      REQUIRE: ${{ matrix.require }}
+      # languages whose toolchain this job installs (or the image ships), so a SKIP fails the
+      # job. Not listed: wasm (not testable yet, see bindings/wasm/README.md) and swift on
+      # Windows (no Swift toolchain on the image).
+      REQUIRE: rust,c,cpp,python,node,bun,dotnet,java,kotlin,go,ruby,php${{ matrix.os != 'windows-latest' && ',swift' || '' }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.97.1" # = rust-toolchain.toml
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - uses: ./.github/actions/toolchains
         with:
           java-version: ${{ env.JAVA_VERSION }}
           kotlin-version: ${{ env.KOTLIN_VERSION }}
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with: { go-version: "1.22", cache: false }
       - name: smoke tests (builds the library)
         shell: pwsh

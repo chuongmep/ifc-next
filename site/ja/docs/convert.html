@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="091a3c7f869a">
+<meta name="ifcnext-source" content="c30a2760631b">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>変換：テーブル、スケジュール、3D · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext で IFC モデルを CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL、USD に変換する：CLI、SDK、HTTP、MCP、ブラウザーから。">
@@ -172,6 +172,8 @@ TASKPRED: 0 rows, 11 columns
 <tr><td><code>--center</code></td><td><code>center</code></td><td>オフ</td><td>3D：モデルの中心を原点に移動</td></tr>
 <tr><td><code>--glb-split-mb N</code></td><td><code>split_mb</code></td><td>1536</td><td>GLB：このサイズを超えたら新しい <code>.partN.glb</code> を開始（GLB の上限は 4 GiB）</td></tr>
 <tr><td><code>--embed</code></td><td><code>embed</code></td><td>オフ</td><td>glTF：バッファーを <code>.gltf</code> の中に入れる</td></tr>
+<tr><td><code>--instances N</code></td><td><code>instances</code></td><td>0</td><td>GLB / glTF：N 個以上の製品が共有するジオメトリ（<code>IfcRepresentationMap</code>）を一度だけ書き、ノードの変換で配置する（製品ごとにコピーしない）。0：製品ごとにコピー</td></tr>
+<tr><td><code>--for-excel</code></td><td><code>for_excel</code></td><td>オフ</td><td>CSV / TSV：Excel で開くファイル用。バイト順マークを付けて文字化けを防ぎ、数式として実行される文字列の前に <code>&#39;</code> を付けます</td></tr>
 <tr><td><code>--duckdb P</code></td><td>（CLI と SDK のみ）</td><td><code>IFCNEXT_DUCKDB</code>、<code>duckdb</code></td><td>DuckDB：使うプログラム</td></tr>
 </table></div>
 <p>形式に当てはまらないオプションは無視されます。不正なオプションはモデルを読み込む前にエラーになります。</p>

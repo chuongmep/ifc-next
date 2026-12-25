@@ -1,0 +1,394 @@
+---
+title: "検証：ルールでデータをチェック"
+description: "ifcnext で IFC モデルのデータをルールでチェックする：属性、プロパティ、リレーションに対する式、正規表現、集計、重大度とメッセージ。CLI、SDK、HTTP、MCP、ブラウザーから。"
+updated: "2026-12-24"
+source: "29b231d8022b"
+---
+
+<p class="lead">`ifcnext validate` はモデルのデータを**ルール**でチェックします。ルールは要素の属性、プロパティ、 リレーションに対する式で、正規表現も使えます。エンジンはルールセット全体を 1 回の並列パスで実行し、ルールごとに 不合格の要素と、読み取った値を一覧にします。同じルールは、すべての SDK、HTTP、MCP 経由の AI エージェント、 ブラウザーでも動きます。</p>
+
+## クイックスタート {#quick-start}
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc --rule "IfcWall: [Pset_WallCommon.FireRating] =~ '^REI\d+$'" --rule "IfcWall, IfcSlab: [Tag] is not null"
+PASS error   R01  IfcWall: [Pset_WallCommon.FireRating] =~ '^REI\d+$'  (1/1 passed)
+FAIL error   R02  IfcWall, IfcSlab: [Tag] is not null  (0/2 passed)
+       #100 IFCWALL "Wall 'A'": the check is false — [Tag] = null
+       #300 IFCSLAB "Slab": the check is false — [Tag] = null
+       note: no element in scope has a value for [Tag]
+2 rules: 1 passed, 1 failed (2 issues), 0 not checked, over 2 elements in … ms
+```
+
+重大度 `error` のルールが不合格になると終了コードは 1 になるので、CI でモデルをチェックできます。大きな ルールセットはファイルに置きます。1 行に 1 つの式か、JSON です：
+
+```sh
+ifcnext validate model.ifc --rules rules.json
+ifcnext -f csv validate model.ifc --rules rules.json > issues.csv
+```
+
+## IFC スキーマ {#schema}
+
+`--schema` は、ルールを書かずに、ファイルを標準そのものに照らしてチェックします。ルールは buildingSMART の IFC4 ADD2 TC1、IFC4X3 ADD2 の EXPRESS ファイルから取ったもので、どれを使うかはファイルのスキーマで決まります。
+
+```sh
+ifcnext validate model.ifc --schema
+ifcnext validate model.ifc --schema --rules office.ids      # with your own rules, in one run
+ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType
+```
+
+| グループ | チェック内容 |
+|---|---|
+| `schema.entities` | すべてのエンティティがスキーマにあり、抽象型ではなく、属性の数が正しい |
+| `schema.attributes` | 必須の値がある。数値、文字列、列挙値、参照、リストの長さが属性の宣言どおりである。`GlobalId` が正しい形式である |
+| `schema.inverses` | あるインスタンスを参照するインスタンスの数がスキーマの範囲内である |
+| `schema.unique` | `GlobalId` など、一意でなければならない値 |
+| `schema.where` | エンティティと型の WHERE ルール、ファイル全体のルール（`IfcProject` は 1 つ）と、それらが呼ぶ関数 |
+| `schema.psets` | `Pset_...` や `Qto_...` という名前のプロパティセットと数量セットが buildingSMART の定義どおりである：セットの名前、対象のクラス、プロパティの名前、型、値。これは警告なので、ファイルは合格のままです |
+
+合格したグループは 1 行で表示されます。不合格のルールは、`IFCWALL.CorrectPredefinedType` のように標準での名前と、違反しているインスタンスとともに表示されます。値がないために判定できないルールは、EXPRESS の定義どおり違反とはしません。
+
+IFC2X3 では、エンティティ、値、`GlobalId`、標準のプロパティセットをチェックします。WHERE ルール、inverse 属性、リストの長さはチェックせず、最初の 2 つは未チェックであるとレポートに表示されます。
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/mep_ifc4.ifc --schema
+PASS error   schema.entities  Entities the schema has, with all their attributes  (111/111 passed)
+PASS error   schema.attributes  Attribute values of the declared type  (111/111 passed)
+PASS error   schema.inverses  Number of instances of inverse attributes  (111/111 passed)
+PASS error   schema.unique  Values no two instances share  (111/111 passed)
+FAIL error   IFCOWNERHISTORY.CorrectChangeAction  WHERE rules  (0/1 passed)
+       #2 IFCOWNERHISTORY "": breaks (EXISTS(LastModifiedDate) OR …
+PASS warning schema.psets  Standard property and quantity sets  (111/111 passed)
+6 rules: 5 passed, 1 failed (1 issues), 0 not checked, over 111 elements in … ms
+```
+
+SDK、HTTP、MCP では、ルールとして文字列 `"schema"` を渡します：`m.validate("schema")`。レポートは[同じ形](#report)です。
+
+## ルール {#rules}
+
+ルールセットは `rules` を持つ JSON オブジェクト（またはリストだけ）です。ルールは文字列 `"TYPES: FORMULA"` かオブジェクトです：
+
+```json
+{
+  "schema_version": 1,
+  "name": "Door data",
+  "rules": [
+    "IfcDoor, IfcWindow: exists([Identity Data].[Mark])",
+    {
+      "id": "DOOR-02",
+      "name": "A door is rated at least as high as its wall",
+      "severity": "error",
+      "types": ["IfcDoor"],
+      "where": ["storey=Level 1"],
+      "if": "exists([Host].[Pset_WallCommon.FireRating])",
+      "check": "rank([Pset_DoorCommon.FireRating], 'EI30,EI60,EI90') >= rank([Host].[Pset_WallCommon.FireRating], 'EI30,EI60,EI90')",
+      "message": "{[Name]} is {[Pset_DoorCommon.FireRating]} in a {[Host].[Pset_WallCommon.FireRating]} wall"
+    },
+    {"types": "IfcDoor", "check": "is_unique([Tag])", "severity": "warning"},
+    {"scope": "model", "check": "count(elements('IfcSpace')) > 0", "message": "the model has no spaces"}
+  ]
+}
+```
+
+| キー | 意味 |
+|---|---|
+| `check` | 真でなければならない式。必須。 |
+| `types` | ルールを適用するエンティティ型（`*` のグロブ可、大文字小文字は区別しない）。既定：すべての要素。 |
+| `where` | [フィルター](querying.html)（`storey=Level 1`、`Pset_WallCommon.IsExternal=true`）。すべてに一致する必要があります。 |
+| `if` | 式：これが真になる場所だけにルールを適用します（防火壁の中のドアなど）。 |
+| `severity` | `error`（既定）、`warning`、`info`。実行を失敗させるのは error だけです。 |
+| `message` | 不合格時のテキスト。`{formula}` 部分を含められます：`"{[Name]} has no mark"`。`{{` は波かっこ 1 つです。 |
+| `scope` | `model`：ルールをモデルに対して 1 回だけ実行します（types、where、if はなし）。 |
+| `id`、`name`、`description`、`tags` | レポートに表示されます。id の既定は `R01`、`R02`、... |
+| `enabled` | `false` でルールを除外します。 |
+
+キー、関数、関数の位置にあるフィールド名、正規表現の綴りの誤りは、ルール、行と列、誤りの下のキャレットとともに 報告されます。ルールセットの問題は、モデルを読む前にすべて一度に一覧表示されます：
+
+```sh verify
+$ ifcnext validate --check "lenn([Name]) > 2"
+error: unknown function "lenn" (did you mean "len"?)
+  lenn([Name]) > 2
+  ^^^^
+```
+
+値の型が違うキー（`"scope": ["model"]`）も誤りです。1 つのルールに同じキーの 2 つの名前を書くことも誤りです：`check` と `formula`、`if` と `when`、`severity` と `level`。
+
+## 式を使わないチェック {#checks}
+
+ルールは、スプレッドシートのように名前付きの条件として書くこともできます。1 行に 1 つの条件を並べた表 （CSV、タブ区切り、または小数点にカンマを使うロケールで Excel が保存する `;` 区切り）か、JSON オブジェクトとして書きます。 各条件は式に変換されるので、レポートも速度も同じです。
+
+```text
+Rule ID,Rule name,Severity,Logic,Property,Predicate,Value,Unit,Tolerance
+CK-01,Doors are wide enough,error,WHERE,Class,equals,IfcDoor,,
+,,,CHECK,OverallWidth,at least,813,mm,
+CK-02,Door width + height is 2000 mm,warning,WHERE,Class,equals,IfcDoor,,
+,,,CHECK,[OverallWidth] + [OverallHeight],equals,2000,mm,1
+CK-06,External walls have a U-value,warning,WHERE,Class,like,IfcWall*,,
+,,,AND,Pset_WallCommon.IsExternal,equals,true,,
+,,,CHECK,Pset_WallCommon.ThermalTransmittance,exists,,,
+```
+
+```sh
+ifcnext validate model.ifc --rules checks.csv
+```
+
+同じ表は Excel ブックのままでも使えます。`--rules checks.xlsx` は、1 行目が列名になっているすべてのシートを読みます （説明用などのほかのシートは無視されます）。CSV ファイルは、Excel が保存する UTF-8、UTF-16、Windows-1252 のどれでもかまいません。
+
+最初の `CHECK` より前の `WHERE` 行と `AND` 行で要素を選びます（`Class` 行で 型を指定します）。`CHECK` 行と、その後の `AND` 行は、すべて満たされる必要があります。ルール id が空の行は 上のルールの続きです。列は Rule ID、Rule name、Description、Severity、Logic、Property、Predicate、Value、 Unit、Tolerance、Message、Tags、Enabled で、順序は問いません。
+
+| Predicate | 値 |
+|---|---|
+| `exists`、`not exists` | なし |
+| `equals`、`not equals` | 数値、テキスト、または true/false（テキストは大文字小文字を区別せずに比較）。`30 min` はそのテキストを持つラベルにも一致します |
+| `greater than`、`at least`、`less than`、`at most` | 数値（単位付き可） |
+| `between` | `2000..2400` |
+| `in list`、`not in list` | `A; B; C` |
+| `contains`、`not contains`、`starts with`、`ends with` | テキスト（大文字小文字は区別しない） |
+| `matches` | 値全体に一致する正規表現。そのまま書きます（`D-\d{3}`） |
+| `like` | ワイルドカード `*` と `?`（`D-*`） |
+| `equals property` | 別のプロパティ（`@host.Pset_WallCommon.FireRating`） |
+| `unique` | なし：ルールの他の要素に同じ値を持つものがない |
+| `formula` | 式。それ以外のすべてに |
+
+プロパティは、属性（`OverallWidth`）、`Set.Property`（`Identity Data.Mark`）、関連する要素のもの （`@host.Name`、`@storey.Name`、`@type.Pset_DoorCommon.FireRating`。 `@materials.Name` のようなリストを通す場合は、1 項目が一致すれば十分です）、または式（`[OverallWidth] + [OverallHeight]`）です。 単位を付けると、モデルの値が先に変換されるので、`813 mm` はフィート単位のモデルでも使えます。値に単位を付けることもできます （`813 mm`）。不合格時は、メッセージを指定しない限り、求められた内容と要素の実際の値が示されます。例： `OverallWidth must be at least 813 mm (is 723.9 mm)`。
+
+JSON では、`check` と `if` が同じ条件を、1 つのオブジェクトまたはリストで受け取ります：
+
+```json
+{"id": "CK-01", "types": "IfcDoor",
+ "if": {"property": "Pset_DoorCommon.IsExternal", "op": "equals", "value": true},
+ "check": [{"property": "OverallWidth", "op": "at least", "value": 813, "unit": "mm"},
+           {"property": "Pset_DoorCommon.FireRating", "op": "exists"}]}
+```
+
+### ルールファイルの誤り {#mistakes}
+
+ルールファイルは実行前に検査され、すべての誤りが一度に、行と列（ブックではシート、JSON では条件も）と直し方つきで報告されます。 モデルなしの `ifcnext validate --rules FILE` はファイルの検査だけを行い、読み込んだルールか誤りを一覧にします（誤りがあれば終了コード 2）。
+
+```text
+$ ifcnext validate --rules mistakes.csv
+rule M-01, row 4, Predicate: unknown predicate "at leest" (did you mean "at least"?): use exists, ...
+rule M-02, row 6, Value: at least needs a number, not "wide"
+rule M-03, row 8, Unit: unknown unit "milimeter" (did you mean "mm"?)
+rule M-04, row 11, Property: the formula does not compile: 1:1: unknown function "lenn" (did you mean "len"?)
+  lenn([Name]) + 1
+  ^^^^
+```
+
+ファイルは正しくても、名前がモデルの何とも一致しないときは、レポートに注記が付きます。例： `note: the model has no IFCDOR (did you mean "IFCDOOR"?)`。
+
+## 式 {#formulas}
+
+### フィールドとプロパティ {#fields-and-properties}
+
+| 書き方 | 読み取るもの |
+|---|---|
+| `[Name]` `[Tag]` `[GlobalId]` `[Class]` `[Description]` `[ObjectType]` | 属性（`[Class]` はエンティティ型、`IFCDOOR`） |
+| `[OverallWidth]` `[Elevation]` `[LongName]` `[FlowDirection]` | ドア、窓、階、スペース、ポートなどの名前付き属性 |
+| `[#8]`、`attr(8)` | STEP レコードの 8 番目の属性 |
+| `ids_facet('{"facet":"property",...}')` | 要素が IDS のファセット 1 つに合格するか（[IDS インポーター](#ids)が書く形） |
+| `[Pset_WallCommon.FireRating]`、`[Pset_WallCommon].[FireRating]` | プロパティセットのプロパティ（要素のタイプからも読みます） |
+| `[Identity Data].[Mark]` | Revit が書き出すような、空白を含む名前 |
+| `[Mark]` | どのセットにあっても、その名前のプロパティ |
+| `prop('Dims.v2', 'Width')` | 名前にドットを含むセット |
+
+名前はまず完全一致で探し、次に大文字小文字を区別せずに探します。ルールの範囲内のどの要素にもないフィールドは、 レポートの `fields_without_value` に一覧され、たいていはプロパティ名の綴り誤りです。
+
+### リレーション {#relations}
+
+リレーションは関連する要素（またはそのリスト）を返し、後に続くフィールドはその要素を読みます： `[Host].[Name]`、`[Type].[Identity Data].[Type Mark]`、`[Storey].[Elevation]`。 `[Type][Type Mark]` という書き方も使えます。
+
+| リレーション | 返すもの |
+|---|---|
+| `[Type]`、`[Occurrences]` | タイプオブジェクト；タイプのオカレンス |
+| `[Host]`、`[Openings]`、`[Fillings]` | ドアや窓が入っている壁；壁の開口；開口の中のドアと窓 |
+| `[Storey]`、`[Building]`、`[Site]`、`[Project]`、`[Container]`、`[Contains]` | 空間構造 |
+| `[Space]`、`[Spaces]`、`[Boundaries]` | スペースとその境界要素 |
+| `[Parent]`、`[Parts]`、`[Nested]` | 集約と入れ子 |
+| `[System]`、`[Systems]`、`[Zones]`、`[Groups]`、`[Members]` | 要素が属するグループ；グループのメンバー |
+| `[Ports]`、`[ConnectedTo]` | 分配ポート；それを通じて接続された要素 |
+| `[Materials]`、`[Material]` | 材料（レイヤー、プロファイル、構成要素）。要素にない場合はタイプから |
+| `[Classifications]`、`[Classification]` | 分類参照。`[Identification]`、`[Name]`、`[Source]` を持ちます |
+
+要素をテキストと比較すると、名前で比較されます：`[Storey] == 'Level 1'`、`'Concrete' in [Materials]`。
+
+### 演算子 {#operators}
+
+| 演算子 |   |
+|---|---|
+| `+ - * / % ^`、`&` | 算術；`&` はテキストを連結 |
+| `== != < <= > >=`（`= <> ≤ ≥ ≠` も可） | 数値は数値として比較（片方が `'10'` のようなテキストでも）、テキストはテキストとして比較 |
+| `=~ !~` | 正規表現の一致（大文字小文字を区別。`(?i)` で区別しない） |
+| `and or xor not implies` | 論理（`&& \|\| !` も可） |
+| `x in ('a', 'b')`、`x between 1 and 5` | 所属と範囲 |
+| `x is null`、`x is empty`、`x is not null` | 欠けている値（empty：null または空のテキスト） |
+
+**欠けている値。**存在しないプロパティは `null` です。null との比較は null になり、`and` / `or` は三値論理に従います（`null or true` は真、`null and false` は偽）。check が null になった要素は**欠落**として報告され、合格とはみなされません。`exists(x)`、 `coalesce(x, y)`、`if(...)` で、欠けている値の意味を決められます。
+
+### 関数 {#functions}
+
+| 種類 | 関数 |
+|---|---|
+| 論理 | `if(c, a, b)` `ifs(c1, a, c2, b, else)` `switch(x, k1, a, k2, b, else)` `coalesce` `iferror` `exists` `is_null` `is_empty` `and` `or` `not` `xor` |
+| テキスト | `len` `upper` `lower` `trim` `contains` `starts_with` `ends_with` `substring` `left` `right` `mid` `replace` `split` `join` `concat` `index_of` `pad_left` `repeat` `same`（大文字小文字と空白を無視） `format(x, decimals)` |
+| 正規表現 | `matches(x, pattern, 'imsx')` `capture(x, pattern, group)` `captures` `regex_replace(x, pattern, '$1')` `regex_split` `regex_count` `regex_findall` `regex_escape` |
+| 数値 | `round(x, n)` `round_up` `round_down` `floor` `ceiling` `abs` `min` `max` `clamp` `approx(a, b, tolerance)` `sqrt` `pow` `log` `sin` `cos` `atan2` `degrees` `radians` |
+| 型 | `num` `text` `bool`（Yes/No、True/False、1/0） `type_of` `is_number` `is_text` `is_guid` `is_date` `today()` |
+| リスト | `count(list, test)` `any` `all` `none` `first` `last` `at` `filter` `map` `sum` `avg` `min_by` `max_by` `distinct` `sort` `list` |
+| モデル | `is_a('IfcWall*')` `has_pset('Pset_*')` `psets()` `schema()` `unit('length')` `convert(x, 'm')` `elements('IfcSpace', test)` `bbox_size('z')` `location('z')` `rank(x, 'EI30,EI60,EI90')` |
+| ルールの要素全体 | `count_of(x)` `is_unique(x)` `distinct_of` `sum_of` `min_of` `max_of` `avg_of` |
+
+リスト関数のテストは各項目を読みます：`it` がその項目で、そのフィールドは直接読めるので、 `count([Ports], count([ConnectedTo]) == 0)` は接続されていないポートを数えます。`outer` はチェック中の 要素です：`all([Materials], [Name] != outer.[Name])`。関数名は大文字小文字と `_` を無視します （`IsUnique`、`is_unique`、`isunique` は同じ関数）。SDK の `checkFormula()` （式なし）ですべて一覧できます。
+
+<b>ルールの要素全体。</b>`count_of(x)` は、ルールの範囲（types と where）にある要素のうち `x` が同じ値のものの数です。`is_unique(x)` は `count_of(x) <= 1` です。テキストは 大文字小文字と前後の空白を無視して比較し、値がない場合 `is_unique` も「値なし」になります（合格でも不合格でもありません）。`is_unique(x, true)` は完全一致で比較します。GlobalId は IFC の定義どおり、常に完全一致で比較します。
+
+**単位。**値はモデルの単位です。独自の単位を持つプロパティは、先にモデルの単位へ変換されます。`convert([OverallWidth], 'm')` はプロジェクトの長さ単位から変換し、 `convert(x, 'ft', 'mm')` は 2 つの単位の間で変換します。
+
+## 実用的なルール {#examples}
+
+`crates/ifcnext-validate/rules/` には 4 つのルールセットが付属しています。Revit の MEP サンプルプロジェクト（376 000 エンティティ）では、 Mark のないドア 17 個、どのシステムにも属さないダクトと配管 1 068 本、接続されていないポートを持つ継手 50 個が見つかります。
+
+| チェック | 式 |
+|---|---|
+| ドアと窓に一意の Mark がある | `exists([Identity Data].[Mark]) and count_of([Class] & '\|' & [Identity Data].[Mark]) == 1` |
+| 名前がパターンに従う | `[Name] =~ '^(EXT\|INT)-[A-Z]{2}-\d{3}$'` |
+| 要素が階に属する | `exists([Storey]) or exists([Parent])` |
+| ドアが壁の耐火等級を満たす | `rank(capture([Pset_DoorCommon.FireRating], '(\d+)'), '30,60,90,120') >= rank(capture([Host].[Pset_WallCommon.FireRating], '(\d+)'), '30,60,90,120')` |
+| ダクトがシステムに属し、接続されていないポートがない | `exists([System]) and count([Ports], count([ConnectedTo]) == 0) == 0` |
+| 壁に材料と分類がある | `count([Materials]) > 0 and count([Classifications]) > 0` |
+| 外部ドアが断熱性を持つ | `[Pset_DoorCommon.IsExternal] implies [Pset_DoorCommon.ThermalTransmittance] <= 1.8` |
+| スペース番号が重複しない | `exists([LongName]) and is_unique([Name])` |
+| ドアの幅が 0.9 m 以上 | `convert([OverallWidth], 'm') >= 0.9` |
+| モデルがミリメートル単位（モデルルール） | `unit('length') == 'mm'` |
+
+## コマンドライン {#cli}
+
+```sh
+ifcnext validate FILE --rules RULES.json [--rules ..]   # rule sets: JSON, IDS, a CSV check table, or one formula per line (- is stdin)
+ifcnext validate FILE --rule "IfcDoor: exists([Tag])"   # rules on the command line (repeatable)
+                 [--only ID,..] [--severity error|warning|info] [--no-values] [--max N]
+ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER]   # a formula's value on each element
+ifcnext validate --check FORMULA                         # compile only
+ifcnext validate FILE --schema                           # the IFC schema: attributes, types, WHERE rules
+ifcnext validate FILE                                    # syntax, duplicate ids, dangling references
+```
+
+`--eval` を使うと、ルールを書く前に式を試せます：
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc --eval "[Name] & ' / ' & [Storey]" -t IfcWall,IfcSlab
+#100 IFCWALL "Wall 'A'": Wall 'A' / Level 1
+#300 IFCSLAB "Slab": Slab / Level 1
+```
+
+各ルールの行はステータスで始まります：`PASS`、`FAIL`、`ERR`（テキストを数値に足すなど、 式がある要素で失敗した）、`NONE`（範囲内に要素がない）、`N/A`（`if` が成り立つ要素が ない）。`-f json` はレポートを、`-f csv` は不合格 1 件につき 1 行 （`rule,severity,id,guid,type,name,result,message`、スプレッドシートで安全に開けます）を、`-f ndjson` は 1 行に 1 件の不合格を出力します。終了コード：error ルールが 1 つも不合格でなければ 0、不合格があれば 1、コンパイルできないルールがあれば 2。
+
+## レポート {#report}
+
+```json
+{
+  "name": "Door data", "schema": "IFC4", "ok": false, "elements": 124, "ms": 12.4,
+  "summary": {"rules": 4, "rules_passed": 3, "rules_failed": 1, "issues": 17, "empty": 0, "not_applicable": 0, "error": {..}, "warning": {..}, "info": {..}},
+  "rules": [{
+    "id": "R01", "name": "IfcDoor, IfcWindow: exists([Identity Data].[Mark])", "severity": "error", "status": "failed",
+    "scope": 124, "applicable": 124, "passed": 107, "failed": 17, "missing": 0, "errors": 0, "truncated": false,
+    "failures": [{"id": 209843, "guid": "…", "type": "IFCDOOR", "name": "…", "result": "fail", "message": "the check is false",
+                  "values": {"[Identity Data].[Mark]": null}}],
+    "fields_without_value": []
+  }]
+}
+```
+
+`result` は `fail`（check が偽）、`missing`（値を読めなかった）、`error` のいずれかです。 `max_failures` は一覧する不合格の数を制限しますが、不合格はすべて数えられます。
+
+## SDK で {#sdks}
+
+<Tabs>
+<Tab label="Python">
+
+```python
+import ifcnext
+
+m = ifcnext.open("model.ifc")
+r = m.validate([
+    "IfcDoor, IfcWindow: exists([Identity Data].[Mark])",
+    {"types": "IfcDoor", "if": "exists([Host])", "check": "[Host].[Pset_WallCommon.FireRating] is null or exists([Pset_DoorCommon.FireRating])",
+     "message": "{[Name]} in {[Host].[Name]} has no fire rating"},
+], max_failures=20)
+for rule in r["rules"]:
+    print(rule["status"], rule["name"], rule["failed"])
+
+print(m.evaluate("[Host].[Name]", types=["IfcDoor"], limit=5))
+print(ifcnext.check_formula("lenn([Name])")["problem"]["message"])
+```
+
+</Tab>
+<Tab label="JavaScript">
+
+```js
+const ifcnext = require("@chuongmep/ifcnext");
+
+const m = ifcnext.open("model.ifc");
+const r = m.validate(["IfcDoor: exists([Identity Data].[Mark])", { types: "IfcDoor", check: "is_unique([Tag])", severity: "warning" }]);
+console.log(r.ok, r.rules.map((x) => `${x.status} ${x.name}`));
+console.log(m.evaluate("[Storey]", { types: ["IfcDoor"], limit: 3 }));
+```
+
+</Tab>
+<Tab label="Rust">
+
+```rust
+use ifcnext::validate::{validate, Options, RuleSet};
+
+let m = ifcnext::Model::open("model.ifc")?;
+let rules = RuleSet::parse(r#"["IfcDoor: exists([Identity Data].[Mark])", {"types": "IfcDoor", "check": "is_unique([Tag])"}]"#)?;
+let report = validate(&m, &rules, &Options { max_failures: Some(20), ..Options::default() });
+println!("{}", report.to_text(5));
+std::process::exit(if report.ok() { 0 } else { 1 });
+```
+
+</Tab>
+</Tabs>
+
+どの言語にも `validate`、`evaluate`、`checkFormula` があります（ [SDK ガイド](bindings.html)を参照）。レポートはどこでも同じ JSON です。
+
+### HTTP と MCP で {#over-http-and-mcp}
+
+`ifcnext serve` は `{"model", "rules"}`（または提供フォルダー内のルールセットを指す `"rules_file"`）で `POST /api/v1/validate` に応答し、`POST /api/v1/evaluate` と `POST /api/v1/validate_check` にも応答します （[HTTP API](http-api.html) を参照）。AI エージェントはツール `ifc_validate`、`ifc_evaluate`、 `ifc_validate_check` を使えるので（[MCP サーバー](mcp.html)を参照）、アシスタントがルールを書き、いくつかの 要素で試し、モデル全体で実行できます。
+
+### ブラウザーで {#in-the-browser}
+
+[Web パッケージ](web-viewer.html)はサーバーなしで WebAssembly で検証します：
+
+```js
+const report = model.validate(["IfcDoor: exists([Tag])"]);
+const ids = report.rules.flatMap((r) => r.failures.map((f) => f.id));   // e.g. to colour them in the viewer
+```
+
+## 速度 {#speed}
+
+ルールは一度だけコンパイルされます：名前はフィールド、プロパティ、リレーションに解決され、定数の正規表現は実行全体で 一度だけ構築されます。エンジンはルールに必要なものだけを読み（プロパティはルールが読むときだけ、リレーショングラフは 使われるリレーションだけ）、要素を並列にチェックします。Revit の MEP サンプル（376 000 エンティティ、 13 700 要素）では、モデルを開いた後、8 つの Revit エクスポートルールが約 0.2 秒で実行されます。
+
+ルールセットがメモリを使い切らないように、次の上限があります：ルール 10,000 個、数式が作るテキスト 1 MiB、リスト 64 MiB、正規表現 1 つにつき 8 MiB、ルールセット全体の正規表現で約 1 GiB、ワークブックは 2,000,000 セルとテキスト 256 MiB。上限を超えるとエラーになります。
+
+## IDS ファイル
+
+buildingSMART の [Information Delivery Specification](https://technical.buildingsmart.org/projects/information-delivery-specification-ids/)（IDS 1.0、`.ids`）もルールセットです：`--rules` に渡すか、SDK でルールの テキストとして渡します。各 specification は 1 つのルールになります：applicability が型と `if` を、 requirements が `check` を与えます。各ファセットは IDS 1.0 の規則どおりに動く式関数 `ids_facet()` で検査されます：buildingSMART の IDS テストスイート 333 件すべてで期待どおりの結果になります。 ファイルが省略した `minOccurs` は 1 です：何かが一致しなければならない（`minOccurs="1"`）または 何も一致してはならない（`maxOccurs="0"`）specification には、モデルルール `ID-applies` も追加されます。
+
+```sh
+ifcnext validate model.ifc --rules crates/ifcnext-validate/rules/basic.ids
+```
+
+| ファセット | 読み取るもの |
+|---|---|
+| entity | クラスそのもの（サブタイプは含まず、名前は IDS のとおり大文字）と predefined type：要素のもの、`USERDEFINED` なら `ObjectType`、それ以外はタイプオブジェクトのもの。`IFCAIRTERMINAL` などの IFC2X3 クラスは対応するオカレンスとタイプに対応付けられます。 |
+| attribute | 名前（または名前のパターン）で指定した属性。プロパティは読みません。空の文字列やリストは不合格、derived と inverse の属性は検査できません。 |
+| property | 要素、そのタイプ（要素のものが優先）、材料のプロパティセット、predefined property set と数量。名前に一致するすべてのプロパティが合格する必要があり、`dataType` は値の型と一致する必要があります。 |
+| classification | 体系（ルートの `IfcClassification`）と各参照のコード。同じ体系では要素の参照がタイプの参照に代わります。材料の参照も数えます。 |
+| material | 材料、レイヤー、プロファイル、構成要素の名前とカテゴリ、およびそれらのセットの名前 |
+| partOf | 集約、包含（要素が属する全体の包含も）、グループとシステム、開口と充填、ネスト。間接的な親も数えます |
+
+値は単一の値か制約です：列挙、パターン（XSD の定義どおり値全体に一致）、境界、長さ。IDS の値は SI 単位（メートル、平方メートル、ラジアンなど）です： モデルの値を先に換算し、数値は相対 10<sup>-6</sup> + 10<sup>-6</sup> の範囲で比較します。カーディナリティ `required`、 `optional`、`prohibited` はすべてのファセットで使えます。ファイルの誤り（小文字や綴り違いのクラス名、 正規表現でないパターン、数値でない境界）は、モデルを読む前に specification とヒント付きで報告されます。
+
+## 表計算スタイルの名前 {#spreadsheet-names}
+
+表計算や BIM ツールのバリデーター風の式はそのまま動きます：`[Param]`、`[A].[B]` の連鎖、 `IF`、`AND`、`OR`、`NOT`、`Regex(text, pattern)` と `IsMatch`（大文字小文字を無視）、 `IsNullOrEmpty`、`CountOf`、`IsUnique`。さらにルールには型、フィルター、`if`、重大度、メッセージがあり、 各不合格には読み取った値が一覧されます。

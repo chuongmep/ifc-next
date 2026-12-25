@@ -6,7 +6,7 @@
 use crate::output::{sibling, Output, Sink};
 use crate::usd::UsdWriter;
 use crate::{Error, Format, GeometryReport, Options, Report, Result};
-use ifcnext::export::{Bounds, ExportOptions, GlbWriter, ObjWriter, StlWriter};
+use ifcnext::export::{Bounds, ExportOptions, GlbNode, GlbWriter, ObjWriter, StlWriter};
 use ifcnext::geom::{Kernel, Settings, Shape};
 use ifcnext::query::Query;
 use ifcnext::{FxSet, Model};
@@ -22,14 +22,21 @@ const BATCHES_AHEAD: usize = 2;
 /// Default GLB part size: a new file past 1.5 GiB of binary buffer.
 pub(crate) const DEFAULT_SPLIT: usize = 1536 << 20;
 
-/// Each product's shape (`None`: no geometry), or why it failed.
-type Batch = Vec<(u64, std::result::Result<Option<Shape>, String>)>;
+/// How shapes are packed for a GLB or glTF: the export options, and whether shared meshes stay shared.
+type Packing = (ExportOptions, bool);
 
-/// Tessellate `ids` in parallel; a panic fails only its product.
-fn shapes(k: &Kernel, ids: &[u64]) -> Batch {
+/// A product of a batch: its shape (`None`: no geometry) or why it failed,
+/// and for a GLB or glTF the shape packed (its parts are then dropped).
+type Item = (u64, std::result::Result<Option<Shape>, String>, Option<GlbNode>);
+type Batch = Vec<Item>;
+
+/// Tessellate `ids` in parallel; a panic fails only its product. With `glb`,
+/// each shape is also packed for a GLB with these options, in the task that
+/// built it: the writer that adds the batch in order is then left little to do.
+fn shapes(k: &Kernel, ids: &[u64], glb: Option<&Packing>) -> Batch {
     ids.par_iter()
         .map(|&id| {
-            let r = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| k.shape(id))) {
+            let mut r = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| k.shape(id))) {
                 Ok(Ok(s)) => Ok(s),
                 Ok(Err(e)) => Err(e.0),
                 Err(p) => {
@@ -38,7 +45,16 @@ fn shapes(k: &Kernel, ids: &[u64]) -> Batch {
                     Err("internal error".into())
                 }
             };
-            (id, r)
+            let packed = match (&mut r, glb) {
+                (Ok(Some(s)), Some((o, share))) if s.triangle_count() > 0 => {
+                    let n = if *share { GlbNode::with_instances(o, s) } else { GlbNode::new(o, s) };
+                    // freed here, in parallel, not by the writer
+                    s.parts = Vec::new();
+                    Some(n)
+                }
+                _ => None,
+            };
+            (id, r, packed)
         })
         .collect()
 }
@@ -105,19 +121,34 @@ impl GeomSink {
         })
     }
 
-    fn add(&mut self, s: &Shape, out: &mut Output) -> Result<()> {
+    /// The options shapes are packed with for this output ([`GlbNode`]): GLB and glTF only.
+    fn glb_options(&self) -> Option<Packing> {
+        match self {
+            GeomSink::Glb { glb, .. } | GeomSink::Gltf { glb, .. } => Some((glb.options().clone(), glb.shares_instances())),
+            _ => None,
+        }
+    }
+
+    /// Add a shape; `packed` is the shape packed for a GLB or glTF, whose parts are then gone.
+    fn add(&mut self, s: &Shape, packed: Option<GlbNode>, out: &mut Output) -> Result<()> {
         match self {
             GeomSink::Obj(w) => w.add(s)?,
             GeomSink::Stl(w) => w.add(s)?,
             GeomSink::Glb { glb, limit, parts } => {
-                glb.add(s);
+                match packed {
+                    Some(n) => glb.add_node(n),
+                    None => glb.add(s),
+                }
                 if glb.bin_len() > *limit {
                     *parts += 1;
                     let p = part_path(out, *parts);
                     write_glb(glb, out, p)?;
                 }
             }
-            GeomSink::Gltf { glb, .. } => glb.add(s),
+            GeomSink::Gltf { glb, .. } => match packed {
+                Some(n) => glb.add_node(n),
+                None => glb.add(s),
+            },
             GeomSink::Usd(w) => w.add(s)?,
         }
         Ok(())
@@ -209,10 +240,10 @@ struct Stats {
 }
 
 impl Stats {
-    fn add(&mut self, sink: &mut GeomSink, out: &mut Output, id: u64, r: std::result::Result<Option<Shape>, String>) -> Result<()> {
+    fn add(&mut self, sink: &mut GeomSink, out: &mut Output, (id, r, packed): Item) -> Result<()> {
         match r {
             Ok(Some(s)) => {
-                let n = s.triangle_count();
+                let n = packed.as_ref().map_or_else(|| s.triangle_count(), GlbNode::triangles);
                 self.report.warnings += s.warnings.len();
                 for w in &s.warnings {
                     log::debug!(target: "ifcnext::geom", "#{} {}: {w}", s.id, s.ty);
@@ -220,7 +251,7 @@ impl Stats {
                 if n > 0 {
                     self.report.products += 1;
                     self.report.triangles += n;
-                    sink.add(&s, out)?;
+                    sink.add(&s, packed, out)?;
                 }
                 Ok(())
             }
@@ -234,9 +265,12 @@ impl Stats {
 }
 
 /// The products to convert, in id order.
-fn selected_products(m: &Model, k: &Kernel, o: &Options) -> Result<Vec<u64>> {
+/// `stand_ins`: the include list has the IFC2X3 occurrence classes of
+/// stand-ins (`IfcFlowSegment` for `IfcDuctSegment`), so only the query's
+/// own elements of those classes are kept.
+fn selected_products(m: &Model, k: &Kernel, o: &Options, stand_ins: bool) -> Result<Vec<u64>> {
     let mut ids = k.products();
-    if !o.filters.is_empty() {
+    if !o.filters.is_empty() || stand_ins {
         let q = Query { types: o.types.clone(), filters: o.parsed_filters()?, select: Some(vec!["id".into()]), limit: None };
         let mut keep: FxSet<u64> = FxSet::default();
         q.run(m, |r| {
@@ -253,23 +287,35 @@ pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, re
     if let Some(ex) = &o.exclude {
         settings.exclude = ex.clone();
     }
+    let share = o.instances > 0 && matches!(format, Format::Glb | Format::Gltf);
+    if share {
+        settings.min_uses_to_share = o.instances;
+    }
+    let mut stand_ins = false;
     if !o.types.is_empty() {
         let q = Query { types: o.types.clone(), ..Query::default() };
         settings.include = q.resolve_types(m);
+        // IFC2X3: an IFC4 class (IfcDuctSegment) is occurrences of a generic one (IfcFlowSegment)
+        for (_, occ, _, _) in q.stand_ins(m).summary() {
+            if !settings.include.iter().any(|t| t == occ) {
+                settings.include.push(occ.to_string());
+                stand_ins = true;
+            }
+        }
         if settings.include.is_empty() {
             // no class matches: nothing to convert (an empty include would mean everything)
             settings.include = vec!["-".into()];
         }
     }
     let k = Kernel::new(m, settings);
-    let ids = selected_products(m, &k, o)?;
+    let ids = selected_products(m, &k, o, stand_ins)?;
     let y_up = o.y_up.unwrap_or(matches!(format, Format::Glb | Format::Gltf));
     let mut opts = ExportOptions { scale: k.length_unit, y_up, ..Default::default() };
     if o.center {
         // a first pass for the bounding box only
         let mut bounds = Bounds::default();
         for chunk in ids.chunks(BATCH) {
-            for (_, r) in shapes(&k, chunk) {
+            for (_, r, _) in shapes(&k, chunk, None) {
                 if let Ok(Some(s)) = r {
                     bounds.add(&s, k.length_unit);
                 }
@@ -280,6 +326,9 @@ pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, re
         }
     }
     let mut sink = GeomSink::new(format, o, &opts, out)?;
+    if let GeomSink::Glb { glb, .. } | GeomSink::Gltf { glb, .. } = &mut sink {
+        glb.share_instances(share);
+    }
     let mut stats = Stats::default();
     pipeline(&k, &ids, &mut sink, out, &mut stats)?;
     sink.finish(out)?;
@@ -291,18 +340,21 @@ pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, re
 /// Tessellate batch after batch; the previous batch is written meanwhile.
 #[cfg(not(target_arch = "wasm32"))]
 fn pipeline(k: &Kernel, ids: &[u64], sink: &mut GeomSink, out: &mut Output, stats: &mut Stats) -> Result<()> {
+    // packed by the tasks that build the shapes, unless there is a single
+    // thread: the writer's own thread then packs while the next batch is built
+    let glb = if rayon::current_num_threads() > 1 { sink.glb_options() } else { None };
     let (tx, rx) = std::sync::mpsc::sync_channel::<Batch>(BATCHES_AHEAD);
     std::thread::scope(|sc| {
         let writer = sc.spawn(move || -> Result<()> {
             for b in rx {
-                for (id, r) in b {
-                    stats.add(sink, out, id, r)?;
+                for item in b {
+                    stats.add(sink, out, item)?;
                 }
             }
             Ok(())
         });
         for chunk in ids.chunks(BATCH) {
-            if tx.send(shapes(k, chunk)).is_err() {
+            if tx.send(shapes(k, chunk, glb.as_ref())).is_err() {
                 break; // the writer failed; its error is returned below
             }
         }
@@ -314,9 +366,10 @@ fn pipeline(k: &Kernel, ids: &[u64], sink: &mut GeomSink, out: &mut Output, stat
 /// A browser has no threads to spare: tessellate and write in turn.
 #[cfg(target_arch = "wasm32")]
 fn pipeline(k: &Kernel, ids: &[u64], sink: &mut GeomSink, out: &mut Output, stats: &mut Stats) -> Result<()> {
+    let glb = sink.glb_options();
     for chunk in ids.chunks(BATCH) {
-        for (id, r) in shapes(k, chunk) {
-            stats.add(sink, out, id, r)?;
+        for item in shapes(k, chunk, glb.as_ref()) {
+            stats.add(sink, out, item)?;
         }
     }
     Ok(())

@@ -10,6 +10,8 @@ use crate::unique::UniqueNames;
 use crate::{Error, Options, Result, Table};
 use ifcnext::query::{Query, Record, FieldValue, FIELDS};
 use ifcnext::{meta, units::Units, FxMap, Model};
+use rayon::prelude::*;
+use std::sync::OnceLock;
 
 /// A cell value.
 #[derive(Clone, Debug, PartialEq)]
@@ -147,6 +149,11 @@ impl Seen {
             FieldValue::Str(_) | FieldValue::Json(_) => self.texts = true,
         }
     }
+    fn merge(&mut self, other: Seen) {
+        self.bools |= other.bools;
+        self.nums |= other.nums;
+        self.texts |= other.texts;
+    }
     fn ty(self) -> ColType {
         match (self.bools, self.nums, self.texts) {
             (true, false, false) => ColType::Bool,
@@ -163,8 +170,12 @@ pub(crate) struct Dataset<'m> {
     props: bool,
     /// Columns of `elements` and, for each, where its value comes from.
     elements: Vec<Column>,
-    /// Unit of each `Pset.Property` field that has one.
-    units: FxMap<String, String>,
+    /// The columns of `elements` that show a property: by set, then by property.
+    property_columns: FxMap<String, FxMap<String, usize>>,
+    /// The fields that may have a unit.
+    unit_fields: Vec<String>,
+    /// Unit of each `Pset.Property` field that has one: found when a format first asks.
+    units: OnceLock<FxMap<String, String>>,
     source: Option<String>,
     /// The columns of `elements` were chosen (`select`).
     selected: bool,
@@ -208,18 +219,34 @@ struct PropertyScan {
 impl PropertyScan {
     /// Look at the `fields` of each record and, with `every_property`, at all its properties.
     fn run(m: &Model, query: &Query, every_property: bool, fields: &[String]) -> Result<PropertyScan> {
+        // names are borrowed until the end: most are met thousands of times
+        type Found<'r> = (FxMap<(&'r str, &'r str), Seen>, FxMap<&'r str, Seen>);
+        let look = |records: &[Record], scan: &mut PropertyScan| {
+            let found: Vec<Found> = records
+                .par_chunks(1 << 9)
+                .map(|records| {
+                    let mut found = Found::default();
+                    for r in records {
+                        if every_property {
+                            r.props.iter().for_each(|(set, name, v)| found.0.entry((set, name)).or_default().add(v));
+                        }
+                        for f in fields {
+                            if let Some(v) = prop_value(r, f) {
+                                found.1.entry(f).or_default().add(v);
+                            }
+                        }
+                    }
+                    found
+                })
+                .collect();
+            for (properties, fields) in found {
+                properties.into_iter().for_each(|((set, name), seen)| scan.by_property.entry((set.to_string(), name.to_string())).or_default().merge(seen));
+                fields.into_iter().for_each(|(f, seen)| scan.by_field.entry(f.to_string()).or_default().merge(seen));
+            }
+        };
         let mut scan = PropertyScan::default();
-        query.run(m, |r| {
-            if every_property {
-                for (set, name, v) in &r.props {
-                    scan.by_property.entry((set.clone(), name.clone())).or_default().add(v);
-                }
-            }
-            for f in fields {
-                if let Some(v) = prop_value(r, f) {
-                    scan.by_field.entry(f.clone()).or_default().add(v);
-                }
-            }
+        query.run_batches(m, 1 << 14, |records| {
+            look(records, &mut scan);
             true
         })?;
         Ok(scan)
@@ -265,7 +292,6 @@ impl<'m> Dataset<'m> {
 
         let property_columns = scan.property_columns();
         let unit_fields: Vec<String> = if props { property_columns.iter().map(Column::field).chain(selected_props.iter().cloned()).collect() } else { Vec::new() };
-        let units = if unit_fields.is_empty() { FxMap::default() } else { meta::field_units(m, &Units::of(m), &unit_fields).into_iter().collect() };
         let mut elements: Vec<Column> = match &select {
             Some(fields) => fields.iter().filter(|f| props || builtin(f).is_some()).map(|f| scan.selected_column(f)).collect(),
             None => FIELDS.iter().map(|f| Column::new(f, builtin_type(f))).collect(),
@@ -277,7 +303,13 @@ impl<'m> Dataset<'m> {
         if elements.is_empty() {
             return Err(Error::option("select lists only property columns, and properties are off"));
         }
-        Ok(Dataset { m, query, props, elements, units, source: o.source.clone(), selected: select.is_some() })
+        let mut property_columns: FxMap<String, FxMap<String, usize>> = FxMap::default();
+        for (i, c) in elements.iter().enumerate() {
+            if let Src::Prop(set, name) = &c.src {
+                property_columns.entry(set.clone()).or_default().insert(name.clone(), i);
+            }
+        }
+        Ok(Dataset { m, query, props, elements, property_columns, unit_fields, units: OnceLock::new(), source: o.source.clone(), selected: select.is_some() })
     }
 
     /// The model.
@@ -311,36 +343,45 @@ impl<'m> Dataset<'m> {
 
     /// The unit of a property column (`Qto_WallBaseQuantities.Length` → `mm`).
     pub fn unit(&self, c: &Column) -> Option<&str> {
-        self.units.get(&c.field()).map(String::as_str)
+        self.units().get(&c.field()).map(String::as_str)
+    }
+
+    /// The unit of each field that has one, found the first time.
+    ///
+    /// Found before it is set, not in `get_or_init`: `field_units` reads the sets in
+    /// parallel, and a thread that waits for them may meanwhile take up other rows,
+    /// which need the units too: it would wait for itself forever (two threads may
+    /// then both find them; they get the same units).
+    pub fn units(&self) -> &FxMap<String, String> {
+        if let Some(units) = self.units.get() {
+            return units;
+        }
+        let units = if self.unit_fields.is_empty() { FxMap::default() } else { meta::field_units(self.m, &Units::of(self.m), &self.unit_fields).into_iter().collect() };
+        self.units.get_or_init(|| units)
     }
 
     /// Each row of `table`, in order; `f` returns an error to stop.
     pub fn rows(&self, table: Table, mut f: impl FnMut(&[Cell]) -> Result<()>) -> Result<()> {
         match table {
-            Table::Elements => self.records(|r| f(&self.element_cells(r))),
-            Table::Properties => {
-                if !self.props {
-                    return Ok(());
-                }
-                let mut row = Vec::with_capacity(6);
-                self.records(|r| {
-                    for (set, name, v) in &r.props {
-                        row.clear();
-                        row.push(Cell::Int(r.id as i64));
-                        row.push(Cell::Text(set.clone()));
-                        row.push(Cell::Text(name.clone()));
-                        row.push(if *v == FieldValue::Null { Cell::Null } else { Cell::Text(v.to_text()) });
-                        row.push(match v {
-                            FieldValue::Num(n) if n.is_finite() => Cell::Real(*n),
-                            _ => Cell::Null,
-                        });
-                        let unit = self.units.get(&format!("{set}.{name}"));
-                        row.push(unit.map(|u| Cell::Text(u.clone())).unwrap_or(Cell::Null));
-                        f(&row)?;
-                    }
-                    Ok(())
+            Table::Elements => self.batches(|records| {
+                // about as many cells at a time, however many columns there are
+                const CELLS: usize = 1 << 19;
+                records.chunks((CELLS / self.elements.len().max(1)).max(1)).try_for_each(|records| {
+                    let rows: Vec<Vec<Cell>> = records.par_iter().map(|r| self.element_cells(r)).collect();
+                    rows.iter().try_for_each(|cells| f(cells))
                 })
-            }
+            }),
+            Table::Properties => self.batches(|records| {
+                let mut res = Ok(());
+                for r in records {
+                    self.rows_of(table, r, &mut |cells| {
+                        if res.is_ok() {
+                            res = f(cells);
+                        }
+                    });
+                }
+                res
+            }),
             Table::Tree => {
                 fn walk(n: &meta::Node, parent: Option<u64>, depth: i64, f: &mut dyn FnMut(&[Cell]) -> Result<()>) -> Result<()> {
                     let text = |s: &str| if s.is_empty() { Cell::Null } else { Cell::Text(s.to_string()) };
@@ -364,17 +405,52 @@ impl<'m> Dataset<'m> {
         }
     }
 
-    /// Each matching record (for JSON, which writes the record as it is).
-    pub fn records(&self, mut f: impl FnMut(&Record) -> Result<()>) -> Result<()> {
-        let mut err = None;
-        self.query.run(self.m, |r| match f(r) {
-            Ok(()) => true,
-            Err(e) => {
-                err = Some(e);
-                false
-            }
+    /// The matching records, many at a time: fewer when each has properties.
+    pub fn batches(&self, mut f: impl FnMut(&[Record]) -> Result<()>) -> Result<()> {
+        let mut res = Ok(());
+        self.query.run_batches(self.m, 64 * self.stretch(), |records| {
+            res = f(records);
+            res.is_ok()
         })?;
-        err.map_or(Ok(()), Err)
+        res
+    }
+
+    /// Records worth a task of their own.
+    pub fn stretch(&self) -> usize {
+        if self.props {
+            1 << 8
+        } else {
+            1 << 10
+        }
+    }
+
+    /// The rows of `table` (`elements` or `properties`) that `r` has.
+    pub fn rows_of(&self, table: Table, r: &Record, f: &mut dyn FnMut(&[Cell])) {
+        if table == Table::Elements {
+            return f(&self.element_cells(r));
+        }
+        if !self.props {
+            return;
+        }
+        let units = self.units();
+        for (set, name, v) in &r.props {
+            let number = match v {
+                FieldValue::Num(n) if n.is_finite() => Cell::Real(*n),
+                _ => Cell::Null,
+            };
+            let value = if *v == FieldValue::Null { Cell::Null } else { Cell::Text(v.to_text()) };
+            let unit = units.get(&format!("{set}.{name}")).map_or(Cell::Null, |u| Cell::Text(u.clone()));
+            f(&[Cell::Int(r.id as i64), Cell::Text(set.clone()), Cell::Text(name.clone()), value, number, unit]);
+        }
+    }
+
+    /// How many rows [`Dataset::rows_of`] gives.
+    pub fn count_of(&self, table: Table, r: &Record) -> u64 {
+        match table {
+            Table::Elements => 1,
+            _ if self.props => r.props.len() as u64,
+            _ => 0,
+        }
     }
 
     /// The fields JSON writes for an element: `None` for the whole record
@@ -387,39 +463,36 @@ impl<'m> Dataset<'m> {
     }
 
     fn element_cells(&self, r: &Record) -> Vec<Cell> {
-        // the record's properties by (set, property), once per record: no scan per column
-        let by_prop: FxMap<(&str, &str), &FieldValue> = if self.elements.iter().any(|c| matches!(c.src, Src::Prop(..))) {
-            let mut m = FxMap::default();
-            for (set, p, v) in &r.props {
-                m.entry((set.as_str(), p.as_str())).or_insert(v);
-            }
-            m
-        } else {
-            FxMap::default()
+        let cell = |c: &Column, v: Option<&FieldValue>| match v {
+            None | Some(FieldValue::Null) => Cell::Null,
+            Some(v) => match (c.ty, v) {
+                (ColType::Int, FieldValue::Num(n)) => Cell::Int(*n as i64),
+                (ColType::Real, FieldValue::Num(n)) if n.is_finite() => Cell::Real(*n),
+                (ColType::Real, FieldValue::Num(_)) => Cell::Null,
+                (ColType::Bool, FieldValue::Bool(b)) => Cell::Bool(*b),
+                (_, v) => Cell::Text(v.to_text()),
+            },
         };
-        self.elements
+        let mut cells: Vec<Cell> = self
+            .elements
             .iter()
-            .map(|c| {
-                let v = match &c.src {
-                    Src::Prop(set, p) => by_prop.get(&(set.as_str(), p.as_str())).copied(),
-                    Src::Field(f) if builtin(f).is_some() => r.get(f),
-                    Src::Field(f) => prop_value(r, f),
-                };
-                (c, v)
-            })
-            .map(|(c, v)| match v {
+            .map(|c| match &c.src {
                 // the id as it is: the record's field is an f64, inexact past 2^53
-                _ if matches!(&c.src, Src::Field(f) if f == "id") => Cell::Int(r.id as i64),
-                None | Some(FieldValue::Null) => Cell::Null,
-                Some(v) => match (c.ty, v) {
-                    (ColType::Int, FieldValue::Num(n)) => Cell::Int(*n as i64),
-                    (ColType::Real, FieldValue::Num(n)) if n.is_finite() => Cell::Real(*n),
-                    (ColType::Real, FieldValue::Num(_)) => Cell::Null,
-                    (ColType::Bool, FieldValue::Bool(b)) => Cell::Bool(*b),
-                    (_, v) => Cell::Text(v.to_text()),
-                },
+                Src::Field(f) if f == "id" => Cell::Int(r.id as i64),
+                Src::Field(f) if builtin(f).is_some() => cell(c, r.get(f)),
+                Src::Field(f) => cell(c, prop_value(r, f)),
+                Src::Prop(..) => Cell::Null,
             })
-            .collect()
+            .collect();
+        // each property to its column; backwards, so that the first of two stays
+        if !self.property_columns.is_empty() {
+            for (set, name, v) in r.props.iter().rev() {
+                if let Some(&i) = self.property_columns.get(set).and_then(|names| names.get(name)) {
+                    cells[i] = cell(&self.elements[i], Some(v));
+                }
+            }
+        }
+        cells
     }
 
     /// The `model` table: facts about the file.

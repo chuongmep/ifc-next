@@ -4,12 +4,12 @@
 
 Also included in [`ifcnext`](https://crates.io/crates/ifcnext) as `ifcnext::write`: one dependency for every part of ifcnext.
 
-A streaming IFC4 / IFC2X3 STEP writer in pure Rust. Host applications hand over what they know
+A streaming IFC2X3 / IFC4 / IFC4X3 STEP writer in pure Rust. Host applications hand over what they know
 (storeys, elements with placements, triangle meshes or profile extrusions, types, materials,
 property sets and quantities) and every entity is written as soon as it is added, so memory stays
 bounded even for very large models.
 
-Geometry is written as `IfcTriangulatedFaceSet` (IFC4) or `IfcFacetedBrep` /
+Geometry is written as `IfcTriangulatedFaceSet` (IFC4, IFC4X3) or `IfcFacetedBrep` /
 `IfcShellBasedSurfaceModel` (IFC2X3), and as `IfcExtrudedAreaSolid` when a profile is given.
 
 ifcnext is an independent Rust implementation of an IFC toolkit. It is not affiliated with
@@ -19,7 +19,7 @@ IfcOpenShell or buildingSMART.
 
 ```toml
 [dependencies]
-ifcnext-write = "0.6"
+ifcnext-write = "0.7"
 ```
 
 Rust 1.88 or newer.

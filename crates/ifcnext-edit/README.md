@@ -11,8 +11,9 @@ byte, so files larger than RAM can be edited.
 - Attributes (Name, Description, Tag, PredefinedType, ...), property sets and quantity sets:
   change a value, add it to a set, or create the set. A set shared with other objects is copied
   first, so only the given object changes.
-- Delete elements with their openings, fillings and parts; relationships left empty and
-  property sets nobody uses go with them.
+- Delete elements with their openings, fillings, parts, added features and ports; relationships
+  left empty, and property sets and material usages nobody uses, go with them. What a deleted
+  storey or building holds moves up to its parent.
 - Add new elements (walls, slabs, columns, ...) with the
   [`ifcnext-write`](https://crates.io/crates/ifcnext-write) operations; they join the file's
   storeys, materials and types.
@@ -21,7 +22,7 @@ byte, so files larger than RAM can be edited.
 
 ```toml
 [dependencies]
-ifcnext-edit = "0.6"
+ifcnext-edit = "0.7"
 serde_json = "1"
 ```
 

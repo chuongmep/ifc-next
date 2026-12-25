@@ -1,0 +1,415 @@
+---
+title: "CLI reference"
+description: "Complete reference of the ifcnext command line: global options, every command, arguments, output shapes and examples."
+updated: "2026-12-13"
+---
+
+<p class="lead">This is the complete reference of the `ifcnext` command. To get the same information from the binary, run `ifcnext --help`, `ifcnext <command> --help`, or `ifcnext describe` for JSON.</p>
+
+```sh
+ifcnext [-j THREADS] [-f table|text|json|ndjson|csv] [--no-index] [-v…] [--log-level LEVEL] [--log-file PATH] <COMMAND> [ARGS]
+```
+
+## Install
+
+One self-contained executable for Windows, Linux and macOS (x64 and ARM64): no runtime, no compiler. The script downloads the latest release, checks it against the release's `SHA256SUMS.txt` and puts it on your `PATH`, without administrator rights.
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$ irm https://ifcnext.org/install.ps1 | iex
+# %LOCALAPPDATA%\Programs\ifcnext\ifcnext.exe, added to your user PATH (open a new terminal)
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+$ curl -fsSL https://ifcnext.org/install.sh | sh
+# ~/.local/bin/ifcnext
+```
+
+</Tab>
+</Tabs>
+
+Then check it with `ifcnext --version`. Run the same command again to update. A given version: `IFCNEXT_VERSION=X.Y.Z`; another folder: `IFCNEXT_INSTALL=<folder>`. Without the script, download `ifcnext-cli-<version>-<platform>` from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases), or use Docker (`ghcr.io/chuongmep/ifc-next`) or `cargo install ifcnext-cli`; see [Installation](installation.html#cli). To uninstall, delete the executable.
+
+## Global options
+
+Global options can appear before or after the command name.
+
+| Option | Default | Description |
+|---|---|---|
+| `-f, --format <FORMAT>` | see right | `table`, `text`, `json`, `ndjson` or `csv`. Without it, `elements` prints a table in a terminal: aligned columns that fit its width, the first 20 rows (`-l` for more) and how many there are. Everything else, and `elements` read by another program, prints `text`. `query` has a table too, when asked. In machine formats, errors are also reported as JSON on stderr. |
+| `-j, --threads <N>` | all cores | Number of worker threads |
+| `--no-index` | off | Ignore a saved index and scan the file; save none |
+| `-v`, `-vv`, `-vvv` | nothing logged | Log records at info, debug or trace to stderr. See [Logging](#logging) |
+| `--log-level <LEVEL>` | `IFCNEXT_LOG` | `off`, `error`, `warn`, `info`, `debug` or `trace` |
+| `--log-file <PATH>` | `IFCNEXT_LOG_FILE` | Append log records to this file (at `info` unless a level is given) instead of stderr |
+| `-h, --help` |   | Help for the tool or a command |
+| `-V, --version` |   | Print the version |
+
+## Commands
+
+`FILE` may be `-` to read the model from standard input, a gzip file (`.ifc.gz`), or a location in object storage or on a web server, for every reading command: `ifcnext info s3://models/tower.ifc.gz`, `az://account/container/tower.ifc`, `https://…/tower.ifc`. These are read into memory instead of being mapped. See [Read from S3, Azure, HTTP](cloud-storage.html).
+
+| Command | Purpose |
+|---|---|
+| [`info`](#info) | Header, schema, units and entity statistics |
+| [`validate`](#validate) | Check syntax, duplicate ids and dangling references |
+| [`query`](#query) | Raw entities by `#id`, type name or glob |
+| [`elements`](#elements) (`select`) | Objects as flat records: filter, select, group, sum, count |
+| [`tree`](#tree) | Spatial decomposition tree |
+| [`props`](#props) | Property sets of objects as JSON |
+| [`convert`](#convert) | Tables (CSV, Excel, SQLite, Parquet, DuckDB, JSON), a P6 schedule (XER) or 3D (GLB, glTF, OBJ, STL, USD) |
+| [`write`](ifc-export.html) | glTF, GLB or OBJ (+ a metadata sidecar) to IFC |
+| [`clash`](#clash) | Clash detection in one model or between several: hard, clearance, duplicates, with rules |
+| [`create`](#create) | Build a new IFC file from JSON operations (walls, doors, windows, slabs, spaces) |
+| [`edit`](#edit) | Edit an existing IFC file: attributes, properties, quantities, deletes, new elements |
+| [`serve`](#serve) | HTTP API and MCP over a folder of models |
+| [`mcp`](#mcp) | MCP server on stdin/stdout for AI agents |
+| [`keys`](#keys), [`projects`](#keys) | API keys and projects of a store, for `serve` |
+| [`doctor`](#doctor) | A report to attach to a bug: version, platform, settings, recent errors; optionally a model |
+| [`upgrade`](#upgrade) | Replace the program with the latest release |
+| [`describe`](#describe) | The whole interface as JSON |
+
+## info
+
+```sh
+ifcnext info FILE [--top N]
+```
+
+Prints the header (description, name, timestamp, author, organisation, application), the schema, the length and angle units, the entity count, the index status, the open time and the most common entity types. `--top N` sets how many types are listed (default 20, `0` = all).
+
+```sh verify
+$ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
+{
+  "bytes": 4028,
+  "duplicates": 0,
+  "entities": 69,
+  "file": "…wall_opening.ifc",
+  "header": {
+    "application": "ifcnext tests",
+    "author": [
+      "Tester"
+    ],
+    "authorization": "",
+    "description": [
+      "ViewDefinition [ReferenceView]"
+    ],
+    "name": "wall_opening.ifc",
+    "organization": [
+      "ifcnext"
+    ],
+    "preprocessor": "ifcnext",
+    "time_stamp": "2026-01-01T00:00:00"
+  },
+  "index": {
+    "bytes": 3884,
+    "saved": false
+  },
+  "open_seconds": …,
+  "schema": "IFC4",
+  "schemas": [
+    "IFC4"
+  ],
+  "type_count": 37,
+  "types": {
+    "IFCAXIS2PLACEMENT3D": 4,
+    "IFCCARTESIANPOINT": 5,
+    "IFCLOCALPLACEMENT": 6
+  },
+  "units": {
+    "angle_rad": 1.0,
+    "length_m": 0.001
+  }
+}
+```
+
+`units.length_m` is the size of one model length unit in metres (0.001 = millimetres). `units.angle_rad` is the size of one angle unit in radians (0.01745… = degrees). `index.saved` tells you whether there is a saved index.
+
+## validate
+
+```sh
+ifcnext validate FILE [--max N]
+```
+
+Decodes every entity and reports syntax errors, duplicate ids and references to ids that do not exist. Lists up to `--max` problems (default 1000). Exits with code **1** if there is any problem. Memory use is small at any file size (88 MB on 35.8 GB).
+
+```sh verify
+$ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
+duplicate id #1
+#2: dangling reference #99
+#3: syntax error at offset 8 in `((0.,0.)`
+3 entities checked, 3 problem(s)
+```
+
+JSON shape: `{"entities", "problem_count", "problems": [..], "valid"}`. This checks the file structure. It does not check the IFC schema and its WHERE rules: `--schema` [does](validate.html#schema).
+
+## index
+
+```sh
+ifcnext index FILE [-o, --output PATH]
+```
+
+You rarely need it: the first commands on a file of 8 MB or more do the same by themselves, so it is not in the list of `ifcnext --help`. It is for scripts that prepare files ahead of time, and to choose where the index goes.
+
+Scans the file and saves the index and the [table for queries](large-models.html#tables) in the [cache](large-models.html#cache), or only the index to `PATH`. Every later command that opens `FILE` memory-maps it. An index is ignored when the file has changed since. See [Large models](large-models.html).
+
+## query
+
+```sh
+ifcnext query FILE SELECTOR...
+```
+
+Prints raw entities. A selector is `#id`, an entity type (`IfcWall`) or a glob (`Ifc*Type`). Text output is the STEP line as it appears in the file. JSON output decodes the arguments: strings, numbers, `null` for `$`, enums without dots, and references as `"#id"` strings. An entity whose arguments cannot be decoded is an `ifc` error (exit code 2) naming its `#id`.
+
+```sh verify
+$ ifcnext -f ndjson query crates/ifcnext-core/tests/data/wall_opening.ifc '#100' IfcSlab
+{"id":100,"type":"IFCWALL","args":["0aS3BCk291UvhgP2a6eflL",null,"Wall 'A'",null,null,"#101","#110",null,"STANDARD"]}
+{"id":300,"type":"IFCSLAB","args":["0dS3BCk291UvhgP2a6eflL",null,"Slab",null,null,"#301","#310",null,"FLOOR"]}
+```
+
+## elements
+
+```sh
+ifcnext elements FILE [-t TYPES] [-w FILTER]... [-s FIELDS] [-g FIELDS [--sum FIELDS]] [-l N] [--count]
+```
+
+| Option | Description |
+|---|---|
+| `-t, --type <TYPES>` | Entity types or globs, case-insensitive (repeatable / comma separated) |
+| `-w, --where <FILTER>` | Filter expression (repeatable; all must match) |
+| `-s, --select <FIELDS>` | Fields to output, comma separated (default: every field with a value) |
+| `-g, --group-by <FIELDS>` | Group by these fields and count |
+| `--sum <FIELDS>` | With `-g`: also sum these numeric fields |
+| `-l, --limit <N>` | Stop after N records |
+| `--count` | Only print the number of matches |
+
+Exits with code 1 when nothing matches. The full guide, with every operator, is [Querying elements](querying.html).
+
+```sh verify
+$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey
+100	Wall 'A'	Level 1
+```
+
+## fields
+
+```sh
+ifcnext fields FILE [-t TYPES] [-w FILTER]... [--search TEXT]
+```
+
+Lists the properties and quantities the elements have, with the names that `-s`, `-w` and `-g` take, and how many of the elements have each. `-t` and `-w` choose the elements as in [elements](#elements); `--search TEXT` keeps the names with that text. Exits with code 1 when there are none.
+
+```sh verify
+$ ifcnext fields crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
+Pset_WallCommon.FireRating	1
+Pset_WallCommon.IsExternal	1
+Qto_WallBaseQuantities.Length	1
+```
+
+## tree
+
+```sh
+ifcnext tree FILE
+```
+
+Prints the spatial decomposition, following `IfcRelAggregates`, `IfcRelNests` and `IfcRelContainedInSpatialStructure`. In JSON, each node is `{"id", "type", "guid", "name", "children": [..]}`.
+
+```sh verify
+$ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
+IFCPROJECT #1 "Demo École"
+  IFCSITE #30 "Site"
+    IFCBUILDING #40 "Building"
+      IFCBUILDINGSTOREY #50 "Level 1"
+        IFCWALL #100 "Wall 'A'"
+        IFCSLAB #300 "Slab"
+```
+
+## props
+
+```sh
+ifcnext props FILE [--id N]... [-o, --output PATH]
+```
+
+Exports the property and quantity sets of all objects, or only of the given ids, as a JSON array (`-f text` and `-f json`), one object per line (`-f ndjson`) or CSV rows `id,type,guid,name,properties` with the properties as a JSON cell (`-f csv`). An id that does not exist is reported on stderr and skipped; when nothing is found the exit code is 1. With `-o`, the result is written to a file.
+
+```sh verify
+$ ifcnext props crates/ifcnext-core/tests/data/wall_opening.ifc --id 100
+[
+{"id":100,"type":"IFCWALL","guid":"0aS3BCk291UvhgP2a6eflL","name":"Wall 'A'","properties":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"REI60"},"Qto_WallBaseQuantities":{"Length":4000}}}
+]
+```
+
+## convert
+
+```sh
+ifcnext convert INPUT OUTPUT [--to FORMAT] [-n] [-t TYPES] [-w FILTER]
+                [--tables T,..] [--wide | --narrow] [-s COLUMNS] [--no-properties]
+                [--activities tasks|elements] [--duckdb PROGRAM]
+                [--exclude T,..] [--no-openings] [--segments N] [--y-up | --z-up] [--center]
+                [--glb-split-mb N] [--embed] [--for-excel]
+ifcnext convert --formats
+```
+
+Writes the model in the format of the output's extension (or `--to`): tables, a Primavera P6 schedule or 3D. An existing output is replaced unless `-n` is given, and the file appears only when complete. The summary goes to stderr. With `-f json` the report goes to stdout. The tables, every option and the formats are on [Convert](convert.html), and the 3D options on [Geometry](geometry.html).
+
+```sh verify
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
+2 products, 44 triangles, 0 failed, 0 warnings
+… bytes in wall.glb | parse …
+$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc walls.parquet -t IfcWall
+elements: 1 rows, 14 columns
+… bytes in walls.parquet | parse …
+```
+
+## clash
+
+```sh
+ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicate] [-t METRES]
+              [-a TYPES] [-b TYPES] [--a-where F] [--b-where F] [--ignore-same FIELD] [--cross] [-l N]
+```
+
+Finds elements that run into each other. A **hard** test reports overlaps deeper than the tolerance (the depth is how far one element would have to move to clear the other: a pipe through a wall gives the wall's thickness), a **clearance** test elements closer than the tolerance, a **duplicate** test elements with the same box and volume. Distances are metres: negative is an overlap, positive the gap left.
+
+Each side of a test selects elements by type (globs: `IfcDuct*`), by [filter](#elements) (`--a-where 'storey=Level 1'`) and, with several files, by model; side B defaults to side A. Pairs are skipped when they belong together (a door in its wall, the parts of an assembly), when they share the fields of `--ignore-same`, or, with `--cross`, when they come from the same model. The rooms of a storey are not parts of an assembly, so two that overlap are reported. A test with more than 20 million pairs of elements near each other is not run and is an error (exit code 2): select fewer elements.
+
+```sh verify
+$ ifcnext clash crates/ifcnext-core/tests/data/geometry.ifc -k duplicate -l 2
+19 elements, 7060 triangles, meshed in … ms
+
+duplicate (duplicate, tolerance 0.001 m): 4 clashes (136 pairs checked, … ms)
+     0.000 m  #200 IFCFURNISHINGELEMENT "Mapped2x"  x  #400 IFCBUILDINGELEMENTPROXY "TFS"  at (1.00, 1.00, 1.00)
+…
+```
+
+For several tests at once, `--rules` reads them from JSON (a list, or `{"tests": [...]}`):
+
+```json
+[{"name": "Structure x MEP", "kind": "hard", "tolerance": 0.01,
+  "a": {"models": ["arch"], "types": ["IfcWall*", "IfcSlab*", "IfcBeam*", "IfcColumn*"]},
+  "b": {"models": ["mep"], "types": ["IfcPipe*", "IfcDuct*"], "where": ["Pset_X.System=HVAC"]},
+  "ignore": {"same": ["storey"], "related": true, "same_model": false}, "limit": 500},
+ {"name": "Duct clearance", "kind": "clearance", "tolerance": 0.05, "a": {"types": ["IfcDuct*"]}, "b": {"types": ["IfcBeam*"]}}]
+```
+
+```sh
+ifcnext -f csv clash arch=arch.ifc mep=mep.ifc --rules tests.json > clashes.csv
+```
+
+`-f json` gives each clash with both elements (model, id, GlobalId, type, name, storey), the distance, a point and the region's box, and a stable `key` to follow a clash from one run to the next. The exit code is 1 when no clash is found. The same tests run in the browser: the [web viewer](web-viewer.html#built-in)'s Clash detection tool (<kbd>C</kbd>). Every SDK has it too: `m.clash(tests)` checks an open model, and `clash(models, tests)` (static, e.g. `ifcnext.clash`, `Ifcnext.Clash`) opens several files and checks them together. Both return this JSON report as a typed object; see the `clash` operation in the [operation reference](c-abi.html#operations-abi-v1).
+
+## create
+
+```sh
+ifcnext create spec.json -o flat.ifc        # or: ... | ifcnext create - -o flat.ifc
+```
+
+Writes a new IFC file from a JSON spec: writer options (`schema`, `units`, `project`, ...) and an `ops` list of building operations. The file appears only if every operation succeeded. The operation language is on [Create IFC files](create-ifc.html).
+
+```json
+{"units": "mm", "ops": [
+  {"op": "storey", "name": "Level 1"},
+  {"op": "wall", "start": [0, 0], "end": [6000, 0], "thickness": 200, "height": 3000,
+   "openings": [{"offset": 1000, "width": 900, "height": 2100}]},
+  {"op": "slab", "rect": [0, 0, 6000, 4000], "thickness": 200}
+]}
+```
+
+## edit
+
+```sh
+ifcnext edit FILE SPEC [-o OUT.ifc] [--overwrite]     # SPEC - reads stdin
+```
+
+Runs a JSON list of operations (or `{"ops": [...]}`) on an existing file and saves it atomically in place, or to `-o` (an existing output needs `--overwrite`). Untouched entities are copied byte for byte, and the file is never loaded into memory. Nothing is written if an operation fails. The operations are on [Edit IFC files](edit-ifc.html).
+
+```json
+[{"op": "set_property", "element": 51, "pset": "Pset_WallCommon", "name": "FireRating", "value": "REI60"},
+ {"op": "delete_element", "ids": [245]},
+ {"op": "wall", "storey": "Level 1", "start": [0, 4000], "end": [6000, 4000], "thickness": 200, "height": 3000}]
+```
+
+## serve
+
+```sh
+ifcnext serve [--root DIR] [--bind 127.0.0.1:8080] [--token T] [--allow-upload] [--allow-write] [--cors ORIGINS] [--no-mcp]
+              [--max-upload-mb 1024] [--max-model-mb 4096] [--max-models 16] [--rate-limit 1000] [--rate-limit-anonymous 100] [--config ifcnext.toml]
+```
+
+Serves the IFC files under `--root` as a JSON API (`GET|POST /api/v1/{op}`, NDJSON streams, projects and API keys) and as an MCP endpoint (`POST /mcp`). `--root` may also be a bucket (`s3://bucket/prefix`, `gs://bucket/prefix`, `az://account/container/prefix`), which takes uploads like a folder, or a web folder, served read-only. A non-local `--bind` needs a token, and prints a warning: put a reverse proxy in front of it. With `-v` it logs one line per request ([request logs](logging.html#server-request-logs)). All options are on the [HTTP API](http-api.html) page; deployment is on [Self-hosting](self-hosting.html).
+
+## mcp
+
+```sh
+ifcnext mcp [--root DIR] [--max-models N] [--max-model-mb 4096] [--allow-write]
+```
+
+A Model Context Protocol server over stdio, for Claude Desktop, Claude Code, VS Code and other MCP clients. See [MCP server](mcp.html). It writes nothing unless you pass `--allow-write` (`IFCNEXT_ALLOW_WRITE`): until then `ifc_create`, `ifc_edit` and `ifc_convert` are [dry runs](mcp.html#dry-run). `--max-model-mb` (`IFCNEXT_MAX_MODEL_MB`) works as for [serve](http-api.html#server-options).
+
+## keys, projects {#keys}
+
+```sh
+ifcnext projects create --root STORE ID [--name NAME] [--description TEXT]
+ifcnext projects list --root STORE
+ifcnext projects delete --root STORE ID [--cascade]
+ifcnext keys create --root STORE --name NAME [--permissions read,write,admin] [--scope full_access|project:ID[/FOLDER]]... [--expires-in-days N] [--rate-limit N]
+ifcnext keys list --root STORE
+ifcnext keys revoke --root STORE ID
+```
+
+The [projects and API keys](http-api.html#projects) of a store (a folder, or a bucket with its credentials in the environment), without a server running: a server on the store sees a change within seconds. `keys create` prints the key once (`ifk_...`); the store keeps only its hash. `--root` defaults to `IFCNEXT_ROOT`, so in Docker: `docker compose run --rm ifcnext keys create --name ci --permissions read,write --scope project:hospital`. `projects delete --cascade` deletes every version of the project's models first.
+
+## doctor
+
+```sh
+ifcnext doctor [FILE] [--geometry] [--json]
+```
+
+A report for bug reports: version, platform, threads, log settings, the names of the `IFCNEXT_*`, `AWS_*` and `AZURE_*` variables that are set (never their values), recent warnings and errors, and the last error. With `FILE` it opens the model and shows what was logged; `--geometry` also meshes every product and lists up to 20 failures. The exit code is 1 when the file or any product fails. Attach `ifcnext doctor --json model.ifc` to an issue: it contains no model contents and no secrets. See [Reporting a bug](logging.html#reporting-a-bug).
+
+```sh
+ifcnext doctor --cache [--json]
+ifcnext doctor --clean | --clean-all [--dry-run]
+```
+
+`--cache` lists what is in the [cache](large-models.html#cache): how much it holds, how much it may hold, and each file. `--clean` removes what is out of date, damaged or unused for 90 days, then the longest unused until the cache is within its limit. `--clean-all` empties it. With `--dry-run` nothing is deleted.
+
+## upgrade
+
+```sh
+ifcnext upgrade [VERSION] [--check] [--force]
+```
+
+Downloads the latest release from GitHub, checks it against the release's `SHA256SUMS.txt`, runs the new program once, and only then puts it in the place of the old one. If anything fails, nothing changes. `--check` only says whether there is a newer version. With `VERSION` it installs that one, older ones too. `update` is the same command.
+
+Programs that are running (`serve`, `mcp`) use the new version once they are started again. A program that Cargo or a package manager installed is left to them, unless you give `--force`. ifcnext never looks for a new version by itself. `IFCNEXT_DOWNLOAD` names a mirror of the release files, as for the install scripts.
+
+## Logging
+
+Nothing is logged by default, and standard output never changes. `-v`, `-vv` and `-vvv` print log records at info, debug or trace to stderr. `--log-file PATH` appends them to a file instead (a file that cannot be opened exits with 2). These are global options: `convert -v` is the same `-v`, and `serve -v` logs one line per request. What is logged: [Logging & bug reports](logging.html).
+
+```sh
+ifcnext -vv info model.ifc                       # how the model was opened: saved index or scan, and why
+ifcnext --log-file convert.log convert model.ifc model.glb
+```
+
+## describe
+
+```sh
+ifcnext describe
+```
+
+Prints the full interface as JSON: commands with their arguments, global options, record fields, filter syntax, formats, error codes and exit codes. See [AI agents](agents.html#discover-the-interface).
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success |
+| `1` | Nothing found, or validation problems |
+| `2` | Bad input: file, arguments or IFC syntax |
+| `3` | Internal error. Please report it. |
+
+Details and error codes: [Errors & exit codes](errors.html).

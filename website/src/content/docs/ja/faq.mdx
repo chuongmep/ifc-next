@@ -1,0 +1,85 @@
+---
+title: "FAQ とトラブルシューティング"
+description: "ifcnext を使うときによくある質問と問題への回答。"
+updated: "2026-12-22"
+source: "6c18ec212d66"
+---
+
+<p class="lead">よく寄せられる質問への短い回答です。</p>
+
+## 一般 {#general}
+
+### ifcnext は IfcOpenShell の代わりになりますか？ {#is-ifcnext-a-replacement-for-ifcopenshell}
+
+読み込み、クエリ、ファイル構造の検証、ジオメトリの変換については、はい。しかも非常に大きなファイル向けに作られています。 IfcOpenShell の Python 編集 API や BCF ツールの代わりにはなりません。[ロードマップ](roadmap.html)を参照してください。
+
+### どの IFC バージョンに対応していますか？ {#which-ifc-versions-are-supported}
+
+IFC2X3、IFC4、IFC4X3 の STEP ファイル（`.ifc`）です。リーダーはスキーマに依存しないため、ベンダー独自のエンティティが混在するファイルも開けます。`.ifc.gz` はそのまま読めます。`.ifczip` と `.ifcxml` は直接読めません。`.ifczip` は先に展開してください。
+
+### ファイルが変更されることはありますか？ {#does-it-modify-my-files}
+
+指示したときだけです。読み取り系のコマンドはファイルを読み取り専用で開きます。`ifcnext edit FILE SPEC` は完了すると**そのファイルを置き換えます**。 `-o OUT` を付けると結果を別の場所に書き、元のファイルを残します。大きなファイルのインデックスは、隣ではなく ifcnext 専用の[キャッシュ](large-models.html#cache)に保存されます。 サーバーは `--allow-upload` または `--allow-write` を付けて起動しない限りモデルを変更しません。付けた場合も、アップロードや編集のたびに新しいバージョンを追加し、古いものは残します。
+
+### 商用のクローズドソース製品で使えますか？ {#can-i-use-it-in-a-commercial-closed-source-product}
+
+はい、通常の LGPL-3.0-or-later の条件のもとで使えます。ifcnext を共有ライブラリとして読み込む SDK パッケージを使うのは問題ありません。ifcnext 自体に加えた変更を配布する場合は、LGPL のもとで公開する必要があります。静的にリンクする場合（Rust クレート、WebAssembly、静的 C ライブラリ）は、ユーザーが変更した ifcnext でプログラムを再リンクできるようにする必要があります。どちらの場合もライセンスの通知文書を同梱してください。詳しくは[ライセンス](introduction.html#licence)を参照してください（法的な助言ではありません）。
+
+## クエリ {#querying}
+
+### 要素が存在するはずなのに、クエリが何も返しません。 {#my-query-returns-nothing-but-i-know-the-elements-exist}
+
+- タイプ名を確認してください：`ifcnext info model.ifc --top 0`。IFC2X3 のファイルでは `IfcWallStandardCase` がよく使われるため、`-t "IfcWall*"` を使います。
+- 完全なレコード 1 件でプロパティセットの名前を確認してください（`-f json elements model.ifc -t IfcDoor -l 1`）。オーサリングツールは `Pset_…Common` ではなく独自の名前を使うことがよくあります。
+- `=` によるテキストの比較は大文字小文字を区別しませんが、完全一致です。「含む」には `~` を、ワイルドカードには `*` を使います。
+- 出力が空で終了コードが 1 なら「何も一致しなかった」という意味です。エラーではありません。
+
+### 一部の要素で `storey` が空なのはなぜですか？ {#why-is-storey-empty-for-some-elements}
+
+その要素が、直接にも親を通しても階に含まれていないからです。たとえば敷地や建物に直接付いている要素や、ホストが含まれていない入れ子の要素です。`container` は、タイプにかかわらず最も近い空間コンテナーを示します。
+
+### 名前にドットや空白を含むプロパティはどうクエリしますか？ {#how-do-i-query-a-property-whose-name-contains-a-dot-or-spaces}
+
+フィルター全体を引用符で囲みます：`-w "Identity Data.Type Mark=W1"`。ドットがプロパティセットとプロパティ名を区切ります。どちらの名前にもドットを含められます（`Acme.Common.IsExternal`）。要素が持つ最も長いセット名が使われます。
+
+## パフォーマンス {#performance}
+
+### 大きなファイルで最初のコマンドは遅く、次からは速いのはなぜですか？ {#the-first-command-on-a-big-file-is-slow-the-next-ones-are-fast-why}
+
+大きなファイルを最初に開いたコマンドがスキャンを行い、インデックスを保存します。以降のコマンドは、再起動後でもほぼ即座に開きます。毎回遅い場合はインデックスを保存できていません。次の質問を参照してください。
+
+### 保存したインデックスが使われません。 {#my-ifcx-is-not-used}
+
+ファイルが変わった、`--no-index` か `IFCNEXT_INDEX=off` が指定された、またはディスクがほぼ満杯で保存されていません。`ifcnext doctor --cache` で、保存済みのインデックス、そのファイル、残り容量を確認できます。
+
+### RAM はどれくらい必要ですか？ {#how-much-ram-do-i-need}
+
+インデックスの作成には、エンティティあたり約 7〜12 バイト、おおよそファイルサイズの 10〜20% が必要です。保存済みインデックスを使ったクエリにはごくわずかしか必要ありません。 [メモリの見積もり](large-models.html#memory-sizing)を参照してください。
+
+### CPU 使用量を制限できますか？ {#can-i-limit-cpu-usage}
+
+はい：`-j 4` で 4 つのワーカースレッドを使います。
+
+## ジオメトリ {#geometry}
+
+### GLB に一部の要素がありません。 {#some-elements-are-missing-from-my-glb}
+
+概要の行を確認してください：`failed` はジオメトリを構築できなかったプロダクトの数です。`-vv` を付けて実行すると、どれがなぜ失敗したかがわかります。`IfcSpace` と `IfcOpeningElement` は既定で除外されます。すべてを含めるには `--exclude ""` を使います（`--include IfcSpace` は空間だけを書き出します）。軸やフットプリントの表現しか持たないプロダクトには、書き出す本体がありません。
+
+### モデルが原点から遠い、またはビューアーで揺れます。 {#the-model-is-far-from-the-origin-or-it-jitters-in-the-viewer}
+
+ジオリファレンスされたモデルは大きな座標を使い、ビューアーの 32 ビット浮動小数点ではそこで精度が失われます。`--center` を付けて書き出してください。
+
+### ビューアーが GLB が大きすぎると言います。 {#my-viewer-says-the-glb-is-too-large}
+
+GLB の上限は 4 GiB です。ifcnext は出力を `.partN.glb` ファイルに分割します（既定は 1.5 GB。 `--glb-split-mb` で変更できます）。すべてのパーツを読み込んでください。
+
+## バインディング {#bindings}
+
+### "cannot load ifcnext library"
+
+パッケージ（pip、npm、NuGet など）からインストールしましたか？ パッケージには x64 と ARM64 の Windows、Linux、macOS 用のライブラリが含まれています。このエラーは、お使いのプラットフォームがそのどれでもないことを意味します（たとえば glibc が 2.17 より古い Linux や 32 ビット環境）。ソースからバインディングを使っている場合は、`IFCNEXT_LIB` に `ifcnext.dll`、`libifcnext.so`、 `libifcnext.dylib` のフルパスを設定するか、ライブラリをバインディングのファイルの隣かシステムのライブラリパスに置いてください。
+
+### "unknown operation"
+
+ライブラリがバインディングやコードより古いです。`{"op":"version"}` で操作の一覧を確認し、ライブラリを再ビルドしてください。

@@ -1,0 +1,346 @@
+---
+title: "Go SDK 指南"
+badge: "草稿"
+description: "在 Go 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
+updated: "2026-12-11"
+source: "7438ef644f8d"
+---
+
+<p class="lead">通过 `go get` 在 Go 中使用 ifcnext：按 Go 的惯常方式返回值和错误，记录像 `database/sql` 的行一样逐条读取。</p>
+
+<Callout type="warn">
+
+**新 SDK** Go SDK 刚推出，使用得比其他 SDK 少。如果遇到问题，请 [提交 issue](https://github.com/chuongmep/ifc-next/issues/new/choose)。
+
+</Callout>
+
+## 1. 安装 {#1-install}
+
+每次发布都会为模块打上标签（`bindings/go/v0.7.0`）：
+
+```sh
+go get github.com/chuongmep/ifc-next/bindings/go@v0.7.0
+```
+
+模块自带 C 头文件（`ifcnext.h`），但不含原生库：从 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 下载并解压 `ifcnext-c-0.7.0-<platform>.zip`，然后让 cgo 指向其中的 `lib/` 文件夹 （`CGO_LDFLAGS="-L<lib dir>"`），如下面的示例所示。
+
+### 库文件放在哪里 {#where-the-library-goes}
+
+此绑定在构建时链接库（`-lifcnext`），因此没有 `IFCNEXT_LIB`。运行时必须让操作系统加载器能找到它：把它放在可执行文件旁边，或把它所在的 文件夹加入 `PATH`（Windows）、`LD_LIBRARY_PATH`（Linux）或 `DYLD_LIBRARY_PATH`（macOS）。用 `CGO_LDFLAGS` 告诉 Go 链接器库在哪里。
+
+环境要求：Go 1.21+，以及供 cgo 使用的 C 编译器（gcc/clang；Windows 上用 MinGW）。
+
+## 2. 完整示例 {#2-complete-example}
+
+示例打开一个模型，打印其 schema，统计墙的数量，流式读取墙和楼板的记录，按楼层分组， 并演示错误是如何返回的。后面的章节逐一解释各个部分。
+
+```go source="bindings/go/example/main.go"
+// ifcnext from Go: the example used in the docs (site/docs/sdk-go.html).
+//
+//	CGO_LDFLAGS="-L<dir with the library> -lifcnext" go run ./example <model.ifc>
+package main
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"os"
+
+	ifcnext "github.com/chuongmep/ifc-next/bindings/go"
+)
+
+func main() {
+	m, err := ifcnext.Open(os.Args[1])
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer m.Close()
+
+	info, err := m.Info()
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("schema %s, %d entities\n", info.Schema, info.Entities)
+
+	n, err := m.Count([]string{"IfcWall"}, nil) // answered from the index
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("walls:", n)
+
+	// elements: a lazy stream, decoded into any struct
+	it, err := m.Elements(ifcnext.Query{Types: []string{"IfcWall", "IfcSlab"}, Select: []string{"id", "name", "storey"}})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer it.Close()
+	for it.Next() {
+		var r struct {
+			ID     int    `json:"id"`
+			Name   string `json:"name"`
+			Storey string `json:"storey"`
+		}
+		if err := it.Decode(&r); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(r.ID, r.Name, r.Storey)
+	}
+	if err := it.Err(); err != nil {
+		log.Fatal(err)
+	}
+
+	// any operation by name: group by storey and count
+	var g struct {
+		Rows []struct {
+			Keys  []string `json:"keys"`
+			Count int      `json:"count"`
+		} `json:"rows"`
+	}
+	if err := m.Call("group", map[string]any{"types": []string{"IfcWall", "IfcSlab"}, "by": []string{"storey"}}, &g); err != nil {
+		log.Fatal(err)
+	}
+	for _, row := range g.Rows {
+		fmt.Printf("%s: %d elements\n", row.Keys[0], row.Count)
+	}
+
+	// errors are *ifcnext.Error with a machine-readable code
+	var e *ifcnext.Error
+	if _, err := m.Elements(ifcnext.Query{Where: []string{"bad filter"}}); errors.As(err, &e) {
+		fmt.Println("error:", e.Code)
+	}
+}
+```
+
+### 运行 {#run-it}
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+# ifcnext-c-0.7.0-win-x64.zip unzipped to C:\ifcnext-c
+$env:CGO_ENABLED = "1"
+$env:CGO_LDFLAGS = "-LC:\ifcnext-c\lib"
+$env:PATH = "C:\ifcnext-c\lib;$env:PATH"
+go run . C:\models\model.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+# ifcnext-c-0.7.0-<platform>.zip unzipped to ~/ifcnext-c
+export CGO_LDFLAGS="-L$HOME/ifcnext-c/lib"
+export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
+go run . ./model.ifc
+```
+
+</Tab>
+</Tabs>
+
+### 预期输出 {#expected-output}
+
+使用示例模型 `crates/ifcnext-core/tests/data/wall_opening.ifc` 时：
+
+```text source="bindings/example_output.txt"
+schema IFC4, 69 entities
+walls: 1
+100 Wall 'A' Level 1
+300 Slab Level 1
+Level 1: 2 elements
+error: bad_request
+```
+
+## 3. 查询 {#3-queries}
+
+所有语言共用[查询指南](querying.html)中的查询模型：
+
+| 参数 | 含义 | 示例值 |
+|---|---|---|
+| `types` | 精确的 IFC 类；子类型需自行列出（[原因](querying.html)） | `["IfcWall", "IfcSlab"]` |
+| `where` | 筛选条件，须全部满足（[语法](querying.html)） | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `select` | 每条记录的字段（`id`、`type`、`name`、`storey`、`Pset.Prop`…） | `["id", "name", "storey"]` |
+| `limit` | 读取 N 条记录后停止 | `100` |
+
+没有类型化辅助方法的操作，通过通用调用传入操作名和参数，参数格式见 [操作参考](c-abi.html)。示例中的 `group` 就是这样调用的。库中新增的操作 可以直接使用，无需更新绑定。
+
+### 属性值：带单位与不带单位 {#units}
+
+属性（property）和工程量（quantity）的值按原样返回：数字采用文件自身的单位，另有文本和布尔值。选择 `props` 可获得构件的所有属性集，也可以用 `Pset.Property` 选择单个字段。要把数字和 单位一起显示，调用 `m.Units(fields)`：它返回每个有单位的字段的单位（优先使用属性上声明的单位，否则使用项目中 该类数值的单位）。文本、布尔值和计数没有单位。不传字段时只返回项目的单位。
+
+```go
+fields := []string{"Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"}
+u, err := m.Units(fields) // u.Fields: {"Qto_WallBaseQuantities.Length": "mm"}: text has no unit
+if err != nil {
+	return err
+}
+it, err := m.Elements(ifcnext.Query{Types: []string{"IfcWall"}, Select: append([]string{"name"}, fields...)})
+if err != nil {
+	return err
+}
+defer it.Close()
+for it.Next() {
+	w, err := it.Element()
+	if err != nil {
+		return err
+	}
+	for _, f := range fields {
+		fmt.Println(w.Name, f, "=", w.Value(f))                                                 // without unit
+		fmt.Println(w.Name, f, "=", strings.TrimSpace(fmt.Sprint(w.Value(f), " ", u.Fields[f]))) // with unit
+	}
+}
+
+p, err := m.Units(nil)
+if err != nil {
+	return err
+}
+fmt.Println("length unit:", p.Project["LENGTHUNIT"])
+```
+
+对示例模型，输出为：
+
+```text
+Wall 'A' Qto_WallBaseQuantities.Length = 4000
+Wall 'A' Qto_WallBaseQuantities.Length = 4000 mm
+Wall 'A' Pset_WallCommon.FireRating = REI60
+Wall 'A' Pset_WallCommon.FireRating = REI60
+length unit: mm
+```
+
+数值不会被换算：以毫米为单位的模型中，长度仍是毫米。过滤器如何比较数值，见 [数值与单位](querying.html#units)。
+
+## 4. 空间树 {#tree}
+
+`m.Tree()` 以树的形式返回模型结构：项目，其下是场地、 建筑、楼层和空间，再往下是各自包含的构件。每个节点都有 `id`、`type`、`name` 和 `guid`，以及 `children`。可用它填充应用中的树视图，或逐层遍历模型。
+
+```go
+var show func(n ifcnext.TreeNode, depth int)
+show = func(n ifcnext.TreeNode, depth int) {
+	fmt.Println(strings.Repeat("  ", depth)+n.Type, n.Name)
+	for _, c := range n.Children {
+		show(c, depth+1)
+	}
+}
+
+roots, err := m.Tree()
+if err != nil {
+	return err
+}
+for _, r := range roots {
+	show(r, 0)
+}
+```
+
+对示例模型的输出：
+
+```text
+IFCPROJECT Demo École
+  IFCSITE Site
+    IFCBUILDING Building
+      IFCBUILDINGSTOREY Level 1
+        IFCWALL Wall 'A'
+        IFCSLAB Slab
+```
+
+## 5. 碰撞检测 {#clash}
+
+`m.Clash(tests, "")` 对一个模型中的元素进行相互检查。每个测试有一个 `kind`：`hard`（元素重叠）、`clearance`（距离小于 `tolerance` 米）或 `duplicate`（同一元素出现两次）。`a` 和 `b` 用 `types` 和 `where` 选择两侧的元素，与查询相同；没有 `b` 时，检查 `a` 内的每一对元素。 `ifcnext.Clash(models, tests)` 可同时检查多个文件，例如建筑模型对机电（MEP）模型。
+
+```go
+tests := []map[string]any{
+	{"name": "beam in wall", "kind": "hard",
+		"a": map[string]any{"types": []string{"IfcBeam"}}, "b": map[string]any{"types": []string{"IfcWall"}}},
+	{"name": "rail near wall", "kind": "clearance", "tolerance": 0.05,
+		"a": map[string]any{"types": []string{"IfcMember"}}, "b": map[string]any{"types": []string{"IfcWall"}}},
+}
+report, err := m.Clash(tests, "")
+if err != nil {
+	return err
+}
+for _, t := range report.Tests {
+	fmt.Printf("%v: %d clashes\n", t.Test["name"], t.Count)
+	for _, c := range t.Clashes {
+		fmt.Printf("  %s x %s, distance %v m\n", c.A.Name, c.B.Name, c.Distance)
+	}
+}
+```
+
+对示例模型 `crates/ifcnext-core/tests/data/clash.ifc`，输出为：
+
+```text
+beam in wall: 2 clashes
+  Wall A x Beam 1, distance -0.2 m
+  Wall A copy x Beam 1, distance -0.2 m
+rail near wall: 2 clashes
+  Wall A x Rail 1, distance 0.03 m
+  Wall A copy x Rail 1, distance 0.03 m
+```
+
+距离以米为单位，与文件的单位无关：负数表示元素重叠的深度，正数表示剩余的间隙。每个碰撞还包含两个元素的 `id`、`guid`、`type` 和 `storey`，以及用于缩放定位的 `point` 和 `box`。所有测试选项见 [clash 参考](cli.html#clash)。
+
+## 6. 流式读取与资源释放 {#6-streaming-and-cleanup}
+
+用 `for it.Next()` 循环，然后检查 `it.Err()`。提前停止时，`defer it.Close()` 会释放流。一个 `Records` 值只能在一个 goroutine 中使用；不同的模型可以在不同的 goroutine 中使用。
+
+模型只需打开一次并重复使用：有保存好的索引时，即使是非常大的文件， 打开也只需几毫秒（见[大型模型](large-models.html)）。
+
+## 7. 错误 {#7-errors}
+
+错误是 `*ifcnext.Error` 值；用 `errors.As(err, &e)` 读取 `e.Code`。
+
+错误码在所有语言中都相同：`bad_request`、`io`、`ifc`、`unknown_op`……详见 [错误参考](errors.html)。
+
+### 日志与问题报告 {#logging}
+
+库会在内存中保留最近 500 条日志记录，也可以把日志写入文件或 stderr，作用于 整个进程；它从不记录模型内容或机密信息。`IFCNEXT_LOG` 和 `IFCNEXT_LOG_FILE` 环境变量可在启动时完成相同的设置。提交问题报告时请附上诊断报告（版本、平台、日志设置、最近的 记录、最后一个错误）。详见[日志与诊断](logging.html)。
+
+```go
+ifcnext.SetLog(ifcnext.LogOptions{Level: "debug", File: "ifcnext.log"}) // empty fields keep a value
+recs, _ := ifcnext.LogRecords(0)
+for _, r := range recs {
+	fmt.Println(r.Level, r.Message)
+}
+ifcnext.StopLogFile()
+report, _ := ifcnext.Diagnostics(200) // 0: the default
+out, _ := json.MarshalIndent(report, "", "  ")
+fmt.Println(string(out)) // attach this to bug reports
+```
+
+## 8. API 参考 {#8-api-reference}
+
+| 调用 | 返回 | 说明 |
+|---|---|---|
+| `ifcnext.Open(path)` | (\*Model, error) | `defer m.Close()` |
+| `m.Info()` | (Info, error) | `Schema`, `Entities`, `Bytes`, `Types`… |
+| `m.Count(types, where []string)` | (int64, error) | 传 `nil` 表示省略 |
+| `m.Get(ids ...uint64)` | (\[\]\*Entity, error) |   |
+| `m.Elements(Query{Types, Where, Select, Limit})` | (\*Records, error) | `Next`, `Decode`, `JSON`, `Err`, `Close` |
+| `m.Clash(tests, name)` | (ClashReport, error) | 碰撞检测：`tests` 与 [ifcnext clash](cli.html#clash) 相同；`""` 表示不命名 |
+| `ifcnext.Clash(models, tests)` | (ClashReport, error) | 多个文件一起检测；`models` 为路径或 `{path, name}` |
+| `m.Convert(output, options)` | (ConvertReport, error) | 转换为文件：表格、P6 进度计划或 3D，格式由扩展名决定；选项与 [转换](convert.html) 相同 |
+| `m.ConvertBytes(format, options)` | (\[\]byte, ConvertReport, error) | 在内存中转换（除 obj 和 duckdb 外的所有格式） |
+| `ifcnext.Convert(path, output, options)` | (ConvertReport, error) | 转换文件而不保持其打开；`ifcnext.ConvertFormats()` 列出支持的格式 |
+| `m.Validate(rules, options)` | (ValidationReport, error) | 按规则检查数据（公式、规则对象、规则集、规则文本或 IDS 文件）；选项与 [校验](validate.html) 相同 |
+| `m.Evaluate(formula, q)` | (\[\]FormulaValue, error) | 公式在每个构件上的值（`q`：Types、Where、Limit） |
+| `ifcnext.Validate(path, rules, options)` | (ValidationReport, error) | 校验文件而不保持其打开；`ifcnext.CheckFormula(formula)` 编译公式 |
+| `m.Call(op, args, &out), m.Stream(op, args, nil)` | error, (\*Records, error) | 任意操作；`out` 由 encoding/json 解码 |
+| `ifcnext.Call(op, args, &out)` | error | 无状态操作，例如 `version` |
+| `m.Units(fields)` | (UnitsResult, error) | [属性值与单位](#units) |
+| `*ifcnext.Error` | error | `.Code`, `.Message` |
+| `m.Tree()` | (\[\]TreeNode, error) | [空间树](#tree) |
+
+## 9. 创建 IFC 文件 {#writing}
+
+绑定也能写出 IFC：`Writer` 为每种建造操作提供一个方法（楼层、带门窗的墙、 楼板、空间、柱、梁、盒体、构件、洞口、pset），另有一步完成的 `create(path, ops)`。绑定的冒烟 测试会写出一面带 一扇门和一扇窗的墙以及一块楼板，再读回来。Go 代码和操作语言见 [创建 IFC 文件](create-ifc.html)。
+
+## 要开发 ifcnext 本身？ {#from-source}
+
+以上内容都使用已发布的包。如需修改引擎或绑定，或要支持没有 预编译库的平台，请参阅[从源码构建：Go](build-from-source.html#go)。
+
+## 下一步 {#next-steps}
+
+<Cards>
+<Card href="querying.html" title="查询构件">筛选、字段和分组详解。</Card>
+<Card href="create-ifc.html" title="创建 IFC 文件">墙、门、窗、楼板和房间。</Card>
+<Card href="c-abi.html" title="操作">所有操作及其参数。</Card>
+<Card href="bindings.html" title="全部 SDK">12 种语言绑定的状态。</Card>
+</Cards>

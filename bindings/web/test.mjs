@@ -56,6 +56,19 @@ test("tree: the spatial structure, the walls inside it", () => {
   m.close();
 });
 
+test("light: the model without geometry answers the same", () => {
+  for (const name of ["wall_opening.ifc", "geometry.ifc", "ifc2x3_feet.ifc"]) {
+    const m = ifc.open(bytes(name)), { ifc: small, info, leftOut } = m.light();
+    assert.ok(small.length < bytes(name).length && leftOut.length > 0, name);
+    assert.deepEqual(info, m.info());
+    const l = ifc.open(small);
+    for (const ask of [(x) => x.tree(), (x) => x.elements(), (x) => x.group({ by: ["type", "storey"] }), (x) => x.units([]), (x) => x.elements().map((e) => x.properties(e.id))]) assert.deepEqual(ask(l), ask(m), name);
+    for (const t of leftOut) assert.equal(l.count({ types: [t] }).count, 0);
+    l.close();
+    m.close();
+  }
+});
+
 test("elements: flat records with the chosen fields", () => {
   const m = ifc.open(bytes("wall_opening.ifc"));
   const recs = m.elements({ types: ["IfcWall"], select: ["id", "storey", "Pset_WallCommon.FireRating", "material"] });
@@ -541,6 +554,15 @@ test("console commands: find, count, group, select, props on a model", async () 
   assert.ok(c.help().includes("find(...query)"));
   await assert.rejects(consoleCommands({ ...viewer, model: null }, { quiet: true }).find("IfcWall"), /no model/);
   m.close();
+});
+
+test("formatValue: a bounded value shows its range and its set point", async () => {
+  const { formatValue } = await import("./viewer/core/dom.js");
+  const show = (v, unit) => formatValue(v, { unit, plain: true });
+  assert.equal(show({ upper: 3, lower: 1 }, "m"), "1 – 3 m");
+  assert.equal(show({ upper: 3, lower: 1, set_point: 2 }, "m"), "1 – 3 (2) m");
+  assert.equal(show({ upper: null, lower: null, set_point: 2 }, "m"), "2 m");
+  assert.equal(show({ upper: null, lower: null }, "m"), "");
 });
 
 test("several models: a model's tiles moved to the first one's origin, renamed, ids offset", async () => {

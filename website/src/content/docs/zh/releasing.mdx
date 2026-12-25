@@ -1,0 +1,133 @@
+---
+title: "CI/CD 与发布"
+badge: "新"
+description: "ifcnext 如何在每次提交时测试，如何构建并发布各语言的包，以及文档如何部署到 Cloudflare Pages。"
+updated: "2026-12-08"
+source: "fe0ab5cd638f"
+---
+
+<p class="lead">每次提交都会在 Rust 和每种语言中测试。每个包都为六个平台构建，然后在 Windows、Linux 和 macOS 的干净项目中安装验证。 发布只需一个 tag：CI 会发布到所有包仓库。某个仓库失败不会阻塞其他仓库，重新运行时会跳过已发布的内容。</p>
+
+<Callout type="warn">
+
+**状态** 每次发布都会推送到 GitHub Releases、PyPI、npm、NuGet、RubyGems、crates.io 和 GitHub Container Registry。Maven Central 尚未配置：其任务会运行，但在添加下文所列的 secret 之前不会上传任何内容。
+
+</Callout>
+
+## 工作流 {#workflows}
+
+| 文件 | 触发时机 | 作用 |
+|---|---|---|
+| `.github/workflows/ci.yml` | 每次推送到 `main` 或 `dev`，每个 pull request | 版本检查、打包单元测试，检查 `THIRD-PARTY-LICENSES.txt` 和生成的文档是否最新；在 3 个操作系统上运行 Rust 测试 + clippy + `cargo publish --dry-run`；在 3 个操作系统上运行每个绑定的单元测试、冒烟测试和文档示例（这两项仅在推送后才在 macOS 上运行，pull request 不运行）；然后调用 `build.yml` |
+| `.github/workflows/build.yml` | 由 ci 和 release 调用 | 为 6 个平台构建原生库和每个包，`twine check`，Maven bundle 校验，在 3 个操作系统上对每个包做干净安装测试；交叉编译的原生库（linux-arm64、win-arm64、osx-x64）在对应架构的 runner 上测试 |
+| `.github/workflows/release.yml` | tag `vX.Y.Z`（semver，如 `v0.2.0`、`v0.2.0-rc.1`），或手动触发作为试运行 | tag 必须与版本一致；`build.yml`；附带 `SHA256SUMS.txt` 的 GitHub Release；每个包仓库一个任务 |
+| `.github/workflows/docker.yml` | 推送到 `main`、tag `vX.Y.Z`；pull request 只构建 | 在 GitHub Container Registry 上发布 amd64 和 arm64 的服务器镜像：`main` 生成 `edge`，tag 生成 `X.Y.Z`、`X.Y` 和 `latest` |
+| `.github/workflows/docs.yml` | `main`、`dev` 或 pull request 中 `site/`、`bindings/`、`crates/` 有改动时 | 构建 CLI，检查站点上的每个链接、锚点和示例（发布由 Cloudflare Pages 完成，见下文） |
+| `.github/dependabot.yml` | 每周 | 为 actions、Cargo、npm 和 NuGet 创建更新 pull request，CI 会逐个测试。 |
+
+## CI 中的测试 {#tests-in-ci}
+
+| 层级 | 命令 |
+|---|---|
+| Rust 引擎、CLI、服务器、写入器 | `cargo test --workspace`、`cargo clippy -- -D warnings` |
+| Python 绑定 | `python -m unittest discover -s bindings/python -p "test_*.py"` |
+| Node.js / Bun 绑定 | `npm test`（node:test）、`bun test ./test` |
+| .NET 绑定 | `dotnet test bindings/dotnet/Tests`（xUnit） |
+| Go 绑定 | `go test ./...` |
+| 全部 12 个绑定 | `bindings/test_all.ps1`（冒烟测试）和 `-Examples`（输出必须与文档一致）。CI 对其安装的每种语言都传入 `-Require`，因此缺少工具链会直接失败而不是被跳过（只有 wasm 以及 Windows 上的 Swift 可以跳过） |
+| arm64 原生库 | 在 `ubuntu-24.04-arm` 和 `windows-11-arm` 上（macOS 在 Apple 芯片的 `macos-15` 上测试；Intel Mac 原生库只构建、不运行）：`cargo test --workspace`，Python、Node.js 和 .NET 冒烟测试，以及 `test_packages.py --only python,node,nuget` |
+| 打包工具 | `python -m unittest discover -s packaging/tests`：wheel RECORD 哈希、归档布局、Maven bundle、版本工具 |
+| 包 | `packaging/test_packages.py`：在空项目中安装每个包，运行示例，比对输出 |
+| 文档 | `node site/tools/check.mjs`：链接、锚点、导航，运行每个示例 |
+
+以上所有测试也都可以用相同的命令在本地运行。
+
+## 进行一次发布 {#make-a-release}
+
+<Steps>
+
+1. **设置版本号**，所有写有版本号的地方都会更新：
+
+   ```sh
+   python packaging/version.py set 0.2.0
+   python packaging/version.py check
+   ```
+
+2. 通过 pull request **提交并合并**，让 CI 在其上运行。
+
+3. **可选的试运行**：Actions \> release \> Run workflow，勾选“Dry run”。它会构建并测试全部内容， 并运行各包仓库自带的试运行（`npm publish --dry-run`、`cargo publish --dry-run` 等）， 不会上传任何内容。
+
+4. 为合并后的提交**打 tag**：
+
+   ```sh
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
+
+5. **批准** `release` 环境（见[发布审批](#release-approval-once)）。之后每个包仓库的任务各自运行。
+
+</Steps>
+
+如果 tag 与 `Cargo.toml` 和 `package.json` 中的版本不一致，发布会在构建任何内容之前停止。 若某个包仓库失败（令牌过期、服务中断），修复原因后只需重新运行该任务。已发布的版本会被跳过，绝不会重复推送。
+
+## 发布审批（一次性设置） {#release-approval-once}
+
+`release.yml` 中的每个发布任务（GitHub Release 和各包仓库）都在 `release` 环境中运行。 GitHub 在首次使用时创建该环境，且**不带**保护，因此在配置之前，任何推送的 `vX.Y.Z` tag 都会发布到所有地方。 在 Settings \> Environments \> `release` 中设置：
+
+- **Required reviewers**：一名或多名维护者。之后每次发布（以及每次手动试运行）都会在 `build.yml` 通过后等待审批。
+- **Deployment branches and tags**：仅限所选项，tag 规则 `v*.*.*`，分支 `main`（用于试运行）。
+- **Environment secrets**：把下文的包仓库 secret 从仓库 secret 移到该环境中，只有获批的任务才能读取它们。
+
+私有仓库使用 Required reviewers 需要付费套餐（Team 或 Enterprise）。还可以选择添加 tag 规则集 （Settings \> Rules），只允许维护者推送 `v*` tag。
+
+## 包仓库设置（一次性） {#registry-setup-once}
+
+在 Settings \> Secrets and variables \> Actions 中添加以下内容。缺少 secret 的包仓库会被跳过并给出提示， 因此可以逐个启用。
+
+| 包仓库 | 包 | Secret | 说明 |
+|---|---|---|---|
+| GitHub Releases | 所有文件 + `SHA256SUMS.txt` | 无 | 始终启用 |
+| PyPI | `ifcnext` | `PYPI_API_TOKEN` | 或使用可信发布：在 pypi.org 上添加此工作流（workflow `release.yml`，environment `release`），并设置变量 `PYPI_TRUSTED_PUBLISHING=true` |
+| npm（Node.js 和 Bun） | `@chuongmep/ifcnext`（npm 认为 `ifcnext` 与 `i18next` 过于相似而拒绝） | `NPM_TOKEN` | 用 `bun publish` 发布：在 npmjs.com 上创建细粒度访问令牌（Access Tokens \> Generate New Token \> Granular，读写权限，首次发布时 packages 选 all，之后只选 `@chuongmep/ifcnext`；scope 为 npm 组织 `chuongmep`；勾选“bypass two-factor authentication”）。Bun 不签署 provenance，因此包创建后应改用可信发布：在 npmjs.com 上，`@chuongmep/ifcnext` \> Settings \> Trusted Publisher，选择 GitHub Actions（user `chuongmep`，repository `ifc-next`，workflow `release.yml`，environment `release`）；设置变量 `NPM_TRUSTED_PUBLISHING=true` 并删除 secret。此后任务会以带 provenance、无需 secret 的方式运行 `npm publish`。 |
+| npm（浏览器） | `@chuongmep/ifcnext-web`，即 WebAssembly 引擎和 Web 查看器 | `NPM_TOKEN` | 与 `@chuongmep/ifcnext` 使用同一个任务和同样的两种方式。令牌也必须有权发布这个包（首次发布时 packages 选 all）。可信发布只有在包存在后才能使用：先用令牌发布一次，再在 `@chuongmep/ifcnext-web` 上添加相同的 Trusted Publisher。示例会从 jsDelivr 加载 `version.py set` 写入的版本。 |
+| NuGet | `Ifcnext` | `NUGET_USER` 或 `NUGET_API_KEY` | 可信发布，无需保管密钥：在 nuget.org 上，你的用户名 \> Trusted Publishing \> Create（repository owner `chuongmep`，repository `ifc-next`，workflow file `release.yml`，environment `release`），然后设置变量（或 secret）`NUGET_USER` = 你的 nuget.org 个人资料名（不是邮箱）。首次发布也适用。也可以用 API 密钥：`NUGET_API_KEY`，scope 选“Push new packages and package versions”，glob 为 `Ifcnext`。两者都设置时使用可信发布。 |
+| RubyGems | `ifcnext` | `RUBYGEMS_API_KEY` | 仅需推送权限 |
+| crates.io | `ifcnext`（面向用户的单一 crate）及其组成部分 `ifcnext-core`、`ifcnext-write`、`ifcnext-edit`、`ifcnext-clash`、`ifcnext-ops`、`ifcnext-cli` | `CARGO_REGISTRY_TOKEN` | 发布所有未设置 `publish = false` 的 crate，依赖优先；已存在的版本会被跳过（`packaging/publish_crates.py`）。新增 crate 的发布需要带 `publish-new` 和 `publish-update` 权限、crate 模式为 `ifcnext*` 的令牌；crates.io 会限制新 crate 的创建速度，任务会按其提示等待。所有 crate 都存在后，可用可信发布替代令牌：在 crates.io 上为每个 crate 打开 Settings \> Trusted Publishing（repository `chuongmep/ifc-next`，workflow `release.yml`，environment `release`）；设置变量 `CRATES_TRUSTED_PUBLISHING=true` 并删除 secret |
+| Maven Central | `io.github.chuongmep:ifcnext`、`ifcnext-kotlin` | `MAVEN_CENTRAL_USERNAME`、`MAVEN_CENTRAL_PASSWORD`、`MAVEN_GPG_PRIVATE_KEY`、`MAVEN_GPG_PASSPHRASE` | 来自 central.sonatype.com 的用户令牌。`io.github.chuongmep` 命名空间通过 GitHub 账号验证。GPG 公钥必须已上传到密钥服务器。 |
+
+PHP（Composer zip）、C/C++ 归档以及命令行归档（`ifcnext-cli-*`，供 `install.sh` / `install.ps1` 使用）都附在 GitHub Release 上。Packagist 从 git 仓库构建包，因此无法携带原生库。Go 模块位于 `bindings/go`，所以每次发布还会在同一提交上推送 tag `bindings/go/vX.Y.Z`，这是 `go get github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z` 所需要的。Swift 目前还没有包（见 [路线图](roadmap.html)）。
+
+每个包都带有 `COPYING`、`COPYING.LESSER` 和 `THIRD-PARTY-LICENSES.txt`。 最后一个由 `python packaging/third_party.py` 根据 `Cargo.lock` 生成；它过期时 CI 会失败， 因此依赖变更后请运行该脚本并提交结果。
+
+## Docker 镜像（一次性设置） {#docker-image-once}
+
+GitHub Container Registry 上的新包默认是私有的，与仓库的可见性无关。首次推送镜像后，需要手动公开一次：在包的 Package settings \> Change visibility \> Public。在此之前，`docker pull ghcr.io/chuongmep/ifc-next` 需要登录。 镜像在 `/usr/share/licenses/ifcnext/` 中附带许可证。
+
+## Cloudflare Pages 上的文档 {#docs-site}
+
+`site/` 中的站点是静态的。Cloudflare Pages 已连接到 GitHub 仓库：它会自行拉取每次推送， 因此发布不消耗 GitHub Actions 分钟数，私有仓库也能使用。
+
+| 推送到 | 结果 |
+|---|---|
+| `main`（合并后的 pull request） | 线上站点在一两分钟内构建并替换 |
+| 其他任意分支 | 在独立地址上生成预览（`<branch>.<project>.pages.dev`）；线上站点不变 |
+
+构建会先运行 `node site/tools/check.mjs --no-run`：失效的链接、缺失的锚点或未加入侧边栏的页面都会让构建失败， 线上站点保持原样。这里不会运行示例（它们需要 `ifcnext` 可执行文件）；合并前请在本地运行 `node site/tools/check.mjs`，或交给 `docs.yml` 运行。
+
+`site/tools/build-demo.sh` 构建浏览器引擎（机器上没有 Rust 时会自动安装），并把 Web 查看器放到 `site/demo/`，该目录已列入 `.gitignore`。它目前还不是部署的一部分。要发布演示，在构建命令中 `rm -rf site/tools` 之前加上 `sh site/tools/build-demo.sh &&`；这会增加约一分半钟， 而 `site/_headers` 中的 `/demo/*` 规则已经让该页面实现跨源隔离，引擎因此可以使用所有核心。
+
+在 Cloudflare 控制台中一次性设置：Workers & Pages \> Create \> Pages \> **Import an existing Git repository**，选择仓库（Cloudflare 的 GitHub 应用需要有该仓库的访问权限），然后填写：
+
+| 设置项 | 值 |
+|---|---|
+| Production branch | `main` |
+| Framework preset | None |
+| Build command | `node site/tools/check.mjs --no-run && rm -rf site/tools` |
+| Build output directory | `site` |
+| Environment variable | `NODE_VERSION` = `22` |
+
+`site/_headers` 设置每个页面的安全头，`site/404.html` 是地址不存在时显示的页面。如需回滚， 在控制台打开项目的 Deployments，在较早的部署上选择 **Rollback**。自定义域名在项目的 Custom domains 中添加。 项目名为 `ifc-next`：线上站点是 [ifcnext.org](https://ifcnext.org)，即项目的自定义域名（Pages 地址 `ifc-next.pages.dev` 提供同一站点）。
+
+## 保护 main 分支（推荐） {#protect-main-recommended}
+
+Settings \> Branches \> 为 `main` 添加规则：要求通过 pull request，并要求 `ci` 和 `docs` 检查通过。这样 CI 会把关每一项变更，包括 Dependabot 的更新。

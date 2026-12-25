@@ -14,6 +14,7 @@ use crate::graph::Graph;
 use crate::report::{Failure, Outcome, Report, RuleReport, Status};
 use crate::rule::{Part, Rule, RuleSet, Scope, Severity};
 use crate::value::{Key, Value};
+use ifcnext::units::Units;
 use ifcnext::query::{Filter, RecordBuilder, NeededFields};
 use ifcnext::{FxMap, FxSet, Model};
 use rayon::prelude::*;
@@ -100,9 +101,10 @@ fn is_of_types(ty: &str, globs: &[String]) -> bool {
     globs.is_empty() || globs.iter().any(|glob| type_glob(ty, glob))
 }
 
-/// Whether `element` is of one of `types` and passes `filters`.
+/// Whether `element` is of one of `types` (also as the IFC4 class an IFC2X3
+/// occurrence stands for) and passes `filters`.
 fn in_scope(env: &Env, types: &[String], filters: &[Filter], element: Element) -> bool {
-    if !is_of_types(element.ty, types) {
+    if !env.cx.is_of(element.id, element.ty, types) {
         return false;
     }
     if filters.is_empty() {
@@ -307,7 +309,7 @@ pub fn validate(m: &Model, set: &RuleSet, o: &Options) -> Report {
 
     let element_rules: Vec<&Rule> = rules.iter().copied().filter(|r| r.scope == Scope::Elements).collect();
     let types = types_to_check(&cx, &element_rules);
-    let ids = elements_to_check(m, &types, o.ids.as_deref());
+    let ids = elements_to_check(&cx, &element_rules, &types, o.ids.as_deref());
     let prepared: Vec<Prepared> = element_rules.iter().map(|r| prepare(&cx, r, &ids)).collect();
     let tallies = check_elements(&cx, &types, &ids, &prepared, o);
 
@@ -347,7 +349,7 @@ fn add_filter_reads(reads: &mut Reads, filters: &[Filter]) {
 /// The model with the indices for what is read.
 fn context(m: &Model, reads: Reads) -> Ctx<'_> {
     let need = NeededFields { attrs: true, props: reads.props, spatial: reads.spatial, types: reads.types, material: reads.material };
-    let cx = Ctx::new(m, RecordBuilder::new(m, need), Graph::build(m, reads.graph));
+    let cx = Ctx::new(m, RecordBuilder::new(m, need).in_project_units(Units::of(m)), Graph::build(m, reads.graph));
     cx.warm(reads);
     cx
 }
@@ -356,12 +358,30 @@ fn context(m: &Model, reads: Reads) -> Ctx<'_> {
 fn types_to_check(cx: &Ctx, rules: &[&Rule]) -> Vec<String> {
     let mut types = cx.types_for(rules.iter().flat_map(|r| r.types.iter().map(String::as_str)));
     types.retain(|t| rules.iter().any(|r| is_of_types(t, &r.types)));
+    // IFC2X3: the occurrence types of the stand-ins for the classes the rules name
+    for r in rules {
+        for t in cx.stand_in_types(&r.types) {
+            if !types.iter().any(|x| x == t) {
+                types.push(t.to_string());
+            }
+        }
+    }
     types
 }
 
-/// The elements of `types`, of those in `only` when given, by id.
-fn elements_to_check(m: &Model, types: &[String], only: Option<&[u64]>) -> Vec<u64> {
-    let mut ids: Vec<u64> = types.iter().flat_map(|t| m.by_type(t).map(|e| e.id())).collect();
+/// The elements of `types` that some rule selects, of those in `only` when
+/// given, by id: all of a type a rule names, and of a type there only for
+/// IFC2X3 stand-ins (`IfcFlowSegment` for `IfcDuctSegment`), those stand-ins.
+fn elements_to_check(cx: &Ctx, rules: &[&Rule], types: &[String], only: Option<&[u64]>) -> Vec<u64> {
+    let m = cx.model;
+    let mut ids: Vec<u64> = Vec::new();
+    for t in types {
+        if rules.iter().any(|r| is_of_types(t, &r.types)) {
+            ids.extend(m.by_type(t).map(|e| e.id()));
+        } else {
+            ids.extend(m.by_type(t).map(|e| e.id()).filter(|&id| rules.iter().any(|r| cx.is_of(id, t, &r.types))));
+        }
+    }
     if let Some(only) = only {
         let keep: FxSet<u64> = only.iter().copied().collect();
         ids.retain(|i| keep.contains(i));
@@ -420,10 +440,16 @@ fn check_elements(cx: &Ctx, types: &[String], ids: &[u64], prepared: &[Prepared]
             total.merge(tally, options.max_failures);
         }
     };
-    // the rules (their places in `prepared`) of each entity type
+    // the rules (their places in `prepared`) of each entity type, and of each
+    // IFC4 class that IFC2X3 occurrences stand for
     let mut rules_of_type: FxMap<&str, Vec<usize>> = FxMap::default();
     for ty in types {
         rules_of_type.insert(ty, (0..prepared.len()).filter(|i| is_of_types(ty, &prepared[*i].rule.types)).collect());
+    }
+    let mut rules_of_class: FxMap<(&str, &str), Vec<usize>> = FxMap::default();
+    for (class, occ, _, _) in cx.stand_ins().summary() {
+        let rules: Vec<usize> = (0..prepared.len()).filter(|i| is_of_types(occ, &prepared[*i].rule.types) || is_of_types(class, &prepared[*i].rule.types)).collect();
+        rules_of_class.insert((occ, class), rules);
     }
     let mut totals = empty_tallies();
     for batch in ids.chunks(BATCH) {
@@ -434,7 +460,11 @@ fn check_elements(cx: &Ctx, types: &[String], ids: &[u64], prepared: &[Prepared]
                 |(mut tallies, cache), &id| {
                     let element = Element::of(cx.model, id);
                     let env = Env::new(cx, &cache, Some(id));
-                    for &i in rules_of_type.get(element.ty).map(|v| v.as_slice()).unwrap_or(&[]) {
+                    let rules = match cx.stand_ins().class_of(id) {
+                        Some(class) => rules_of_class.get(&(element.ty, class)),
+                        None => rules_of_type.get(element.ty),
+                    };
+                    for &i in rules.map(|v| v.as_slice()).unwrap_or(&[]) {
                         check(&env, &prepared[i], element, &mut tallies[i], options);
                     }
                     cache.trim();
@@ -630,7 +660,11 @@ pub fn evaluate(m: &Model, formula: &Formula, types: &[String], filters: &[Filte
         }
     }
     let mut scope: Vec<u64> = cx.types_for(types.iter().map(|t| t.as_ref())).iter().filter(|t| is_of_types(t, &types)).flat_map(|t| m.by_type(t).map(|e| e.id())).collect();
+    for t in cx.stand_in_types(&types) {
+        scope.extend(m.by_type(t).map(|e| e.id()));
+    }
     scope.sort_unstable();
+    scope.dedup();
     scope.retain(|&id| {
         let ok = in_scope(&Env::new(&cx, &cache, Some(id)), &types, filters, Element::of(m, id));
         cache.trim();

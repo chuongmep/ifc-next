@@ -8,6 +8,239 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-25
+
+### Added
+
+- `ifcnext fields FILE` lists the properties and quantities the elements have, as `-s`, `-w` and `-g` name
+  them, and how many have each; `-t` and `-w` choose the elements, `--search` the names.
+- MCP tools `ifc_fields` (the same list, with units) and `ifc_tree` (project, buildings and storeys, with the
+  elements of each counted per type). `ifc_info` also gives the name and the units of the project.
+- A link to the ifcnext YouTube channel ([@ifcnext](https://www.youtube.com/@ifcnext)): a
+  badge and a line in the README, and a YouTube button next to GitHub in the docs site's top bar.
+- The complete schemas of IFC2X3 TC1, IFC4 ADD2 TC1 and IFC4X3 ADD2 (every entity, attribute,
+  enumeration value and select), generated from the EXPRESS files of buildingSMART
+  (`crates/ifcnext-write/tools/gen_schema.py`) and public in Rust as `write::schema::tables`. The
+  writer, the editor, `validate` and IDS checks read them instead of lists kept by hand.
+- Writing IFC4X3 files (`"schema": "IFC4X3"`), with its infrastructure elements (`IfcPavement`,
+  `IfcRail`, `IfcKerb`, `IfcSignal`, ...).
+- The writer knows every element class: 125 in IFC4 and 44 in IFC2X3, where it knew 30 names. Ducts,
+  pipes, valves, pumps, reinforcement, assemblies, ... were written as `IfcBuildingElementProxy`.
+- `attributes` on elements and types (writer, `create`, every binding): the attributes only one class
+  has, by name, such as `NominalDiameter`, `SteelGrade` or `OperationType`, checked against the schema.
+  With them IFC2X3 `IfcReinforcingBar`, `IfcReinforcingMesh` and `IfcTendon`, whose diameters and
+  areas are mandatory, are written as themselves instead of as proxies.
+- `ifcnext validate FILE --schema` checks a file against IFC2X3 TC1, IFC4 ADD2 TC1 or IFC4X3 ADD2: entities,
+  attribute types, list sizes, inverse and unique constraints, and all WHERE rules with the functions
+  they call (for IFC2X3 only entities, values, `GlobalId` and the sets below; the report says what was not checked). In every SDK, HTTP and MCP: `validate` with `"schema"` as the rules. Rust:
+  `validate::check_schema`.
+- `--schema` also compares property and quantity sets called `Pset_...` and `Qto_...` with the ones
+  buildingSMART defines for the schema: set names, classes, property names, types and enumeration values.
+  A difference is a warning. Rust: the definitions are in `validate::schema::psets`.
+- `set_attribute` takes every attribute of every entity by name (`NumberOfRisers`, `IsMilestone`,
+  `LayerThickness`, ...), not only about 30 common ones.
+- `ifcnext elements` shows a table in a terminal: aligned columns that fit its width, the first 20 rows (`-l`
+  for more) and how many there are; groups with `-g` too. `-f table` asks for it anywhere, also for `query`.
+  Read by another program, or with `-f text`, the output is what it was.
+- MCP dry runs. `ifcnext mcp` without `--allow-write` offers `ifc_create`, `ifc_edit` and `ifc_convert` as dry
+  runs: the reply says what would change (the statements before and after) and nothing is written. With
+  `--allow-write`, and in `POST /api/v1/create`, `edit` and `convert`, `dry_run: true` does the same.
+- `ifcnext upgrade` replaces the program with the latest release, or a given one: checked against the
+  release's `SHA256SUMS.txt`, and only when the new program runs. `--check` only looks.
+- `ifcnext doctor --cache` lists the cache, `--clean` removes what is of no use, `--clean-all` empties it
+  (`--dry-run` to look first); the report of `ifcnext doctor` has a line about it. Rust: `ifcnext::cache`.
+  `IFCNEXT_INDEX=off` turns saved indexes off.
+- Geometry: `IfcRectangularTrimmedSurface` on B-spline surfaces and on surfaces of revolution and
+  extrusion; `IfcPcurve` on swept surfaces; `IfcSubedge`.
+- A product whose only shape is a `Surface` representation (terrain, for example) is drawn. It was
+  left out without a message. `IfcGeometricSet` draws its surfaces.
+- The MCP server speaks protocol version 2025-11-25 too, and offers it as its newest.
+- `convert --instances N` (JSON option `instances`): a GLB or glTF writes geometry that at least N
+  products share (`IfcRepresentationMap`) once and places it with node transforms, instead of a
+  copy per product. The RME MEP sample shrinks from 15.6 MB to 7.8 MB, a model of 20,000 rooms
+  from 118 MB to 61 MB. The default (0) is unchanged.
+- `convert --for-excel` (JSON option `for_excel`): a CSV or TSV to open in Excel. It starts with a byte
+  order mark, so accented letters show right, and text Excel would run as a formula gets a `'` in front.
+  Off by default, so files for other programs stay as they are.
+- `serve --trusted-proxies` (`IFCNEXT_TRUSTED_PROXIES`, `trusted_proxies` in `ifcnext.toml`): the
+  addresses or networks of reverse proxies on other machines or containers whose `X-Forwarded-For`
+  names the client.
+
+### Changed
+
+- MCP replies stay small. `ifc_elements` gives a page: `total` is the number of all records that match,
+  `offset` and `next_offset` get the next ones, and without `select` a record has its fields but not its
+  properties (`"props"` in `select` adds them). `ifc_group` returns at most `limit` groups (100 by default),
+  the largest first when it leaves some out, with their number in `groups`; grouping a 143 MB model by name
+  gave 5.4 million characters. A reply has about 60,000 characters of records at most, and a `limit` that is
+  not a positive number is an error instead of the default.
+- Predefined types are checked. The writer writes a value the schema does not have as `USERDEFINED`
+  with the value in `ObjectType` (`ElementType` of a type) and a warning; `set_attribute` refuses it
+  and lists the values. Both wrote it as given, which made the file invalid.
+- A class IFC2X3 or IFC4 does not have (`IfcChimney`, `IfcShadingDevice` in IFC2X3) keeps its name
+  in `ObjectType`, with a warning. It was lost when the class became a proxy.
+- Rust, breaking: `write::Schema` has a third value `Ifc4x3`; in `write::schema`, `resolve` returns
+  a reference, `Def` holds `Vec`s, `Slot::Pt` and `AttrKind::Enum` name their enumeration,
+  `AttrKind` has more kinds, `classes` takes the schema, and `SPATIAL` is gone (use `family`);
+  `write::layout::quantity` takes the value as text from the new `quantity_value`.
+- **Exports use all cores.** Excel sheets are rendered and compressed in parallel, CSV, TSV, JSON and NDJSON
+  rendered in parallel, by `convert` and by `ifcnext elements`. On 20 threads: a 35 MB model with 281,000
+  property values to Excel 3.3 → 0.6 s, a 582 MB one (1.2 million rows) 7.0 → 1.6 s; all its objects as
+  CSV 2.0 → 0.7 s. Units of properties are looked up by the name of their set, and only for formats that
+  show them. The contents are the same. Rust: `Query::run_batches`.
+- `ifcnext --help` fits one screen. Every command and option has one short line in plain words, and every
+  command has examples; `--help` after a command tells the rest. Common mistakes (`-t Wall`, a field that does
+  not exist, a file without a command) get a tip on stderr. `describe` has `details` and
+  `env` for each argument. `index` is no longer listed, as large files are indexed by themselves; it still works.
+- **Queries answer from a saved table.** After the first `elements`, `count` or `group` on a file of 8 MB to
+  2 GB its objects and their properties are saved as a table in the cache; the next ones read that and give
+  the same results. A 117 MB Revit model, opened, asked and closed: a property filter 66 → 0.70 ms,
+  grouping by storey 49 → 0.65 ms, all records 83 → 8.3 ms. The first query does not wait for the table: it is made afterwards in the
+  background, or ahead of time by `ifcnext index`; `serve` and `mcp` start on it when they open a file.
+- Web viewer: properties, the tree and the data table of a model opened before no longer read the whole IFC,
+  but a copy without geometry (117 MB: the first click 319 → 74 ms). The cache removes older versions of
+  a file and what was not used for long; **Settings** shows its size and cleans it. ifcnext-web:
+  `IfcModel.light`, `IfcEngine.verify`, `cacheInfo`, `trimCache`. Models cached by earlier versions are
+  converted once more.
+- **Saved indexes are automatic and in a cache.** The first open of a file of 8 MB or more (CLI, SDKs,
+  `serve`, `mcp`) saves its index in the user's cache folder; the next one maps it without reading it
+  through. To open, look up an element and close: 117 MB 41 → 0.33 ms, 582 MB 241 → 0.32 ms, 23 MB
+  17 → 0.27 ms. The first open takes longer, once (117 MB: about 20 to 30 ms).
+  `ifcnext index FILE` and `OpenOptions { write_index: true, index_path: None }` save in the cache too,
+  no longer next to the file; `-o` / `index_path` choose a place. An index next to the file
+  (`FILE.ifcx`) is still used, checked in full; those of earlier versions are ignored.
+- The cache limits itself by the free space of its disk, for indexes and the models a server unpacked
+  alike: at most 10 GB (`IFCNEXT_CACHE_MAX_MB`) or a tenth of what is free, and nothing when the disk is
+  nearly full. The longest unused goes first.
+- Many edits of one file no longer slow each other down. On a 117 MB Revit model (CLI, start to
+  saved file): 9,559 names by GlobalId 17.3 s → 0.34 s, 9,559 properties by GlobalId 43 s → 0.37 s,
+  200 deletes one after the other 10.7 s → 0.23 s; on a 56 MB model 20,000 properties by GlobalId
+  181 s → 0.36 s. GlobalIds and types of the edited entities are looked up instead of searched for,
+  a delete reads only what refers to the element, and a writer operation after another edit no
+  longer reads the file's objects again. The files written are the same.
+- Opening a file without a saved index is about 1.4× faster (582 MB: 213 → 154 ms): the chunks are
+  merged into the index on all cores. Grouping by storey, type name or material without sums, and
+  the storey check behind it, use all cores as well (1.2 million objects: 1.3 → 0.37 s).
+- GLB and glTF are written faster: shapes are packed for the file in the same parallel tasks that
+  build them, and the binary buffer is no longer copied. A model of 20,000 rooms converts about
+  1.5× faster on 20 threads. The files are byte for byte the same as before.
+- The items of a large representation, and the parts of a large product, are built in parallel.
+  A model whose geometry is mostly one large mapped face set (MyHouseRCP) converts about 1.25×
+  faster. The geometry is the same.
+
+### Fixed
+
+- MCP: the instructions of the server and the description of `ifc_validate` were longer than the 2,048
+  characters some agents read, so the end was lost to them. All are shorter now; the syntax of formulas is with
+  the argument `rules`, and the important advice comes first.
+- A type, field or property the model does not have is said so, with the name that was probably meant:
+  `the model has no Wall. Did you mean IFCWALL?`. Such a request answered 0 or an empty column, which reads
+  like a fact about the building. So is asking for `IfcWall` or `IfcBuildingElement` when the model only has
+  subtypes of it, such as `IfcWallStandardCase`. In `warnings` of `count`, `group` and `convert` (every SDK, HTTP, MCP) and of
+  `ifc_elements`; the command line prints it on stderr with every `--format`, where only text had it.
+- MCP: an argument a tool does not have is refused, with the name that was probably meant. It was ignored, so
+  `ifc_count` with `type` instead of `types` counted every element of the model. The tests of `ifc_clash` are
+  checked too, down to the fields of `a`, `b` and `ignore`.
+- Host exporters (Blender, Rhino, ArchiCAD, SketchUp, Revit, Tekla): an export that failed half way
+  replaced the file of the last good export with a partial one. The file now stays as it was. In C#,
+  `IfcNextWriter.Dispose()` only releases the writer; `Call("finish", null)` completes the file.
+- Converting to a table of properties (CSV, JSON, XLSX, ...) could stop forever, now and then: a thread
+  that looked for the units of the properties could end up waiting for itself.
+- Elements added to an IFC4X3 file were laid out as in IFC4: `IfcCartesianPointList3D` lacked its
+  `TagList`, and `IfcQuantityCount` had a real number where IFC4X3 wants a whole one.
+- Web viewer: a model removed from the browser's cache (**Settings**, Clear) while the page stayed open was
+  never saved again until the page was reloaded, so each time it was opened it was converted anew.
+- Web viewer: on a phone a panel left hardly anything of the model to see; it now takes at most 38% of the height.
+- Web viewer: with threads, in Chrome, Edge and Node.js, about one conversion in a hundred never finished. A
+  thread could use memory another one had just added before the engine had told it of the new size, and died;
+  the others waited for it for ever. A thread that dies for any other reason now ends the call with an error
+  (`load({ failures })`) instead of a wait without end.
+- Rhino exporter: block instances were missing from the IFC file. Each is one element now, named after
+  the block, with all its geometry (nested and mirrored blocks too).
+- Saving over a file (`ifcnext edit` in place, `save` in the SDKs, `create`, `write` and `convert` with
+  overwrite) replaced a symbolic link with a file of its own, gave a private file (mode 600) the
+  permissions everybody can read, and replaced a read-only file. The file a link names is replaced now, the
+  permissions stay, and a read-only file is refused.
+- Tekla exporter: storeys above the second grid level were too high, because the Z coordinates of a
+  grid were added up. They are heights, and the origin of the grid now counts too.
+- Server and MCP: of several edits of one model sent at the same time only some were in its latest version,
+  though all were answered with success. They now run one after the other, each on the version before it.
+  When an upload or another server on the same store adds a version meanwhile, the edit is refused
+  (`409 conflict`) and can be sent again.
+- Models on an S3-compatible store whose endpoint has a path (Supabase Storage:
+  `https://<ref>.storage.supabase.co/storage/v1/s3`), names the default port (`:443`) or has capital
+  letters: every request was refused (`403 SignatureDoesNotMatch`). The regions of AWS in China are
+  asked at their own domain, `amazonaws.com.cn`.
+- A file replaced by another of the same name, size and date could be read with the index saved of the one
+  before, and by `ifcnext serve` as the model it had open. What the file system itself records of a file
+  now tells them apart.
+- Web viewer: a URL whose file changed could show the version before, from the browser's cache of it, or when it
+  changed between two requests; so could bytes that differ only in the middle.
+- Server on a bucket: when the store answered an error (`503 SlowDown`) for the record of a model, the
+  model was missing from the list, and the next upload to its path became version 1, hidden behind the
+  older file later. A busy store is now asked again, up to twice, and after that the request fails.
+- Validation read a property that has its own `Unit` as if it were in the project's unit: 3 m in a
+  model in millimetres was 3 mm, and failed or passed wrongly. Rules, check tables and IDS checks now
+  convert it first. In rules `[Set.Property]` is then in the project's unit. Rust:
+  `RecordBuilder::in_project_units`, `Units::in_project_unit`, `units::unit_symbol`.
+- Java and Kotlin: an error with a long message (about 3,000 characters, such as a long filter it
+  quotes) ended in a `StackOverflowError` instead of an `IfcException`.
+- In IFC2X3 models, asking for an IFC4 building service class (`IfcDuctSegment`, `IfcPipeSegment`,
+  `IfcAirTerminal`, ...) found nothing, since IFC2X3 writes a generic `IfcFlowSegment`,
+  `IfcFlowTerminal`, ... typed by `IfcDuctSegmentType`, ... It now selects those occurrences, as the
+  IDS mapping table does, in `elements` (and `ifc_count`, `ifc_group`, `ifc_elements`), `convert`,
+  `clash` and `validate` rules, `is_a` and `elements()`. The shipped `mep-systems` rules skipped
+  three of their four rules on IFC2X3 models; they give the same answers as on IFC4 now. Count and
+  group replies warn that these records say `IFCFLOWSEGMENT` in `type`.
+- Deleting an element left its `IfcShapeRepresentation` in the file, which IFC does not allow outside
+  a shape. It now goes with the element when nothing else uses it, and leaves its presentation layer.
+- Deleting an element left what belongs to it: projections, surface features (IFC4X3), the ports of IFC2X3
+  files, and a material layer or profile set usage nothing else uses. They go with it now. What a deleted
+  site, building, storey or space holds moves up to its parent; it was no longer in the project's tree.
+- The `types` argument of the MCP tools and the HTTP API said subtypes are included. They are not
+  (`IfcWall` does not select `IfcWallStandardCase`); the description says so now.
+- XER: two activities linked start to start and finish to finish kept only the first link. P6 takes
+  one link of each type between two activities; only a repeat of the same type is left out now.
+- IDS checks of pressure, power, force, temperature, thermal transmittance and every other measure but
+  lengths, areas, volumes, angles, masses and times compared the number of the file with the SI value
+  of the IDS: 5 kW did not pass `at least 4000 W`. Every measure is now converted from the project's
+  unit, as the file defines it: prefixes, conversion based units, derived units and °C. Rust:
+  `units::si_scale` and `Units::si_scale`.
+- .NET: in an app published as a single file, the native library was looked up in the current
+  directory, so a file planted there was loaded. It is looked up next to the app now, and
+  `runtimes/<rid>/native/` next to the app is found.
+- Profiles whose holes overlap, touch each other or cross the outline gave open solids with a wrong
+  volume. They are now cut exactly.
+- Mirrored objects came out inside out in `ifcnext write` (glTF nodes with a negative scale) and in
+  the Blender, SketchUp and Revit exporters. Their faces now look outward.
+- Swift: a value that JSON cannot hold (a coordinate that is NaN or infinite, a `Date`) ended the app.
+  It throws an `IfcError` with the code `bad_request` now.
+- A full circle or ellipse had a gap at its start when a surface was swept from it, in a centre line
+  profile, and as a part of a composite or surface curve. A closed centre line profile missed the
+  outer corner there.
+- Blender exporter: collection instances (assets) and what geometry nodes, particles or "instance on
+  vertices / faces" place were missing from the IFC file. Each is an element now, at its place, with
+  the custom properties of the object that places it.
+- SketchUp exporter: the IFC class a component was given in SketchUp was never found, so it became an
+  `IfcBuildingElementProxy`.
+- `compose.yaml` with `IFCNEXT_DOMAIN` (`--profile https`) also left port 8080 open to other machines,
+  without HTTPS. Its default is now `127.0.0.1:8080` when a domain is set. `IFCNEXT_PORT=8080` opens
+  it again.
+- An edge whose curve is longer than the edge follows only the part between its two vertices.
+- Behind the Caddy of `compose.yaml` all clients were counted as one address: ten wrong passwords a
+  minute from anyone kept the admin from logging in. Caddy now has a fixed address in a network of
+  its own (`IFCNEXT_CADDY_IP`, `IFCNEXT_SUBNET`) that the server trusts to name the client.
+- The set point of an `IfcPropertyBoundedValue` (`SetPointValue`) was left out of properties, queries,
+  exports, rules and the viewer. It is now `set_point` next to `upper` and `lower`; a property without
+  one reads as before.
+- A face set that lists a triangle twice is a closed solid again, so openings can cut it.
+- Thermal conductivity values (`IfcThermalConductivityMeasure`) had no unit in property lists, tables
+  and the viewer: the project unit has another name than the measure (`THERMALCONDUCTANCEUNIT`). The
+  same for `IfcSectionalAreaIntegralMeasure`.
+- The volume of a mesh far from the origin lost its digits: a 10 cm cube at map coordinates
+  (500 km east, 5000 km north) measured 0.073 m³ instead of 0.001 m³. This also changed the
+  volumes clash detection reports. The volume is now measured from a corner of the mesh.
+
 ## [0.6.0] - 2026-12-21
 
 ### Added
