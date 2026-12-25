@@ -130,20 +130,25 @@ fn frames(path: &[V3], reference: Option<V3>) -> Vec<Transform> {
     out
 }
 
+/// The least cosine of half the turn of a mitred joint: the tip of a sharper
+/// one is more than four times as far out as the side of the profile.
+const MITRE_COS_MIN: f64 = 0.25;
+
 /// Sweep profiles along a 3D polyline with mitred joints. A path whose
 /// last point repeats the first is closed: it is swept all the way round,
 /// mitred at the seam too, without end caps.
 pub fn sweep(profiles: &[Profile], path: &[V3], reference: Option<V3>) -> Mesh {
-    sweep_between(profiles, path, reference, [None; 2])
+    sweep_between(profiles, path, reference, [None; 2], tol::PATH_POINT_EPS)
 }
 
 /// [`sweep`] with the directions `ends` of the path at its first and last
 /// point: the end faces are square to them instead of to the first and last
 /// segment, which differ from a curved path's direction by half a step.
-fn sweep_between(profiles: &[Profile], path: &[V3], reference: Option<V3>, ends: [Option<V3>; 2]) -> Mesh {
+/// Points closer than `eps` are one point: a tiny leg may point anywhere.
+fn sweep_between(profiles: &[Profile], path: &[V3], reference: Option<V3>, ends: [Option<V3>; 2], eps: f64) -> Mesh {
     let mut pts: Vec<V3> = Vec::with_capacity(path.len());
     for p in path {
-        if pts.last().is_none_or(|l: &V3| (*l - *p).len() > tol::PATH_POINT_EPS) {
+        if pts.last().is_none_or(|l: &V3| (*l - *p).len() > eps) {
             pts.push(*p);
         }
     }
@@ -151,7 +156,7 @@ fn sweep_between(profiles: &[Profile], path: &[V3], reference: Option<V3>, ends:
     if pts.len() < 2 {
         return m;
     }
-    let closed = pts.len() >= 4 && (pts[0] - pts[pts.len() - 1]).len() <= tol::PATH_POINT_EPS;
+    let closed = pts.len() >= 4 && (pts[0] - pts[pts.len() - 1]).len() <= eps;
     // a closed path has one frame per segment, the closing one included
     let fr = frames(&pts, reference);
     if closed {
@@ -159,39 +164,46 @@ fn sweep_between(profiles: &[Profile], path: &[V3], reference: Option<V3>, ends:
     }
     let (n, nf) = (pts.len(), fr.len());
     for p in profiles {
-        let sections: Vec<Vec<V3>> = (0..n)
-            .map(|i| {
-                // frames of the incoming and outgoing segments at vertex i
-                let (fin, fout) = if closed {
-                    (&fr[(i + nf - 1) % nf], Some(&fr[i]))
-                } else if i == 0 {
-                    (&fr[0], None)
-                } else {
-                    (&fr[i - 1], (i < n - 1).then(|| &fr[i]))
-                };
-                let base = pts[i];
+        let square = |base: V3, x: V3, y: V3| lift(p, |q| base + x * q[0] + y * q[1]);
+        let mut sections: Vec<Vec<V3>> = Vec::with_capacity(n);
+        for (i, &base) in pts.iter().enumerate() {
+            // frames of the incoming and outgoing segments at vertex i
+            let (fin, fout) = if closed {
+                (&fr[(i + nf - 1) % nf], Some(&fr[i]))
+            } else if i == 0 {
+                (&fr[0], None)
+            } else {
+                (&fr[i - 1], (i < n - 1).then(|| &fr[i]))
+            };
+            let Some(fout) = fout else {
                 // an open end: the frame of the segment, turned to the direction of the path
-                let (x, y) = match (fout, ends[(i > 0) as usize]) {
-                    (None, Some(t)) => {
-                        let turn = |v: V3| v - (fin.z + t) * (t.dot(v) / (1.0 + fin.z.dot(t)));
-                        (turn(fin.x), turn(fin.y))
-                    }
-                    _ => (fin.x, fin.y),
+                let turn = |v: V3| match ends[(i > 0) as usize].filter(|t| fin.z.dot(*t) > 0.0) {
+                    Some(t) => v - (fin.z + t) * (t.dot(v) / (1.0 + fin.z.dot(t))),
+                    None => v,
                 };
-                lift(p, |q| {
-                    let s = base + x * q[0] + y * q[1];
-                    // a joint: in its bisecting (mitre) plane
-                    let Some(fout) = fout else { return s };
-                    match (fin.z + fout.z).normalized() {
-                        Some(mn) => {
-                            let d = fin.z.dot(mn);
-                            if d.abs() < 1e-9 { s } else { s - fin.z * ((s - base).dot(mn) / d) }
-                        }
-                        None => s,
-                    }
-                })
-            })
-            .collect();
+                sections.push(square(base, turn(fin.x), turn(fin.y)));
+                continue;
+            };
+            let bisector = (fin.z + fout.z).normalized().filter(|b| fin.z.dot(*b) > MITRE_COS_MIN);
+            if let Some(b) = bisector {
+                // a joint in its bisecting (mitre) plane
+                let d = fin.z.dot(b);
+                sections.push(lift(p, |q| {
+                    let s = base + fin.x * q[0] + fin.y * q[1];
+                    s - fin.z * ((s - base).dot(b) / d)
+                }));
+            } else {
+                // a sharp turn: the profile turns on the spot
+                let axis = fin.z.cross(fout.z).normalized().unwrap_or(fin.x);
+                let steps = 8;
+                let angle = fin.z.dot(fout.z).clamp(-1.0, 1.0).acos() / steps as f64;
+                sections.extend((0..steps).map(|k| {
+                    let r = Transform::rotate(V3::ZERO, axis, angle * k as f64);
+                    square(base, r.direction(fin.x), r.direction(fin.y))
+                }));
+                sections.push(square(base, fout.x, fout.y));
+            }
+        }
         let mut s = loft(p, &sections, closed);
         if closed && !p.open {
             s.orient_outward();
@@ -725,7 +737,7 @@ impl Kernel<'_> {
         } else {
             self.end_directions(a.reference(0)?, sweep_param(a, 3), sweep_param(a, 4), &path)
         };
-        Ok((sweep_between(&profiles, &path, None, ends), PostProcess::None))
+        Ok((sweep_between(&profiles, &path, None, ends, self.eps), PostProcess::None))
     }
 
     /// Profiles swept along a directrix: IfcFixedReferenceSweptAreaSolid,
@@ -749,7 +761,7 @@ impl Kernel<'_> {
                 None => {
                     let path = r.points(from, to, cx.sampling);
                     check_sweep_size(&profiles, path.len())?;
-                    sweep_between(&profiles, &path, None, [Some(r.at(from, true).x), Some(r.at(to, false).x)])
+                    sweep_between(&profiles, &path, None, [Some(r.at(from, true).x), Some(r.at(to, false).x)], self.eps)
                 }
             };
             return Ok((m.transformed(&position), PostProcess::None));
@@ -757,7 +769,7 @@ impl Kernel<'_> {
         let path = self.directrix(a.reference(2)?, sweep_param(a, 3), sweep_param(a, 4), cx)?;
         check_sweep_size(&profiles, path.len())?;
         let ends = self.end_directions(a.reference(2)?, sweep_param(a, 3), sweep_param(a, 4), &path);
-        Ok((sweep_between(&profiles, &path, reference, ends).transformed(&position), PostProcess::None))
+        Ok((sweep_between(&profiles, &path, reference, ends, self.eps).transformed(&position), PostProcess::None))
     }
 
     /// CSG primitives: IfcBlock, IfcRectangularPyramid,

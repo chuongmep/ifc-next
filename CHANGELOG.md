@@ -8,6 +8,10 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Swept disks (reinforcing bars, pipes) no longer have spikes where their centre line turns back.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added
