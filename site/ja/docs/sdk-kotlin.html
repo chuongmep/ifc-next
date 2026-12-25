@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="768a5d09c922">
+<meta name="ifcnext-source" content="8ca0feca6cd1">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kotlin SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="Kotlin から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -171,7 +171,7 @@ rail near wall: 2 clashes
 
 <h2 id="6-streaming-and-cleanup">6. ストリーミングと後片付け</h2>
 <p><code>elements()</code> は遅延評価の <code>Sequence</code> を返します。シーケンスを最後まで読むとネイティブストリームが閉じます。モデルは <code>use { }</code> で閉じます。</p>
-<p>モデルは一度開いて再利用してください。保存済みのインデックス（<code>ifcnext index model.ifc</code>）があれば、非常に大きなファイルでも
+<p>モデルは一度開いて再利用してください。保存済みのインデックスがあれば、非常に大きなファイルでも
 数ミリ秒で開けます（<a href="large-models.html">大規模モデル</a>を参照）。</p>
 
 <h2 id="7-errors">7. エラー</h2>

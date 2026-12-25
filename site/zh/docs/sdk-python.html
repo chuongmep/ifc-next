@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="406e1d2db3a4">
+<meta name="ifcnext-source" content="ebd29319ef58">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Python SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 Python 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -160,7 +160,7 @@ rail near wall: 2 clashes
 
 <h2 id="6-streaming-and-cleanup">6. 流式读取与资源释放</h2>
 <p><code>elements()</code> 是惰性的：记录在迭代时才生成，因此无论模型多大，内存占用都保持平稳。提前退出循环会释放原生流；<code>with</code> 会关闭模型。</p>
-<p>模型只需打开一次并重复使用：有保存好的索引（<code>ifcnext index model.ifc</code>）时，即使是非常大的文件，
+<p>模型只需打开一次并重复使用：有保存好的索引时，即使是非常大的文件，
 打开也只需几毫秒（见<a href="large-models.html">大型模型</a>）。</p>
 
 <h2 id="7-errors">7. 错误</h2>

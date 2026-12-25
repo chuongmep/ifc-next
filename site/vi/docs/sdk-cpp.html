@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d26a4433edb6">
+<meta name="ifcnext-source" content="942e32acfc2b">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn C++ SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ C++: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -178,7 +178,7 @@ rail near wall: 2 clashes
 
 <h2 id="6-streaming-and-cleanup">6. Stream và giải phóng tài nguyên</h2>
 <p><code>Stream</code> sở hữu stream native và đóng nó trong destructor, kể cả khi bạn <code>break</code> khỏi vòng lặp hay khi có exception. <code>Model</code> phải sống lâu hơn các stream của nó.</p>
-<p>Mở mô hình một lần rồi dùng lại: khi có chỉ mục đã lưu (<code>ifcnext index model.ifc</code>), việc mở chỉ mất vài mili giây kể cả
+<p>Mở mô hình một lần rồi dùng lại: khi có chỉ mục đã lưu, việc mở chỉ mất vài mili giây kể cả
 với file rất lớn (xem <a href="large-models.html">mô hình lớn</a>).</p>
 
 <h2 id="7-errors">7. Lỗi</h2>

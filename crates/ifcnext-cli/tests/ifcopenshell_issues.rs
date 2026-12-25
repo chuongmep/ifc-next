@@ -269,6 +269,15 @@ fn issues_8073_6854_specular_exponent_of_zero() {
     assert!(glb("8073_specular_zero")["materials"][0]["pbrMetallicRoughness"]["roughnessFactor"].is_number());
 }
 
+/// One colour in three styles: each is a material with its name and roughness.
+#[test]
+fn issue_6854_names_and_roughness() {
+    let g = glb("6854_finish");
+    let got: Vec<_> = g["materials"].as_array().unwrap().iter().map(|m| (m["name"].as_str(), m["pbrMetallicRoughness"]["roughnessFactor"].as_f64().unwrap())).collect();
+    // (2 / (30 + 2)) ^ 1/4: the roughness with the highlight of the exponent
+    assert_eq!(got, [(Some("Glazed \"tile\""), 0.25), (Some("Plaster"), 0.5), (None, 1.0)]);
+}
+
 #[test]
 fn issues_438_651_output_paths() {
     let d = Dir::new("paths");

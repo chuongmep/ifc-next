@@ -1,11 +1,12 @@
 //! Writers for OBJ (+MTL), binary STL and glTF binary (GLB).
 
-use crate::geom::{default_color, Rgba, Shape};
+use crate::geom::{default_color, Finish, Rgba, Shape};
 use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
 use crate::meta::json_str;
 use std::borrow::Cow;
 use std::io::{self, Seek, SeekFrom, Write};
+use std::sync::Arc;
 
 /// World-space export options.
 #[derive(Clone, Debug)]
@@ -95,40 +96,64 @@ fn world_parts<'s>(o: &ExportOptions, s: &'s Shape) -> impl Iterator<Item = (Rgb
 
 /// Material key: the colour quantised to 8 bits per channel, which is all
 /// the precision an OBJ material name carries.
-type MatKey = [u8; 4];
+type ColorKey = [u8; 4];
 
-fn mat_key(c: Rgba) -> MatKey {
+fn color_key(c: Rgba) -> ColorKey {
     c.map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
 
-fn mat_name(k: MatKey) -> String {
+/// What a glTF material shows: a colour, and the finish of its style.
+#[derive(Clone)]
+struct Paint {
+    color: Rgba,
+    finish: Option<Arc<Finish>>,
+}
+
+/// The [`color_key`], and the place of the finish: equal finishes share it.
+type MatKey = (ColorKey, usize);
+
+impl Paint {
+    fn key(&self) -> MatKey {
+        (color_key(self.color), self.finish.as_ref().map_or(0, |f| Arc::as_ptr(f) as usize))
+    }
+    fn json(&self) -> String {
+        let (c, finish) = (self.color, self.finish.as_deref());
+        let name = finish.and_then(|f| f.name.as_deref()).map(|n| format!(r#""name":{},"#, json_str(n))).unwrap_or_default();
+        let roughness = finish.and_then(|f| f.roughness).unwrap_or(1.0);
+        format!(
+            r#"{{{name}"pbrMetallicRoughness":{{"baseColorFactor":[{},{},{},{}],"metallicFactor":0,"roughnessFactor":{roughness}}},"doubleSided":true{}}}"#,
+            c[0], c[1], c[2], c[3], if c[3] < 1.0 { r#","alphaMode":"BLEND""# } else { "" }
+        )
+    }
+}
+
+fn mat_name(k: ColorKey) -> String {
     format!("m{:02x}{:02x}{:02x}{:02x}", k[0], k[1], k[2], k[3])
 }
 
-/// Materials in first-use order, one per [`MatKey`]: colours closer than
+/// Materials in first-use order, one per [`MatKey`]: equal finishes in colours closer than
 /// 1/255 share a material (the first one seen gives its exact value).
 #[derive(Default)]
 struct MaterialTable {
-    colors: Vec<(MatKey, Rgba)>,
+    paints: Vec<Paint>,
     index: crate::FxMap<MatKey, usize>,
 }
 
 impl MaterialTable {
-    /// Index of the material for `c`, added if new.
-    fn index(&mut self, c: Rgba) -> usize {
-        let k = mat_key(c);
-        *self.index.entry(k).or_insert_with(|| {
-            self.colors.push((k, c));
-            self.colors.len() - 1
+    /// Index of the material for `p`, added if new.
+    fn index(&mut self, p: &Paint) -> usize {
+        *self.index.entry(p.key()).or_insert_with(|| {
+            self.paints.push(p.clone());
+            self.paints.len() - 1
         })
     }
     /// OBJ / MTL name of material `i`.
     fn name(&self, i: usize) -> String {
-        mat_name(self.colors[i].0)
+        mat_name(color_key(self.paints[i].color))
     }
     /// The colour of each material, in index order.
     fn colors(&self) -> impl Iterator<Item = Rgba> + '_ {
-        self.colors.iter().map(|c| c.1)
+        self.paints.iter().map(|p| p.color)
     }
 }
 
@@ -151,7 +176,7 @@ impl<W: Write, M: Write> ObjWriter<W, M> {
     pub fn add(&mut self, s: &Shape) -> io::Result<()> {
         writeln!(self.out, "g {}", if s.guid.is_empty() { format!("id{}", s.id) } else { s.guid.clone() })?;
         for (c, m) in world_parts(&self.o, &s.by_colour()) {
-            let mi = self.mats.index(c);
+            let mi = self.mats.index(&Paint { color: c, finish: None });
             writeln!(self.out, "usemtl {}", self.mats.name(mi))?;
             for v in &m.pos {
                 writeln!(self.out, "v {} {} {}", v.x as f32, v.y as f32, v.z as f32)?;
@@ -253,7 +278,7 @@ impl<W: Write + Seek> StlWriter<W> {
 
 /// One colour of a [`GlbNode`]: positions (`f32` VEC3) and indices (`u32`) as GLB bytes.
 struct GlbGroup {
-    color: Rgba,
+    paint: Paint,
     pos: Vec<u8>,
     idx: Vec<u8>,
     lo: [f32; 3],
@@ -263,8 +288,8 @@ struct GlbGroup {
 }
 
 impl GlbGroup {
-    fn new(color: Rgba) -> GlbGroup {
-        GlbGroup { color, pos: Vec::new(), idx: Vec::new(), lo: [f32::MAX; 3], hi: [f32::MIN; 3], base: 0 }
+    fn new(paint: Paint) -> GlbGroup {
+        GlbGroup { paint, pos: Vec::new(), idx: Vec::new(), lo: [f32::MAX; 3], hi: [f32::MIN; 3], base: 0 }
     }
 
     /// Append `mesh` placed by `inner`, then `outer` (`None`: as it is), with
@@ -305,8 +330,8 @@ impl GlbGroup {
 /// A shared part of a [`GlbNode`]: a mesh of a mapped representation, written once per file.
 struct GlbInstance {
     key: u64,
-    color: Rgba,
-    mesh: std::sync::Arc<Mesh>,
+    paint: Paint,
+    mesh: Arc<Mesh>,
     /// Shared coordinates to export coordinates, column-major.
     matrix: [f64; 16],
 }
@@ -344,19 +369,19 @@ impl GlbNode {
         let mut groups: Vec<(MatKey, GlbGroup)> = Vec::new();
         let mut instances = Vec::new();
         for p in &s.parts {
-            let c = color_of(p.color, &s.ty);
+            let paint = Paint { color: color_of(p.color, &s.ty), finish: p.finish.clone() };
             match &p.instance {
                 Some(i) if share => {
-                    instances.push(GlbInstance { key: i.key, color: c, mesh: i.mesh.clone(), matrix: tf.mul(&i.transform).to_cols() });
+                    instances.push(GlbInstance { key: i.key, paint, mesh: i.mesh.clone(), matrix: tf.mul(&i.transform).to_cols() });
                     continue;
                 }
                 _ => {}
             }
-            let k = mat_key(c);
+            let k = paint.key();
             let gi = match groups.iter().position(|g| g.0 == k) {
                 Some(i) => i,
                 None => {
-                    groups.push((k, GlbGroup::new(c)));
+                    groups.push((k, GlbGroup::new(paint)));
                     groups.len() - 1
                 }
             };
@@ -390,7 +415,8 @@ impl GlbNode {
 }
 
 /// Incremental glTF 2.0 binary builder: one node per product (named by
-/// GlobalId, with type / name / id in `extras`), one primitive per colour.
+/// GlobalId, with type / name / id in `extras`), one primitive per
+/// material: a colour, and the name and roughness of its style.
 /// With [`GlbWriter::share_instances`], a mesh shared by several products is
 /// written once and placed by child nodes. GLB files are limited to 4 GiB:
 /// check [`GlbWriter::bin_len`] and start a new file when it grows too large.
@@ -497,15 +523,15 @@ impl GlbWriter {
 
     /// The glTF mesh of a shared mesh in one material, written on first use.
     fn shared_mesh(&mut self, i: &GlbInstance) -> Option<usize> {
-        let mi = self.mats.index(i.color);
-        let key = (i.key, mat_key(i.color));
+        let mi = self.mats.index(&i.paint);
+        let key = (i.key, i.paint.key());
         if let Some(&m) = self.shared.get(&key) {
             return Some(m);
         }
         if i.mesh.tri.is_empty() {
             return None;
         }
-        let mut g = GlbGroup::new(i.color);
+        let mut g = GlbGroup::new(i.paint.clone());
         g.push(&i.mesh, None, None);
         let acc = g.accessor();
         let prim = self.push_primitive(g, &acc, mi);
@@ -522,7 +548,7 @@ impl GlbWriter {
         let mut prims = String::new();
         for (g, acc) in n.groups {
             // every colour gets its material, also one whose triangles are all gone
-            let mi = self.mats.index(g.color);
+            let mi = self.mats.index(&g.paint);
             if g.idx.is_empty() {
                 continue;
             }
@@ -618,16 +644,7 @@ impl GlbWriter {
             // glTF: a scene's `nodes` must not be empty, so the empty scene has none
             return vec![Cow::Borrowed(r#"{"asset":{"version":"2.0","generator":"ifcnext"},"scene":0,"scenes":[{}]}"#)];
         }
-        let materials: Vec<String> = self
-            .mats
-            .colors()
-            .map(|c| {
-                format!(
-                    r#"{{"pbrMetallicRoughness":{{"baseColorFactor":[{},{},{},{}],"metallicFactor":0,"roughnessFactor":1}},"doubleSided":true{}}}"#,
-                    c[0], c[1], c[2], c[3], if c[3] < 1.0 { r#","alphaMode":"BLEND""# } else { "" }
-                )
-            })
-            .collect();
+        let materials: Vec<String> = self.mats.paints.iter().map(Paint::json).collect();
         vec![
             Cow::Owned(format!(r#"{{"asset":{{"version":"2.0","generator":"ifcnext"}},"scene":0,"scenes":[{{"nodes":[{}]}}],"nodes":["#, self.scene)),
             Cow::Borrowed(&self.nodes),

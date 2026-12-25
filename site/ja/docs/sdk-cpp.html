@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d26a4433edb6">
+<meta name="ifcnext-source" content="942e32acfc2b">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C++ SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="C++ から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -178,7 +178,7 @@ rail near wall: 2 clashes
 
 <h2 id="6-streaming-and-cleanup">6. ストリーミングと後片付け</h2>
 <p><code>Stream</code> はネイティブストリームを所有し、デストラクターで閉じます。ループから <code>break</code> で抜けた場合や例外がスローされた場合も同様です。<code>Model</code> はそのストリームより長く生存している必要があります。</p>
-<p>モデルは一度開いて再利用してください。保存済みのインデックス（<code>ifcnext index model.ifc</code>）があれば、非常に大きなファイルでも
+<p>モデルは一度開いて再利用してください。保存済みのインデックスがあれば、非常に大きなファイルでも
 数ミリ秒で開けます（<a href="large-models.html">大規模モデル</a>を参照）。</p>
 
 <h2 id="7-errors">7. エラー</h2>

@@ -2,7 +2,7 @@
 title: "C SDK 指南"
 description: "在 C 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附完整示例及预期输出。"
 updated: "2026-12-11"
-source: "980f81c69b0d"
+source: "a8620e420a27"
 ---
 
 <p class="lead">在 C 中使用 ifcnext：下载一个包含头文件和库的压缩包，链接它，然后发送 JSON 请求。</p>
@@ -273,8 +273,8 @@ C 没有辅助层：用 `NULL` 句柄发送 `log` 和 `diagnostics` 操作即可
 | `ifcnext_stream(h, req, in, len, &s, &json)` | 状态值 | 启动流；请求错误在此报告 |
 | `ifcnext_next(s, &json, &bin)` | 0 / 1 / \<0 | 0 = 记录，1 = 结束，负值 = 错误，详情在 `json` 中 |
 | `ifcnext_stream_close(s), ifcnext_close(h)` | void | 释放流 / 句柄 |
-| `{"op":"units","fields":[…]}` | JSON text | [属性值与单位](#units) |
 | `ifcnext_free(bytes)` | void | 返回的每个 `ifcnext_bytes` 都必须释放 |
+| `{"op":"units","fields":[…]}` | JSON text | [属性值与单位](#units) |
 | `ifcnext_call(m, "{\"op\":\"tree\"}", …)` | JSON 文本 | [空间树](#tree) |
 
 ## 9. 创建 IFC 文件 {#writing}

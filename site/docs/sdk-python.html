@@ -164,7 +164,7 @@ left. Each clash also has both elements' <code>id</code>, <code>guid</code>, <co
 
 <h2>6. Streaming and cleanup</h2>
 <p><code>elements()</code> is lazy: records are produced as you iterate, so memory stays flat on any model size. Leaving the loop early releases the native stream; <code>with</code> closes the model.</p>
-<p>Open a model once and reuse it: with a saved index (<code>ifcnext index model.ifc</code>) opening takes milliseconds even
+<p>Open a model once and reuse it: with a saved index opening takes milliseconds even
 for very large files (see <a href="large-models.html">large models</a>).</p>
 
 <h2>7. Errors</h2>

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="6b495ee90524">
+<meta name="ifcnext-source" content="eacfd789097a">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>C SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="C から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーム、エラー処理。期待される出力付きの完全な例。">
@@ -205,7 +205,7 @@ ifcnext_free(bin);</code></pre>
 
 <h2 id="6-streaming-and-cleanup">6. ストリーミングと後片付け</h2>
 <p><code>ifcnext_next</code> は 1 を返すまで呼び続けます。途中でやめても構いません。<code>ifcnext_stream_close</code> はいつでもストリームを解放します。受け取った <code>ifcnext_bytes</code> は、空のものも含めてすべて解放してください。</p>
-<p>モデルは一度開いて使い回してください。保存済みインデックス（<code>ifcnext index model.ifc</code>）があれば、非常に大きなファイルでも
+<p>モデルは一度開いて使い回してください。保存済みインデックスがあれば、非常に大きなファイルでも
 オープンは数ミリ秒で済みます（<a href="large-models.html">大規模モデル</a>を参照）。</p>
 
 <h2 id="7-errors">7. エラー</h2>

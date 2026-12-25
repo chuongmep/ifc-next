@@ -125,7 +125,7 @@ The products are meshed in parallel and streamed to the file, so models of any s
 
 | Format | Structure | Back to the element |
 |---|---|---|
-| GLB, glTF | One node per product, instanced meshes for repeated items, materials from the IFC styles. A `.gltf` has a `.bin` next to it, or the buffer inside with `--embed`. | Node name = GlobalId; `extras`: `id`, `type`, `name` |
+| GLB, glTF | One node per product, instanced meshes for repeated items, materials from the IFC styles, with their names and roughness. A `.gltf` has a `.bin` next to it, or the buffer inside with `--embed`. | Node name = GlobalId; `extras`: `id`, `type`, `name` |
 | OBJ + MTL | One group per product | Group name = GlobalId |
 | STL | One binary triangle soup | none |
 | USD | One `Xform` per product under `/Model`, a `Mesh` per colour | `ifc:globalId`, `ifc:class`, `ifc:name`, `ifc:id` |

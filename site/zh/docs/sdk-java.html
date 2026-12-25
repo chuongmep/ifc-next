@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="1c3a8496a7e2">
+<meta name="ifcnext-source" content="37a068b9a278">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Java SDK 指南 · ifcnext 文档</title>
 <meta name="description" content="在 Java 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。">
@@ -182,7 +182,7 @@ rail near wall: 2 clashes
 
 <h2 id="6-streaming-and-cleanup">6. 流式读取与资源释放</h2>
 <p><code>Records</code> 是惰性的。读到流末尾时会自动关闭；要提前关闭，请用 try-with-resources。对模型使用 try-with-resources 即可关闭模型。</p>
-<p>模型只需打开一次并重复使用：有保存好的索引（<code>ifcnext index model.ifc</code>）时，即使是非常大的文件，
+<p>模型只需打开一次并重复使用：有保存好的索引时，即使是非常大的文件，
 打开也只需几毫秒（见<a href="large-models.html">大型模型</a>）。</p>
 
 <h2 id="7-errors">7. 错误</h2>

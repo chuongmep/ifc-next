@@ -2,7 +2,7 @@
 title: "Chuyển đổi: bảng, tiến độ, 3D"
 description: "Chuyển mô hình IFC sang CSV, Excel, SQLite, Parquet, DuckDB, JSON, Primavera P6 XER, GLB, glTF, OBJ, STL và USD bằng ifcnext, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt."
 updated: "2026-12-13"
-source: "446296b3e490"
+source: "14381e5703b4"
 ---
 
 <p class="lead">`ifcnext convert` ghi một mô hình IFC sang định dạng khác: **bảng** cho bảng tính và cơ sở dữ liệu, **tiến độ Primavera P6**, hoặc **3D** cho trình xem và game engine. Định dạng được xác định theo phần mở rộng của file đầu ra. Cùng phép chuyển đổi này có trong mọi SDK, qua HTTP, cho AI agent qua MCP, và trong trình duyệt.</p>
@@ -126,7 +126,7 @@ Các product được tạo mesh song song và ghi dạng stream vào file, nên
 
 | Định dạng | Cấu trúc | Liên kết về element |
 |---|---|---|
-| GLB, glTF | Mỗi product một node, mesh dùng instancing cho các item lặp lại, vật liệu lấy từ style IFC. File `.gltf` có một file `.bin` bên cạnh, hoặc buffer nằm bên trong khi dùng `--embed`. | Tên node = GlobalId; `extras`: `id`, `type`, `name` |
+| GLB, glTF | Mỗi product một node, mesh dùng instancing cho các item lặp lại, vật liệu lấy từ style IFC, kèm tên và độ nhám. File `.gltf` có một file `.bin` bên cạnh, hoặc buffer nằm bên trong khi dùng `--embed`. | Tên node = GlobalId; `extras`: `id`, `type`, `name` |
 | OBJ + MTL | Mỗi product một group | Tên group = GlobalId |
 | STL | Một khối tam giác nhị phân duy nhất | không có |
 | USD | Mỗi product một `Xform` dưới `/Model`, mỗi màu một `Mesh` | `ifc:globalId`, `ifc:class`, `ifc:name`, `ifc:id` |
