@@ -1,0 +1,37 @@
+{
+ "files": 10000,
+ "seeds": 144,
+ "crashed_workers": 0,
+ "slowest_s": 2.895,
+ "results": {
+  "open": {
+   "ok": 6291,
+   "error": 3709
+  },
+  "props": {
+   "ok": 6291,
+   "error": 3709
+  },
+  "mesh": {
+   "ok": 6291,
+   "error": 3709
+  },
+  "validate": {
+   "ok": 6291,
+   "error": 3709
+  },
+  "schema": {
+   "ok": 5091,
+   "error": 4909
+  },
+  "kind": {
+   "keyword": 1451,
+   "number": 1394,
+   "bytes": 1397,
+   "drop": 1472,
+   "reference": 1478,
+   "repeat": 1404,
+   "cut": 1404
+  }
+ }
+}

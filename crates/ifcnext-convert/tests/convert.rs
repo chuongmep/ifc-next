@@ -603,6 +603,14 @@ fn geometry_options() {
     let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Gltf), types: vec!["IfcWall".into()], ..opts() }).unwrap();
     let (lo, hi) = bounds(&serde_json::from_slice(&b).unwrap());
     assert!((hi[1] - lo[1] - 3.0).abs() < 1e-4, "{lo:?} {hi:?}");
+    // far from the origin: the numbers of a GLB are too coarse there, unless it is centred
+    let far = String::from_utf8(m.bytes().to_vec()).unwrap().replace("IFCCARTESIANPOINT((0.,0.,0.))", "IFCCARTESIANPOINT((500000.,5800000.,0.))");
+    let far = Model::from_bytes(far.into_bytes()).unwrap();
+    for (center, told) in [(false, 1), (true, 0)] {
+        let (_, r) = convert_bytes(&far, &Options { format: Some(Format::Glb), center, ..opts() }).unwrap();
+        assert_eq!(r.warnings.iter().filter(|w| w.contains("from the origin")).count(), told, "{:?}", r.warnings);
+    }
+    assert!(convert_bytes(&m, &Options { format: Some(Format::Glb), ..opts() }).unwrap().1.warnings.is_empty());
     // a .gltf on disk has its buffer next to it
     let r = convert_file(&m, &d.join("m.gltf"), &opts()).unwrap();
     assert_eq!(r.files, [d.join("m.gltf"), d.join("m.bin")]);
@@ -1138,5 +1146,19 @@ fn ifc4_classes_select_ifc2x3_stand_ins() {
         let rows = csv_rows(&std::fs::read_to_string(d.join(format!("{f}.csv"))).unwrap());
         let tags: Vec<&str> = rows[1..].iter().map(|r| r[rows[0].iter().position(|c| c == "tag").unwrap()].as_str()).collect();
         assert_eq!(tags, ["SA-01", "SA-02"], "{f}");
+    }
+}
+
+/// A property with integers that a real would round is a text column.
+#[test]
+fn long_integers_keep_their_digits() {
+    let m = ifc("#100=IFCWALL('0000000000000000000100',$,'W',$,$,$,$,$,$);\n\
+#40=IFCPROPERTYSINGLEVALUE('Code',$,IFCINTEGER(9007199254740993),$);\n\
+#41=IFCPROPERTYSET('0000000000000000000041',$,'S',$,(#40));\n\
+#42=IFCRELDEFINESBYPROPERTIES('0000000000000000000042',$,$,$,(#100),#41);\n");
+    for format in [Format::Csv, Format::Json] {
+        let (b, _) = convert_bytes(&m, &Options { format: Some(format), ..opts() }).unwrap();
+        let text = String::from_utf8(b).unwrap();
+        assert!(text.contains("9007199254740993"), "{format:?}: {text}");
     }
 }

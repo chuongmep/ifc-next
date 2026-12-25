@@ -335,3 +335,20 @@ fn issue_995_boolean_minus_a_rough_boolean() {
     close(m.volume(), 1.0 * 0.4 * 0.2 - 0.019 * 0.4 * 0.2, 1e-5, "volume");
     assert!(warnings.is_empty(), "{warnings:?}");
 }
+
+/// A box of six faces, each with a colour, cut by an opening: it stays one
+/// solid, and is drawn in its colours. What the opening bares has none.
+#[test]
+fn issue_2824_colours_survive_an_opening() {
+    let m = load("2824_box_of_colours");
+    let s = Kernel::new(&m, Settings::default()).shape(60).unwrap().unwrap();
+    assert_eq!(s.parts.len(), 1);
+    assert!(s.parts[0].mesh.is_closed());
+    close(s.parts[0].mesh.volume(), 1.0 - 0.25, 1e-9, "volume");
+    let drawn = s.by_colour();
+    let area = |c: Option<[f32; 4]>| drawn.parts.iter().filter(|p| p.color == c).map(|p| p.mesh.area()).sum::<f64>();
+    // the hole goes through bottom and top, 0.5 by 0.5
+    close(area(Some([1.0, 0.0, 0.0, 0.5])), 2.0 * 0.75, 1e-9, "red: bottom and top");
+    close(area(Some([0.0, 1.0, 0.0, 0.5])), 3.0, 1e-9, "green: three sides");
+    close(area(None), 1.0 + 4.0 * 0.5, 1e-9, "the side without a colour and the four walls of the hole");
+}

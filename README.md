@@ -180,6 +180,7 @@ and does it quickly. If you need drawings, BCF or EXPRESS rule checks, use IfcOp
 - **Guide:** [ifcnext.org](https://ifcnext.org/) ([Installation](https://ifcnext.org/docs/installation) · [Quick start](https://ifcnext.org/docs/quickstart))
 - **Other languages:** the whole guide is also in [Tiếng Việt](https://ifcnext.org/vi/), [中文](https://ifcnext.org/zh/) and [日本語](https://ifcnext.org/ja/)
 - **Videos:** demos and walkthroughs on [YouTube @ifcnext](https://www.youtube.com/@ifcnext)
+- **Research article:** [Out-of-core indexing and parallel geometry for large building information models](paper/ifcnext-paper.pdf), with [scripts and raw data](paper/README.md)
 - **Reference:** [CLI](docs/CLI.md) · [C ABI](docs/ABI.md) · [Design & geometry coverage](docs/DESIGN.md) · [Scaling benchmarks](bench/RESULTS.md)
 
 ## Building from source

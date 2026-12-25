@@ -309,6 +309,7 @@ struct Placed {
 
 impl Placed {
     fn new(shape: Shape, export: &ExportOptions) -> Placed {
+        let shape = crate::drawn(shape);
         let tf = export.world(&shape);
         let world = shape
             .parts

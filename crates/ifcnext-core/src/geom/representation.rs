@@ -157,13 +157,19 @@ impl Kernel<'_> {
         let mut facet = vec![];
         let mut other = vec![];
         let mut surface = vec![];
+        // bodies said to be of the plan: some programs name the wrong context
+        let mut plan = vec![];
         for r in a.at(2).as_refs() {
             let (_, ra) = self.type_and_args(r)?;
             let ident = ra.at(1).as_str().map(|s| s.to_ascii_lowercase());
             let rtype = ra.at(2).as_str().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+            let flat = matches!(rtype.as_str(), "curve2d" | "curve3d" | "curve" | "geometriccurveset" | "annotation2d" | "point" | "pointcloud" | "boundingbox");
             if let Some(ctx) = ra.opt_reference(0) {
                 if let Ok((_, ca)) = self.type_and_args(ctx) {
                     if ca.at(1).as_str().is_some_and(|t| t.eq_ignore_ascii_case("plan")) {
+                        if ident.as_deref() == Some("body") && !flat {
+                            plan.push(r);
+                        }
                         continue;
                     }
                 }
@@ -173,14 +179,11 @@ impl Kernel<'_> {
                 Some("facetation") | Some("body-fallback") => facet.push(r),
                 // terrain, and other products that are no more than a surface
                 Some("surface" | "tessellation") => surface.push(r),
-                None | Some("")
-                    if !matches!(rtype.as_str(), "curve2d" | "curve3d" | "curve" | "geometriccurveset" | "annotation2d" | "point" | "pointcloud" | "boundingbox") => {
-                        other.push(r)
-                    }
+                None | Some("") if !flat => other.push(r),
                 _ => {}
             }
         }
-        Ok([body, facet, other, surface].into_iter().find(|r| !r.is_empty()).unwrap_or_default())
+        Ok([body, facet, other, surface, plan].into_iter().find(|r| !r.is_empty()).unwrap_or_default())
     }
 
     /// Parts of representation `rep`, taken from `budget`. An item that fails
@@ -312,7 +315,7 @@ impl Kernel<'_> {
                 for (i, (w, mesh)) in m.parts.iter().zip(meshes).enumerate() {
                     if !mesh.tri.is_empty() {
                         let instance = Instance { key: rep << 16 | i as u64, mesh: mesh.clone(), transform: t };
-                        let part = Part { mesh: Mesh::default(), color: w.part.color.or(color), instance: Some(instance) };
+                        let part = Part { mesh: Mesh::default(), color: w.part.color.or(color), instance: Some(instance), faces: w.part.faces.as_ref().map(|f| f.placed(&t)) };
                         out.push(WorkPart { of_solids: w.of_solids, ..WorkPart::new(part, None) });
                     }
                 }
@@ -320,7 +323,7 @@ impl Kernel<'_> {
             }
             for WorkPart { part: p, of_solids, .. } in &m.parts {
                 // placed elsewhere on the weld grid: it is welded again
-                let part = Part { mesh: p.mesh.clone().transformed(&t), color: p.color.or(color), instance: None };
+                let part = Part { mesh: p.mesh.clone().transformed(&t), color: p.color.or(color), instance: None, faces: p.faces.as_ref().map(|f| f.placed(&t)) };
                 out.push(WorkPart { of_solids: *of_solids, ..WorkPart::new(part, None) });
             }
             return Ok(());
@@ -348,7 +351,7 @@ impl Kernel<'_> {
         budget.take(m.tri.len())?;
         m.transform(tf);
         let closed = closed.filter(|_| tf.is_identity());
-        out.push(WorkPart { of_solids, ..WorkPart::new(Part { mesh: m, color, instance: None }, closed) });
+        out.push(WorkPart { of_solids, ..WorkPart::new(Part { mesh: m, color, instance: None, faces: self.face_colours(id).map(|f| f.placed(tf)) }, closed) });
         Ok(())
     }
 

@@ -150,7 +150,7 @@ impl<W: Write, M: Write> ObjWriter<W, M> {
     /// Append a shape as an OBJ group (named by GlobalId, or `id<n>` without one), in world coordinates, with one material per part colour.
     pub fn add(&mut self, s: &Shape) -> io::Result<()> {
         writeln!(self.out, "g {}", if s.guid.is_empty() { format!("id{}", s.id) } else { s.guid.clone() })?;
-        for (c, m) in world_parts(&self.o, s) {
+        for (c, m) in world_parts(&self.o, &s.by_colour()) {
             let mi = self.mats.index(c);
             writeln!(self.out, "usemtl {}", self.mats.name(mi))?;
             for v in &m.pos {
@@ -339,6 +339,7 @@ impl GlbNode {
     }
 
     fn build(o: &ExportOptions, s: &Shape, share: bool) -> GlbNode {
+        let s = &*s.by_colour();
         let tf = o.world(s);
         let mut groups: Vec<(MatKey, GlbGroup)> = Vec::new();
         let mut instances = Vec::new();

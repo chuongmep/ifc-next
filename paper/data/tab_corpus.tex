@@ -1,0 +1,16 @@
+\begin{table}[t]
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{Public files meshed by \nx{} and IfcOpenShell (IOS). The last columns give the percentage of products whose relative difference is at most the value in the header. Volumes are compared where both meshes are closed. A file that occurs in two sources is counted in the first.}\label{tab:corpus}
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+ & & & \multicolumn{2}{c}{Products} & \multicolumn{3}{c}{Volume} & Area & Bounds \\ \cmidrule(lr){4-5}\cmidrule(lr){6-8}\cmidrule(lr){9-9}\cmidrule(l){10-10}
+Source & Files & MB & \nx{} & IOS & Compared & 0.1\,\% & 1\,\% & 1\,\% & 1\,\% \\ \midrule
+buildingSMART community & 168 & 1{,}162 & 93{,}416 & 94{,}591 & 85{,}357 & 92.14 & 99.98 & 99.26 & 99.97 \\
+buildingSMART & 35 & 16 & 1{,}077 & 1{,}077 & 956 & 99.79 & 99.79 & 99.81 & 99.81 \\
+BIM Whale & 6 & 100 & 2{,}084 & 2{,}084 & 1{,}671 & 99.82 & 100.00 & 99.47 & 100.00 \\
+Schependomlaan & 1 & 2 & 530 & 530 & 530 & 99.81 & 100.00 & 100.00 & 100.00 \\
+\midrule
+All & 210 & 1{,}280 & 97{,}107 & 98{,}282 & 88{,}514 & 92.42 & 99.98 & 99.28 & 99.97 \\
+\bottomrule
+\end{tabular}
+\end{table}
