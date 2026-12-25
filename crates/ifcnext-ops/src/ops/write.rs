@@ -56,7 +56,7 @@ pub fn new(req: &Json) -> OpResult<Arc<dyn Object>> {
     let schema = opts.schema.name();
     let target = PathBuf::from(&path);
     let tmp = atomic::temp_path(&target);
-    let f = File::create(&tmp).map_err(|e| OpError::io(format!("cannot create {path}: {e}"), &e))?;
+    let f = atomic::create(&tmp, &target).map_err(|e| OpError::io(format!("cannot create {path}: {e}"), &e))?;
     let session = match Session::new(f, opts) {
         Ok(s) => s,
         Err(e) => {
@@ -160,7 +160,7 @@ pub fn create_at(path: &Path, spec: &Json, overwrite: bool) -> OpResult<Json> {
     }
     // removed on every error (and when unwinding); gone once committed
     let tmp = atomic::TempFile::new(path);
-    let f = File::create(tmp.path()).map_err(|e| OpError::io(format!("cannot create {}: {e}", tmp.path().display()), &e))?;
+    let f = atomic::create(tmp.path(), path).map_err(|e| OpError::io(format!("cannot create {}: {e}", tmp.path().display()), &e))?;
     let mut out = json::build(f, &spec).map_err(op_err)?;
     // another request (or process) may have created it meanwhile: without
     // overwrite the file is created without replacing anything

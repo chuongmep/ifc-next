@@ -553,7 +553,9 @@ Values and conventions:
   opened file itself excepted); the check is atomic (the file is created without
   replacing anything). A failed save leaves no file behind. If an in-place save
   wrote the file but it cannot be opened again, `save` still succeeds (the file is
-  complete) and every later operation fails ("open the file again").
+  complete) and every later operation fails ("open the file again"). A symbolic link stays
+  one: the file it names is replaced. The new file keeps the permissions of the old one; a
+  read-only file is refused (`io`).
 - **Concurrent edits.** The one-call `edit` locks the file (and `output`) in the
   process from opening to saving, so concurrent `edit`s of one file (e.g. through
   `ifcnext serve`) run one after the other and none is lost.

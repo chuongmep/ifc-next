@@ -82,11 +82,14 @@ impl MovedFile {
     }
 }
 
-/// Move `tmp` to `target`. With `overwrite` an old file is first moved aside:
-/// its new path is returned, and it is moved back when the move fails.
+/// Move `tmp` to `target` (no symbolic link: see [`atomic::real_path`]). With
+/// `overwrite` an old file is first moved aside: its new path is returned, and
+/// it is moved back when the move fails. The new file gets its permissions.
 fn move_into_place(tmp: &Path, target: &Path, overwrite: bool) -> io::Result<Option<PathBuf>> {
     let mut backup = None;
     if overwrite && target.exists() {
+        atomic::refuse_read_only(target)?;
+        atomic::keep_permissions(target, tmp)?;
         let aside = atomic::temp_path(target);
         std::fs::rename(target, &aside)?;
         backup = Some(aside);
@@ -161,7 +164,7 @@ impl Output {
             return Err(already_exists(target));
         }
         let tmp = atomic::temp_path(target);
-        let f = File::create(&tmp).map_err(|e| io_err(target, e))?;
+        let f = atomic::create(&tmp, target).map_err(|e| io_err(target, e))?;
         self.pending.push(Pending { target: target.to_path_buf(), tmp, done: false });
         Ok(Sink::File(BufWriter::with_capacity(FILE_BUFFER, f)))
     }
@@ -236,6 +239,7 @@ impl Output {
         let mut moved: Vec<MovedFile> = Vec::new();
         for i in order {
             let (tmp, target) = (std::mem::take(&mut self.pending[i].tmp), self.pending[i].target.clone());
+            let target = if self.overwrite { atomic::real_path(&target) } else { target };
             bytes += std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
             match move_into_place(&tmp, &target, self.overwrite) {
                 Ok(backup) => moved.push(MovedFile { target, backup }),

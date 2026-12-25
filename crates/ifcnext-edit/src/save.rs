@@ -69,7 +69,7 @@ impl Editor {
         let in_place = same_file(&target, &self.path);
         // removed on every error (and when unwinding); gone once committed
         let tmp = atomic::TempFile::new(&target);
-        let bytes = self.write_to(tmp.path())?;
+        let bytes = self.write_to(tmp.path(), &target)?;
         let (changed, added, deleted) = self.counts();
         let entities = self.len();
         // an editor opened with `open_locked` holds the lock already
@@ -148,8 +148,8 @@ impl Editor {
         Ok(out)
     }
 
-    fn write_to(&self, path: &Path) -> Result<u64> {
-        let f = std::fs::File::create(path).map_err(|e| Error::new(ErrorKind::Io, format!("cannot create {}: {e}", path.display())))?;
+    fn write_to(&self, path: &Path, target: &Path) -> Result<u64> {
+        let f = atomic::create(path, target).map_err(|e| Error::new(ErrorKind::Io, format!("cannot create {}: {e}", path.display())))?;
         let mut w = std::io::BufWriter::with_capacity(4 << 20, f);
         let n = self.write(&mut w)?;
         let f = w.into_inner().map_err(|e| Error::new(ErrorKind::Io, format!("io: {e}")))?;

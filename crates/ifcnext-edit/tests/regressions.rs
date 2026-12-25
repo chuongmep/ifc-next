@@ -369,6 +369,33 @@ ENDSEC;\nEND-ISO-10303-21;\n";
     assert!(r[1]["error"]["message"].is_string(), "{r}");
 }
 
+/// Saving in place through a link changes the file it names, which stays private.
+#[cfg(unix)]
+#[test]
+fn saving_in_place_keeps_links_and_permissions() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let real = base_file("private.ifc");
+    let link = tmp("link_to_private.ifc");
+    let _ = std::fs::remove_file(&link);
+    symlink(&real, &link).unwrap();
+    std::fs::set_permissions(&real, PermissionsExt::from_mode(0o600)).unwrap();
+    let mut ed = Editor::open(&link).unwrap();
+    set_attr(&mut ed, 36, "Name", json!("Renamed")).unwrap();
+    ed.save(None).unwrap();
+    assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert!(std::fs::read_to_string(&real).unwrap().contains("'Renamed'"));
+    assert_eq!(std::fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o600);
+    // read-only: refused, and the editor goes on
+    std::fs::set_permissions(&real, PermissionsExt::from_mode(0o400)).unwrap();
+    set_attr(&mut ed, 36, "Name", json!("Again")).unwrap();
+    let e = ed.save(None).unwrap_err();
+    assert!(e.message.contains("read-only"), "{e}");
+    std::fs::set_permissions(&real, PermissionsExt::from_mode(0o600)).unwrap();
+    ed.save(None).unwrap();
+    assert!(std::fs::read_to_string(&real).unwrap().contains("'Again'"));
+    let _ = (std::fs::remove_file(&link), std::fs::remove_file(&real));
+}
+
 #[test]
 fn concurrent_edits_of_one_file_are_all_kept() {
     let src = base_file("concurrent_edits.ifc");
