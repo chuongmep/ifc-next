@@ -150,7 +150,7 @@ fn step_values(mut new: Vec<PropValue>, old: &[Value], schema: Schema) -> Result
     let kept: Vec<PropValue> = new.iter().map(|v| keep_measure(old.first(), v.clone(), schema)).collect();
     // all of them or none
     let fits = kept.iter().all(|v| matches!(v, PropValue::Typed(..)));
-    let steps = if fits { kept } else { new }.iter().map(|v| Ok(v.to_step_in(schema)?)).collect::<Result<Vec<String>>>()?;
+    let steps = if fits { kept } else { new }.iter().map(|v| v.to_step_in(schema)).collect::<Result<Vec<String>>>()?;
     let ty = |s: &String| s.split('(').next().unwrap_or_default().to_string();
     if let Some(other) = steps.iter().find(|s| ty(s) != ty(&steps[0])) {
         bail!("the values must be of one type, not {} and {other}", steps[0]);
