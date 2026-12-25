@@ -57,7 +57,7 @@ Global options can appear before or after the command name.
 | Command | Purpose |
 |---|---|
 | [`info`](#info) | Header, schema, units and entity statistics |
-| [`validate`](#validate) | Check syntax, duplicate ids and dangling references |
+| [`validate`](#validate) | Check syntax, duplicate ids, dangling references and GlobalIds |
 | [`query`](#query) | Raw entities by `#id`, type name or glob |
 | [`elements`](#elements) (`select`) | Objects as flat records: filter, select, group, sum, count |
 | [`tree`](#tree) | Spatial decomposition tree |
@@ -135,7 +135,7 @@ $ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
 ifcnext validate FILE [--max N]
 ```
 
-Decodes every entity and reports syntax errors, duplicate ids and references to ids that do not exist. Lists up to `--max` problems (default 1000). Exits with code **1** if there is any problem. Memory use is small at any file size (88 MB on 35.8 GB).
+Decodes every entity and reports syntax errors, duplicate ids and references to ids that do not exist, and GlobalIds that are missing, not valid or used twice. Lists up to `--max` problems (default 1000). Exits with code **1** if there is any problem. Memory use is small at any file size (88 MB on 35.8 GB, plus 16 bytes for each GlobalId).
 
 ```sh verify
 $ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc

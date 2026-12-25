@@ -260,7 +260,7 @@ ifcnext validate FILE --rule "IfcDoor: exists([Tag])"   # rules on the command l
 ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER]   # a formula's value on each element
 ifcnext validate --check FORMULA                         # compile only
 ifcnext validate FILE --schema                           # the IFC schema: attributes, types, WHERE rules
-ifcnext validate FILE                                    # syntax, duplicate ids, dangling references</code></pre>
+ifcnext validate FILE                                    # syntax, duplicate ids, dangling references, GlobalIds</code></pre>
 <p>在编写规则之前，可以用 <code>--eval</code> 试一试公式：</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc --eval "[Name] &amp; ' / ' &amp; [Storey]" -t IfcWall,IfcSlab
 #100 IFCWALL "Wall 'A'": Wall 'A' / Level 1

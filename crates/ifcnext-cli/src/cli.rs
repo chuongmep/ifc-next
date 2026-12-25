@@ -166,9 +166,9 @@ pub enum Cmd {
     },
     /// Check a file for errors, or against your own rules
     ///
-    /// Without options: syntax, duplicate ids and references to nothing. With --rules or --rule every rule
-    /// runs on the elements it names, and those that fail are listed. The exit code is 1 when a problem is
-    /// found or a rule of severity error fails.
+    /// Without options: syntax, duplicate ids, references to nothing, and GlobalIds that are missing, not
+    /// valid or used twice. With --rules or --rule every rule runs on the elements it names, and those that
+    /// fail are listed. The exit code is 1 when a problem is found or a rule of severity error fails.
     #[command(after_help = "Examples:\n  ifcnext validate house.ifc\n  ifcnext validate house.ifc --rule \"IfcDoor: exists([Name])\"\n  ifcnext validate house.ifc --rules rules.ids")]
     Validate(ValidateArgs),
     /// Prepare a large file ahead of time (rarely needed)

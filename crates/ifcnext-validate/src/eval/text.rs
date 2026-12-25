@@ -235,7 +235,7 @@ pub(crate) fn format(env: &Env, args: &[Expr]) -> EvalResult {
 
 /// An IFC GlobalId: 22 characters of the IFC base-64 alphabet, the first
 /// one `0`-`3` (128 bits).
-fn is_global_id(s: &str) -> bool {
+pub fn is_global_id(s: &str) -> bool {
     s.len() == 22 && s.as_bytes()[0].is_ascii_digit() && s.as_bytes()[0] <= b'3' && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'$')
 }
 
