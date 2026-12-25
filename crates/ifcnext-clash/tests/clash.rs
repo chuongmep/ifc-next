@@ -160,6 +160,45 @@ fn duplicates_are_found() {
     assert_eq!(r.tests[0].test.kind, Kind::Duplicate);
 }
 
+/// A column whose profile is the polygon `points`, 3 m high, as the lines from #`id` on.
+fn polygon_column(id: usize, name: &str, points: &[(f64, f64)]) -> String {
+    let mut s = String::new();
+    for (i, (x, y)) in points.iter().enumerate() {
+        s.push_str(&format!("#{}=IFCCARTESIANPOINT(({x:?},{y:?}));\n", id + 10 + i));
+    }
+    let refs: Vec<String> = (0..=points.len()).map(|i| format!("#{}", id + 10 + i % points.len())).collect();
+    s + &format!(
+        "#{id}=IFCCOLUMN('H{id:021}',$,'{name}',$,$,#51,#{r},$,$);\n#{r}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{sr}));\n\
+#{sr}=IFCSHAPEREPRESENTATION(#25,'Body','SweptSolid',(#{e}));\n#{e}=IFCEXTRUDEDAREASOLID(#{p},#21,#23,3.);\n\
+#{p}=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#{l});\n#{l}=IFCPOLYLINE(({}));\n",
+        refs.join(","),
+        r = id + 1,
+        sr = id + 2,
+        e = id + 3,
+        p = id + 4,
+        l = id + 5,
+    )
+}
+
+/// The same box and volume are not enough: a wedge and its mirror image are two shapes.
+#[test]
+fn mirrored_shapes_are_no_duplicates() {
+    let round = |n: usize| (0..n).map(|i| (i as f64 / n as f64 * std::f64::consts::TAU).sin_cos()).map(|(y, x)| (5.0 + x, y)).collect::<Vec<_>>();
+    let extra = [
+        polygon_column(5000, "wedge", &[(0., 0.), (2., 0.), (0., 1.)]),
+        polygon_column(5100, "wedge again", &[(2., 0.), (0., 1.), (0., 0.)]),
+        polygon_column(5200, "mirrored", &[(0., 0.), (2., 0.), (2., 1.)]),
+        // the same round column with more segments
+        polygon_column(5300, "round", &round(24)),
+        polygon_column(5400, "round again", &round(48)),
+    ]
+    .concat();
+    let r = run(&[("m", &ifc(&[], &extra))], &[test(json!({"kind": "duplicate"}))]);
+    let mut found = names(&r, 0);
+    found.sort();
+    assert_eq!(found, vec![pair("round", "round again"), pair("wedge", "wedge again")]);
+}
+
 #[test]
 fn selections_filter_by_type_and_property() {
     let mut pipes = vec![
