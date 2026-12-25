@@ -198,6 +198,7 @@ function block(n) {
     }
     case "script": case "style": case "template": return null;
     case "div":
+      if (cls.includes("video")) return `<Video name="${q(attr(n, "data-name"))}" />`;
       if (cls.includes("tabs")) return tabs(n);
       if (cls.includes("cards")) return cards(n);
       if (cls.includes("table-wrap")) return blocks(kids(n)).join("\n\n");

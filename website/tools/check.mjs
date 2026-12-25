@@ -13,6 +13,9 @@
 // 4. Translations (src/content/docs/vi, zh, ja) that are up to date keep the English page's code,
 //    heading ids and links; stale and untranslated pages are listed.
 //
+// 5. Every <Video name> is in src/data/videos.json, every video there is used, and an up-to-date
+//    translation shows the videos of its English page.
+//
 // The binary is $IFCNEXT_BIN, else target/release/ifcnext(.exe).
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 import { join, dirname, resolve, posix } from "node:path";
@@ -137,6 +140,9 @@ function targets(p) {
   }).sort();
 }
 
+/** The names of the videos of a page, in order. */
+const videosOf = (p) => [...p.prose.matchAll(/<Video\s+name="([^"]*)"/g)].map((m) => m[1]);
+
 const stale = {}, missing = {};
 for (const lang of LANGS.slice(1)) {
   stale[lang] = []; missing[lang] = [];
@@ -148,7 +154,18 @@ for (const lang of LANGS.slice(1)) {
     if (!same(tr.fences.map((f) => f.code), en.fences.map((f) => f.code))) fail(tr.url, "code blocks differ from the English page");
     if (!same([...tr.ids].sort(), [...en.ids].sort())) fail(tr.url, "heading ids differ from the English page");
     if (!same(targets(tr), targets(en))) fail(tr.url, "links differ from the English page");
+    if (!same(videosOf(tr), videosOf(en))) fail(tr.url, "videos differ from the English page");
   }
+}
+
+// ------------------------------------------------------------------ 5. videos
+
+const videos = JSON.parse(readFileSync(join(web, "src/data/videos.json"), "utf8"));
+for (const p of Object.values(pages)) for (const name of videosOf(p)) if (!videos[name]) fail(p.url, `video ${name} is not in src/data/videos.json`);
+const shown = new Set(english.flatMap(videosOf));
+for (const [name, v] of Object.entries(videos)) {
+  if (!shown.has(name)) fail("src/data/videos.json", `video ${name} is on no English page`);
+  for (const lang of LANGS) if (!v.title[lang]) fail("src/data/videos.json", `video ${name} has no title in ${lang}`);
 }
 
 console.log(`${english.length} pages (+${Object.keys(pages).length - english.length} translated), ${nav.length} in sidebar, ${examples.length} verify blocks (${ran} commands run), ${sources} embedded files checked`);

@@ -10,6 +10,7 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- The docs show the 38 videos of the [YouTube channel](https://www.youtube.com/@ifcnext) next to the guides they explain.
 - A research article about the engine in `paper/`, with its experiments, raw measurements and known defects.
 - `.ifczip` files are read by every command, the server and the SDKs.
 - The web viewer and `bindings/web` open `.ifczip` files, from the disk and from a URL.

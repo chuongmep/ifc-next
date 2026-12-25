@@ -3,7 +3,7 @@ title: "AI エージェント向け MCP サーバー"
 badge: "新機能"
 description: "ifcnext の Model Context Protocol サーバーを使い、stdio または HTTP 経由で Claude などの AI エージェントに IFC モデルの読み取りアクセスを提供します。"
 updated: "2026-12-13"
-source: "7c9738b4febd"
+source: "5d9d2fc32b94"
 ---
 
 <p class="lead">ifcnext には [Model Context Protocol](https://modelcontextprotocol.io) サーバーが含まれています。Claude などの MCP クライアントは、IFC モデルの要素を直接一覧・集計・グループ化・読み取りできます。回答はインデックスから得られるため、エージェントはサンプルから推測するのではなく、1 GB のモデルでも数ミリ秒で正確な合計を得られます。</p>
@@ -22,6 +22,8 @@ source: "7c9738b4febd"
 | Streamable HTTP | `ifcnext serve --root DIR`、エンドポイント `/mcp` | モデルが[セルフホスト](self-hosting.html)したサーバー上にあり、チームやリモートのエージェントで共有する場合。[HTTP API](http-api.html) も同じポートで動きます。 |
 
 ## クライアントを接続する {#connect-a-client}
+
+<Video name="mcp-ask" />
 
 <Tabs>
 <Tab label="Claude Code">
@@ -80,6 +82,8 @@ HTTP：`Authorization: Bearer TOKEN` を付けて JSON-RPC メッセージを `h
 ## ツール {#tools}
 
 クエリ用のツールは読み取り専用（`readOnlyHint`）で、`--root` 以下のファイルを対象にします。 `ifc_create` はそこに新しいファイルを書き込み、`ifc_edit` は既存のファイルを変更し（その場で、または新しいファイルに）、`ifc_convert` は変換したコピーを書き込みます。これらが書き込むのは `--allow-write` を指定したときだけです。そうしないと、モデル内のテキストがエージェントを誘導してファイルを変更させかねないためです。
+
+<Video name="mcp-write" />
 
 ### ドライラン {#dry-run}
 

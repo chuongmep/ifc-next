@@ -3,7 +3,7 @@ title: "セルフホスティング"
 badge: "new"
 description: "チーム用に自前の ifcnext サーバーを動かす：バイナリ 1 つまたは Docker、HTTP API と MCP を 1 つのポートで、トークン認証、リバースプロキシ経由の TLS。"
 updated: "2026-12-10"
-source: "eab00080b42a"
+source: "e392a8c6c0ea"
 ---
 
 <p class="lead">ifcnext は自分のマシンやサーバーで動かせます。モデルが自社のインフラの外に出ることはありません。 1 つのバイナリが [HTTP API](http-api.html) と [MCP サーバー](mcp.html)を 1 つのポートで提供します。 データベースもアカウントもテレメトリーもありません。</p>
@@ -344,6 +344,8 @@ SAS トークンは有効期限が来ると使えなくなります。カレン�
 ディスクにはストアの圧縮ファイルと、キャッシュ内の展開済みコピーが置かれます。キャッシュフォルダーには、同時に開くモデルの分に加えて `cache_max_mb` の容量を確保してください。
 
 ## 自分のドメインで HTTPS {#your-domain}
+
+<Video name="share-models" />
 
 <Steps>
 

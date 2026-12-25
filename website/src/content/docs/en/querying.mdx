@@ -49,6 +49,8 @@ An occurrence without a type object, or with another one, is not selected: ask f
 
 Each `-w` adds one condition. A record must satisfy all of them (logical AND). Quote filters in your shell, because `<`, `>` and `!` have special meanings there.
 
+<Video name="filter" />
+
 | Syntax | Meaning | Example |
 |---|---|---|
 | `FIELD=VALUE` | Equal. Numbers compare numerically, text case-insensitively. `*` and `?` are wildcards. | `Pset_WallCommon.FireRating=REI*` |
@@ -102,6 +104,8 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t 
 ## Grouping, counting and sums
 
 `-g` groups by one or more fields and counts each group. `--sum` adds the numeric totals of other fields. This works like SQL's `GROUP BY … COUNT(*), SUM(…)`:
+
+<Video name="quantities" />
 
 ```sh verify
 $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -g storey --sum Qto_WallBaseQuantities.Length

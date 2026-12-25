@@ -22,6 +22,8 @@ updated: "2026-12-13"
 
 ## Connect a client
 
+<Video name="mcp-ask" />
+
 <Tabs>
 <Tab label="Claude Code">
 
@@ -79,6 +81,8 @@ HTTP: POST JSON-RPC messages to `https://HOST/mcp` with `Authorization: Bearer T
 ## Tools
 
 The query tools are read-only (`readOnlyHint`) and work on the files under `--root`. `ifc_create` writes new files there, `ifc_edit` changes existing ones (in place, or into a new file) and `ifc_convert` writes converted copies. They write only with `--allow-write`: text inside a model could otherwise steer an agent into changing files.
+
+<Video name="mcp-write" />
 
 ### Dry runs {#dry-run}
 

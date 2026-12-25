@@ -2,7 +2,7 @@
 title: "CLI 参考"
 description: "ifcnext 命令行完整参考：全局选项、所有命令、参数、输出结构和示例。"
 updated: "2026-12-13"
-source: "451b4c1c42eb"
+source: "d7430ae06bf0"
 ---
 
 <p class="lead">这是 `ifcnext` 命令的完整参考。要从程序本身获取相同信息，可运行 `ifcnext --help`、`ifcnext <command> --help`，或用 `ifcnext describe` 获取 JSON。</p>
@@ -273,6 +273,8 @@ ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicat
 ```
 
 查找相互碰撞的构件。**硬碰撞**测试报告深度超过容差的重叠（深度是一个构件需要移动多远才能与另一个分开：管道穿墙时即为墙厚），**净距**测试报告距离小于容差的构件，**重复**测试报告位于同一位置且形状相同的构件。距离单位为米：负值表示重叠，正值表示剩余间隙。
+
+<Video name="clash" />
 
 测试的每一方按类型（通配模式：`IfcDuct*`）、按[筛选条件](#elements)（`--a-where 'storey=Level 1'`）选择构件，有多个文件时还可按模型选择；B 方默认与 A 方相同。以下构件对会被跳过：属于同一整体的（墙中的门、组件的各部件）、`--ignore-same` 指定的字段相同的，以及使用 `--cross` 时来自同一模型的。同一楼层的房间不是装配体的部件，因此重叠的房间会被报告。若某个测试中彼此靠近的构件对超过 2000 万，则不会运行并报错（退出码 2）：请选择更少的构件。
 

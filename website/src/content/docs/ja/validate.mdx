@@ -2,7 +2,7 @@
 title: "検証：ルールでデータをチェック"
 description: "ifcnext で IFC モデルのデータをルールでチェックする：属性、プロパティ、リレーションに対する式、正規表現、集計、重大度とメッセージ。CLI、SDK、HTTP、MCP、ブラウザーから。"
 updated: "2026-12-24"
-source: "15eb89fa9005"
+source: "d1790571edab"
 ---
 
 <p class="lead">`ifcnext validate` はモデルのデータを**ルール**でチェックします。ルールは要素の属性、プロパティ、 リレーションに対する式で、正規表現も使えます。エンジンはルールセット全体を 1 回の並列パスで実行し、ルールごとに 不合格の要素と、読み取った値を一覧にします。同じルールは、すべての SDK、HTTP、MCP 経由の AI エージェント、 ブラウザーでも動きます。</p>
@@ -66,6 +66,8 @@ SDK、HTTP、MCP では、ルールとして文字列 `"schema"` を渡します
 ## ルール {#rules}
 
 ルールセットは `rules` を持つ JSON オブジェクト（またはリストだけ）です。ルールは文字列 `"TYPES: FORMULA"` かオブジェクトです：
+
+<Video name="validate-rules" />
 
 ```json
 {
@@ -373,6 +375,8 @@ const ids = report.rules.flatMap((r) => r.failures.map((f) => f.id));   // e.g. 
 ## IDS ファイル
 
 buildingSMART の [Information Delivery Specification](https://technical.buildingsmart.org/projects/information-delivery-specification-ids/)（IDS 1.0、`.ids`）もルールセットです：`--rules` に渡すか、SDK でルールの テキストとして渡します。各 specification は 1 つのルールになります：applicability が型と `if` を、 requirements が `check` を与えます。各ファセットは IDS 1.0 の規則どおりに動く式関数 `ids_facet()` で検査されます：buildingSMART の IDS テストスイート 333 件すべてで期待どおりの結果になります。 ファイルが省略した `minOccurs` は 1 です：何かが一致しなければならない（`minOccurs="1"`）または 何も一致してはならない（`maxOccurs="0"`）specification には、モデルルール `ID-applies` も追加されます。
+
+<Video name="validate-ids" />
 
 ```sh
 ifcnext validate model.ifc --rules crates/ifcnext-validate/rules/basic.ids

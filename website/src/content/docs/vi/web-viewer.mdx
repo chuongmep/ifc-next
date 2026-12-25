@@ -3,7 +3,7 @@ title: "Trình xem web & UI framework"
 badge: "mới"
 description: "Trình xem IFC dựng sẵn cho trình duyệt, chạy trên ifcnext WebAssembly: thanh công cụ, panel, menu ngữ cảnh, khối điều hướng, thuộc tính, mặt cắt, cài đặt, giao diện tải cho hình học dạng stream, theme, ngôn ngữ và hệ thống extension."
 updated: "2026-12-22"
-source: "9b35a479e8db"
+source: "75ee01305bfa"
 ---
 
 <p class="lead">`ifcnext-viewer.js` là một trình xem IFC hoàn chỉnh cho trình duyệt chỉ với một lệnh gọi: khung nhìn 3D với xoay, kéo và thu phóng, thanh công cụ, các panel nổi, menu ngữ cảnh, khối điều hướng, cây cấu trúc mô hình, loại phần tử, thuộc tính, mặt cắt, hộp cắt, cài đặt và giao diện tải hiển thị hình học ngay khi nó được stream về. Mọi phần đều thay được: màu sắc và kích thước là CSS token, văn bản là các bảng bạn có thể dịch, và tính năng là các extension bạn có thể gỡ bỏ, cấu hình hoặc tự viết.</p>
@@ -48,6 +48,8 @@ Sáng, tối, tự động hoặc của riêng bạn; token nào cũng đổi đ
 ## Bắt đầu nhanh {#quick-start}
 
 Trình xem là gói npm `@chuongmep/ifcnext-web` và cần three.js (0.160 trở lên). Hãy cung cấp cho nó một phần tử có kích thước, rồi mở một mô hình. Với bundler (Vite, webpack, esbuild, Next.js):
+
+<Video name="viewer-embed" />
 
 ```sh
 $ npm install @chuongmep/ifcnext-web three
@@ -122,12 +124,16 @@ Thanh công cụ ở dưới cùng chứa, từ trái sang phải: **Về góc n
 
 ### Mở mô hình {#use-open}
 
+<Video name="viewer-open" />
+
 1. Bấm **Open .ifc** ở góc trên bên phải và chọn file, hoặc thả một file `.ifc` (hoặc `.ifc.gz`, `.ifczip`) vào bất kỳ đâu trên trang. Một liên kết cũng có thể mở mô hình: `?file=models/house.ifc`.
 2. Một nhãn tròn ở góc dưới bên trái cho biết tiến độ tải. Mô hình xuất hiện sau giây lát rồi dần đầy đủ; bạn có thể xoay, chọn và mở panel trong khi phần còn lại đang về.
 
 File không bao giờ rời khỏi máy bạn: nó được đọc ngay trong trình duyệt.
 
 ### Nhiều mô hình trong một khung nhìn {#use-models}
+
+<Video name="viewer-models" />
 
 1. Mở mô hình đầu tiên như trên. Sau đó mở **Mô hình** trên thanh công cụ và bấm **Thêm mô hình**, hoặc giữ <kbd>Shift</kbd> khi thả thêm file. Chọn hay thả nhiều file cùng lúc thì chúng được mở chung; một đường link có nhiều file cũng vậy: `?file=arch.ifc&file=mep.ifc`.
 2. Mỗi mô hình được đặt theo toạ độ của chính nó, nên các mô hình của cùng một dự án (kiến trúc, kết cấu, MEP) khớp vào nhau như lúc được vẽ.
@@ -147,6 +153,8 @@ Mọi thao tác chuột và phím được liệt kê ở [Điều hướng và 
 
 ### Chọn phần tử và đọc thuộc tính {#use-select}
 
+<Video name="viewer-select" />
+
 1. Bấm vào một phần tử. Nó chuyển sang màu xanh; mọi thứ khác giữ nguyên. (Muốn làm mờ phần còn lại, hãy bật **Cài đặt › Làm mờ phần còn lại khi chọn**.)
 2. Panel **Thuộc tính** mở ra với tên, lớp IFC và `[STEP id]`, rồi một mục thu gọn cho mỗi bộ thuộc tính và bộ khối lượng, cuối cùng là các định danh (GlobalId, …). Gõ vào **Lọc thuộc tính** để tìm một giá trị; bấm vào giá trị, hoặc biểu tượng sao chép bên phải, để sao chép.
 3. Ctrl + bấm (hoặc Shift + bấm) để thêm hoặc bớt phần tử. Khi chọn nhiều, panel đếm chúng theo loại và liệt kê ra: bấm vào một phần tử để xem thuộc tính của nó.
@@ -156,6 +164,8 @@ Mọi thao tác chuột và phím được liệt kê ở [Điều hướng và 
 Bấm chuột phải mở menu cho phần tử dưới con trỏ: **Chỉ hiện phần tử này**, **Ẩn**, **Ẩn tất cả** cùng loại, **Phóng tới vùng chọn**, **Hộp cắt quanh đối tượng chọn**, **Hiện trong cấu trúc**, **Thuộc tính**, **Hiện tất cả**.
 
 ### Tìm phần tử trong cấu trúc {#use-tree}
+
+<Video name="viewer-find-hide" />
 
 1. Mở **Cấu trúc mô hình**. Nó hiển thị dự án, khu đất, công trình và các tầng.
 2. Mở một tầng bằng mũi tên. Nội dung của tầng được nhóm theo từng lớp: `IfcSpace`, `IfcWall`, `IfcDoor`, `IfcWindow`, …, mỗi nhóm kèm số lượng.
@@ -176,6 +186,8 @@ Theo chiều ngược lại, bấm vào một phần tử trong khung nhìn sẽ
 - <kbd>Shift</kbd>+<kbd>H</kbd> (hoặc **Hiện tất cả** trong menu chuột phải) hiện lại mọi thứ.
 
 ### Làm việc với bảng dữ liệu {#use-table}
+
+<Video name="viewer-table" />
 
 1. Mở **Bảng dữ liệu**: mỗi phần tử một hàng, nằm dọc theo cạnh dưới khung nhìn.
 2. **Cột** thêm hoặc bớt cột: thuộc tính gốc (tên, lớp, loại, tầng, vật liệu, GlobalId, …) và mọi thuộc tính, khối lượng của mô hình. Gõ tên để tìm, hoặc `Pset.Property` rồi Enter cho trường bất kỳ khác.
@@ -208,6 +220,8 @@ Có thể dùng mặt cắt và hộp cắt cùng lúc; cả hai đều cắt.
 ### Đổi giao diện và cách điều khiển {#use-settings}
 
 **Cài đặt** chứa theme (sáng, tối hoặc tự động), màu nhấn, màu nền và màu chọn, ngôn ngữ, tốc độ thu phóng và xoay, đảo chiều con lăn, tâm xoay của khung nhìn, và những gì được hiển thị (khối điều hướng, đơn vị cạnh giá trị, làm mờ phần còn lại khi chọn, thống kê). Lựa chọn của bạn được lưu trong trình duyệt này; **Khôi phục mặc định** hoàn tác chúng.
+
+<Video name="viewer-settings" />
 
 ## Cách các phần ghép lại {#anatomy}
 

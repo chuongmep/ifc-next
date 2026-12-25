@@ -2,10 +2,12 @@
 title: "大型模型（100+ GB）"
 description: "ifcnext 如何处理数十乃至数百 GB 的 IFC 文件：内存映射、保存的索引、内存规划与限制。"
 updated: "2026-12-11"
-source: "030b36cbda0c"
+source: "6840e376e154"
 ---
 
 <p class="lead">ifcnext 的设计目标是让文件大小不再成为问题。文件从不整体载入内存。索引只需 建立一次，并且可以保存。查询只读取所需的字节。本页说明其工作原理、代价以及 限制所在。</p>
+
+<Video name="large-models" />
 
 ## 两步工作流 {#the-two-step-workflow}
 

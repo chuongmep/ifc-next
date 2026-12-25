@@ -2,12 +2,14 @@
 title: "HTTP API"
 description: "ifcnext REST API：所有操作共用一种 URL 模式，bearer token 授权，NDJSON 流式传输，上传、创建与编辑，以及稳定的错误码。"
 updated: "2026-12-13"
-source: "769f3d3c4138"
+source: "92ef710e4a52"
 ---
 
 <p class="lead">`ifcnext serve` 把一个装有 IFC 文件的文件夹变成一个小型 JSON API。所有操作共用一种 URL 模式、一种授权方式和一种错误格式。这些操作与 CLI、[SDK](bindings.html) 和 [MCP 服务器](mcp.html) 运行的完全相同，因此返回相同的结果。</p>
 
 ## 快速开始 {#quick-start}
+
+<Video name="http-api" />
 
 ```sh
 ifcnext serve --root ./models                                   # http://127.0.0.1:8080
@@ -165,6 +167,8 @@ curl -X POST https://ifc.example.com/api/v1/auth/api-keys -H "Authorization: Bea
 ## 项目和 API 密钥 {#projects}
 
 **项目**把同一工程的模型归为一组：项目的模型就是以其 id 开头的路径，因此 `hospital/Block A/ARC.ifc` 属于项目 `hospital`。**API 密钥**属于某个人或程序，在若干**范围**上拥有若干**权限**：能做什么，以及在哪里做。两者都保存在存储中 （`.ifcnext/projects`、`.ifcnext/keys`），不需要数据库，因此同一文件夹或 bucket 上的所有服务器共享它们。
+
+<Video name="share-models" />
 
 ```sh
 ADMIN="X-API-Key: $IFCNEXT_TOKEN"

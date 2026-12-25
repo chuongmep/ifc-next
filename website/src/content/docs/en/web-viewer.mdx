@@ -48,6 +48,8 @@ Light, dark, auto or your own; any token can change at run time.
 
 The viewer is the npm package `@chuongmep/ifcnext-web`. It needs three.js 0.160 or later. Give it an element with a size, then open a model. With a bundler (Vite, webpack, esbuild, Next.js):
 
+<Video name="viewer-embed" />
+
 ```sh
 $ npm install @chuongmep/ifcnext-web three
 ```
@@ -121,12 +123,16 @@ The toolbar along the bottom holds, from left to right: **Home view**, **Orbit**
 
 ### Open a model {#use-open}
 
+<Video name="viewer-open" />
+
 1. Click **Open .ifc** at the top right and pick a file, or drop an `.ifc` (or `.ifc.gz`, `.ifczip`) file anywhere on the page. A link can also open one: `?file=models/house.ifc`.
 2. A pill at the bottom left shows the loading progress. The model appears, then fills in. You can turn it, select and open panels while the rest arrives.
 
 The file never leaves your computer: the browser reads it.
 
 ### Several models in one view {#use-models}
+
+<Video name="viewer-models" />
 
 1. Open the first model as above. Then open **Models** in the toolbar and click **Add model**, or hold <kbd>Shift</kbd> while you drop more files. Picking or dropping several files at once opens them together, and so does a link with more than one file: `?file=arch.ifc&file=mep.ifc`.
 2. Each model is placed by its own coordinates, so the models of one project (architecture, structure, MEP) line up.
@@ -146,6 +152,8 @@ Every mouse action and key is listed under [Navigation and shortcuts](#navigatio
 
 ### Select an element and read its properties {#use-select}
 
+<Video name="viewer-select" />
+
 1. Click an element. It turns blue; nothing else changes. To fade the rest, switch on **Settings › Fade the rest when selecting**.
 2. The **Properties** panel opens. It shows the name, the IFC class and `[STEP id]`, one fold per property set and quantity set, and the identifiers (GlobalId, …) at the end. Type in **Filter properties** to find a value. Click a value, or the copy icon at its right, to copy it.
 3. Ctrl + click (or Shift + click) adds or removes elements. With several selected, the panel counts them by type and lists them. Click one to see its properties.
@@ -155,6 +163,8 @@ Every mouse action and key is listed under [Navigation and shortcuts](#navigatio
 A right click opens a menu for the element under the mouse: **Isolate**, **Hide**, **Hide all** of its type, **Zoom to selection**, **Section box around the selection**, **Show in structure**, **Properties**, **Show all**.
 
 ### Find elements in the structure {#use-tree}
+
+<Video name="viewer-find-hide" />
 
 1. Open **Model structure**. It shows the project, site, building and storeys.
 2. Open a storey with its arrow. Its contents come in a group per class: `IfcSpace`, `IfcWall`, `IfcDoor`, `IfcWindow`, …, each with how many it holds.
@@ -175,6 +185,8 @@ A click on an element in the view opens the tree at its row.
 - <kbd>Shift</kbd>+<kbd>H</kbd> (or **Show all** in the right-click menu) shows everything again.
 
 ### Work with the data table {#use-table}
+
+<Video name="viewer-table" />
 
 1. Open **Data table**: one row per element, along the bottom of the view.
 2. **Columns** adds or removes columns: attributes (name, class, type, level, material, GlobalId, …) and every property and quantity of the model. Type a name to find one, or `Pset.Property` and Enter for any other.
@@ -207,6 +219,8 @@ A section plane and a section box can be used at the same time; both cut.
 ### Change the look and the controls {#use-settings}
 
 **Settings** holds the theme (light, dark or auto), the accent, background and selection colours, the language, zoom and orbit speeds, inverted wheel zoom, the point the view turns around, and what is shown (the navigation cube, units next to values, fading the rest when selecting, statistics). This browser keeps your choices. **Reset to defaults** undoes them.
+
+<Video name="viewer-settings" />
 
 ## How it fits together {#anatomy}
 
