@@ -2,7 +2,7 @@
 title: "CLI リファレンス"
 description: "ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。"
 updated: "2026-12-13"
-source: "a9401d481cff"
+source: "0cd386800eec"
 ---
 
 <p class="lead">`ifcnext` コマンドの完全なリファレンスです。同じ情報はバイナリからも得られます。 `ifcnext --help`、`ifcnext <command> --help`、JSON なら `ifcnext describe` を実行してください。</p>
@@ -58,7 +58,7 @@ $ curl -fsSL https://ifcnext.org/install.sh | sh
 | コマンド | 用途 |
 |---|---|
 | [`info`](#info) | ヘッダー、スキーマ、単位、エンティティの統計 |
-| [`validate`](#validate) | 構文、重複 id、存在しない参照のチェック |
+| [`validate`](#validate) | 構文、重複 id、存在しない参照、GlobalId のチェック |
 | [`query`](#query) | `#id`、タイプ名、glob による生のエンティティ |
 | [`elements`](#elements) (`select`) | オブジェクトをフラットなレコードとして扱う: フィルター、選択、グループ化、合計、カウント |
 | [`tree`](#tree) | 空間構造のツリー |
@@ -136,7 +136,7 @@ $ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
 ifcnext validate FILE [--max N]
 ```
 
-すべてのエンティティをデコードし、構文エラー、重複 id、存在しない id への参照を報告します。問題は最大 `--max` 件（既定 1000）まで一覧表示します。問題が 1 つでもあれば終了コード **1** で終了します。メモリ使用量はファイルサイズに かかわらず小さく抑えられます（35.8 GB で 88 MB）。
+すべてのエンティティをデコードし、構文エラー、重複 id、存在しない id への参照、および欠落・無効・重複した GlobalId を報告します。問題は最大 `--max` 件（既定 1000）まで一覧表示します。問題が 1 つでもあれば終了コード **1** で終了します。メモリ使用量はファイルサイズに かかわらず小さく抑えられます（35.8 GB で 88 MB、加えて GlobalId ごとに 16 バイト）。
 
 ```sh verify
 $ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc

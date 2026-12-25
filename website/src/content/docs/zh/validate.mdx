@@ -2,7 +2,7 @@
 title: "校验：用规则检查数据"
 description: "用 ifcnext 按规则检查 IFC 模型数据：基于特性、属性和关系的公式，正则表达式，聚合，严重级别和消息，可通过命令行、SDK、HTTP、MCP 或浏览器完成。"
 updated: "2026-12-24"
-source: "29b231d8022b"
+source: "15eb89fa9005"
 ---
 
 <p class="lead">`ifcnext validate` 按**规则**检查模型的数据。规则是一个基于构件的特性、属性和关系的公式， 可以使用正则表达式；引擎在一次并行遍历中运行整个规则集，并为每条规则列出不通过的构件及其读取到的值。 同样的规则在每个 SDK 中都可运行，也可以通过 HTTP、通过 MCP 提供给 AI 智能体，或在浏览器中运行。</p>
@@ -269,7 +269,7 @@ ifcnext validate FILE --rule "IfcDoor: exists([Tag])"   # rules on the command l
 ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER]   # a formula's value on each element
 ifcnext validate --check FORMULA                         # compile only
 ifcnext validate FILE --schema                           # the IFC schema: attributes, types, WHERE rules
-ifcnext validate FILE                                    # syntax, duplicate ids, dangling references
+ifcnext validate FILE                                    # syntax, duplicate ids, dangling references, GlobalIds
 ```
 
 在编写规则之前，可以用 `--eval` 试一试公式：

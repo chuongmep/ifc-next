@@ -2,7 +2,7 @@
 title: "CLI 参考"
 description: "ifcnext 命令行完整参考：全局选项、所有命令、参数、输出结构和示例。"
 updated: "2026-12-13"
-source: "a9401d481cff"
+source: "0cd386800eec"
 ---
 
 <p class="lead">这是 `ifcnext` 命令的完整参考。要从程序本身获取相同信息，可运行 `ifcnext --help`、`ifcnext <command> --help`，或用 `ifcnext describe` 获取 JSON。</p>
@@ -58,7 +58,7 @@ $ curl -fsSL https://ifcnext.org/install.sh | sh
 | 命令 | 用途 |
 |---|---|
 | [`info`](#info) | 文件头、schema、单位和实体统计 |
-| [`validate`](#validate) | 检查语法、重复 id 和悬空引用 |
+| [`validate`](#validate) | 检查语法、重复 id、悬空引用和 GlobalId |
 | [`query`](#query) | 按 `#id`、类型名或通配模式获取原始实体 |
 | [`elements`](#elements) (`select`) | 以扁平记录形式输出对象：筛选、选择字段、分组、求和、计数 |
 | [`tree`](#tree) | 空间分解树 |
@@ -136,7 +136,7 @@ $ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
 ifcnext validate FILE [--max N]
 ```
 
-解码每个实体，报告语法错误、重复 id 以及对不存在 id 的引用。最多列出 `--max` 个问题（默认 1000）。只要存在问题就以退出码 **1** 退出。无论文件多大，内存占用都很小（35.8 GB 文件仅 88 MB）。
+解码每个实体，报告语法错误、重复 id、对不存在 id 的引用，以及缺失、无效或重复的 GlobalId。最多列出 `--max` 个问题（默认 1000）。只要存在问题就以退出码 **1** 退出。无论文件多大，内存占用都很小（35.8 GB 文件仅 88 MB，另加每个 GlobalId 16 字节）。
 
 ```sh verify
 $ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc

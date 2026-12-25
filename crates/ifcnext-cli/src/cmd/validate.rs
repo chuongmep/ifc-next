@@ -1,14 +1,16 @@
 //! `ifcnext validate`: rules (see `ifcnext-validate`), the IFC schema, or syntax, duplicate
-//! ids and dangling references.
+//! ids, dangling references and GlobalIds.
 
 use super::Ctx;
 use crate::cli::{Format, ValidateArgs};
 use crate::error::{CommandResult, Fail};
 use crate::output::Out;
-use ifcnext::{Model, Value};
+use ifcnext::{FxHasher, Model, Value};
+use ifcnext_write::schema::tables;
 use rayon::prelude::*;
 use serde_json::json;
-use ifcnext_validate::{evaluate, Formula, Options, Report, RuleSet, Severity, V};
+use ifcnext_validate::{evaluate, is_global_id, Formula, Options, Report, RuleSet, Severity, V};
+use std::hash::Hasher;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
@@ -23,7 +25,41 @@ fn dangling(v: &Value, m: &Model, id: u64, out: &mut Vec<(u64, String)>) {
     }
 }
 
-/// Syntax, duplicate ids and dangling references.
+/// What is wrong with the GlobalIds: missing, not valid, or used before.
+fn global_ids(m: &Model) -> Vec<(u64, String)> {
+    let schema = tables::of(&m.schema());
+    let mut problems = vec![];
+    // a hash in place of the text, as a large file has millions of them
+    let mut used: Vec<(u64, u64)> = vec![];
+    for e in m.type_names().iter().filter(|ty| schema.is_a(ty, "IFCROOT")).flat_map(|ty| m.by_type(ty)) {
+        // a syntax error is reported with the others
+        let Ok(args) = e.args() else { continue };
+        match args.first() {
+            Some(Value::Str(g)) if std::str::from_utf8(g).is_ok_and(is_global_id) => {
+                let mut hash = FxHasher::default();
+                hash.write(g);
+                used.push((hash.finish(), e.id()));
+            }
+            Some(Value::Str(g)) => problems.push((e.id(), format!("#{}: {:?} is not a valid GlobalId", e.id(), String::from_utf8_lossy(g)))),
+            _ => problems.push((e.id(), format!("#{}: no GlobalId", e.id()))),
+        }
+    }
+    used.par_sort_unstable();
+    for same in used.chunk_by(|a, b| a.0 == b.0).filter(|same| same.len() > 1) {
+        let text = |id: u64| m.get(id).and_then(|e| e.args().ok()?.first()?.as_str().map(|s| s.into_owned()));
+        let mut first: Vec<(Option<String>, u64)> = vec![];
+        for &(_, id) in same {
+            let guid = text(id);
+            match first.iter().find(|f| f.0 == guid) {
+                Some((_, other)) => problems.push((id, format!("#{id}: GlobalId {:?} is already used by #{other}", guid.unwrap_or_default()))),
+                None => first.push((guid, id)),
+            }
+        }
+    }
+    problems
+}
+
+/// Syntax, duplicate ids, dangling references and GlobalIds.
 fn syntax(cx: &Ctx, file: &Path, max: usize) -> CommandResult {
     let (m, _) = cx.load(file)?;
     let mut problems: Vec<(u64, String)> = m
@@ -37,6 +73,7 @@ fn syntax(cx: &Ctx, file: &Path, max: usize) -> CommandResult {
             out
         })
         .collect();
+    problems.extend(global_ids(&m));
     problems.par_sort_by_key(|p| p.0);
     let mut all: Vec<String> = m.duplicates.iter().map(|d| format!("duplicate id #{d}")).collect();
     all.extend(problems.into_iter().map(|p| p.1));

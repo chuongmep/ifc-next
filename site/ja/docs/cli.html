@@ -67,7 +67,7 @@ Docker（<code>ghcr.io/chuongmep/ifc-next</code>）または <code>cargo install
 <div class="table-wrap"><table>
 <tr><th>コマンド</th><th>用途</th></tr>
 <tr><td><a href="#info"><code>info</code></a></td><td>ヘッダー、スキーマ、単位、エンティティの統計</td></tr>
-<tr><td><a href="#validate"><code>validate</code></a></td><td>構文、重複 id、存在しない参照のチェック</td></tr>
+<tr><td><a href="#validate"><code>validate</code></a></td><td>構文、重複 id、存在しない参照、GlobalId のチェック</td></tr>
 <tr><td><a href="#index"><code>index</code></a></td><td>インデックスを作成・保存し、以降のコマンドが即座に開けるようにする</td></tr>
 <tr><td><a href="#query"><code>query</code></a></td><td><code>#id</code>、タイプ名、glob による生のエンティティ</td></tr>
 <tr><td><a href="#elements"><code>elements</code></a> (<code>select</code>)</td><td>オブジェクトをフラットなレコードとして扱う: フィルター、選択、グループ化、合計、カウント</td></tr>
@@ -138,9 +138,9 @@ Docker（<code>ghcr.io/chuongmep/ifc-next</code>）または <code>cargo install
 
 <h2 id="validate">validate</h2>
 <pre data-lang="sh"><code>ifcnext validate FILE [--max N]</code></pre>
-<p>すべてのエンティティをデコードし、構文エラー、重複 id、存在しない id への参照を報告します。問題は最大
+<p>すべてのエンティティをデコードし、構文エラー、重複 id、存在しない id への参照、および欠落・無効・重複した GlobalId を報告します。問題は最大
 <code>--max</code> 件（既定 1000）まで一覧表示します。問題が 1 つでもあれば終了コード <b>1</b> で終了します。メモリ使用量はファイルサイズに
-かかわらず小さく抑えられます（35.8 GB で 88 MB）。</p>
+かかわらず小さく抑えられます（35.8 GB で 88 MB、加えて GlobalId ごとに 16 バイト）。</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
 duplicate id #1
 #2: dangling reference #99

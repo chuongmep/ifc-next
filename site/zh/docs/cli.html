@@ -56,7 +56,7 @@
 <div class="table-wrap"><table>
 <tr><th>命令</th><th>用途</th></tr>
 <tr><td><a href="#info"><code>info</code></a></td><td>文件头、schema、单位和实体统计</td></tr>
-<tr><td><a href="#validate"><code>validate</code></a></td><td>检查语法、重复 id 和悬空引用</td></tr>
+<tr><td><a href="#validate"><code>validate</code></a></td><td>检查语法、重复 id、悬空引用和 GlobalId</td></tr>
 <tr><td><a href="#index"><code>index</code></a></td><td>构建并保存索引，使后续命令能立即打开</td></tr>
 <tr><td><a href="#query"><code>query</code></a></td><td>按 <code>#id</code>、类型名或通配模式获取原始实体</td></tr>
 <tr><td><a href="#elements"><code>elements</code></a> (<code>select</code>)</td><td>以扁平记录形式输出对象：筛选、选择字段、分组、求和、计数</td></tr>
@@ -123,7 +123,7 @@
 
 <h2 id="validate">validate</h2>
 <pre data-lang="sh"><code>ifcnext validate FILE [--max N]</code></pre>
-<p>解码每个实体，报告语法错误、重复 id 以及对不存在 id 的引用。最多列出 <code>--max</code> 个问题（默认 1000）。只要存在问题就以退出码 <b>1</b> 退出。无论文件多大，内存占用都很小（35.8 GB 文件仅 88 MB）。</p>
+<p>解码每个实体，报告语法错误、重复 id、对不存在 id 的引用，以及缺失、无效或重复的 GlobalId。最多列出 <code>--max</code> 个问题（默认 1000）。只要存在问题就以退出码 <b>1</b> 退出。无论文件多大，内存占用都很小（35.8 GB 文件仅 88 MB，另加每个 GlobalId 16 字节）。</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
 duplicate id #1
 #2: dangling reference #99
