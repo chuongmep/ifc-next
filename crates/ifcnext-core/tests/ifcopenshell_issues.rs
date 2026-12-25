@@ -324,3 +324,14 @@ fn issue_456_opening_partly_open() {
     let (_, warnings) = product("456_opening_partly_open", 60).unwrap();
     assert_eq!(warnings, ["opening #106: 1 of its 3 pieces are not closed solids; skipped"]);
 }
+
+/// A box minus (a long beam minus the half space at its end). The beam is
+/// turned by a fraction of a degree and the cut leaves a crack in its skin.
+/// It is a solid all the same; it was not subtracted, with a warning.
+#[test]
+fn issue_995_boolean_minus_a_rough_boolean() {
+    let (m, warnings) = product("995_boolean_minus_rough_boolean", 60).unwrap();
+    // the web of the beam, 19 mm thick, goes through the box
+    close(m.volume(), 1.0 * 0.4 * 0.2 - 0.019 * 0.4 * 0.2, 1e-5, "volume");
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
