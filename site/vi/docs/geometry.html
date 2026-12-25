@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d5f763869f8d">
+<meta name="ifcnext-source" content="fde89c6ac2f3">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hình học &amp; chuyển đổi · Tài liệu ifcnext</title>
 <meta name="description" content="Chuyển hình học IFC sang GLB, glTF, OBJ, STL và USD bằng ifcnext: tùy chọn, hệ tọa độ, phạm vi hỗ trợ và hiệu năng.">
@@ -26,7 +26,7 @@ ra ngoài. Kết quả được ghi dạng stream, nên kể cả mô hình rấ
 
 <h2 id="basic-usage">Cách dùng cơ bản</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
-19 products, 7060 triangles, 0 failed, 0 warnings
+19 products, 7056 triangles, 0 failed, 0 warnings
 … bytes in model.glb | parse …</code></pre>
 <p>Định dạng đầu ra được xác định theo phần mở rộng của file. Mặc định giống <code>IfcConvert</code> của IfcOpenShell:
 <code>IfcOpeningElement</code> và <code>IfcSpace</code> không được xuất, lỗ mở được trừ đi, và GLB dùng trục Y hướng lên.</p>

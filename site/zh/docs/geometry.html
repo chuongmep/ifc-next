@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d5f763869f8d">
+<meta name="ifcnext-source" content="fde89c6ac2f3">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>几何与转换 · ifcnext 文档</title>
 <meta name="description" content="用 ifcnext 将 IFC 几何转换为 GLB、glTF、OBJ、STL 和 USD：选项、坐标系、支持范围与性能。">
@@ -26,7 +26,7 @@
 
 <h2 id="basic-usage">基本用法</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
-19 products, 7060 triangles, 0 failed, 0 warnings
+19 products, 7056 triangles, 0 failed, 0 warnings
 … bytes in model.glb | parse …</code></pre>
 <p>输出格式由文件扩展名决定。默认行为与 IfcOpenShell 的 <code>IfcConvert</code> 一致：
 不导出 <code>IfcOpeningElement</code> 和 <code>IfcSpace</code>，扣减洞口，GLB 采用 Y 轴向上。</p>

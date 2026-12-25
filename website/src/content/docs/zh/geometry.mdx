@@ -2,7 +2,7 @@
 title: "几何与转换"
 description: "用 ifcnext 将 IFC 几何转换为 GLB、glTF、OBJ、STL 和 USD：选项、坐标系、支持范围与性能。"
 updated: "2026-12-13"
-source: "85dc20a08291"
+source: "61d2cc6f1e59"
 ---
 
 <p class="lead">`ifcnext convert` 把 IFC 模型中的产品转换为三角网格，并写出为 **GLB**（二进制 glTF 2.0）、**glTF**、**OBJ**（+ MTL）、**STL** 或 **USD**。（它也能写出表格和 进度计划：见 [转换](convert.html)。）洞口会被扣减，所有网格的法向 朝外。输出以流式写出，因此即使是非常大的模型，转换时的内存占用也有上限。</p>
@@ -11,7 +11,7 @@ source: "85dc20a08291"
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
-19 products, 7060 triangles, 0 failed, 0 warnings
+19 products, 7056 triangles, 0 failed, 0 warnings
 … bytes in model.glb | parse …
 ```
 
