@@ -1,0 +1,358 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{newtxtext,newtxmath}
+\usepackage{microtype}
+\usepackage{graphicx,booktabs,array,multirow,amsmath,siunitx,xcolor,caption,subcaption,enumitem}
+\usepackage[ruled,vlined,linesnumbered]{algorithm2e}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,decorations.pathreplacing,positioning,fit,calc,backgrounds}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage{cleveref}
+\captionsetup{font=small,labelfont=bf}
+\setlist{nosep,leftmargin=1.4em}
+\sisetup{group-separator={,},group-minimum-digits=4}
+\newcommand{\nx}{\textsc{ifcnext}}
+\newcommand{\code}[1]{\texttt{\small #1}}
+\definecolor{ink}{HTML}{1F2937}\definecolor{teal}{HTML}{0E7C66}\definecolor{sand}{HTML}{F3F4F6}\definecolor{amber}{HTML}{B45309}
+\input{data/numbers}
+
+\title{\vspace{-1.2em}\textbf{IFC Next: Out-of-Core Indexing and Parallel Geometry\\for Large Building Information Models}}
+\author{Chuong Ho\\[2pt]\normalsize Independent Researcher\\\normalsize\url{https://github.com/chuongmep/ifc-next}}
+\date{\normalsize Preprint, December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Industry Foundation Classes (IFC) is the open standard for exchanging building models. Most IFC files are plain text, and most tools read the whole text into an object graph before they answer the first question. Memory then grows with the file, and every program pays the full parsing cost each time it opens it. This paper presents \nx{}, an open source engine that treats the text file itself as the database. The file is memory-mapped, one parallel pass builds an index of about 12 bytes per entity, and arguments are decoded only when they are read. The index is stored and mapped again on the next open. A geometry kernel written for building elements sends each boolean operation to the cheapest method that solves it, and edits are kept in an overlay so that untouched statements keep their exact bytes. We evaluate version~0.7.0 on a machine with four cores and 16\,GB of memory. A \BigGB\,GB file with \BigEntM{} million entities, more than twice the memory of the machine, is indexed in \BigFirst{}, and later opens take \BigReopen{}. On four public models of 34 to 53\,MB, a first open is \OpenMin{} to \OpenMax{} times faster than with IfcOpenShell, and producing triangle meshes is \GeoMin{} to \GeoMax{} times faster than with its default kernel and \KernMin{} to \KernMax{} times faster than with its fastest kernel that returns all products. Over \CorpusFiles{} distinct public files and \CorpusPairs{} products meshed by both engines, \VolAgree\,\% of the closed solids agree in volume within 1\,\%. We also report where the engine is wrong or incomplete: 17 defects found by testing it against one year of issues of another project, and further ones found by this study. All code, scripts and raw measurements are public.
+\end{abstract}
+
+\noindent\textbf{Keywords:} building information modeling, IFC, STEP, out-of-core processing, memory mapping, indexing, computational geometry, boolean operations
+
+\section{Introduction}
+
+A building model is exchanged between design, engineering and construction teams as an IFC file. IFC is defined by ISO~16739-1~\cite{iso16739}, and its most common serialization is the clear text encoding of ISO~10303-21~\cite{iso10303}, known as a STEP file. Each line defines one entity with a number, a type and a list of arguments, and arguments refer to other entities by number. The format is readable and stable, but it has no directory, no ordering rule and no way to find an entity except by reading the text.
+
+The usual answer is to parse everything. A toolkit reads the file, creates one object for each entity and links them. This is convenient for programming, and it is the design of widely used libraries. It has three costs. First, memory is a multiple of the file size: in our measurements IfcOpenShell needs \IosMemMin{} to \IosMemMax{} bytes of private memory per byte of file. Second, the cost of opening is paid by every process, although most questions touch a small part of the model. Third, files larger than main memory are out of reach. These costs matter more as models grow, as services answer many short requests, and as software agents call IFC tools once per question~\cite{heimig2025,nithyanantham2026}.
+
+This paper asks a simple question. \emph{How far can one go if the IFC file is never loaded, but only mapped, indexed and read where needed?} The answer is an engine called \nx{}~\cite{ifcnext}, written in Rust. It shares no code with existing IFC toolkits and does not use a general CAD kernel. The contributions are:
+
+\begin{enumerate}
+\item An index for STEP files that costs \SI{8}{\byte} per entity number plus \SI{4}{\byte} per entity, is built by a parallel scan whose guessed split points are verified, and is saved and mapped again so that reopening does not depend on the file size (\cref{sec:index}).
+\item A reading model that needs no generated classes: IFC2X3, IFC4 and IFC4X3 are read by the position of attributes, and queries use a columnar table that is made in the background (\cref{sec:query}).
+\item A geometry kernel that chooses between an exact planar method, a method that cuts only where surfaces meet, and binary space partitioning trees, with rules to repair the malformed input that real exporters write (\cref{sec:geometry}).
+\item Editing without loading: changes are held in an overlay and the file is written by copying unchanged byte ranges (\cref{sec:edit}).
+\item An evaluation that covers scaling to \BigGB\,GB, a comparison with two other libraries where a time is reported next to the answer it produced, exact reference solids, a product by product comparison on public files, and damaged input (\cref{sec:eval}). We also state known defects and limits (\cref{sec:limits}).
+\end{enumerate}
+
+\section{Background and related work}\label{sec:related}
+
+\paragraph{IFC and its toolkits.} Borrmann et al.\ give an introduction to the IFC data model~\cite{borrmann2018}. The GeoBIM benchmark tested how software supports the standard and found few consistent patterns and significant support gaps, which its authors relate to the complexity of the data model~\cite{noardo2021}. IFC~5 aims at a more modular and normalized structure~\cite{vanberlo2021}, but the installed base of STEP files will need to be read for a long time. IfcOpenShell~\cite{ifcopenshell} is the most complete open toolkit. It offers a full schema implementation, editing, drawing and validation, and can use Open CASCADE or CGAL for geometry~\cite{krijnen2024}. IFClite~\cite{ifclite} is a recent project in Rust and WebAssembly for the web.
+
+\paragraph{Storage and query.} One line of work changes the storage. BIMserver maps IFC to a key-value database~\cite{beetz2010}. Krijnen and Beetz store IFC in HDF5, because text files allow no random access and must be read in full~\cite{krijnen2020}, and run SPARQL on that binary form~\cite{krijnen2018}. Solihin et al.\ transform IFC to a simplified relational schema for efficient queries~\cite{solihin2017}. BIMQL is a query language for IFC models~\cite{mazairac2013}. These approaches need a conversion, and the result is a second file that must be kept in step with the first. Our goal is different: the original text stays the only source, and everything derived from it can be deleted and made again.
+
+\paragraph{Queries on raw files.} In the database field, NoDB showed that queries can run on raw files when positional information about the file is kept in an adaptive index~\cite{alagiannis2015}. simdjson showed that text formats can be parsed at gigabytes per second on one core~\cite{langdale2019}. The index of \nx{} is a positional map in this sense, specialized to a format in which every record carries its own key. Crotty et al.\ warn against memory mapping in database systems, for reasons of correctness and performance~\cite{crotty2022}. Their main concerns are transactional writes and page eviction under heavy parallel load. Our use is read-only, and written files are always new files that replace the old one in one step. The cost of eviction is real, and it is visible in our largest experiment (\cref{sec:scale}).
+
+\paragraph{Solid geometry.} IFC describes most bodies as swept profiles with openings to subtract, so boolean operations dominate. Binary space partitioning (BSP) trees give set operations on polyhedra~\cite{thibault1987}. Exact methods based on mesh arrangements are robust for arbitrary input~\cite{zhou2016}, and recent work makes them interactive~\cite{cherchi2022}. Voxel methods prefer robustness to accuracy~\cite{krijnen2021}. We use floating point methods and exploit the structure of buildings: most openings are boxes that pass through a box.
+
+\section{System overview}\label{sec:overview}
+
+\Cref{fig:arch} shows the parts of the engine. A single native library contains the reader, the query engine, the geometry kernel, the writer, the editor, validation and clash detection. It has eight C functions. Each feature is an operation in JSON, so a language binding only passes text and buffers. Bindings exist for 12 languages, and a command line program, an HTTP server and a Model Context Protocol (MCP) server use the same operations. The workspace at version 0.7.0 has \LocK{} thousand lines of Rust, tests included, and \NTests{} test functions.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\small, >={Stealth[length=5pt]}, node distance=4mm,
+ b/.style={draw=ink!60, fill=white, rounded corners=2pt, align=center, minimum height=9mm, inner sep=4pt},
+ s/.style={b, fill=teal!10, draw=teal!70}, f/.style={b, fill=amber!10, draw=amber!70}]
+\node[f, minimum width=24mm] (ifc) {IFC file\\\footnotesize mapped, read-only};
+\node[s, right=11mm of ifc, minimum width=26mm] (idx) {Parallel index\\\footnotesize $8+4$ B per entity};
+\node[s, right=11mm of idx, yshift=13mm, minimum width=33mm] (q) {Query\\\footnotesize fields, filters, groups};
+\node[s, right=11mm of idx, minimum width=33mm] (g) {Geometry kernel\\\footnotesize sweeps, breps, booleans};
+\node[s, right=11mm of idx, yshift=-13mm, minimum width=33mm] (e) {Editor overlay\\\footnotesize changed statements only};
+\node[f, below=9mm of idx, minimum width=26mm] (c) {Cache\\\footnotesize index, query table};
+\node[b, right=11mm of g, minimum width=33mm, minimum height=35mm] (ops) {JSON operations\\[2pt]\footnotesize tables, meshes,\\\footnotesize validation, clash\\[4pt]C ABI, 8 functions\\[2pt]\footnotesize 12 languages, CLI,\\\footnotesize HTTP, MCP, browser};
+\draw[->] (ifc)--(idx); \draw[<->] (idx)--(c);
+\draw[->] (idx.east)--++(4mm,0)|-(q.west); \draw[->] (idx)--(g); \draw[->] (idx.east)--++(4mm,0)|-(e.west);
+\draw[->] (q.east)--(q.east-|ops.west); \draw[->] (g)--(ops); \draw[->] (e.east)--(e.east-|ops.west);
+\draw[->] (e.south)--++(0,-8mm)-|(ifc.south);
+\node[font=\footnotesize, below=8.5mm of e] {atomic replacement by a new file};
+\end{tikzpicture}
+\caption{Structure of the engine. Files are drawn in amber, parts of the library in green. Everything in the cache can be deleted and is made again from the IFC file.}
+\label{fig:arch}
+\end{figure}
+
+\section{The index}\label{sec:index}
+
+\subsection{Layout}
+
+The DATA section of a STEP file is a sequence of statements \code{\#id=TYPE(arguments);}. For each statement the index stores one 64-bit word that packs the byte offset $o$ of the statement (40 bits) and the number $t$ of its type (24 bits):
+\begin{equation}
+w = o \cdot 2^{24} + t, \qquad 0 \le o < 2^{40},\ 0 \le t < 2^{24}.
+\label{eq:pack}
+\end{equation}
+Words are kept in an array addressed directly by the entity number (\cref{fig:index}). A second array lists the slots of each type, as in a counting sort, with 4 bytes per entity. A lookup by number is one array access, and all entities of a type are one contiguous range, so a count by type needs no access to the file. For $n$ entities with numbers up to $m$ the index takes
+\begin{equation}
+S = 8m + 4n + O(T)
+\label{eq:size}
+\end{equation}
+bytes for $T$ types. In files written by common exporters $m$ is close to $n$. When $m > 4n + 2^{24}$ the array would waste space, and the engine changes to sorted numbers with binary search. The limits of the packing are files of 1\,TiB and $2^{24}$ type names. The arguments of an entity are not indexed. They are decoded from the text when read, into values that borrow from the mapped file.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\footnotesize, >={Stealth[length=4pt]}, cell/.style={draw=ink!60, minimum height=6mm, minimum width=13mm, inner sep=1pt}]
+\node[draw=amber!70, fill=amber!8, align=left, font=\ttfamily\footnotesize, inner sep=5pt] (t) {\#1=IFCPROJECT('0a..',\$,...);\\\#2=IFCWALL('3x..',\$,...);\\\#4=IFCDOOR('1b..',\$,...);\\\#5=IFCWALL('2c..',\$,...);};
+\node[above=1mm of t] {file (mapped)};
+\foreach \i/\v/\c in {0/empty/sand,1/{$o_1,0$}/teal!10,2/{$o_2,1$}/teal!10,3/empty/sand,4/{$o_4,2$}/teal!10,5/{$o_5,1$}/teal!10}
+ \node[cell, fill=\c] (s\i) at (5.6+\i*1.32,0.35) {\v};
+\foreach \i in {0,...,5} \node[above=0mm of s\i, text=ink!70] {\i};
+\node[anchor=west] at (4.95,1.35) {slots: one 64-bit word (offset, type) per number};
+\foreach \i/\v in {0/1,1/2,2/5,3/4} \node[cell, fill=teal!10] (p\i) at (5.6+\i*1.32,-1.45) {\v};
+\node[anchor=west] at (4.95,-2.05) {positions by type: 32-bit slot numbers};
+\draw[decorate,decoration={brace,amplitude=3pt}] ($(p0.north west)+(0.4mm,0.6mm)$)--($(p0.north east)+(-0.4mm,0.6mm)$) node[midway,above=2pt]{project};
+\draw[decorate,decoration={brace,amplitude=3pt}] ($(p1.north west)+(0.4mm,0.6mm)$)--($(p2.north east)+(-0.4mm,0.6mm)$) node[midway,above=2pt]{wall};
+\draw[decorate,decoration={brace,amplitude=3pt}] ($(p3.north west)+(0.4mm,0.6mm)$)--($(p3.north east)+(-0.4mm,0.6mm)$) node[midway,above=2pt]{door};
+\end{tikzpicture}
+\caption{Index layout for a file with four entities. Number 3 is not used. The words are addressed by entity number, and the second array groups them by type.}
+\label{fig:index}
+\end{figure}
+
+\subsection{Parallel construction}
+
+A STEP file cannot be split at arbitrary positions, because a line break or a semicolon may be part of a string or a comment. We split speculatively and verify (\cref{alg:index}). The file is divided into chunks of about 4\,MiB. From each nominal boundary the scanner searches forward for the pattern semicolon, white space with a new line, number sign, which almost always begins a statement. Chunks are then scanned in parallel, and each scan reports an error if its chunk ends inside a statement, a string or a comment.
+
+This check is sufficient. The first chunk starts at the top level of the DATA section. If a chunk that starts at the top level is scanned to its end without error, it ends at the top level, so the next chunk also starts there. By induction, if no chunk reports an error, every chunk saw exactly what one sequential scan would have seen. If any chunk reports an error, a boundary was wrong or the file is damaged, and the engine scans sequentially, which also gives the correct error message. Speculation can therefore cost time but cannot change the result.
+
+\begin{algorithm}[t]
+\caption{Speculative parallel index construction}\label{alg:index}
+\KwIn{mapped file $F$, start $d$ of the DATA section, chunk size $c$}
+\KwOut{slot array $W$, duplicates $D$}
+$B \leftarrow$ boundaries near $d, d+c, d+2c, \dots$ moved forward to the next likely statement start\;
+\ForEach{batch of consecutive chunks}{
+  \ForEach{chunk $[b_k, b_{k+1})$ in parallel}{
+    scan statements into $R_k$, a list of (number, $w$) with chunk-local type numbers\;
+    \lIf{the chunk ends inside a statement, string or comment}{mark an error}
+  }
+  \lIf{an error was marked}{\Return{sequential scan of $F$}}
+  replace local type numbers by global ones, in file order\;
+  \ForEach{$(i, w) \in R_k$ of all chunks in parallel}{
+    $w' \leftarrow$ \textsc{AtomicFetchMin}$(W[i], w)$\;
+    \lIf{$w' \neq$ \textup{empty}}{add $(\max(w, w'), i)$ to $D$}
+  }
+}
+\Return{$W$, $D$ sorted by offset}\;
+\end{algorithm}
+
+The records of all chunks are inserted at the same time. Because the offset is in the high bits of \cref{eq:pack}, an atomic minimum on the slot keeps the definition that comes first in the file, whatever the order in which threads arrive. Each collision yields the later definition, which is reported as a duplicate. The result does not depend on the number of threads.
+
+\subsection{Persistence}\label{sec:persist}
+
+For files of 8\,MiB and more, the index is saved in a cache folder of the user. The saved form is the memory layout itself, so a later process maps it and starts without reading it. Reopening costs a few page faults, for a small file as for a very large one. A stale index would give wrong answers without a warning, so its validity is checked on each open: by size, modification time, change time and file identity from the file system, by a checksum of the index header, and by a fingerprint of the content that covers the first and last 16\,KiB and 16 blocks of 4\,KiB. Every slot read from a mapped index is also bounds checked. A change that keeps all four file properties and touches none of the sampled blocks would not be detected. We consider this unlikely, and a command line option skips the cache.
+
+\section{Reading and querying}\label{sec:query}
+
+\paragraph{Schema by position.} Toolkits often generate one class for each of the several hundred entities of a schema. For reading, \nx{} relies on the fact that the attributes it needs have the same position in IFC2X3, IFC4 and IFC4X3. A product is recognized by its structure: a global identifier, a placement, and a representation that refers to a product shape. One reader therefore serves all three schemas, and types unknown to the engine still appear in queries. The complete schemas, generated from the EXPRESS files of buildingSMART, are used where they are needed, in the writer, the editor and the schema check.
+
+\paragraph{Two ways to answer.} A query names types, filters, fields and grouping. Counts and groups by type come from the index alone. Other queries read only the relationships that their fields need. For files between 8\,MiB and 2\,GiB, the first such query also starts a background process that builds a table of all objects by columns. Each distinct value is stored once, and rows refer to values by number, so a filter compares each distinct value once. When the table exists, later queries use it and return the same records in the same order. The table needs a little more than twice the file size in memory while it is made, which is why it has an upper limit.
+
+\section{Geometry}\label{sec:geometry}
+
+\subsection{From representation to mesh}
+
+The kernel turns IFC representations into triangle meshes in double precision. It covers the parametric profiles, extrusions, tapered extrusions, revolutions and swept disks, boundary representations with planar and curved faces, tessellated face sets, primitives of constructive solid geometry, half spaces, mapped items, and the alignment curves of IFC4X3. Placements are resolved once. Shapes used by several products are built once. Products are meshed in parallel in batches of 4,096 and written while the next batches are computed, so memory for the output does not grow with the model. The exception is GLB, whose binary buffer is kept until the file is written. An error in one product is reported and does not stop the others. Arcs are divided into at least 24 segments per circle, and into more when the distance between chord and arc would exceed 1\,mm.
+
+\subsection{Three tiers of boolean operations}\label{sec:booleans}
+
+Subtracting openings is the most expensive step in many models. The kernel uses the first of the following methods that applies.
+
+\paragraph{No cut.} Some exporters write walls with the holes already cut and still list the openings. A cutter whose slightly reduced box contains no triangle of the host, and does not lie inside it, changes nothing and is skipped.
+
+\paragraph{Exact planar cut.} If the host is an axis-aligned box in its object coordinates, and all cutters that reach it are boxes that pass through it along one common axis, the problem is a difference of rectangles in the plane. The outline is traced into rings, triangulated by ear clipping, and extruded. Caps and sides share the same ring vertices, so the result is watertight by construction and has few triangles.
+
+\paragraph{Local cut.} If the operands have at least 200 triangles together, only triangles near the intersection are cut. Bounding volume trees find the pairs of triangles that meet. All other triangles belong to connected regions that lie inside or outside the other solid as a whole, and each region is classified once.
+
+\paragraph{BSP trees.} All other cases use set operations with BSP trees~\cite{thibault1987}. The trees are stored in arrays and traversed with an explicit stack, so depth is not limited by the call stack. Polygons outside the box of the other operand skip clipping.
+
+The tolerance for the side of a plane is $\varepsilon = 10^{-7}\max(d, 10^{-3})$ for a diagonal $d$ of the larger operand, in model units. A final pass joins points that differ by rounding and splits edges at T-junctions, once after a chain of operations. Repairing between operations would create slivers that make the next tree larger.
+
+\subsection{Malformed input}
+
+Files from real exporters contain axes that are not orthogonal, faces with the wrong orientation, repeated points, angles in degrees where radians are declared, and references to nothing. \Cref{tab:repairs} lists typical cases. The rule is to repair what has one plausible meaning, and to report the rest as a warning or an error for the product concerned.
+
+\begin{table}[t]
+\centering\small
+\caption{Selected problems in input files and how the kernel treats them.}\label{tab:repairs}
+\begin{tabular}{@{}p{0.46\linewidth}p{0.48\linewidth}@{}}
+\toprule
+Problem in the file & Treatment \\ \midrule
+Reference direction parallel or not orthogonal to the axis & Gram--Schmidt orthogonalization, or the default axes \\
+Negative depth, mirrored placement, inward-facing brep & Orientation corrected by signed volume \\
+Repeated, collinear or spike points in a profile & Removed before triangulation \\
+Outer and inner rings with the wrong direction & Normalized \\
+Trim angles in degrees in a model in radians & Detected and converted \\
+Opening that is not a closed solid & Skipped with a warning \\
+Boolean operand that cannot be built & Left out with a warning, or the product fails where that would remove too much \\
+Cyclic placements, references out of range & Guarded, reported \\
+Nested mapped items that multiply the output & Limit of $2^{24}$ triangles per product \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Editing by overlay}\label{sec:edit}
+
+An editor keeps the original file mapped and records replaced, added and deleted statements. Changing an attribute replaces one argument in the raw text of its statement, so all other values keep their exact spelling. Operations are atomic: if one fails, its changes are removed. Saving walks through the changed statements in file order, copies the byte ranges between them from the mapping to a new file, and then renames that file over the target. The cost of an edit is one sequential copy, and memory holds the index and the changes. Two properties are useful in practice. A text comparison of the old and new file shows only the intended change, and a crash while saving leaves the original intact.
+
+\section{Evaluation}\label{sec:eval}
+
+We ask five questions. How do time and memory grow with file size (\cref{sec:scale})? How does the engine compare with other libraries on the same questions (\cref{sec:libs})? Is the geometry correct (\cref{sec:accuracy})? How do editing, export and checks behave, and how does the engine use more cores (\cref{sec:ops})? What happens with damaged files (\cref{sec:robust})?
+
+\subsection{Setup}\label{sec:setup}
+
+\paragraph{Machine.} All measurements in this section were made in December 2026 on one virtual machine with four cores of an Intel Xeon at 2.3\,GHz, 16\,GB of memory and a solid state disk, running Ubuntu 24.04. The engine is version 0.7.0 (commit \code{a8ada1b}), built in release mode with Rust 1.97.1. We compare with IfcOpenShell 0.9.0.post1 from Python 3.13, and with IFClite (sdk 11.2.0, geometry 10.1.0, create 6.3.0) in Node.js 22.24.
+
+\paragraph{Models.} \Cref{tab:models} lists the models. The four real models have open licenses, so the experiments can be repeated. The synthetic models are made by a generator in the repository. Each cell of 6 by 6\,m has a wall with two openings, a mapped column, a slab and a tessellated table. They have no property sets, so they exercise parsing and booleans but not property queries.
+
+\paragraph{Method.} Each run is a new process. We report medians, with \RepLib{} runs for library comparisons unless stated otherwise. The time of a library leaves out the start of Python or Node.js and the import. Memory is the peak private memory of the process tree, sampled every 2\,ms. It includes the interpreter and leaves out pages of mapped files, which the operating system can drop at any time. \emph{Cold} means that no index is saved, and \emph{warm} that index and table exist. In both cases the file itself is in the page cache as far as it fits. Before each cold run we delete the cache of \nx{} and wait for its background process.
+
+\input{data/tab_models}
+
+\subsection{Scaling with file size}\label{sec:scale}
+
+\Cref{fig:scale,tab:scale} show the same steps on files of 1.1, 11 and \BigGB\,GB. Scanning without saving takes \OneScan{} for the smallest file, a rate of \OneRate\,GB/s on four cores. The largest file does not fit in memory. Its scan runs at \BigRate\,GB/s, because pages must be read from disk and evicted. This is the cost of memory mapping that Crotty et al.\ describe~\cite{crotty2022}, and it is paid once.
+
+Reopening takes \OneReopen{}, \TenReopen{} and \BigReopen{} for the three files. Finding one entity by number, counting walls and grouping all objects by type take the same few milliseconds, because they touch the index and at most a few pages of the file. The filter by name reads the walls until five match, so its time grows with the position of the matches. Private memory during the scan is \OneScanMB, \TenScanMB{} and \BigScanMB\,MB, or \BigBPE{} bytes per entity for the largest file. The finished index takes \BigIdxBPE{} bytes per entity, in agreement with \cref{eq:size}, and the rest is temporary data of the construction. After that, all index queries need less than \ReopenMB\,MB.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/scale.pdf}
+\caption{Time (left) and peak private memory (right) by file size, on logarithmic axes. The first open builds and saves the index. Later steps use it.}
+\label{fig:scale}
+\end{figure}
+
+\input{data/tab_scale}
+
+\subsection{Comparison with other libraries}\label{sec:libs}
+
+The tasks are: open the file and read its schema; count the 12 most frequent element classes; read every property and quantity of every element, including those of its type; find the elements of the main class in one storey that have a given property; and mesh every product except spaces and openings. A program chooses classes, storey and property from the content of each model before the measurement, so all libraries get the same questions. We record each answer with its time.
+
+\Cref{fig:libs,tab:libs} give the results. The answers agree for schema, counts and queries on all models. For properties, IFClite and \nx{} agree everywhere. IfcOpenShell returns up to \PropsDiffPct\,\% more, because it also lists the attributes of predefined property sets such as door lining properties, which \nx{} does not read. For geometry, the libraries produce the same products except on Schependomlaan, where IfcOpenShell returns \SchepExtra{} more. These are 51 walls and 14 proxies whose mesh has no triangles. \nx{} does not count a product without a surface.
+
+A cold open is \OpenMin{} to \OpenMax{} times faster than with IfcOpenShell, and \OpenLiteMin{} to \OpenLiteMax{} times faster than with IFClite. Reading all properties is \PropsMin{} to \PropsMax{} times faster than with IfcOpenShell on the models that have properties. A warm open takes less than \WarmOpenMax{}. Private memory of a cold open is \MemOpenMin{} to \MemOpenMax{} times lower. With one thread, a cold open is still \OneTMin{} to \OneTMax{} times faster, so most of the gain comes from work that is not done, not from parallelism.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/libraries.pdf}
+\caption{Time of five tasks on the four public models and the synthetic model, on a logarithmic axis. Lower is better.}
+\label{fig:libs}
+\end{figure}
+
+\input{data/tab_libs}
+
+\paragraph{Geometry kernels.} IfcOpenShell uses Open CASCADE by default, a general kernel that keeps an exact boundary representation. It does more than producing triangles, and part of the difference in \cref{tab:libs} is the price of that generality. \Cref{tab:kernels} therefore repeats the test with the other kernels that IfcOpenShell offers. The simple CGAL kernel and the hybrid kernel, which falls back to Open CASCADE, are much faster than the default. The simple kernel leaves out some products, the hybrid kernel returns all of them. Against the fastest kernel that returns all products, \nx{} is \KernMin{} to \KernMax{} times faster on the public models, and \KernSyn{} times on the synthetic model. IFClite, which also has a kernel of its own, needs \GeoLiteMin{} to \GeoLiteMax{} times as long as \nx{}. We consider these factors a better measure of the design than the distance to the default kernel.
+
+\input{data/tab_kernels}
+
+\paragraph{Writing.} \Cref{tab:write} compares the creation of a file with \num{20000} walls, each with an extruded body and a property set. All libraries read the walls written by the others.
+
+\input{data/tab_write}
+
+\subsection{Correctness of geometry}\label{sec:accuracy}
+
+\paragraph{Reference solids.} \Cref{tab:analytic} compares \NAnalytic{} solids with volumes that are known in closed form. For planar solids the error of \nx{} is at the level of single precision output (at most \PlanarErr\,\%). For curved solids the error comes from replacing arcs by chords. \nx{} is within \CurvNxMin{} to \CurvNxMax\,\%, and IfcOpenShell, which divides arcs more finely by default, within \CurvIosMin{} to \CurvIosMax\,\%. The largest errors belong to round shapes with the minimum of 24 segments: a regular polygon with 24 corners has 1.14\,\% less area than its circle. For the tapered extrusion IfcOpenShell returns a mesh that is not closed, so no volume is given.
+
+\input{data/tab_analytic}
+
+\paragraph{Public files.} We collected all IFC files in the public repositories of buildingSMART, the BIM Whale project and the Schependomlaan data set~\cite{bsisamples,bimwhale,schependomlaan}, removed exact duplicates, and meshed each file with both engines at default settings, except for the option described in \cref{sec:limits} for files far from the origin. This gives \CorpusFiles{} files with \CorpusMB\,MB in total. For each product we compare volume, surface area and bounding box. A volume is meaningful only for a closed mesh, so volumes are compared where both meshes are closed.
+
+\Cref{tab:corpus} and \cref{fig:agree} show the result. Of \ClosedPairs{} products with two closed meshes, \VolAgree\,\% agree in volume within 1\,\%, and \VolTenth\,\% within 0.1\,\%, where the different number of segments on arcs becomes visible. Only \VolBad{} products differ by more than 1\,\%. We computed these again with the exact CGAL kernel of IfcOpenShell. In \DiffCgalNx{} cases, mostly walls cut by a boundary representation, its volume agrees with \nx{} and not with the default kernel. In \DiffUnits{} cases IfcOpenShell returned coordinates in the unit of the file and not in metres. In \DiffCgalIos{} case, a constructive solid with a B-spline profile, CGAL agrees with Open CASCADE, and \nx{} is wrong.
+
+The engines differ more in what they return. Of the files, \Refused{} use draft versions of the schema that IfcOpenShell refuses, while \nx{} reads them by position. In the other files \nx{} meshes \OnlyNxRead{} products for which IfcOpenShell gives no triangles at default settings. In the opposite direction, IfcOpenShell meshes \OnlyIos{} products in \NoneNx{} files for which \nx{} shows nothing. This is a defect, described in \cref{sec:limits}. Another \MoreClosed{} products are closed only in the output of \nx{}, and \LessClosed{} only in that of IfcOpenShell. Finally, \InwardIos{} closed meshes of IfcOpenShell have faces that point inward, as in the files, against \InwardNx{} of \nx{}, which corrects most of them.
+
+The set is larger than it is diverse. Many files are weekly versions of the Schependomlaan project, so the percentages describe products and not independent projects.
+
+\input{data/tab_corpus}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/agreement.pdf}
+\caption{Agreement of \nx{} and IfcOpenShell on the public files. Left: share of products whose relative difference is at most the value on the horizontal axis. Right: volumes of closed products by both engines.}
+\label{fig:agree}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\begin{subfigure}{0.495\linewidth}\includegraphics[width=\linewidth]{figures/render_schependomlaan.jpg}\caption{Schependomlaan, \num{3504} products}\end{subfigure}\hfill
+\begin{subfigure}{0.495\linewidth}\includegraphics[width=\linewidth]{figures/render_advanced.jpg}\caption{Advanced Project, shown without its site}\end{subfigure}
+\caption{Two of the public models, meshed by \nx{} and rendered from the exported files. Model data: Schependomlaan data set, CC BY 4.0~\cite{schependomlaan}, and BIM Whale samples, MIT license~\cite{bimwhale}.}
+\label{fig:render}
+\end{figure}
+
+\subsection{Editing, export, checks and threads}\label{sec:ops}
+
+\Cref{tab:ops} lists other operations, each as one command that starts without a saved index. A changed property in the 49\,MB file is saved \EditRatio{} times faster than with IfcOpenShell, because the unchanged text is copied and not written again. The same edit in the 1.1\,GB file takes \EditBig{} and \EditBigMB\,MB, of which the index is \OneIdxMB\,MB. The conversion of that file to STL writes \StlBigGB\,GB in \StlBig{}. The GLB file needs \GlbBigMB\,MB of memory, because its buffer is kept until the end (\cref{sec:geometry}).
+
+\input{data/tab_ops}
+
+\Cref{fig:threads} shows the speedup with more threads. With two threads the scan is \SpScanTwo{} times and the conversion of the synthetic model \SpSynTwo{} times faster than with one. With four threads the factors are \SpScanFour{} and \SpSynFour. The Advanced Project reaches only \SpAdvFour{}. Its output of 110\,MB is added to the file by one thread, which limits the gain. We did not measure whether the four virtual cores are four physical ones, so the values above two threads are lower bounds for the method.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.62\linewidth]{figures/threads.pdf}
+\caption{Speedup over one thread for scanning and for conversion to STL. The dashed line is linear speedup.}
+\label{fig:threads}
+\end{figure}
+
+\subsection{Damaged files}\label{sec:robust}
+
+An engine that runs in a server must survive any input. We took \FuzzSeeds{} small files of the public set and made \FuzzFiles{} damaged copies: random bytes, truncation, removed or repeated ranges, extreme numbers, wrong references and exchanged type names. Each copy was opened, queried for all properties, meshed, checked with a rule and checked against its schema. No copy ended the process, and no internal failure of the engine was caught at the interface. Of the copies, \FuzzOpen\,\% could still be opened, and all of these could be meshed and queried without an error for the file as a whole. The others were refused with a message that names the line, in most cases because a statement was not complete. The schema check also refused copies whose schema is not one of the three that it knows. The slowest copy took \FuzzSlow{} for all five steps. This test is random and not guided by coverage, so it shows robustness against typical damage, not against a deliberate attack.
+
+\section{Known defects and limits}\label{sec:limits}
+
+\paragraph{Lessons from another project.} The issue tracker of a mature toolkit is a catalogue of what goes wrong with real IFC files. We examined the \num{1658} issues of IfcOpenShell that were opened, closed or updated in the 12 months before December 2026. By title and label, 290 may apply to \nx{}. Of these, 203 were tested with files made for the purpose or with sample files, and 87 remain open because their attachments could not be obtained. In 168 of the 203 the engine gave the correct result, 27 showed a defect and 8 a missing feature. The 27 issues have 17 distinct causes. Six of them are serious, because the result is wrong or incomplete and no error is reported:
+
+\begin{itemize}
+\item IFC2X3 files that attach a plain product representation, as written by AutoCAD 2010, show no geometry.
+\item Products whose global identifier is missing or malformed are left out.
+\item A clipping plane with its origin very far away destroys the result, because the cutting solid becomes too large for the precision.
+\item Large cylinders given as boundary representations are dented. With a radius of 5\,m, 47\,\% of the volume is lost. The edge flipping step stops after 64 rounds.
+\item Bars whose path turns back by micrometers grow spikes, because miter joints have no limit.
+\item Openings in walls that are open by micrometers after a roof cut have no side faces.
+\end{itemize}
+
+These defects are present in the version measured here. All six have since been corrected in the development branch (commit \code{0da0709}), each with a regression test. The comparison on public files in \cref{sec:accuracy} did not reveal them, which shows that agreement on a set of sample files is weaker evidence than its percentages suggest.
+
+\paragraph{A defect found by this study.} In \NoneNx{} files of the Schependomlaan data set, written by a program for precast concrete, the context of the body representations is declared as \code{Plan} and not as \code{Model}. \nx{} skips representations in a plan context and returns \OnlyIos{} products without geometry and without a message. After the word in one of these files was changed, its products appeared. The defect is still open.
+
+\paragraph{Single precision far from the origin.} Meshes are computed in double precision, but GLB, glTF and binary STL store coordinates in single precision. One public file has coordinates about 6,600\,km from the origin, where single precision has steps of half a metre. Exported at default settings, \FarOff{} of its \FarPairs{} closed products have a volume error of more than 1\,\%. The option \code{-{}-center} removes the problem, and the comparison above uses it for files that reach further than 10\,km. The engine gives no warning when it is needed.
+
+\paragraph{Functions that are missing.} The engine does not read predefined property sets, colors per triangle or compressed IFC files. It does not draw plans, does not handle BCF, and cannot move or reshape existing elements. For these tasks IfcOpenShell is the better choice.
+
+\paragraph{Scale.} The placements of all products are kept in memory during meshing. The query table is limited to files of 2\,GiB. Above that, filters on properties read the relationships again for each process. The floating point booleans are not robust in the sense of exact methods~\cite{zhou2016,cherchi2022}.
+
+\section{Threats to validity}
+
+\emph{Construct.} Both other libraries offer more than the tasks we time. An object graph in memory pays off in long sessions with many different questions, which our tasks with one question per process do not show. The time of \nx{} for geometry includes writing a GLB file, while the others keep meshes in memory. \emph{Internal.} The machine is virtual and shared hardware may add noise. Sampling the memory every 2\,ms uses part of one core, which affects all programs alike but costs the most where all four cores are busy. We report medians, and the raw data has all runs. IfcOpenShell geometry was run once per model because of its duration. The \BigGB\,GB file was run twice. \emph{External.} We used one Linux machine with four cores. The largest files are synthetic, with regular content and dense numbering, so real files of that size may behave differently. The public models are mostly architecture in IFC2X3. \emph{Bias.} The author develops \nx{}. We therefore publish scripts, raw data and answers, use models that others can obtain, and report defects.
+
+\section{Conclusion}
+
+An IFC file can be used in place, as a read-only database with a small derived index. On a machine with 16\,GB of memory this makes a \BigGB\,GB model usable, reduces reopening to milliseconds, and lowers private memory by a factor of \MemOpenMin{} to \MemOpenMax{} on common models. A kernel that knows what building elements look like produces meshes \KernMin{} to \KernMax{} times faster than the fastest complete alternative in IfcOpenShell, with volumes that agree for \VolAgree\,\% of the closed products within 1\,\%. The list of defects shows where the remaining work is: near-degenerate booleans, unusual input, and problems that are not reported. Next steps are to fix these cases, to add robust predicates where the floating point tiers fail, to extend the query table to files of any size, and to repeat the study on large real models from infrastructure projects.
+
+\section*{Availability}
+
+The engine, the generator, the experiment scripts and the raw results are at \url{https://github.com/chuongmep/ifc-next} under LGPL-3.0-or-later. The folder \code{paper} holds the source of this article. The tables, the figures and the results quoted in the text are generated from the files in \code{paper/data}.
+
+\section*{Author contributions and use of AI tools}
+
+Chuong Ho initiated and leads the IFC Next project, set the research question and the direction of the engine, and is responsible for the content of this article. Generative AI tools (Claude, Anthropic) were used under the author's direction for parts of the implementation, for running the experiments and for drafting text. They are not authors.
+
+\section*{Acknowledgments}
+
+We thank the developers of IfcOpenShell and IFClite, whose open work made the comparison possible, and the owners of the public models. \nx{} is an independent project and is not affiliated with them or with buildingSMART.
+
+\bibliographystyle{unsrtnat}
+\bibliography{refs}
+
+\end{document}

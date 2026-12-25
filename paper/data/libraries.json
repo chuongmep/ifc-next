@@ -1,0 +1,3465 @@
+{
+ "models": {
+  "Schependomlaan.ifc": {
+   "bytes": 49286967,
+   "entities": 714485,
+   "class": "IfcCovering",
+   "container": "01 eerste verdieping",
+   "prop": "ArchiCADProperties.ID"
+  },
+  "Utilities.ifc": {
+   "bytes": 34475935,
+   "entities": 485271,
+   "class": "IfcBuildingElementProxy",
+   "container": "Default Building Storey",
+   "prop": null
+  },
+  "AdvancedProject.ifc": {
+   "bytes": 44337371,
+   "entities": 770172,
+   "class": "IfcFurnishingElement",
+   "container": "1 - First Floor",
+   "prop": "Constraints.Default Elevation"
+  },
+  "BasicHouse.ifc": {
+   "bytes": 52702577,
+   "entities": 1026311,
+   "class": "IfcFurnishingElement",
+   "container": "Floor 0",
+   "prop": "Constraints.Default Elevation"
+  },
+  "syn20k.ifc": {
+   "bytes": 56362774,
+   "entities": 920016,
+   "class": "IfcColumn",
+   "container": "",
+   "prop": null
+  }
+ },
+ "runs": [
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "open",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 1.6832207580000613,
+   "all_s": [
+    1.503534545999969,
+    1.7160336789999064,
+    1.867389540999966,
+    1.6832207580000613,
+    1.4696023160000777
+   ],
+   "mb": 295.3,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "open",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 1.599311324,
+   "all_s": [
+    1.6758368030000002,
+    1.6916457660000002,
+    1.5612906869999998,
+    1.4824699030000001,
+    1.599311324
+   ],
+   "mb": 284.8,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "open",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.045633856999984346,
+   "all_s": [
+    0.04906614399999398,
+    0.044539759000031154,
+    0.04535262599995349,
+    0.045633856999984346,
+    0.048032992000003105
+   ],
+   "mb": 28.7,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "open",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.047403518000000006,
+   "all_s": [
+    0.04816718400000001,
+    0.048620619000000004,
+    0.045918683,
+    0.042507952,
+    0.047403518000000006
+   ],
+   "mb": 29.6,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "open",
+   "name": "ifcnext 1 thread",
+   "side": "python",
+   "median_s": 0.08846484000002874,
+   "all_s": [
+    0.08845467200001167,
+    0.10168945899999926,
+    0.08510603499996705,
+    0.09962845900008688,
+    0.08846484000002874
+   ],
+   "mb": 24.6,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "open",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.0007415019999825745,
+   "all_s": [
+    0.0007415019999825745,
+    0.0007437699999854885,
+    0.0005825660000482458,
+    0.0006818120000389172,
+    0.0008379660000628064
+   ],
+   "mb": 9.3,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "open",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.0010454209999999976,
+   "all_s": [
+    0.0009867929999999986,
+    0.0010191000000000017,
+    0.0010454209999999976,
+    0.001262796999999999,
+    0.001342207000000002
+   ],
+   "mb": 10.4,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "count",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 1.3967526330000055,
+   "all_s": [
+    1.3347416740000426,
+    1.534675094000022,
+    1.661961617999964,
+    1.3967526330000055,
+    1.2831415189999689
+   ],
+   "mb": 295.3,
+   "result": {
+    "IfcCovering": 1262,
+    "IfcWall": 652,
+    "IfcWallStandardCase": 282,
+    "IfcSlab": 279,
+    "IfcBuildingElementPart": 277,
+    "IfcWindow": 259,
+    "IfcDoor": 205,
+    "IfcBeam": 174,
+    "IfcRailing": 90,
+    "IfcFlowSegment": 60,
+    "IfcBuildingElementProxy": 27,
+    "IfcColumn": 23
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "count",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 1.581965549,
+   "all_s": [
+    1.7618005410000002,
+    1.441085932,
+    1.581965549,
+    1.486996148,
+    1.6642288410000001
+   ],
+   "mb": 289.2,
+   "result": {
+    "IfcCovering": 1262,
+    "IfcWall": 652,
+    "IfcWallStandardCase": 282,
+    "IfcSlab": 279,
+    "IfcBuildingElementPart": 277,
+    "IfcWindow": 259,
+    "IfcDoor": 205,
+    "IfcBeam": 174,
+    "IfcRailing": 90,
+    "IfcFlowSegment": 60,
+    "IfcBuildingElementProxy": 27,
+    "IfcColumn": 23
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "count",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.04812498900002993,
+   "all_s": [
+    0.04812498900002993,
+    0.04753318100006254,
+    0.04808106800010137,
+    0.056207760999996026,
+    0.051524587000017164
+   ],
+   "mb": 28.6,
+   "result": {
+    "IfcCovering": 1262,
+    "IfcWall": 652,
+    "IfcWallStandardCase": 282,
+    "IfcSlab": 279,
+    "IfcBuildingElementPart": 277,
+    "IfcWindow": 259,
+    "IfcDoor": 205,
+    "IfcBeam": 174,
+    "IfcRailing": 90,
+    "IfcFlowSegment": 60,
+    "IfcBuildingElementProxy": 27,
+    "IfcColumn": 23
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "count",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.04737841,
+   "all_s": [
+    0.043986122,
+    0.048870631000000005,
+    0.05009360599999999,
+    0.046426473,
+    0.04737841
+   ],
+   "mb": 29.7,
+   "result": {
+    "IfcCovering": 1262,
+    "IfcWall": 652,
+    "IfcWallStandardCase": 282,
+    "IfcSlab": 279,
+    "IfcBuildingElementPart": 277,
+    "IfcWindow": 259,
+    "IfcDoor": 205,
+    "IfcBeam": 174,
+    "IfcRailing": 90,
+    "IfcFlowSegment": 60,
+    "IfcBuildingElementProxy": 27,
+    "IfcColumn": 23
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "count",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.0028195380000397563,
+   "all_s": [
+    0.0028195380000397563,
+    0.002029934000006506,
+    0.0028941699999904813,
+    0.0028470049999214098,
+    0.0027802910000218617
+   ],
+   "mb": 9.3,
+   "result": {
+    "IfcCovering": 1262,
+    "IfcWall": 652,
+    "IfcWallStandardCase": 282,
+    "IfcSlab": 279,
+    "IfcBuildingElementPart": 277,
+    "IfcWindow": 259,
+    "IfcDoor": 205,
+    "IfcBeam": 174,
+    "IfcRailing": 90,
+    "IfcFlowSegment": 60,
+    "IfcBuildingElementProxy": 27,
+    "IfcColumn": 23
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "count",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.003549962999999998,
+   "all_s": [
+    0.003549962999999998,
+    0.0034011270000000025,
+    0.004703049,
+    0.004570518999999998,
+    0.0025563460000000014
+   ],
+   "mb": 10.4,
+   "result": {
+    "IfcCovering": 1262,
+    "IfcWall": 652,
+    "IfcWallStandardCase": 282,
+    "IfcSlab": 279,
+    "IfcBuildingElementPart": 277,
+    "IfcWindow": 259,
+    "IfcDoor": 205,
+    "IfcBeam": 174,
+    "IfcRailing": 90,
+    "IfcFlowSegment": 60,
+    "IfcBuildingElementProxy": 27,
+    "IfcColumn": 23
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "props",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 2.2854815229999303,
+   "all_s": [
+    2.1719576109999252,
+    2.7815013240000326,
+    2.5272877969999854,
+    2.2854815229999303,
+    2.2663363020000133
+   ],
+   "mb": 295.3,
+   "result": {
+    "elements": 3635,
+    "properties": 291675
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "props",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 2.826092195,
+   "all_s": [
+    2.937551433,
+    2.826092195,
+    2.5414714830000005,
+    2.7822876759999997,
+    3.0338642730000003
+   ],
+   "mb": 310.3,
+   "result": {
+    "elements": 3635,
+    "properties": 291019
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "props",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.28758178099997167,
+   "all_s": [
+    0.2675827150000032,
+    0.27870854200000394,
+    0.30149204700001064,
+    0.28758178099997167,
+    0.2915185570000176
+   ],
+   "mb": 136.2,
+   "result": {
+    "elements": 3635,
+    "properties": 291019
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "props",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.282580557,
+   "all_s": [
+    0.317514632,
+    0.286043683,
+    0.282580557,
+    0.269364983,
+    0.261472875
+   ],
+   "mb": 140.6,
+   "result": {
+    "elements": 3635,
+    "properties": 291019
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "props",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.1340193900000486,
+   "all_s": [
+    0.12464887900000576,
+    0.1460772079999515,
+    0.14013811299992085,
+    0.13391597499992258,
+    0.1340193900000486
+   ],
+   "mb": 63.4,
+   "result": {
+    "elements": 3635,
+    "properties": 291019
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "props",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.115940094,
+   "all_s": [
+    0.11033950899999999,
+    0.117023527,
+    0.132166625,
+    0.11140869999999999,
+    0.115940094
+   ],
+   "mb": 68.3,
+   "result": {
+    "elements": 3635,
+    "properties": 291019
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "query",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 1.352944946999969,
+   "all_s": [
+    1.3880156490000672,
+    1.338150675999941,
+    1.352944946999969,
+    1.349417064000022,
+    1.3637443499999335
+   ],
+   "mb": 295.3,
+   "result": {
+    "rows": 348,
+    "guids": [
+     "00fSj8UXfAn8lUGu3HP6DA",
+     "014cl7EXz7Oure_B4J7Bbu",
+     "01cPWrrSTCXhTovWawdd4n",
+     "02F6_Ydh18Dg$NN2Rb$Hbi",
+     "02OgoTqBbAyxpkb$7g6oA2"
+    ]
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "query",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 1.659385637,
+   "all_s": [
+    1.68047113,
+    1.60246589,
+    1.62353934,
+    1.659385637,
+    1.729444403
+   ],
+   "mb": 289.4,
+   "result": {
+    "rows": 348,
+    "guids": [
+     "00fSj8UXfAn8lUGu3HP6DA",
+     "014cl7EXz7Oure_B4J7Bbu",
+     "01cPWrrSTCXhTovWawdd4n",
+     "02F6_Ydh18Dg$NN2Rb$Hbi",
+     "02OgoTqBbAyxpkb$7g6oA2"
+    ]
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "query",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.09514422199993078,
+   "all_s": [
+    0.08850287699999626,
+    0.095423187999927,
+    0.09522247199993217,
+    0.09514422199993078,
+    0.08989259399993443
+   ],
+   "mb": 74.8,
+   "result": {
+    "rows": 348,
+    "guids": [
+     "00fSj8UXfAn8lUGu3HP6DA",
+     "014cl7EXz7Oure_B4J7Bbu",
+     "01cPWrrSTCXhTovWawdd4n",
+     "02F6_Ydh18Dg$NN2Rb$Hbi",
+     "02OgoTqBbAyxpkb$7g6oA2"
+    ]
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "query",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.09024048999999999,
+   "all_s": [
+    0.090006215,
+    0.09305716700000001,
+    0.091000185,
+    0.089869329,
+    0.09024048999999999
+   ],
+   "mb": 76.2,
+   "result": {
+    "rows": 348,
+    "guids": [
+     "00fSj8UXfAn8lUGu3HP6DA",
+     "014cl7EXz7Oure_B4J7Bbu",
+     "01cPWrrSTCXhTovWawdd4n",
+     "02F6_Ydh18Dg$NN2Rb$Hbi",
+     "02OgoTqBbAyxpkb$7g6oA2"
+    ]
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "query",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.007508801999961179,
+   "all_s": [
+    0.0067970329999980095,
+    0.007039300999963416,
+    0.007508801999961179,
+    0.008326504000024215,
+    0.007779512000070099
+   ],
+   "mb": 13.6,
+   "result": {
+    "rows": 348,
+    "guids": [
+     "00fSj8UXfAn8lUGu3HP6DA",
+     "014cl7EXz7Oure_B4J7Bbu",
+     "01cPWrrSTCXhTovWawdd4n",
+     "02F6_Ydh18Dg$NN2Rb$Hbi",
+     "02OgoTqBbAyxpkb$7g6oA2"
+    ]
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "query",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.008777526999999999,
+   "all_s": [
+    0.009071014999999995,
+    0.007609820000000006,
+    0.009179540000000003,
+    0.008777526999999999,
+    0.007895033999999999
+   ],
+   "mb": 15.2,
+   "result": {
+    "rows": 348,
+    "guids": [
+     "00fSj8UXfAn8lUGu3HP6DA",
+     "014cl7EXz7Oure_B4J7Bbu",
+     "01cPWrrSTCXhTovWawdd4n",
+     "02F6_Ydh18Dg$NN2Rb$Hbi",
+     "02OgoTqBbAyxpkb$7g6oA2"
+    ]
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "geometry",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 12.327247113999988,
+   "all_s": [
+    12.327247113999988
+   ],
+   "mb": 561.1,
+   "result": {
+    "products": 3569,
+    "triangles": 260373
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "geometry",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 1.3138548030000001,
+   "all_s": [
+    1.3013697940000002,
+    1.3138548030000001,
+    1.390872255
+   ],
+   "mb": 368.1,
+   "result": {
+    "products": 3504,
+    "triangles": 259880,
+    "opening_meshes": 85
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "geometry",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.15660060000004705,
+   "all_s": [
+    0.15660060000004705,
+    0.14209698100000878,
+    0.15410523100001683,
+    0.15668564299994614,
+    0.15786685599994144
+   ],
+   "mb": 45.4,
+   "result": {
+    "products": 3504,
+    "triangles": 261358
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "geometry",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.140103016,
+   "all_s": [
+    0.126784666,
+    0.147529135,
+    0.140103016,
+    0.132451629,
+    0.148320839
+   ],
+   "mb": 46.1,
+   "result": {
+    "products": 3504,
+    "triangles": 261358
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "geometry",
+   "name": "ifcnext 1 thread",
+   "side": "python",
+   "median_s": 0.3029966849999255,
+   "all_s": [
+    0.30861343999993096,
+    0.30418051499998455,
+    0.294091901999991,
+    0.287799562000032,
+    0.3029966849999255
+   ],
+   "mb": 51.4,
+   "result": {
+    "products": 3504,
+    "triangles": 261358
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "geometry",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.10168800099995678,
+   "all_s": [
+    0.10749704900001689,
+    0.10168800099995678,
+    0.09671788800005743,
+    0.09765301300001283,
+    0.10457026400001723
+   ],
+   "mb": 32.4,
+   "result": {
+    "products": 3504,
+    "triangles": 261358
+   }
+  },
+  {
+   "model": "Schependomlaan.ifc",
+   "task": "geometry",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.095222926,
+   "all_s": [
+    0.09037606,
+    0.105171722,
+    0.095222926,
+    0.10663187500000001,
+    0.09308718399999999
+   ],
+   "mb": 32.7,
+   "result": {
+    "products": 3504,
+    "triangles": 261358
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "open",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 0.5388687629999822,
+   "all_s": [
+    0.7585214299999734,
+    0.5388687629999822,
+    0.5453664269999763,
+    0.5376742470000409,
+    0.5347741229999201
+   ],
+   "mb": 164.3,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "open",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 0.9921447919999999,
+   "all_s": [
+    0.812221511,
+    1.0113758929999999,
+    0.9686686449999999,
+    0.9921447919999999,
+    1.006133233
+   ],
+   "mb": 220.4,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "open",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.02915683700007321,
+   "all_s": [
+    0.027428094000015335,
+    0.02915683700007321,
+    0.02991102399994361,
+    0.031487179000009746,
+    0.02912398600005872
+   ],
+   "mb": 22.2,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "open",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.030750636,
+   "all_s": [
+    0.03150292,
+    0.030750636,
+    0.029291496000000004,
+    0.029501413,
+    0.034977868
+   ],
+   "mb": 22.5,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "open",
+   "name": "ifcnext 1 thread",
+   "side": "python",
+   "median_s": 0.0492620900000702,
+   "all_s": [
+    0.0701060009999992,
+    0.0492620900000702,
+    0.049171496999974806,
+    0.04974241399997936,
+    0.04834419099995557
+   ],
+   "mb": 24.8,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "open",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.0006373740000071848,
+   "all_s": [
+    0.0008064700000431912,
+    0.0006212640000740066,
+    0.0006373740000071848,
+    0.00051014899997881,
+    0.0006452089999129385
+   ],
+   "mb": 9.2,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "open",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.0010387509999999977,
+   "all_s": [
+    0.0010527530000000026,
+    0.0011360929999999954,
+    0.0009406940000000006,
+    0.0010387509999999977,
+    0.000989379999999997
+   ],
+   "mb": 10.6,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "count",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 0.5737954569999602,
+   "all_s": [
+    0.7559859079999569,
+    0.5379514909999443,
+    0.730057190000025,
+    0.5737954569999602,
+    0.544659184000011
+   ],
+   "mb": 164.3,
+   "result": {
+    "IfcBuildingElementProxy": 42
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "count",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 0.9747630890000001,
+   "all_s": [
+    0.972211224,
+    1.076391834,
+    0.9747630890000001,
+    0.877419288,
+    0.994155677
+   ],
+   "mb": 223.1,
+   "result": {
+    "IfcBuildingElementProxy": 42
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "count",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.02835300100002769,
+   "all_s": [
+    0.027896478999991814,
+    0.029491738000047008,
+    0.03211189999990438,
+    0.027491667999925085,
+    0.02835300100002769
+   ],
+   "mb": 20.9,
+   "result": {
+    "IfcBuildingElementProxy": 42
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "count",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.031430112999999996,
+   "all_s": [
+    0.033333457000000004,
+    0.032833521000000004,
+    0.02995531799999999,
+    0.028858925000000004,
+    0.031430112999999996
+   ],
+   "mb": 23.3,
+   "result": {
+    "IfcBuildingElementProxy": 42
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "count",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.0007612710001012601,
+   "all_s": [
+    0.000780140999950163,
+    0.0007655740000700462,
+    0.0006174430000100983,
+    0.0007612710001012601,
+    0.0006329899999855115
+   ],
+   "mb": 9.2,
+   "result": {
+    "IfcBuildingElementProxy": 42
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "count",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.0011384880000000024,
+   "all_s": [
+    0.0010031389999999973,
+    0.0012221150000000023,
+    0.0011384880000000024,
+    0.0012654839999999936,
+    0.0010233980000000002
+   ],
+   "mb": 10.3,
+   "result": {
+    "IfcBuildingElementProxy": 42
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "props",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 0.5955202620000364,
+   "all_s": [
+    0.6366796600000271,
+    0.5823011340000903,
+    0.5955202620000364,
+    0.5074969259999307,
+    0.6292196709999871
+   ],
+   "mb": 164.3,
+   "result": {
+    "elements": 42,
+    "properties": 0
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "props",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 1.011593385,
+   "all_s": [
+    0.959066154,
+    1.066374758,
+    1.0504246039999998,
+    1.011593385,
+    0.9656043379999999
+   ],
+   "mb": 222.2,
+   "result": {
+    "elements": 42,
+    "properties": 0
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "props",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.030814511000016864,
+   "all_s": [
+    0.025026741000033326,
+    0.030894808999960333,
+    0.030528881000009278,
+    0.031821884999999384,
+    0.030814511000016864
+   ],
+   "mb": 22.2,
+   "result": {
+    "elements": 42,
+    "properties": 0
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "props",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.030559103999999997,
+   "all_s": [
+    0.029525336,
+    0.030473571,
+    0.032811368,
+    0.032076211,
+    0.030559103999999997
+   ],
+   "mb": 23.3,
+   "result": {
+    "elements": 42,
+    "properties": 0
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "props",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.0017457819999435742,
+   "all_s": [
+    0.0016283029999613063,
+    0.001750094999920293,
+    0.0017994149999367437,
+    0.0016804899998987821,
+    0.0017457819999435742
+   ],
+   "mb": 9.5,
+   "result": {
+    "elements": 42,
+    "properties": 0
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "props",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.0019420469999999988,
+   "all_s": [
+    0.002280985000000001,
+    0.0019562750000000017,
+    0.0019420469999999988,
+    0.0018870520000000006,
+    0.0019195409999999988
+   ],
+   "mb": 11.1,
+   "result": {
+    "elements": 42,
+    "properties": 0
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "query",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 0.6619905159999462,
+   "all_s": [
+    0.6619905159999462,
+    0.7512650160000476,
+    0.7664378870000519,
+    0.5274152229999345,
+    0.5379250930000126
+   ],
+   "mb": 164.3,
+   "result": {
+    "rows": 42,
+    "guids": [
+     "0000000000000000000000",
+     "0000000000000000000000",
+     "0000000000000000000000",
+     "0000000000000000000000",
+     "0000000000000000000000"
+    ]
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "query",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 1.035101989,
+   "all_s": [
+    1.088970281,
+    1.049989924,
+    1.035101989,
+    1.0123074669999998,
+    0.957932185
+   ],
+   "mb": 220.4,
+   "result": {
+    "rows": 42,
+    "guids": [
+     "0000000000000000000000",
+     "0000000000000000000000",
+     "0000000000000000000000",
+     "0000000000000000000000",
+     "0000000000000000000000"
+    ]
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "query",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.02987423199999739,
+   "all_s": [
+    0.03224221800007854,
+    0.028759734000004755,
+    0.02901773400003549,
+    0.02987423199999739,
+    0.029874754000047687
+   ],
+   "mb": 21.4,
+   "result": {
+    "rows": 42,
+    "guids": [
+     "0000000000000000000000",
+     "0000000000000000000000",
+     "0000000000000000000000",
+     "0000000000000000000000",
+     "0000000000000000000000"
+    ]
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "query",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.029665418,
+   "all_s": [
+    0.028944869000000005,
+    0.029665418,
+    0.028822529999999996,
+    0.034604365,
+    0.029713235
+   ],
+   "mb": 23.3,
+   "result": {
+    "rows": 42,
+    "guids": [
+     "0000000000000000000000",
+     "0000000000000000000000",
+     "0000000000000000000000",
+     "0000000000000000000000",
+     "0000000000000000000000"
+    ]
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "query",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.0017570270000533128,
+   "all_s": [
+    0.002012651999962145,
+    0.0017570270000533128,
+    0.0018012329999237409,
+    0.0014685249999502048,
+    0.0017315570000846492
+   ],
+   "mb": 9.5,
+   "result": {
+    "rows": 42,
+    "guids": [
+     "0000000000000000000000",
+     "0000000000000000000000",
+     "0000000000000000000000",
+     "0000000000000000000000",
+     "0000000000000000000000"
+    ]
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "query",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.002373342000000001,
+   "all_s": [
+    0.002376641999999997,
+    0.0035800909999999958,
+    0.0021528109999999997,
+    0.002373342000000001,
+    0.0018378859999999976
+   ],
+   "mb": 11.2,
+   "result": {
+    "rows": 42,
+    "guids": [
+     "0000000000000000000000",
+     "0000000000000000000000",
+     "0000000000000000000000",
+     "0000000000000000000000",
+     "0000000000000000000000"
+    ]
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "geometry",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 10.105400745999987,
+   "all_s": [
+    10.105400745999987
+   ],
+   "mb": 841.7,
+   "result": {
+    "products": 42,
+    "triangles": 158518
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "geometry",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 0.6417638400000001,
+   "all_s": [
+    0.6229341899999999,
+    0.695369682,
+    0.6417638400000001
+   ],
+   "mb": 280.9,
+   "result": {
+    "products": 42,
+    "triangles": 158591,
+    "opening_meshes": 0
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "geometry",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.10080965800000286,
+   "all_s": [
+    0.10080965800000286,
+    0.10473207500001536,
+    0.10605673100008062,
+    0.09186704299997928,
+    0.09268163500007631
+   ],
+   "mb": 43.6,
+   "result": {
+    "products": 42,
+    "triangles": 158745
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "geometry",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.10117606899999998,
+   "all_s": [
+    0.10467149099999999,
+    0.10117606899999998,
+    0.099381381,
+    0.093669591,
+    0.102366565
+   ],
+   "mb": 45.8,
+   "result": {
+    "products": 42,
+    "triangles": 158745
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "geometry",
+   "name": "ifcnext 1 thread",
+   "side": "python",
+   "median_s": 0.2349818120000009,
+   "all_s": [
+    0.19802685899992412,
+    0.2646416269999463,
+    0.2349818120000009,
+    0.2002269229999456,
+    0.23517248100006327
+   ],
+   "mb": 38.5,
+   "result": {
+    "products": 42,
+    "triangles": 158745
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "geometry",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.07491536099996665,
+   "all_s": [
+    0.07491536099996665,
+    0.08063646300001892,
+    0.06582648300002347,
+    0.07451079400004801,
+    0.08329493700000512
+   ],
+   "mb": 32.6,
+   "result": {
+    "products": 42,
+    "triangles": 158745
+   }
+  },
+  {
+   "model": "Utilities.ifc",
+   "task": "geometry",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.07085315199999999,
+   "all_s": [
+    0.082511158,
+    0.074662409,
+    0.07085315199999999,
+    0.060998098,
+    0.065855086
+   ],
+   "mb": 33.5,
+   "result": {
+    "products": 42,
+    "triangles": 158745
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "open",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 1.4861209859999462,
+   "all_s": [
+    1.4283699969998906,
+    1.3255408899999566,
+    1.5543636820000302,
+    1.4861209859999462,
+    1.4886955069999885
+   ],
+   "mb": 270.6,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "open",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 1.6349995800000001,
+   "all_s": [
+    1.631023519,
+    1.6349995800000001,
+    1.6353036349999999,
+    1.624939832,
+    1.6404504199999999
+   ],
+   "mb": 279.0,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "open",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.05123705899995912,
+   "all_s": [
+    0.05154689599999074,
+    0.055721147999975074,
+    0.05123705899995912,
+    0.048724590000006174,
+    0.05104219899999407
+   ],
+   "mb": 31.7,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "open",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.054172156000000006,
+   "all_s": [
+    0.054172156000000006,
+    0.055310419000000006,
+    0.04984505,
+    0.046768682000000006,
+    0.054648719
+   ],
+   "mb": 32.6,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "open",
+   "name": "ifcnext 1 thread",
+   "side": "python",
+   "median_s": 0.10657458599996517,
+   "all_s": [
+    0.10504240699992806,
+    0.11220499500007008,
+    0.11082209799997145,
+    0.10584107399995446,
+    0.10657458599996517
+   ],
+   "mb": 28.1,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "open",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.0007307319999654283,
+   "all_s": [
+    0.0007307319999654283,
+    0.0007368269999687982,
+    0.0006357889999435429,
+    0.0008102819999749045,
+    0.0006612989999439378
+   ],
+   "mb": 9.3,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "open",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.001283065999999998,
+   "all_s": [
+    0.0031292100000000003,
+    0.0012553830000000018,
+    0.001137588000000001,
+    0.001283065999999998,
+    0.001352882000000001
+   ],
+   "mb": 10.6,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "count",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 1.3389350740000054,
+   "all_s": [
+    1.6786512129999664,
+    1.3389350740000054,
+    1.718061554999963,
+    1.3220757469999853,
+    1.3250969560000385
+   ],
+   "mb": 270.6,
+   "result": {
+    "IfcFurnishingElement": 407,
+    "IfcWallStandardCase": 381,
+    "IfcBuildingElementProxy": 358,
+    "IfcWindow": 263,
+    "IfcDoor": 126,
+    "IfcMember": 83,
+    "IfcFlowTerminal": 49,
+    "IfcSlab": 43,
+    "IfcRailing": 19,
+    "IfcStair": 9,
+    "IfcStairFlight": 9,
+    "IfcWall": 9
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "count",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 1.6128562060000002,
+   "all_s": [
+    1.6128562060000002,
+    1.7010104660000003,
+    1.741833021,
+    1.588315185,
+    1.5554003909999998
+   ],
+   "mb": 285.2,
+   "result": {
+    "IfcFurnishingElement": 407,
+    "IfcWallStandardCase": 381,
+    "IfcBuildingElementProxy": 358,
+    "IfcWindow": 263,
+    "IfcDoor": 126,
+    "IfcMember": 83,
+    "IfcFlowTerminal": 49,
+    "IfcSlab": 43,
+    "IfcRailing": 19,
+    "IfcStair": 9,
+    "IfcStairFlight": 9,
+    "IfcWall": 9
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "count",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.05281026899990593,
+   "all_s": [
+    0.049425011000039376,
+    0.05228367799998068,
+    0.05281026899990593,
+    0.055427435999945374,
+    0.053175269999997
+   ],
+   "mb": 31.6,
+   "result": {
+    "IfcFurnishingElement": 407,
+    "IfcWallStandardCase": 381,
+    "IfcBuildingElementProxy": 358,
+    "IfcWindow": 263,
+    "IfcDoor": 126,
+    "IfcMember": 83,
+    "IfcFlowTerminal": 49,
+    "IfcSlab": 43,
+    "IfcRailing": 19,
+    "IfcStair": 9,
+    "IfcStairFlight": 9,
+    "IfcWall": 9
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "count",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.053162666000000004,
+   "all_s": [
+    0.053162666000000004,
+    0.053618120000000005,
+    0.053267661,
+    0.049730398,
+    0.052833217
+   ],
+   "mb": 32.6,
+   "result": {
+    "IfcFurnishingElement": 407,
+    "IfcWallStandardCase": 381,
+    "IfcBuildingElementProxy": 358,
+    "IfcWindow": 263,
+    "IfcDoor": 126,
+    "IfcMember": 83,
+    "IfcFlowTerminal": 49,
+    "IfcSlab": 43,
+    "IfcRailing": 19,
+    "IfcStair": 9,
+    "IfcStairFlight": 9,
+    "IfcWall": 9
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "count",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.002275812999982918,
+   "all_s": [
+    0.002275812999982918,
+    0.0024634570000898748,
+    0.00241262299994105,
+    0.0017755119999947055,
+    0.002207905999966897
+   ],
+   "mb": 9.3,
+   "result": {
+    "IfcFurnishingElement": 407,
+    "IfcWallStandardCase": 381,
+    "IfcBuildingElementProxy": 358,
+    "IfcWindow": 263,
+    "IfcDoor": 126,
+    "IfcMember": 83,
+    "IfcFlowTerminal": 49,
+    "IfcSlab": 43,
+    "IfcRailing": 19,
+    "IfcStair": 9,
+    "IfcStairFlight": 9,
+    "IfcWall": 9
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "count",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.0035636860000000043,
+   "all_s": [
+    0.0033616959999999948,
+    0.003237459000000001,
+    0.004043860000000002,
+    0.0035636860000000043,
+    0.004520097999999998
+   ],
+   "mb": 10.8,
+   "result": {
+    "IfcFurnishingElement": 407,
+    "IfcWallStandardCase": 381,
+    "IfcBuildingElementProxy": 358,
+    "IfcWindow": 263,
+    "IfcDoor": 126,
+    "IfcMember": 83,
+    "IfcFlowTerminal": 49,
+    "IfcSlab": 43,
+    "IfcRailing": 19,
+    "IfcStair": 9,
+    "IfcStairFlight": 9,
+    "IfcWall": 9
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "props",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 2.327400322000017,
+   "all_s": [
+    2.2025460039999416,
+    1.9240585009999904,
+    2.497625362000008,
+    2.634903652999924,
+    2.327400322000017
+   ],
+   "mb": 270.6,
+   "result": {
+    "elements": 1762,
+    "properties": 97178
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "props",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 1.756272545,
+   "all_s": [
+    1.8710556259999997,
+    1.6895941669999999,
+    1.756272545,
+    1.809966686,
+    1.7458254240000002
+   ],
+   "mb": 287.0,
+   "result": {
+    "elements": 1762,
+    "properties": 96926
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "props",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.14880698000001757,
+   "all_s": [
+    0.16077687399990737,
+    0.1413504299999886,
+    0.15297774399994069,
+    0.14880698000001757,
+    0.13419830700001967
+   ],
+   "mb": 93.1,
+   "result": {
+    "elements": 1762,
+    "properties": 96926
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "props",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.151443578,
+   "all_s": [
+    0.15089801700000002,
+    0.161297755,
+    0.146205355,
+    0.16480486200000002,
+    0.151443578
+   ],
+   "mb": 100.4,
+   "result": {
+    "elements": 1762,
+    "properties": 96926
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "props",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.0509941620000518,
+   "all_s": [
+    0.050696712999979354,
+    0.054280399999925066,
+    0.04986736299997574,
+    0.0509941620000518,
+    0.052366854999945645
+   ],
+   "mb": 30.7,
+   "result": {
+    "elements": 1762,
+    "properties": 96926
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "props",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.045427644999999996,
+   "all_s": [
+    0.044806689000000004,
+    0.045427644999999996,
+    0.047217133999999994,
+    0.05302659,
+    0.043200634
+   ],
+   "mb": 36.4,
+   "result": {
+    "elements": 1762,
+    "properties": 96926
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "query",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 1.7026923920000172,
+   "all_s": [
+    1.4188041699999303,
+    1.5171408709999241,
+    1.8423467149999624,
+    1.7026923920000172,
+    1.7509531900000184
+   ],
+   "mb": 270.6,
+   "result": {
+    "rows": 307,
+    "guids": [
+     "02b4vxvtD5HBo2EeUI62mU",
+     "02b4vxvtD5HBo2EeUI64uy",
+     "02b4vxvtD5HBo2EeUI67uA",
+     "02b4vxvtD5HBo2EeUI69y2",
+     "07FRR7rH17tO$Mh0aewlOz"
+    ]
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "query",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 1.415340062,
+   "all_s": [
+    1.429116488,
+    1.4410042749999998,
+    1.359233403,
+    1.330013412,
+    1.415340062
+   ],
+   "mb": 283.1,
+   "result": {
+    "rows": 307,
+    "guids": [
+     "02b4vxvtD5HBo2EeUI62mU",
+     "02b4vxvtD5HBo2EeUI64uy",
+     "02b4vxvtD5HBo2EeUI67uA",
+     "02b4vxvtD5HBo2EeUI69y2",
+     "07FRR7rH17tO$Mh0aewlOz"
+    ]
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "query",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.06723238900008255,
+   "all_s": [
+    0.06040460400004122,
+    0.061740767999936,
+    0.06723238900008255,
+    0.07166919199994481,
+    0.07023270100012269
+   ],
+   "mb": 69.5,
+   "result": {
+    "rows": 307,
+    "guids": [
+     "02b4vxvtD5HBo2EeUI62mU",
+     "02b4vxvtD5HBo2EeUI64uy",
+     "02b4vxvtD5HBo2EeUI67uA",
+     "02b4vxvtD5HBo2EeUI69y2",
+     "07FRR7rH17tO$Mh0aewlOz"
+    ]
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "query",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.065463844,
+   "all_s": [
+    0.064535893,
+    0.065035696,
+    0.076765535,
+    0.065463844,
+    0.072244531
+   ],
+   "mb": 71.1,
+   "result": {
+    "rows": 307,
+    "guids": [
+     "02b4vxvtD5HBo2EeUI62mU",
+     "02b4vxvtD5HBo2EeUI64uy",
+     "02b4vxvtD5HBo2EeUI67uA",
+     "02b4vxvtD5HBo2EeUI69y2",
+     "07FRR7rH17tO$Mh0aewlOz"
+    ]
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "query",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.004777933000013945,
+   "all_s": [
+    0.004777933000013945,
+    0.004289022999955705,
+    0.005383729999948628,
+    0.004975758999989921,
+    0.004639494999992166
+   ],
+   "mb": 11.7,
+   "result": {
+    "rows": 307,
+    "guids": [
+     "02b4vxvtD5HBo2EeUI62mU",
+     "02b4vxvtD5HBo2EeUI64uy",
+     "02b4vxvtD5HBo2EeUI67uA",
+     "02b4vxvtD5HBo2EeUI69y2",
+     "07FRR7rH17tO$Mh0aewlOz"
+    ]
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "query",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.005692130999999996,
+   "all_s": [
+    0.006581299000000001,
+    0.006216915999999998,
+    0.005430972000000004,
+    0.005006463,
+    0.005692130999999996
+   ],
+   "mb": 13.5,
+   "result": {
+    "rows": 307,
+    "guids": [
+     "02b4vxvtD5HBo2EeUI62mU",
+     "02b4vxvtD5HBo2EeUI64uy",
+     "02b4vxvtD5HBo2EeUI67uA",
+     "02b4vxvtD5HBo2EeUI69y2",
+     "07FRR7rH17tO$Mh0aewlOz"
+    ]
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "geometry",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 117.02689673400005,
+   "all_s": [
+    117.02689673400005
+   ],
+   "mb": 1093.2,
+   "result": {
+    "products": 1767,
+    "triangles": 2200971
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "geometry",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 6.929472732,
+   "all_s": [
+    6.697505025,
+    7.235755516,
+    6.929472732
+   ],
+   "mb": 613.0,
+   "result": {
+    "products": 1767,
+    "triangles": 2219023,
+    "opening_meshes": 435
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "geometry",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.2164435519998733,
+   "all_s": [
+    0.21575535300007687,
+    0.23717919199998505,
+    0.21152031400015403,
+    0.2164435519998733,
+    0.23324264899997615
+   ],
+   "mb": 113.9,
+   "result": {
+    "products": 1767,
+    "triangles": 2202189
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "geometry",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.208979207,
+   "all_s": [
+    0.21697825699999998,
+    0.19663630699999998,
+    0.24131636599999998,
+    0.203249611,
+    0.208979207
+   ],
+   "mb": 113.8,
+   "result": {
+    "products": 1767,
+    "triangles": 2202189
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "geometry",
+   "name": "ifcnext 1 thread",
+   "side": "python",
+   "median_s": 0.46153451000009227,
+   "all_s": [
+    0.4334804239999812,
+    0.5130323410000983,
+    0.4806173919998855,
+    0.43901154400009545,
+    0.46153451000009227
+   ],
+   "mb": 141.6,
+   "result": {
+    "products": 1767,
+    "triangles": 2202189
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "geometry",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.18886884399989867,
+   "all_s": [
+    0.1909039249999296,
+    0.18886884399989867,
+    0.19924643500007733,
+    0.18031105699992622,
+    0.17359031799992408
+   ],
+   "mb": 99.2,
+   "result": {
+    "products": 1767,
+    "triangles": 2202189
+   }
+  },
+  {
+   "model": "AdvancedProject.ifc",
+   "task": "geometry",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.153327201,
+   "all_s": [
+    0.153327201,
+    0.15093135800000002,
+    0.153424731,
+    0.14050756,
+    0.16229560400000004
+   ],
+   "mb": 99.5,
+   "result": {
+    "products": 1767,
+    "triangles": 2202189
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "open",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 1.550439157000028,
+   "all_s": [
+    1.42734660300016,
+    1.550439157000028,
+    1.4353906450000977,
+    1.6014863110001443,
+    1.7801790490000258
+   ],
+   "mb": 315.2,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "open",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 1.5412057239999999,
+   "all_s": [
+    1.617481022,
+    1.883340155,
+    1.5412057239999999,
+    1.52805679,
+    1.533566092
+   ],
+   "mb": 324.1,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "open",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.058279344999846217,
+   "all_s": [
+    0.06371605699996508,
+    0.056039745000134644,
+    0.059183812000128455,
+    0.058279344999846217,
+    0.054835249000007025
+   ],
+   "mb": 38.5,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "open",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.058828937,
+   "all_s": [
+    0.06305910599999999,
+    0.053271797999999995,
+    0.058828937,
+    0.065335181,
+    0.056500128
+   ],
+   "mb": 39.6,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "open",
+   "name": "ifcnext 1 thread",
+   "side": "python",
+   "median_s": 0.11121509899999182,
+   "all_s": [
+    0.11121509899999182,
+    0.10927400400009901,
+    0.11179655600017213,
+    0.11055506799993964,
+    0.11964683899986994
+   ],
+   "mb": 35.9,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "open",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.0006112460000622377,
+   "all_s": [
+    0.0005723140000100102,
+    0.0006413240000711085,
+    0.0006112460000622377,
+    0.0006729679998898064,
+    0.0006082120000883151
+   ],
+   "mb": 9.3,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "open",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.0013565579999999997,
+   "all_s": [
+    0.0013565579999999997,
+    0.0013139140000000041,
+    0.001396041000000004,
+    0.0015088250000000016,
+    0.0010503420000000005
+   ],
+   "mb": 10.4,
+   "result": {
+    "schema": "IFC2X3"
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "count",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 1.5175548960000924,
+   "all_s": [
+    1.6729287020000356,
+    1.4255897699999878,
+    1.5025732869999047,
+    1.5175548960000924,
+    1.5464582099998552
+   ],
+   "mb": 315.2,
+   "result": {
+    "IfcFurnishingElement": 71,
+    "IfcWindow": 19,
+    "IfcWallStandardCase": 13,
+    "IfcDoor": 8,
+    "IfcFlowTerminal": 7,
+    "IfcBuildingElementProxy": 4,
+    "IfcSlab": 3,
+    "IfcRoof": 1
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "count",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 1.759054466,
+   "all_s": [
+    1.923182815,
+    1.6731486290000002,
+    1.8558309210000001,
+    1.759054466,
+    1.643752206
+   ],
+   "mb": 318.2,
+   "result": {
+    "IfcFurnishingElement": 71,
+    "IfcWindow": 19,
+    "IfcWallStandardCase": 13,
+    "IfcDoor": 8,
+    "IfcFlowTerminal": 7,
+    "IfcBuildingElementProxy": 4,
+    "IfcSlab": 3,
+    "IfcRoof": 1
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "count",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.06631452999999965,
+   "all_s": [
+    0.06761842200012325,
+    0.0656891479998194,
+    0.06631452999999965,
+    0.06352481099997931,
+    0.08082615299986173
+   ],
+   "mb": 38.7,
+   "result": {
+    "IfcFurnishingElement": 71,
+    "IfcWindow": 19,
+    "IfcWallStandardCase": 13,
+    "IfcDoor": 8,
+    "IfcFlowTerminal": 7,
+    "IfcBuildingElementProxy": 4,
+    "IfcSlab": 3,
+    "IfcRoof": 1
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "count",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.06437867900000001,
+   "all_s": [
+    0.06784872900000001,
+    0.06254715899999999,
+    0.062858781,
+    0.06668794600000001,
+    0.06437867900000001
+   ],
+   "mb": 39.6,
+   "result": {
+    "IfcFurnishingElement": 71,
+    "IfcWindow": 19,
+    "IfcWallStandardCase": 13,
+    "IfcDoor": 8,
+    "IfcFlowTerminal": 7,
+    "IfcBuildingElementProxy": 4,
+    "IfcSlab": 3,
+    "IfcRoof": 1
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "count",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.0018935190000775037,
+   "all_s": [
+    0.0017297420001796127,
+    0.0014111489999777405,
+    0.002032478000046467,
+    0.002082610000115892,
+    0.0018935190000775037
+   ],
+   "mb": 9.2,
+   "result": {
+    "IfcFurnishingElement": 71,
+    "IfcWindow": 19,
+    "IfcWallStandardCase": 13,
+    "IfcDoor": 8,
+    "IfcFlowTerminal": 7,
+    "IfcBuildingElementProxy": 4,
+    "IfcSlab": 3,
+    "IfcRoof": 1
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "count",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.0027084350000000017,
+   "all_s": [
+    0.0027084350000000017,
+    0.0027449259999999995,
+    0.002216619999999999,
+    0.0028512699999999995,
+    0.002668346
+   ],
+   "mb": 10.8,
+   "result": {
+    "IfcFurnishingElement": 71,
+    "IfcWindow": 19,
+    "IfcWallStandardCase": 13,
+    "IfcDoor": 8,
+    "IfcFlowTerminal": 7,
+    "IfcBuildingElementProxy": 4,
+    "IfcSlab": 3,
+    "IfcRoof": 1
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "props",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 1.841259356000137,
+   "all_s": [
+    1.751343184999996,
+    1.841259356000137,
+    2.0818127459999687,
+    1.7069810200000575,
+    3.000316546000022
+   ],
+   "mb": 315.2,
+   "result": {
+    "elements": 126,
+    "properties": 5914
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "props",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 1.8940528890000004,
+   "all_s": [
+    1.8940528890000004,
+    1.8895871779999998,
+    2.000314581,
+    1.9558505339999996,
+    1.777407063
+   ],
+   "mb": 321.7,
+   "result": {
+    "elements": 126,
+    "properties": 5898
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "props",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.07475147399986781,
+   "all_s": [
+    0.07614413100009187,
+    0.0737248840000575,
+    0.07050384100011797,
+    0.07706768599996394,
+    0.07475147399986781
+   ],
+   "mb": 63.6,
+   "result": {
+    "elements": 126,
+    "properties": 5898
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "props",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.08403492499999998,
+   "all_s": [
+    0.08403492499999998,
+    0.082919319,
+    0.084983464,
+    0.080212648,
+    0.084969856
+   ],
+   "mb": 53.3,
+   "result": {
+    "elements": 126,
+    "properties": 5898
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "props",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.006317317000139155,
+   "all_s": [
+    0.005576120000114315,
+    0.007144961999983934,
+    0.006333003999998255,
+    0.006317317000139155,
+    0.006219766999947751
+   ],
+   "mb": 11.0,
+   "result": {
+    "elements": 126,
+    "properties": 5898
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "props",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.007489109999999997,
+   "all_s": [
+    0.007489109999999997,
+    0.006863338000000006,
+    0.007830337999999997,
+    0.0077860790000000004,
+    0.006706146000000004
+   ],
+   "mb": 13.1,
+   "result": {
+    "elements": 126,
+    "properties": 5898
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "query",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 1.8393363580000823,
+   "all_s": [
+    1.983005650999985,
+    1.6754867039999226,
+    1.8393363580000823,
+    1.6171046859999478,
+    1.9020729970000048
+   ],
+   "mb": 315.2,
+   "result": {
+    "rows": 71,
+    "guids": [
+     "0lqEVHUQv4qv$au00O_6Jk",
+     "0lqEVHUQv4qv$au00O_6Jl",
+     "2DedXznHnDaeAWsrTB_q8$",
+     "2DedXznHnDaeAWsrTB_q80",
+     "2DedXznHnDaeAWsrTB_q85"
+    ]
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "query",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 1.86762227,
+   "all_s": [
+    1.8350277160000001,
+    1.86762227,
+    1.9419299170000002,
+    1.6760935399999999,
+    1.9367180749999997
+   ],
+   "mb": 321.5,
+   "result": {
+    "rows": 71,
+    "guids": [
+     "0lqEVHUQv4qv$au00O_6Jk",
+     "0lqEVHUQv4qv$au00O_6Jl",
+     "2DedXznHnDaeAWsrTB_q8$",
+     "2DedXznHnDaeAWsrTB_q80",
+     "2DedXznHnDaeAWsrTB_q85"
+    ]
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "query",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.0651972600001045,
+   "all_s": [
+    0.06540339699995457,
+    0.06448408500000369,
+    0.07377515400003176,
+    0.06375867500014465,
+    0.0651972600001045
+   ],
+   "mb": 38.6,
+   "result": {
+    "rows": 71,
+    "guids": [
+     "0lqEVHUQv4qv$au00O_6Jk",
+     "0lqEVHUQv4qv$au00O_6Jl",
+     "2DedXznHnDaeAWsrTB_q8$",
+     "2DedXznHnDaeAWsrTB_q80",
+     "2DedXznHnDaeAWsrTB_q85"
+    ]
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "query",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.06647045,
+   "all_s": [
+    0.065637483,
+    0.07092544499999999,
+    0.06647045,
+    0.062632943,
+    0.06674037899999999
+   ],
+   "mb": 39.6,
+   "result": {
+    "rows": 71,
+    "guids": [
+     "0lqEVHUQv4qv$au00O_6Jk",
+     "0lqEVHUQv4qv$au00O_6Jl",
+     "2DedXznHnDaeAWsrTB_q8$",
+     "2DedXznHnDaeAWsrTB_q80",
+     "2DedXznHnDaeAWsrTB_q85"
+    ]
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "query",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.0024426019999737036,
+   "all_s": [
+    0.0024426019999737036,
+    0.002561126000045988,
+    0.002345932000025641,
+    0.0025694969999676687,
+    0.0022628359999998793
+   ],
+   "mb": 9.9,
+   "result": {
+    "rows": 71,
+    "guids": [
+     "0lqEVHUQv4qv$au00O_6Jk",
+     "0lqEVHUQv4qv$au00O_6Jl",
+     "2DedXznHnDaeAWsrTB_q8$",
+     "2DedXznHnDaeAWsrTB_q80",
+     "2DedXznHnDaeAWsrTB_q85"
+    ]
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "query",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.0030206599999999997,
+   "all_s": [
+    0.003617510999999997,
+    0.002722360000000002,
+    0.0030206599999999997,
+    0.002932564999999997,
+    0.0036344009999999967
+   ],
+   "mb": 11.5,
+   "result": {
+    "rows": 71,
+    "guids": [
+     "0lqEVHUQv4qv$au00O_6Jk",
+     "0lqEVHUQv4qv$au00O_6Jl",
+     "2DedXznHnDaeAWsrTB_q8$",
+     "2DedXznHnDaeAWsrTB_q80",
+     "2DedXznHnDaeAWsrTB_q85"
+    ]
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "geometry",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 64.85861536499988,
+   "all_s": [
+    64.85861536499988
+   ],
+   "mb": 4071.0,
+   "result": {
+    "products": 126,
+    "triangles": 621667
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "geometry",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 1.9785820809999999,
+   "all_s": [
+    1.9785820809999999,
+    1.9223374180000001,
+    2.095496821
+   ],
+   "mb": 448.7,
+   "result": {
+    "products": 126,
+    "triangles": 603201,
+    "opening_meshes": 28
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "geometry",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.25874180000005254,
+   "all_s": [
+    0.23356417700006205,
+    0.3249113659999239,
+    0.25874180000005254,
+    0.29503278600009253,
+    0.24093313499997748
+   ],
+   "mb": 137.6,
+   "result": {
+    "products": 126,
+    "triangles": 669990
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "geometry",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.22959755600000004,
+   "all_s": [
+    0.214689117,
+    0.22652542299999998,
+    0.22959755600000004,
+    0.285816135,
+    0.252376185
+   ],
+   "mb": 134.1,
+   "result": {
+    "products": 126,
+    "triangles": 669990
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "geometry",
+   "name": "ifcnext 1 thread",
+   "side": "python",
+   "median_s": 0.48571980399992754,
+   "all_s": [
+    0.46988403199998174,
+    0.5304919319999044,
+    0.46446452999998655,
+    0.5091025060000902,
+    0.48571980399992754
+   ],
+   "mb": 104.1,
+   "result": {
+    "products": 126,
+    "triangles": 669990
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "geometry",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.19701509199990141,
+   "all_s": [
+    0.17819787899998119,
+    0.26330552000013085,
+    0.23898968100002094,
+    0.17330282100010663,
+    0.19701509199990141
+   ],
+   "mb": 114.0,
+   "result": {
+    "products": 126,
+    "triangles": 669990
+   }
+  },
+  {
+   "model": "BasicHouse.ifc",
+   "task": "geometry",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.19010100800000002,
+   "all_s": [
+    0.185923099,
+    0.216096993,
+    0.183794382,
+    0.201445751,
+    0.19010100800000002
+   ],
+   "mb": 116.1,
+   "result": {
+    "products": 126,
+    "triangles": 669990
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "open",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 1.3448324979999597,
+   "all_s": [
+    1.5380609750000076,
+    1.53265139500013,
+    1.282789080999919,
+    1.3296050660001129,
+    1.3448324979999597
+   ],
+   "mb": 352.0,
+   "result": {
+    "schema": "IFC4"
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "open",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 2.503133135,
+   "all_s": [
+    2.503133135,
+    2.548051588,
+    2.4618645800000003,
+    2.5640105879999995,
+    2.42197032
+   ],
+   "mb": 434.5,
+   "result": {
+    "schema": "IFC4"
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "open",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.04990231500005393,
+   "all_s": [
+    0.04990231500005393,
+    0.0502193489999172,
+    0.050446749000002455,
+    0.0488144989999455,
+    0.04976890900002218
+   ],
+   "mb": 30.5,
+   "result": {
+    "schema": "IFC4"
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "open",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.048596496,
+   "all_s": [
+    0.047981143000000004,
+    0.048596496,
+    0.04732377699999999,
+    0.059194047,
+    0.058088866
+   ],
+   "mb": 31.4,
+   "result": {
+    "schema": "IFC4"
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "open",
+   "name": "ifcnext 1 thread",
+   "side": "python",
+   "median_s": 0.11687310000002071,
+   "all_s": [
+    0.11687310000002071,
+    0.12613413600001877,
+    0.13635715700002038,
+    0.10852649200000997,
+    0.1078996289998031
+   ],
+   "mb": 31.0,
+   "result": {
+    "schema": "IFC4"
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "open",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.0006589700001313759,
+   "all_s": [
+    0.0005608149999716261,
+    0.0006867380000130652,
+    0.0006366469999647961,
+    0.0006589700001313759,
+    0.0006629760000578244
+   ],
+   "mb": 9.2,
+   "result": {
+    "schema": "IFC4"
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "open",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.001187902000000001,
+   "all_s": [
+    0.0011888420000000012,
+    0.0009405040000000006,
+    0.0014181039999999997,
+    0.0011476980000000054,
+    0.001187902000000001
+   ],
+   "mb": 10.3,
+   "result": {
+    "schema": "IFC4"
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "count",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 1.563659282999879,
+   "all_s": [
+    1.6676746400000866,
+    1.563659282999879,
+    1.463357588000008,
+    1.5083533879999322,
+    1.7050237800001469
+   ],
+   "mb": 352.0,
+   "result": {
+    "IfcColumn": 20000,
+    "IfcSlab": 20000,
+    "IfcWall": 20000,
+    "IfcFurniture": 20000
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "count",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 2.9983377229999997,
+   "all_s": [
+    3.088378681,
+    3.1514567749999998,
+    2.9983377229999997,
+    2.752989379,
+    2.7349476489999995
+   ],
+   "mb": 449.9,
+   "result": {
+    "IfcColumn": 20000,
+    "IfcSlab": 20000,
+    "IfcWall": 20000,
+    "IfcFurniture": 20000
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "count",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.052106553000157874,
+   "all_s": [
+    0.05501609400016605,
+    0.05123305300003267,
+    0.053525974999956816,
+    0.04900301600014245,
+    0.052106553000157874
+   ],
+   "mb": 30.5,
+   "result": {
+    "IfcColumn": 20000,
+    "IfcSlab": 20000,
+    "IfcWall": 20000,
+    "IfcFurniture": 20000
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "count",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.053117077000000006,
+   "all_s": [
+    0.05247792899999999,
+    0.055031809999999994,
+    0.053117077000000006,
+    0.065332087,
+    0.051735252
+   ],
+   "mb": 31.4,
+   "result": {
+    "IfcColumn": 20000,
+    "IfcSlab": 20000,
+    "IfcWall": 20000,
+    "IfcFurniture": 20000
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "count",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.0006336730000384705,
+   "all_s": [
+    0.0006336730000384705,
+    0.0007954510001582094,
+    0.0006318519999695127,
+    0.0006800200001180201,
+    0.0005968820000816777
+   ],
+   "mb": 9.2,
+   "result": {
+    "IfcColumn": 20000,
+    "IfcSlab": 20000,
+    "IfcWall": 20000,
+    "IfcFurniture": 20000
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "count",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.0011084919999999982,
+   "all_s": [
+    0.001166055,
+    0.000993155999999999,
+    0.0010520189999999978,
+    0.0011084919999999982,
+    0.001164562
+   ],
+   "mb": 10.3,
+   "result": {
+    "IfcColumn": 20000,
+    "IfcSlab": 20000,
+    "IfcWall": 20000,
+    "IfcFurniture": 20000
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "props",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 3.145560171999932,
+   "all_s": [
+    2.7744063430000097,
+    3.1255650529999457,
+    3.7667617050001354,
+    3.8189588019999974,
+    3.145560171999932
+   ],
+   "mb": 352.0,
+   "result": {
+    "elements": 80000,
+    "properties": 0
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "props",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 3.1293104019999998,
+   "all_s": [
+    3.176280199,
+    3.1213555129999997,
+    3.2998781779999997,
+    2.9953996590000003,
+    3.1293104019999998
+   ],
+   "mb": 452.2,
+   "result": {
+    "elements": 80000,
+    "properties": 0
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "props",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 1.6512619600000562,
+   "all_s": [
+    1.5278685900000255,
+    1.6605245840000862,
+    1.6512619600000562,
+    1.5893052500000522,
+    1.6993004019998352
+   ],
+   "mb": 182.4,
+   "result": {
+    "elements": 80000,
+    "properties": 0
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "props",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.667176459,
+   "all_s": [
+    0.6617273770000001,
+    0.667176459,
+    0.635885234,
+    0.6896635790000001,
+    0.7776560530000001
+   ],
+   "mb": 190.0,
+   "result": {
+    "elements": 80000,
+    "properties": 0
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "props",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 1.593482412999947,
+   "all_s": [
+    1.574025342999903,
+    1.5944523079999726,
+    1.6125933499999974,
+    1.5903955569999653,
+    1.593482412999947
+   ],
+   "mb": 50.5,
+   "result": {
+    "elements": 80000,
+    "properties": 0
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "props",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.616471859,
+   "all_s": [
+    0.618987533,
+    0.603244025,
+    0.616471859,
+    0.610823408,
+    0.647833236
+   ],
+   "mb": 57.9,
+   "result": {
+    "elements": 80000,
+    "properties": 0
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "query",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 1.5594659380001303,
+   "all_s": [
+    1.7729899509999996,
+    1.4722163330000058,
+    1.5030748939998375,
+    1.5908538779999617,
+    1.5594659380001303
+   ],
+   "mb": 352.0,
+   "result": {
+    "rows": 20000,
+    "guids": [
+     "0000000000000000000136",
+     "0000000000000000000182",
+     "0000000000000000000228",
+     "0000000000000000000274",
+     "0000000000000000000320"
+    ]
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "query",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 2.3790502699999996,
+   "all_s": [
+    2.3790502699999996,
+    2.435444971,
+    2.3177947199999998,
+    2.315845827,
+    2.426411043
+   ],
+   "mb": 442.3,
+   "result": {
+    "rows": 20000,
+    "guids": [
+     "0000000000000000000136",
+     "0000000000000000000182",
+     "0000000000000000000228",
+     "0000000000000000000274",
+     "0000000000000000000320"
+    ]
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "query",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.4197077110000009,
+   "all_s": [
+    0.4197077110000009,
+    0.41418177200011996,
+    0.4243996899999729,
+    0.43192939400000796,
+    0.417328679999855
+   ],
+   "mb": 44.2,
+   "result": {
+    "rows": 20000,
+    "guids": [
+     "0000000000000000000136",
+     "0000000000000000000182",
+     "0000000000000000000228",
+     "0000000000000000000274",
+     "0000000000000000000320"
+    ]
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "query",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.22846963199999998,
+   "all_s": [
+    0.22846963199999998,
+    0.22880332700000003,
+    0.24576330100000002,
+    0.224646689,
+    0.218440518
+   ],
+   "mb": 47.3,
+   "result": {
+    "rows": 20000,
+    "guids": [
+     "0000000000000000000136",
+     "0000000000000000000182",
+     "0000000000000000000228",
+     "0000000000000000000274",
+     "0000000000000000000320"
+    ]
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "query",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.36736939900015386,
+   "all_s": [
+    0.3643977320000431,
+    0.36802560000000994,
+    0.36736939900015386,
+    0.4475675590001629,
+    0.36320745500006524
+   ],
+   "mb": 30.7,
+   "result": {
+    "rows": 20000,
+    "guids": [
+     "0000000000000000000136",
+     "0000000000000000000182",
+     "0000000000000000000228",
+     "0000000000000000000274",
+     "0000000000000000000320"
+    ]
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "query",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.1827803,
+   "all_s": [
+    0.170476202,
+    0.1827803,
+    0.184834393,
+    0.192774993,
+    0.17757085700000003
+   ],
+   "mb": 34.0,
+   "result": {
+    "rows": 20000,
+    "guids": [
+     "0000000000000000000136",
+     "0000000000000000000182",
+     "0000000000000000000228",
+     "0000000000000000000274",
+     "0000000000000000000320"
+    ]
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "geometry",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 143.1449649839999,
+   "all_s": [
+    143.1449649839999
+   ],
+   "mb": 1025.4,
+   "result": {
+    "products": 80000,
+    "triangles": 4560000
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "geometry",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 48.769248542999996,
+   "all_s": [
+    47.024168466,
+    50.781172506000004,
+    48.769248542999996
+   ],
+   "mb": 1564.0,
+   "result": {
+    "products": 80000,
+    "triangles": 4240000,
+    "opening_meshes": 40000
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "geometry",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.6592977709999559,
+   "all_s": [
+    0.7652914560001136,
+    0.7133454219999749,
+    0.6529690360000586,
+    0.6592977709999559,
+    0.6293466950000948
+   ],
+   "mb": 190.0,
+   "result": {
+    "products": 80000,
+    "triangles": 4240000
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "geometry",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.6707905510000001,
+   "all_s": [
+    0.6707905510000001,
+    0.613611626,
+    0.6402158430000001,
+    0.6899527889999999,
+    0.70313074
+   ],
+   "mb": 189.7,
+   "result": {
+    "products": 80000,
+    "triangles": 4240000
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "geometry",
+   "name": "ifcnext 1 thread",
+   "side": "python",
+   "median_s": 1.70798865200004,
+   "all_s": [
+    1.662489867999966,
+    1.7047031239999342,
+    1.70798865200004,
+    1.7397392179998405,
+    1.8502267920000577
+   ],
+   "mb": 177.5,
+   "result": {
+    "products": 80000,
+    "triangles": 4240000
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "geometry",
+   "name": "ifcnext warm",
+   "side": "python",
+   "median_s": 0.6311473120001665,
+   "all_s": [
+    0.6430024520000188,
+    0.6549141870000312,
+    0.6053018430000066,
+    0.6311473120001665,
+    0.615593102000048
+   ],
+   "mb": 162.3,
+   "result": {
+    "products": 80000,
+    "triangles": 4240000
+   }
+  },
+  {
+   "model": "syn20k.ifc",
+   "task": "geometry",
+   "name": "ifcnext node warm",
+   "side": "node",
+   "median_s": 0.574956239,
+   "all_s": [
+    0.585755401,
+    0.573772983,
+    0.5943444489999999,
+    0.574956239,
+    0.5651500700000001
+   ],
+   "mb": 161.5,
+   "result": {
+    "products": 80000,
+    "triangles": 4240000
+   }
+  },
+  {
+   "model": "20000 walls",
+   "task": "write",
+   "name": "ifcopenshell",
+   "side": "python",
+   "median_s": 5.78976373799992,
+   "all_s": [
+    5.154264286999933,
+    5.78976373799992,
+    6.027344846999995,
+    5.989060934999998,
+    5.409545879000007
+   ],
+   "mb": 119.8,
+   "result": {
+    "walls": 20000
+   }
+  },
+  {
+   "model": "20000 walls",
+   "task": "write",
+   "name": "ifclite",
+   "side": "node",
+   "median_s": 0.9911628889999999,
+   "all_s": [
+    0.958087202,
+    0.9728068470000001,
+    1.021482818,
+    1.063443754,
+    0.9911628889999999
+   ],
+   "mb": 331.1,
+   "result": {
+    "walls": 20000
+   }
+  },
+  {
+   "model": "20000 walls",
+   "task": "write",
+   "name": "ifcnext cold",
+   "side": "python",
+   "median_s": 0.5124391330000435,
+   "all_s": [
+    0.8976577920000182,
+    0.5124391330000435,
+    0.5201297230000819,
+    0.5077367760000016,
+    0.4981469960000595
+   ],
+   "mb": 20.6,
+   "result": {
+    "walls": 20000
+   }
+  },
+  {
+   "model": "20000 walls",
+   "task": "write",
+   "name": "ifcnext node cold",
+   "side": "node",
+   "median_s": 0.351185132,
+   "all_s": [
+    0.341730177,
+    0.39886722100000005,
+    0.344774065,
+    0.461557137,
+    0.351185132
+   ],
+   "mb": 27.6,
+   "result": {
+    "walls": 20000
+   }
+  }
+ ],
+ "write_files": {
+  "ifcopenshell": {
+   "bytes": 16281122,
+   "walls_ifcopenshell": 20000,
+   "walls_ifcnext": {
+    "count": 20000
+   }
+  },
+  "ifclite": {
+   "bytes": 20495947,
+   "walls_ifcopenshell": 20000,
+   "walls_ifcnext": {
+    "count": 20000
+   }
+  },
+  "ifcnext cold": {
+   "bytes": 14902133,
+   "walls_ifcopenshell": 20000,
+   "walls_ifcnext": {
+    "count": 20000
+   }
+  },
+  "ifcnext node cold": {
+   "bytes": 14902138,
+   "walls_ifcopenshell": 20000,
+   "walls_ifcnext": {
+    "count": 20000
+   }
+  }
+ }
+}

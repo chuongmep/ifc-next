@@ -1,0 +1,13 @@
+\begin{table}[t]
+\centering\small
+\caption{Creating a file with \num{20000} walls. Five runs.}\label{tab:write}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Library & Time, median & Memory (MB) & File (MB) \\ \midrule
+IfcOpenShell (Python) & 5.79\,s & 120 & 16.3 \\
+IFClite (Node.js) & 991\,ms & 331 & 20.5 \\
+\nx{} (Python) & 512\,ms & 21 & 14.9 \\
+\nx{} (Node.js) & 351\,ms & 28 & 14.9 \\
+\bottomrule
+\end{tabular}
+\end{table}

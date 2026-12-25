@@ -1,0 +1,24 @@
+\begin{table}[t]
+\centering\small
+\caption{Volume error of solids with a known volume, both libraries at default settings.}\label{tab:analytic}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & & \multicolumn{2}{c}{\nx{}} & \multicolumn{2}{c}{IfcOpenShell} \\ \cmidrule(lr){3-4}\cmidrule(l){5-6}
+Solid & Exact (m$^3$) & Error (\%) & Triangles & Error (\%) & Triangles \\ \midrule
+Box extrusion & 2.400000 & $<$0.0001 & 12 & $<$0.0001 & 12 \\
+Wall, two rectangular openings & 1.806000 & $<$0.0001 & 48 & $<$0.0001 & 48 \\
+Wall, round opening & 2.242920 & $+$0.0170 & 882 & $+$0.0091 & 300 \\
+Wall clipped by a sloping half space & 2.000000 & $<$0.0001 & 34 & $<$0.0001 & 12 \\
+I section, sharp corners & 0.063600 & $<$0.0001 & 44 & $<$0.0001 & 44 \\
+I section, filleted & 0.064759 & $+$0.0746 & 140 & $+$0.0548 & 156 \\
+Rectangular hollow section & 0.027264 & $<$0.0001 & 32 & $<$0.0001 & 32 \\
+Circular column & 0.589049 & $-$0.5069 & 140 & $-$0.2630 & 196 \\
+Circular hollow section & 0.035814 & $-$1.1384 & 192 & $-$0.2655 & 248 \\
+Elliptical column & 0.753982 & $-$0.2853 & 188 & $-$0.2311 & 216 \\
+Tapered extrusion & 0.420000 & $<$0.0001 & 12 & not closed & 16 \\
+Quarter revolution & 0.188496 & $-$0.0608 & 212 & $-$0.0234 & 288 \\
+Swept disk, bent bar & 0.002711 & $-$1.1589 & 428 & $-$1.0167 & 568 \\
+Block minus sphere & 5.855339 & $+$0.1469 & 3{,}980 & $+$0.0668 & 7{,}976 \\
+\bottomrule
+\end{tabular}
+\end{table}

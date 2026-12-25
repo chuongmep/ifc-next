@@ -1,0 +1,137 @@
+[
+ {
+  "file": "Clinic_Architectural.ifc",
+  "id": 2752,
+  "type": "IFCMEMBER",
+  "ifcnext_m3": 0.010335858,
+  "opencascade_m3": 0.015034387,
+  "cgal_m3": 0.010335818587201851,
+  "verdict": "cgal agrees with ifcnext"
+ },
+ {
+  "file": "1807_EP_AR_v18.ifc",
+  "id": 280109,
+  "type": "IFCWALL",
+  "ifcnext_m3": 8.5010455,
+  "opencascade_m3": 10.169552,
+  "cgal_m3": 8.501049468443048,
+  "verdict": "cgal agrees with ifcnext"
+ },
+ {
+  "file": "1807_EP_AR_v18.ifc",
+  "id": 290071,
+  "type": "IFCWALL",
+  "ifcnext_m3": 6.9658864,
+  "opencascade_m3": 8.4340354,
+  "cgal_m3": 6.9658822640758595,
+  "verdict": "cgal agrees with ifcnext"
+ },
+ {
+  "file": "1807_EP_AR_v18.ifc",
+  "id": 290661,
+  "type": "IFCWALL",
+  "ifcnext_m3": 4.1046317,
+  "opencascade_m3": 5.2094433,
+  "cgal_m3": 4.1046322655704035,
+  "verdict": "cgal agrees with ifcnext"
+ },
+ {
+  "file": "1807_EP_AR_v18.ifc",
+  "id": 293943,
+  "type": "IFCWALL",
+  "ifcnext_m3": 11.71738,
+  "opencascade_m3": 13.41544,
+  "cgal_m3": 11.71737862795973,
+  "verdict": "cgal agrees with ifcnext"
+ },
+ {
+  "file": "1807_EP_AR_v18.ifc",
+  "id": 294387,
+  "type": "IFCWALL",
+  "ifcnext_m3": 11.717385,
+  "opencascade_m3": 13.41544,
+  "cgal_m3": 11.717378637078966,
+  "verdict": "cgal agrees with ifcnext"
+ },
+ {
+  "file": "1807_EP_AR_v18.ifc",
+  "id": 305629,
+  "type": "IFCWALL",
+  "ifcnext_m3": 6.8140488,
+  "opencascade_m3": 8.4340354,
+  "cgal_m3": 6.8140421715557125,
+  "verdict": "cgal agrees with ifcnext"
+ },
+ {
+  "file": "1807_EP_AR_v18.ifc",
+  "id": 324274,
+  "type": "IFCWALL",
+  "ifcnext_m3": 5.0367003,
+  "opencascade_m3": 6.6010767,
+  "cgal_m3": 5.03670199178599,
+  "verdict": "cgal agrees with ifcnext"
+ },
+ {
+  "file": "wall-elemented-case.ifc",
+  "id": 145,
+  "type": "IFCBUILDINGELEMENTPART",
+  "ifcnext_m3": 0.10645005,
+  "opencascade_m3": 0.089247755,
+  "cgal_m3": 0.10645035397886299,
+  "verdict": "cgal agrees with ifcnext"
+ },
+ {
+  "file": "BsplineProfileInCSG.ifc",
+  "id": 57,
+  "type": "IFCCOLUMN",
+  "ifcnext_m3": 4.0141508,
+  "opencascade_m3": 6.3024721,
+  "cgal_m3": 6.302436911337158,
+  "verdict": "cgal agrees with opencascade"
+ },
+ {
+  "file": "air-terminal-element.ifc",
+  "id": 381,
+  "type": "IFCDUCTSEGMENT",
+  "ifcnext_m3": 0.0018186731,
+  "opencascade_m3": 111.91407,
+  "cgal_m3": 111.90809461604813,
+  "verdict": "file units"
+ },
+ {
+  "file": "wall-with-opening-and-window.ifc",
+  "id": 102,
+  "type": "IFCWINDOW",
+  "ifcnext_m3": 0.2,
+  "opencascade_m3": 200000000.0,
+  "cgal_m3": 200000000.0,
+  "verdict": "file units"
+ },
+ {
+  "file": "wall-with-opening-and-window.ifc",
+  "id": 45,
+  "type": "IFCWALLSTANDARDCASE",
+  "ifcnext_m3": 1.5000001,
+  "opencascade_m3": 1500000000.0,
+  "cgal_m3": 1499999988.0,
+  "verdict": "file units"
+ },
+ {
+  "file": "wall-with-opening-and-window.ifc",
+  "id": 102,
+  "type": "IFCWINDOW",
+  "ifcnext_m3": 0.2,
+  "opencascade_m3": 200000000.0,
+  "cgal_m3": 200000000.0,
+  "verdict": "file units"
+ },
+ {
+  "file": "wall-with-opening-and-window.ifc",
+  "id": 45,
+  "type": "IFCWALL",
+  "ifcnext_m3": 1.5000001,
+  "opencascade_m3": 1500000000.0,
+  "cgal_m3": 1499999988.0,
+  "verdict": "file units"
+ }
+]

@@ -8,6 +8,10 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Added
+
+- A research article about the engine in `paper/`, with its experiments, raw measurements and known defects.
+
 ### Fixed
 
 - Products of IFC2X3 files whose shape is an `IfcProductRepresentation` (AutoCAD Architecture 2010) are drawn,
