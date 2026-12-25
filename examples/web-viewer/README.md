@@ -6,7 +6,7 @@ browser: ifcnext runs as WebAssembly, so nothing is uploaded or converted.
 Built on the viewer framework of `bindings/web` (`ifcnext-viewer.js`): the page
 itself is a header and one call to `Viewer.create`.
 
-- Drag and drop a file, use **Open .ifc**, or pass `?file=<url>`; `?group=level` (or `category`, `type_name`, `material`, `Pset_WallCommon.FireRating`) groups the structure tree that way
+- Drag and drop a file, use **Open .ifc**, or pass `?file=<url>`; `?group=level` (or `category`, `type_name`, `material`, `classification`, `Pset_WallCommon.FireRating`) groups the structure tree that way
 - A loading card, a progress bar and a status pill while the geometry streams in
 - Model structure (project, site, building, storeys, spaces, elements): select,
   hide, isolate or zoom to any branch; clicking in 3D opens the tree at the element

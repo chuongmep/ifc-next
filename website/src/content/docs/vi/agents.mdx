@@ -2,7 +2,7 @@
 title: "AI agent & tự động hóa"
 description: "Dùng ifcnext như một công cụ đáng tin cậy cho AI agent, script và CI: tự mô tả, lỗi có kiểu, mã thoát ổn định và output dạng stream."
 updated: "2026-12-08"
-source: "15405255ca4a"
+source: "60674592a957"
 ---
 
 <p class="lead">ifcnext được thiết kế để các chương trình gọi tới, kể cả LLM agent. Nó tự mô tả được chính mình, không bao giờ trộn dữ liệu với thông báo thừa, báo lỗi theo một dạng cố định và dùng mã thoát ổn định. Agent có thể học cách dùng nó chỉ qua một lời gọi và dùng mà không phải đoán.</p>
@@ -50,7 +50,7 @@ Hầu hết framework agent cần một JSON Schema cho mỗi tool. Một cách 
 ```text title="tool: ifc_elements"
 {
   "name": "ifc_elements",
-  "description": "Query objects in an IFC (BIM) model. Returns NDJSON records. Fields: id, type, guid, name, description, object_type, tag, storey, container, type_name, material, and any property as Pset.Property. Filters: FIELD=VALUE (* wildcard), !=, ~ (contains), >, >=, <, <=, FIELD? (present), !FIELD? (missing).",
+  "description": "Query objects in an IFC (BIM) model. Returns NDJSON records. Fields: id, type, guid, name, description, object_type, tag, storey, container, type_name, material, classification, and any property as Pset.Property. Filters: FIELD=VALUE (* wildcard), !=, ~ (contains), >, >=, <, <=, FIELD? (present), !FIELD? (missing).",
   "input_schema": {
     "type": "object",
     "properties": {

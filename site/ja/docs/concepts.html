@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="c43714b73205">
+<meta name="ifcnext-source" content="5d10f9cf9f37">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>基本概念 · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext におけるエンティティ、オブジェクト、要素レコード、インデックス、出力形式。">
@@ -49,6 +49,7 @@
 <tr><td><code>storey</code></td><td>オブジェクトの上位にある階の名前</td><td>包含関係から、<code>IfcRelAggregates</code> / <code>IfcRelNests</code> を上へたどる</td></tr>
 <tr><td><code>type_name</code></td><td>タイプオブジェクトの名前（たとえば "Basic Wall: 200mm"）</td><td><code>IfcRelDefinesByType</code></td></tr>
 <tr><td><code>material</code></td><td>材料名。レイヤー、プロファイル、構成要素のセットを通して取得</td><td><code>IfcRelAssociatesMaterial</code></td></tr>
+<tr><td><code>classification</code></td><td>分類参照のコード。要素になければタイプのコード（<code>Ss_25_10 / 21.10</code>）。<code>classification=CODE</code> でそれぞれのコードを検索できます</td><td><code>IfcRelAssociatesClassification</code></td></tr>
 <tr><td><code>props</code></td><td>すべてのプロパティセットと数量セットを入れ子のオブジェクトとして</td><td><code>IfcRelDefinesByProperties</code>、タイプのプロパティ</td></tr>
 <tr><td><code>Pset.Prop</code></td><td>任意の 1 つのプロパティまたは数量。たとえば <code>Pset_WallCommon.FireRating</code></td><td><code>props</code> と同じ。名前はフォールバックとして大文字小文字を区別せずに照合</td></tr>
 </table></div>

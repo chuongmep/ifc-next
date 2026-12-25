@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="11c0b3bf3efa">
+<meta name="ifcnext-source" content="8aabde5f12b6">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>要素のクエリ · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext elements で IFC オブジェクトをフィルター、選択、グループ化、合計、カウントします。">
@@ -66,6 +66,7 @@ buildingSMART の IDS にある IFC2X3 の対応表に従い、<code>elements</c
 <tr><th>構文</th><th>意味</th><th>例</th></tr>
 <tr><td><code>FIELD=VALUE</code></td><td>等しい。数値は数値として、テキストは大文字・小文字を区別せずに比較します。<code>*</code> と <code>?</code> はワイルドカードです。</td><td><code>Pset_WallCommon.FireRating=REI*</code></td></tr>
 <tr><td><code>FIELD!=VALUE</code></td><td>等しくない</td><td><code>storey!=Level 1</code></td></tr>
+<tr><td><code>classification=CODE</code></td><td>分類コードのいずれかと等しい</td><td><code>classification=Ss_25*</code></td></tr>
 <tr><td><code>FIELD~TEXT</code></td><td>含む（大文字・小文字を区別しない）</td><td><code>material~concrete</code></td></tr>
 <tr><td><code>FIELD&gt;N</code>、<code>&gt;=</code>、<code>&lt;</code>、<code>&lt;=</code></td><td>大小比較：両辺が数値なら数値として、それ以外はテキストとして比較</td><td><code>Qto_WallBaseQuantities.Length&gt;=3000</code></td></tr>
 <tr><td><code>FIELD?</code></td><td>フィールドが存在する（値がある）</td><td><code>Pset_DoorCommon.FireRating?</code></td></tr>

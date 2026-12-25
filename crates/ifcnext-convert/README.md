@@ -48,7 +48,7 @@ Every data format holds the same tables, with the same columns:
 
 | Table | One row per | Columns |
 |---|---|---|
-| `elements` | object (an `IfcRoot` with a GlobalId that is not a relationship or a property definition) | `id`, `type`, `guid`, `name`, `description`, `object_type`, `tag`, `storey`, `container`, `type_name`, `material`; in the wide layout also one column per property, named `Pset.Property` |
+| `elements` | object (an `IfcRoot` with a GlobalId that is not a relationship or a property definition) | `id`, `type`, `guid`, `name`, `description`, `object_type`, `tag`, `storey`, `container`, `type_name`, `material`, `classification`; in the wide layout also one column per property, named `Pset.Property` |
 | `properties` | property or quantity value | `element_id`, `pset`, `name`, `value` (text), `number` (when numeric), `unit` |
 | `tree` | node of the spatial structure | `id`, `parent_id`, `depth`, `type`, `name`, `guid` |
 | `model` | fact about the file | `key`, `value`: `source`, `schema`, `entities`, `elements`, the header, the project, the units |

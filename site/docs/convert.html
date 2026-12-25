@@ -41,7 +41,7 @@ extension. The same conversion is available in every SDK, over HTTP, to AI agent
 
 <h2>Quick start</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.xlsx
-elements: 7 rows, 14 columns
+elements: 7 rows, 15 columns
 properties: 3 rows, 6 columns
 tree: 6 rows, 6 columns
 model: 15 rows, 2 columns
@@ -62,7 +62,7 @@ conversion never leaves a half-written file. The files of one output (OBJ and it
 Parquet file and a query written for SQLite works in DuckDB.</p>
 <div class="table-wrap"><table>
 <tr><th>Table</th><th>One row per</th><th>Columns</th></tr>
-<tr><td><code>elements</code></td><td>object with a GlobalId (not a relationship or property definition)</td><td><code>id</code>, <code>type</code>, <code>guid</code>, <code>name</code>, <code>description</code>, <code>object_type</code>, <code>tag</code>, <code>storey</code>, <code>container</code>, <code>type_name</code>, <code>material</code>; in the wide layout one more column per property, such as <code>Pset_WallCommon.FireRating</code></td></tr>
+<tr><td><code>elements</code></td><td>object with a GlobalId (not a relationship or property definition)</td><td><code>id</code>, <code>type</code>, <code>guid</code>, <code>name</code>, <code>description</code>, <code>object_type</code>, <code>tag</code>, <code>storey</code>, <code>container</code>, <code>type_name</code>, <code>material</code>, <code>classification</code>; in the wide layout one more column per property, such as <code>Pset_WallCommon.FireRating</code></td></tr>
 <tr><td><code>properties</code></td><td>property or quantity value</td><td><code>element_id</code>, <code>pset</code>, <code>name</code>, <code>value</code> (text), <code>number</code> (when numeric), <code>unit</code></td></tr>
 <tr><td><code>tree</code></td><td>node of the spatial structure</td><td><code>id</code>, <code>parent_id</code>, <code>depth</code>, <code>type</code>, <code>name</code>, <code>guid</code></td></tr>
 <tr><td><code>model</code></td><td>fact about the file</td><td><code>key</code>, <code>value</code>: the source, schema, entity count, header, project and units</td></tr>
@@ -82,7 +82,7 @@ Parquet file and a query written for SQLite works in DuckDB.</p>
 units, which are listed in the <code>unit</code> column and the <code>model</code> table.</li>
 </ul>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc model.sqlite
-elements: 7 rows, 11 columns
+elements: 7 rows, 12 columns
 properties: 3 rows, 6 columns
 tree: 6 rows, 6 columns
 model: 15 rows, 2 columns

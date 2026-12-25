@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="c43714b73205">
+<meta name="ifcnext-source" content="5d10f9cf9f37">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>核心概念 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 中的实体、对象、构件记录、索引和输出格式。">
@@ -48,6 +48,7 @@
 <tr><td><code>storey</code></td><td>对象所在楼层的名称</td><td>包含关系，再向上经 <code>IfcRelAggregates</code> / <code>IfcRelNests</code></td></tr>
 <tr><td><code>type_name</code></td><td>类型对象的名称（例如 "Basic Wall: 200mm"）</td><td><code>IfcRelDefinesByType</code></td></tr>
 <tr><td><code>material</code></td><td>材料名称，经由层集、截面集和组分集获取</td><td><code>IfcRelAssociatesMaterial</code></td></tr>
+<tr><td><code>classification</code></td><td>分类引用的编码；构件本身没有时取其类型的编码（<code>Ss_25_10 / 21.10</code>）；<code>classification=CODE</code> 可匹配其中任意一个</td><td><code>IfcRelAssociatesClassification</code></td></tr>
 <tr><td><code>props</code></td><td>所有属性集和工程量集，作为嵌套对象</td><td><code>IfcRelDefinesByProperties</code>、类型属性</td></tr>
 <tr><td><code>Pset.Prop</code></td><td>任意单个属性或工程量，例如 <code>Pset_WallCommon.FireRating</code></td><td>与 <code>props</code> 相同；名称匹配不到时会退而进行不区分大小写的匹配</td></tr>
 </table></div>

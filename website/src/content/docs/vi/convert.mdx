@@ -2,7 +2,7 @@
 title: "Chuyển đổi: bảng, tiến độ, 3D"
 description: "Chuyển mô hình IFC sang CSV, Excel, SQLite, Parquet, DuckDB, JSON, Primavera P6 XER, GLB, glTF, OBJ, STL và USD bằng ifcnext, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt."
 updated: "2026-12-13"
-source: "a0ce6e21cde4"
+source: "446296b3e490"
 ---
 
 <p class="lead">`ifcnext convert` ghi một mô hình IFC sang định dạng khác: **bảng** cho bảng tính và cơ sở dữ liệu, **tiến độ Primavera P6**, hoặc **3D** cho trình xem và game engine. Định dạng được xác định theo phần mở rộng của file đầu ra. Cùng phép chuyển đổi này có trong mọi SDK, qua HTTP, cho AI agent qua MCP, và trong trình duyệt.</p>
@@ -28,7 +28,7 @@ Mọi định dạng bảng đều chứa cùng các bảng (xem [Các bảng](#
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.xlsx
-elements: 7 rows, 14 columns
+elements: 7 rows, 15 columns
 properties: 3 rows, 6 columns
 tree: 6 rows, 6 columns
 model: 15 rows, 2 columns
@@ -51,7 +51,7 @@ Mọi định dạng bảng đều chứa cùng bốn bảng với cùng các c�
 
 | Bảng | Mỗi dòng là | Cột |
 |---|---|---|
-| `elements` | một đối tượng có GlobalId (không phải quan hệ hay định nghĩa thuộc tính) | `id`, `type`, `guid`, `name`, `description`, `object_type`, `tag`, `storey`, `container`, `type_name`, `material`; ở dạng rộng có thêm một cột cho mỗi thuộc tính, ví dụ `Pset_WallCommon.FireRating` |
+| `elements` | một đối tượng có GlobalId (không phải quan hệ hay định nghĩa thuộc tính) | `id`, `type`, `guid`, `name`, `description`, `object_type`, `tag`, `storey`, `container`, `type_name`, `material`, `classification`; ở dạng rộng có thêm một cột cho mỗi thuộc tính, ví dụ `Pset_WallCommon.FireRating` |
 | `properties` | một giá trị thuộc tính hoặc khối lượng | `element_id`, `pset`, `name`, `value` (văn bản), `number` (khi là số), `unit` |
 | `tree` | một nút của cấu trúc không gian | `id`, `parent_id`, `depth`, `type`, `name`, `guid` |
 | `model` | một thông tin về file | `key`, `value`: nguồn, schema, số entity, header, project và đơn vị |
@@ -68,7 +68,7 @@ Mọi định dạng bảng đều chứa cùng bốn bảng với cùng các c�
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc model.sqlite
-elements: 7 rows, 11 columns
+elements: 7 rows, 12 columns
 properties: 3 rows, 6 columns
 tree: 6 rows, 6 columns
 model: 15 rows, 2 columns

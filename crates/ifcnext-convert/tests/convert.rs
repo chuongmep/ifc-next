@@ -123,16 +123,16 @@ fn csv_holds_the_wide_elements_table() {
     let (b, r) = convert_bytes(&wall(), &Options { format: Some(Format::Csv), ..opts() }).unwrap();
     let rows = csv_rows(&String::from_utf8(b).unwrap());
     let h = &rows[0];
-    assert_eq!(&h[..11], ["id", "type", "guid", "name", "description", "object_type", "tag", "storey", "container", "type_name", "material"]);
-    assert_eq!(&h[11..], ["Pset_WallCommon.FireRating", "Pset_WallCommon.IsExternal", "Qto_WallBaseQuantities.Length"]);
+    assert_eq!(&h[..12], ["id", "type", "guid", "name", "description", "object_type", "tag", "storey", "container", "type_name", "material", "classification"]);
+    assert_eq!(&h[12..], ["Pset_WallCommon.FireRating", "Pset_WallCommon.IsExternal", "Qto_WallBaseQuantities.Length"]);
     let wall = rows.iter().find(|r| r[0] == "100").unwrap();
     assert_eq!(wall[1], "IFCWALL");
     assert_eq!(wall[3], "Wall 'A'");
     assert_eq!(wall[7], "Level 1");
-    assert_eq!(&wall[11..], ["REI60", "true", "4000"]);
+    assert_eq!(&wall[12..], ["REI60", "true", "4000"]);
     let slab = rows.iter().find(|r| r[0] == "300").unwrap();
     assert_eq!(slab[10], "Concrete");
-    assert_eq!(&slab[11..], ["", "", ""]);
+    assert_eq!(&slab[11..], ["", "", "", ""]);
     assert_eq!(r.tables[0].rows as usize, rows.len() - 1);
     assert_eq!(r.tables[0].columns, h.len());
 }
@@ -188,7 +188,7 @@ fn for_excel_marks_the_encoding_and_keeps_formulas_as_text() {
 fn tsv_line_count() {
     let tsv = String::from_utf8(convert_bytes(&wall(), &Options { format: Some(Format::Tsv), ..opts() }).unwrap().0).unwrap();
     assert_eq!(tsv.lines().count(), 8); // header + 7 objects
-    assert!(tsv.lines().all(|l| l.split('\t').count() == 14));
+    assert!(tsv.lines().all(|l| l.split('\t').count() == 15));
 }
 
 #[test]
@@ -197,7 +197,7 @@ fn tables_layouts_and_selection() {
     // relational formats: narrow elements, all four tables
     let (_, r) = convert_bytes(&m, &Options { format: Some(Format::Sqlite), ..opts() }).unwrap();
     let names: Vec<_> = r.tables.iter().map(|t| (t.name.as_str(), t.rows, t.columns)).collect();
-    assert_eq!(names, [("elements", 7, 11), ("properties", 3, 6), ("tree", 6, 6), ("model", 14, 2)]);
+    assert_eq!(names, [("elements", 7, 12), ("properties", 3, 6), ("tree", 6, 6), ("model", 14, 2)]);
     // one table of a multi-table format
     let (_, r) = convert_bytes(&m, &Options { format: Some(Format::Xlsx), tables: Some(vec![Table::Tree]), ..opts() }).unwrap();
     assert_eq!(r.tables.len(), 1);
@@ -236,9 +236,9 @@ fn tables_layouts_and_selection() {
     let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Csv), filters: vec!["Pset_WallCommon.IsExternal=true".into()], properties: false, ..opts() }).unwrap();
     let rows = csv_rows(&String::from_utf8(b).unwrap());
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].len(), 11);
+    assert_eq!(rows[0].len(), 12);
     let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Csv), wide: Some(false), ..opts() }).unwrap();
-    assert_eq!(csv_rows(&String::from_utf8(b).unwrap())[0].len(), 11);
+    assert_eq!(csv_rows(&String::from_utf8(b).unwrap())[0].len(), 12);
     // bad options fail before anything is written
     for o in [Options { filters: vec!["name~".into(), "=x".into()], ..opts() }, Options { select: Some(vec!["props".into()]), ..opts() }, Options { select: Some(vec![]), ..opts() }] {
         assert_eq!(convert_bytes(&m, &Options { format: Some(Format::Csv), ..o }).unwrap_err().kind, ErrorKind::Option);
@@ -265,7 +265,7 @@ fn property_columns_are_exact_and_unique() {
     let rows = csv_rows(&String::from_utf8(b).unwrap());
     let w = rows.iter().find(|r| r[0] == "100").unwrap();
     let col = |name: &str| w[rows[0].iter().position(|h| h == name).unwrap_or_else(|| panic!("{name} in {:?}", rows[0]))].clone();
-    assert_eq!(&rows[0][11..], ["My.Set.Rating", "Pset.X", "pset.x_2"]);
+    assert_eq!(&rows[0][12..], ["My.Set.Rating", "Pset.X", "pset.x_2"]);
     assert_eq!((col("Pset.X"), col("pset.x_2"), col("My.Set.Rating")), ("upper".into(), "lower".into(), "dotted".into()));
     // a selected property with a dotted set; a field asked twice is one column
     let sel = Options { format: Some(Format::Csv), select: Some(vec!["name".into(), "Name".into(), "My.Set.Rating".into(), "pset.x".into()]), ..opts() };
@@ -315,7 +315,7 @@ fn sqlite_writes_valid_pages() {
         assert_eq!(pages * 4096, b.len());
         assert_eq!(r.tables[0].rows, 3002); // walls, project, storey
         assert_eq!(r.tables[1].rows, 50 * 300);
-        assert_eq!(r.tables[0].columns, if wide { 311 } else { 11 });
+        assert_eq!(r.tables[0].columns, if wide { 312 } else { 12 });
         if let Some(py) = readers_python() {
             let d = scratch(&format!("sqlite-{wide}"));
             std::fs::write(d.join("t.sqlite"), &b).unwrap();
@@ -340,7 +340,7 @@ fn sqlite_writes_valid_pages() {
     assert!(e.message.contains("2000"));
     convert_bytes(&m, &Options { format: Some(Format::Sqlite), ..opts() }).unwrap();
     let (_, r) = convert_bytes(&m, &Options { format: Some(Format::Xlsx), ..opts() }).unwrap();
-    assert_eq!(r.tables[0].columns, 2111);
+    assert_eq!(r.tables[0].columns, 2112);
 }
 
 #[test]
@@ -380,7 +380,7 @@ fn parquet_footer_and_row_groups() {
     }
     // the wide elements table: one column of 70 000 properties would be too many for nothing; use a few
     let (b, r) = convert_bytes(&wall(), &Options { format: Some(Format::Parquet), ..opts() }).unwrap();
-    assert_eq!(r.tables[0].columns, 14);
+    assert_eq!(r.tables[0].columns, 15);
     let s = String::from_utf8_lossy(&b);
     assert!(s.contains("ifcnext.units") && s.contains("Qto_WallBaseQuantities.Length"));
 }

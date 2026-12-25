@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="86c0ffcdb228">
+<meta name="ifcnext-source" content="0750ea75aa65">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>変換：テーブル、スケジュール、3D · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext で IFC モデルを CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL、USD に変換する：CLI、SDK、HTTP、MCP、ブラウザーから。">
@@ -42,7 +42,7 @@
 
 <h2 id="quick-start">クイックスタート</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.xlsx
-elements: 7 rows, 14 columns
+elements: 7 rows, 15 columns
 properties: 3 rows, 6 columns
 tree: 6 rows, 6 columns
 model: 15 rows, 2 columns
@@ -62,7 +62,7 @@ elements: 1 rows, 3 columns
 SQLite 用に書いたクエリは DuckDB でも動きます。</p>
 <div class="table-wrap"><table>
 <tr><th>テーブル</th><th>1 行が表すもの</th><th>列</th></tr>
-<tr><td><code>elements</code></td><td>GlobalId を持つオブジェクト（関係やプロパティ定義を除く）</td><td><code>id</code>、<code>type</code>、<code>guid</code>、<code>name</code>、<code>description</code>、<code>object_type</code>、<code>tag</code>、<code>storey</code>、<code>container</code>、<code>type_name</code>、<code>material</code>。横長レイアウトではさらにプロパティごとに 1 列（例：<code>Pset_WallCommon.FireRating</code>）</td></tr>
+<tr><td><code>elements</code></td><td>GlobalId を持つオブジェクト（関係やプロパティ定義を除く）</td><td><code>id</code>、<code>type</code>、<code>guid</code>、<code>name</code>、<code>description</code>、<code>object_type</code>、<code>tag</code>、<code>storey</code>、<code>container</code>、<code>type_name</code>、<code>material</code>、<code>classification</code>。横長レイアウトではさらにプロパティごとに 1 列（例：<code>Pset_WallCommon.FireRating</code>）</td></tr>
 <tr><td><code>properties</code></td><td>プロパティまたは数量の値</td><td><code>element_id</code>、<code>pset</code>、<code>name</code>、<code>value</code>（テキスト）、<code>number</code>（数値の場合）、<code>unit</code></td></tr>
 <tr><td><code>tree</code></td><td>空間構造のノード</td><td><code>id</code>、<code>parent_id</code>、<code>depth</code>、<code>type</code>、<code>name</code>、<code>guid</code></td></tr>
 <tr><td><code>model</code></td><td>ファイルに関する情報</td><td><code>key</code>、<code>value</code>：ソース、スキーマ、エンティティ数、ヘッダー、プロジェクト、単位</td></tr>
@@ -82,7 +82,7 @@ SQLite 用に書いたクエリは DuckDB でも動きます。</p>
 その単位は <code>unit</code> 列と <code>model</code> テーブルに記載されます。</li>
 </ul>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc model.sqlite
-elements: 7 rows, 11 columns
+elements: 7 rows, 12 columns
 properties: 3 rows, 6 columns
 tree: 6 rows, 6 columns
 model: 15 rows, 2 columns

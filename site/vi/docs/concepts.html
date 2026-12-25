@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="c43714b73205">
+<meta name="ifcnext-source" content="5d10f9cf9f37">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Khái niệm cốt lõi · Tài liệu ifcnext</title>
 <meta name="description" content="Entity, đối tượng, bản ghi phần tử, chỉ mục và các định dạng output trong ifcnext.">
@@ -58,6 +58,7 @@ gom các thông tin mà IFC trải ra trên nhiều entity quan hệ:</p>
 <tr><td><code>storey</code></td><td>Tên của tầng chứa đối tượng</td><td>quan hệ chứa, rồi đi ngược lên qua <code>IfcRelAggregates</code> / <code>IfcRelNests</code></td></tr>
 <tr><td><code>type_name</code></td><td>Tên của đối tượng type (ví dụ "Basic Wall: 200mm")</td><td><code>IfcRelDefinesByType</code></td></tr>
 <tr><td><code>material</code></td><td>Tên vật liệu, qua các layer set, profile set và constituent set</td><td><code>IfcRelAssociatesMaterial</code></td></tr>
+<tr><td><code>classification</code></td><td>Các mã phân loại của phần tử, hoặc của type khi phần tử không có mã nào (<code>Ss_25_10 / 21.10</code>); <code>classification=CODE</code> tìm được từng mã</td><td><code>IfcRelAssociatesClassification</code></td></tr>
 <tr><td><code>props</code></td><td>Mọi bộ thuộc tính và bộ khối lượng dưới dạng một đối tượng lồng nhau</td><td><code>IfcRelDefinesByProperties</code>, thuộc tính của type</td></tr>
 <tr><td><code>Pset.Prop</code></td><td>Một thuộc tính hoặc khối lượng bất kỳ, ví dụ <code>Pset_WallCommon.FireRating</code></td><td>giống <code>props</code>; nếu không khớp chính xác thì tên được so khớp không phân biệt hoa thường</td></tr>
 </table></div>

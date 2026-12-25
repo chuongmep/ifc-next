@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="7a82bccdf85f">
+<meta name="ifcnext-source" content="aa111b47a458">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI 智能体与自动化 · ifcnext 文档</title>
 <meta name="description" content="将 ifcnext 用作 AI 智能体、脚本和 CI 的可靠工具：自描述、类型化错误、稳定的退出码和流式输出。">
@@ -57,7 +57,7 @@ Claude Desktop、Claude Code、VS Code 和其他 MCP 客户端可以直接连接
 <p>大多数智能体框架需要为每个工具提供 JSON Schema。一个好的做法是按问题类型各暴露一个工具，而不是直接暴露 shell。下面是 <code>elements</code> 的示例：</p>
 <pre data-title="tool: ifc_elements"><code>{
   "name": "ifc_elements",
-  "description": "Query objects in an IFC (BIM) model. Returns NDJSON records. Fields: id, type, guid, name, description, object_type, tag, storey, container, type_name, material, and any property as Pset.Property. Filters: FIELD=VALUE (* wildcard), !=, ~ (contains), >, >=, <, <=, FIELD? (present), !FIELD? (missing).",
+  "description": "Query objects in an IFC (BIM) model. Returns NDJSON records. Fields: id, type, guid, name, description, object_type, tag, storey, container, type_name, material, classification, and any property as Pset.Property. Filters: FIELD=VALUE (* wildcard), !=, ~ (contains), >, >=, <, <=, FIELD? (present), !FIELD? (missing).",
   "input_schema": {
     "type": "object",
     "properties": {

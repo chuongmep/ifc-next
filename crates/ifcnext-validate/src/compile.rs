@@ -236,6 +236,8 @@ pub struct Reads {
     pub spatial: bool,
     pub types: bool,
     pub material: bool,
+    /// Classification codes, read by filters only.
+    pub classification: bool,
     /// Relationship tables.
     pub graph: GraphNeed,
     /// Geometry (placements, shapes).
@@ -252,6 +254,7 @@ impl Reads {
             spatial: self.spatial || o.spatial,
             types: self.types || o.types,
             material: self.material || o.material,
+            classification: self.classification || o.classification,
             graph: self.graph.or(o.graph),
             geometry: self.geometry || o.geometry,
             ids: self.ids || o.ids,

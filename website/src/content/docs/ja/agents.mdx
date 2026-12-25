@@ -2,7 +2,7 @@
 title: "AI エージェントと自動化"
 description: "ifcnext を AI エージェント、スクリプト、CI のための信頼できるツールとして使う：自己記述、型付きエラー、安定した終了コード、ストリーミング出力。"
 updated: "2026-12-08"
-source: "15405255ca4a"
+source: "60674592a957"
 ---
 
 <p class="lead">ifcnext は、LLM エージェントを含むプログラムから呼び出されることを前提に設計されています。自分自身を記述でき、データに余計な出力を混ぜず、エラーを決まった形で報告し、安定した終了コードを使います。エージェントは 1 回の呼び出しで使い方を学び、推測せずに使えます。</p>
@@ -50,7 +50,7 @@ $ ifcnext describe | head -n 5
 ```text title="tool: ifc_elements"
 {
   "name": "ifc_elements",
-  "description": "Query objects in an IFC (BIM) model. Returns NDJSON records. Fields: id, type, guid, name, description, object_type, tag, storey, container, type_name, material, and any property as Pset.Property. Filters: FIELD=VALUE (* wildcard), !=, ~ (contains), >, >=, <, <=, FIELD? (present), !FIELD? (missing).",
+  "description": "Query objects in an IFC (BIM) model. Returns NDJSON records. Fields: id, type, guid, name, description, object_type, tag, storey, container, type_name, material, classification, and any property as Pset.Property. Filters: FIELD=VALUE (* wildcard), !=, ~ (contains), >, >=, <, <=, FIELD? (present), !FIELD? (missing).",
   "input_schema": {
     "type": "object",
     "properties": {

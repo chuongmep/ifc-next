@@ -2,7 +2,7 @@
 title: "変換：テーブル、スケジュール、3D"
 description: "ifcnext で IFC モデルを CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL、USD に変換する：CLI、SDK、HTTP、MCP、ブラウザーから。"
 updated: "2026-12-13"
-source: "a0ce6e21cde4"
+source: "446296b3e490"
 ---
 
 <p class="lead">`ifcnext convert` は IFC モデルを別の形式で書き出します：スプレッドシートやデータベース向けの**テーブル**、 **Primavera P6 スケジュール**、ビューアーやゲームエンジン向けの **3D** です。形式は出力の拡張子で決まります。 同じ変換は、すべての SDK、HTTP、MCP 経由の AI エージェント、ブラウザーでも使えます。</p>
@@ -28,7 +28,7 @@ source: "a0ce6e21cde4"
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.xlsx
-elements: 7 rows, 14 columns
+elements: 7 rows, 15 columns
 properties: 3 rows, 6 columns
 tree: 6 rows, 6 columns
 model: 15 rows, 2 columns
@@ -51,7 +51,7 @@ id,name,Pset_WallCommon.FireRating
 
 | テーブル | 1 行が表すもの | 列 |
 |---|---|---|
-| `elements` | GlobalId を持つオブジェクト（関係やプロパティ定義を除く） | `id`、`type`、`guid`、`name`、`description`、`object_type`、`tag`、`storey`、`container`、`type_name`、`material`。横長レイアウトではさらにプロパティごとに 1 列（例：`Pset_WallCommon.FireRating`） |
+| `elements` | GlobalId を持つオブジェクト（関係やプロパティ定義を除く） | `id`、`type`、`guid`、`name`、`description`、`object_type`、`tag`、`storey`、`container`、`type_name`、`material`、`classification`。横長レイアウトではさらにプロパティごとに 1 列（例：`Pset_WallCommon.FireRating`） |
 | `properties` | プロパティまたは数量の値 | `element_id`、`pset`、`name`、`value`（テキスト）、`number`（数値の場合）、`unit` |
 | `tree` | 空間構造のノード | `id`、`parent_id`、`depth`、`type`、`name`、`guid` |
 | `model` | ファイルに関する情報 | `key`、`value`：ソース、スキーマ、エンティティ数、ヘッダー、プロジェクト、単位 |
@@ -68,7 +68,7 @@ id,name,Pset_WallCommon.FireRating
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc model.sqlite
-elements: 7 rows, 11 columns
+elements: 7 rows, 12 columns
 properties: 3 rows, 6 columns
 tree: 6 rows, 6 columns
 model: 15 rows, 2 columns

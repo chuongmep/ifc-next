@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="86c0ffcdb228">
+<meta name="ifcnext-source" content="0750ea75aa65">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>转换：表格、进度计划、3D · ifcnext 文档</title>
 <meta name="description" content="用 ifcnext 将 IFC 模型转换为 CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL 和 USD，可通过命令行、SDK、HTTP、MCP 或浏览器完成。">
@@ -42,7 +42,7 @@
 
 <h2 id="quick-start">快速上手</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.xlsx
-elements: 7 rows, 14 columns
+elements: 7 rows, 15 columns
 properties: 3 rows, 6 columns
 tree: 6 rows, 6 columns
 model: 15 rows, 2 columns
@@ -61,7 +61,7 @@ elements: 1 rows, 3 columns
 为 SQLite 写的查询也能在 DuckDB 中运行。</p>
 <div class="table-wrap"><table>
 <tr><th>表</th><th>每行对应</th><th>列</th></tr>
-<tr><td><code>elements</code></td><td>一个带 GlobalId 的对象（不包括关系和属性定义）</td><td><code>id</code>、<code>type</code>、<code>guid</code>、<code>name</code>、<code>description</code>、<code>object_type</code>、<code>tag</code>、<code>storey</code>、<code>container</code>、<code>type_name</code>、<code>material</code>；宽表布局中每个属性再多一列，例如 <code>Pset_WallCommon.FireRating</code></td></tr>
+<tr><td><code>elements</code></td><td>一个带 GlobalId 的对象（不包括关系和属性定义）</td><td><code>id</code>、<code>type</code>、<code>guid</code>、<code>name</code>、<code>description</code>、<code>object_type</code>、<code>tag</code>、<code>storey</code>、<code>container</code>、<code>type_name</code>、<code>material</code>、<code>classification</code>；宽表布局中每个属性再多一列，例如 <code>Pset_WallCommon.FireRating</code></td></tr>
 <tr><td><code>properties</code></td><td>一个属性值或工程量值</td><td><code>element_id</code>、<code>pset</code>、<code>name</code>、<code>value</code>（文本）、<code>number</code>（数值时）、<code>unit</code></td></tr>
 <tr><td><code>tree</code></td><td>空间结构中的一个节点</td><td><code>id</code>、<code>parent_id</code>、<code>depth</code>、<code>type</code>、<code>name</code>、<code>guid</code></td></tr>
 <tr><td><code>model</code></td><td>关于文件的一项信息</td><td><code>key</code>、<code>value</code>：来源、schema、实体数量、文件头、项目和单位</td></tr>
@@ -81,7 +81,7 @@ elements: 1 rows, 3 columns
 这些单位列在 <code>unit</code> 列和 <code>model</code> 表中。</li>
 </ul>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc model.sqlite
-elements: 7 rows, 11 columns
+elements: 7 rows, 12 columns
 properties: 3 rows, 6 columns
 tree: 6 rows, 6 columns
 model: 15 rows, 2 columns

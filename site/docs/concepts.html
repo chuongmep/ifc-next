@@ -57,6 +57,7 @@ joins information that IFC spreads over many relationship entities:</p>
 <tr><td><code>storey</code></td><td>Name of the storey above the object</td><td>containment, then <code>IfcRelAggregates</code> / <code>IfcRelNests</code> upwards</td></tr>
 <tr><td><code>type_name</code></td><td>Name of the type object (for example "Basic Wall: 200mm")</td><td><code>IfcRelDefinesByType</code></td></tr>
 <tr><td><code>material</code></td><td>Material name(s), through layer, profile and constituent sets</td><td><code>IfcRelAssociatesMaterial</code></td></tr>
+<tr><td><code>classification</code></td><td>Codes of the classification references, or those of the type when the element has none (<code>Ss_25_10 / 21.10</code>); <code>classification=CODE</code> finds each of them</td><td><code>IfcRelAssociatesClassification</code></td></tr>
 <tr><td><code>props</code></td><td>All property sets and quantity sets as a nested object</td><td><code>IfcRelDefinesByProperties</code>, type properties</td></tr>
 <tr><td><code>Pset.Prop</code></td><td>Any single property or quantity, for example <code>Pset_WallCommon.FireRating</code></td><td>same as <code>props</code>; names are matched case-insensitively as a fallback</td></tr>
 </table></div>

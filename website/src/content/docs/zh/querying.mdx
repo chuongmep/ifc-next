@@ -2,7 +2,7 @@
 title: "查询构件"
 description: "用 ifcnext elements 对 IFC 对象进行筛选、选择字段、分组、求和与计数。"
 updated: "2026-12-08"
-source: "71669787ab51"
+source: "ebd15f6542cf"
 ---
 
 <p class="lead">`ifcnext elements`（别名 `select`）是一个针对 IFC 模型中对象的小型查询引擎。 你可以选择类型、按任意字段或属性筛选、挑选输出字段，再进行分组、求和或计数。每个查询就是一条命令， 输出可以直接送入电子表格、数据库或 AI 智能体。</p>
@@ -54,6 +54,7 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/mep_ifc2x3.ifc -t If
 |---|---|---|
 | `FIELD=VALUE` | 等于。数字按数值比较，文本不区分大小写。`*` 和 `?` 为通配符。 | `Pset_WallCommon.FireRating=REI*` |
 | `FIELD!=VALUE` | 不等于 | `storey!=Level 1` |
+| `classification=CODE` | 等于其中一个分类编码 | `classification=Ss_25*` |
 | `FIELD~TEXT` | 包含（不区分大小写） | `material~concrete` |
 | `FIELD>N`、`>=`、`<`、`<=` | 大小比较：两侧都是数字时按数值比较，否则按文本比较 | `Qto_WallBaseQuantities.Length>=3000` |
 | `FIELD?` | 字段存在（有值） | `Pset_DoorCommon.FireRating?` |

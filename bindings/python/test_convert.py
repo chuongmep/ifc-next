@@ -69,7 +69,7 @@ class ConvertTests(unittest.TestCase):
         self.assertEqual(e.exception.code, "exists")
         r = ifcnext.convert(FIXTURE, self.out("w.sqlite"), overwrite=True, tables=["elements"], wide=True)
         self.assertEqual(len(r["tables"]), 1)
-        self.assertGreater(r["tables"][0]["columns"], 11)
+        self.assertGreater(r["tables"][0]["columns"], 12)
 
     def test_geometry_and_schedule(self):
         r = self.m.convert(self.out("w.glb"), center=True)

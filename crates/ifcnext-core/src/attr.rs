@@ -91,6 +91,8 @@ pub(crate) const DEFINES_BY_TYPE: RelSpec = RelSpec { ty: "IFCRELDEFINESBYTYPE",
 pub(crate) const DEFINES_BY_PROPERTIES: RelSpec = RelSpec { ty: "IFCRELDEFINESBYPROPERTIES", parent: REL_RELATING, children: REL_RELATED };
 /// `IfcRelAssociatesMaterial`: material selection and objects.
 pub(crate) const ASSOCIATES_MATERIAL: RelSpec = RelSpec { ty: "IFCRELASSOCIATESMATERIAL", parent: REL_RELATING, children: REL_RELATED };
+/// `IfcRelAssociatesClassification`: classification (reference) and objects.
+pub(crate) const ASSOCIATES_CLASSIFICATION: RelSpec = RelSpec { ty: "IFCRELASSOCIATESCLASSIFICATION", parent: REL_RELATING, children: REL_RELATED };
 
 /// Relationships that build the spatial / decomposition tree.
 pub(crate) const SPATIAL_RELS: [RelSpec; 3] = [AGGREGATES, NESTS, CONTAINED];
@@ -124,6 +126,13 @@ pub(crate) const ROOT_ATTRIBUTES: usize = 4;
 pub(crate) const QUANTITY_VALUE: usize = 3;
 
 // --------------------------------------------------------------- materials
+
+/// `IfcClassificationReference.Identification` (IFC2X3: `ItemReference`).
+pub(crate) const REFERENCE_CODE: usize = 1;
+/// `IfcClassificationReference.Name`.
+pub(crate) const REFERENCE_NAME: usize = 2;
+/// `IfcClassification.Name`.
+pub(crate) const CLASSIFICATION_NAME: usize = 3;
 
 /// `IfcMaterial.Name`.
 pub(crate) const MATERIAL_NAME: usize = 0;

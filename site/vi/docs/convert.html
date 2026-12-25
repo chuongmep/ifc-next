@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="86c0ffcdb228">
+<meta name="ifcnext-source" content="0750ea75aa65">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chuyển đổi: bảng, tiến độ, 3D · Tài liệu ifcnext</title>
 <meta name="description" content="Chuyển mô hình IFC sang CSV, Excel, SQLite, Parquet, DuckDB, JSON, Primavera P6 XER, GLB, glTF, OBJ, STL và USD bằng ifcnext, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt.">
@@ -42,7 +42,7 @@ phần mở rộng của file đầu ra. Cùng phép chuyển đổi này có tr
 
 <h2 id="quick-start">Bắt đầu nhanh</h2>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.xlsx
-elements: 7 rows, 14 columns
+elements: 7 rows, 15 columns
 properties: 3 rows, 6 columns
 tree: 6 rows, 6 columns
 model: 15 rows, 2 columns
@@ -63,7 +63,7 @@ cùng lúc hoặc không file nào, và đầu ra không bao giờ là file đ�
 Parquet và truy vấn viết cho SQLite chạy được trong DuckDB.</p>
 <div class="table-wrap"><table>
 <tr><th>Bảng</th><th>Mỗi dòng là</th><th>Cột</th></tr>
-<tr><td><code>elements</code></td><td>một đối tượng có GlobalId (không phải quan hệ hay định nghĩa thuộc tính)</td><td><code>id</code>, <code>type</code>, <code>guid</code>, <code>name</code>, <code>description</code>, <code>object_type</code>, <code>tag</code>, <code>storey</code>, <code>container</code>, <code>type_name</code>, <code>material</code>; ở dạng rộng có thêm một cột cho mỗi thuộc tính, ví dụ <code>Pset_WallCommon.FireRating</code></td></tr>
+<tr><td><code>elements</code></td><td>một đối tượng có GlobalId (không phải quan hệ hay định nghĩa thuộc tính)</td><td><code>id</code>, <code>type</code>, <code>guid</code>, <code>name</code>, <code>description</code>, <code>object_type</code>, <code>tag</code>, <code>storey</code>, <code>container</code>, <code>type_name</code>, <code>material</code>, <code>classification</code>; ở dạng rộng có thêm một cột cho mỗi thuộc tính, ví dụ <code>Pset_WallCommon.FireRating</code></td></tr>
 <tr><td><code>properties</code></td><td>một giá trị thuộc tính hoặc khối lượng</td><td><code>element_id</code>, <code>pset</code>, <code>name</code>, <code>value</code> (văn bản), <code>number</code> (khi là số), <code>unit</code></td></tr>
 <tr><td><code>tree</code></td><td>một nút của cấu trúc không gian</td><td><code>id</code>, <code>parent_id</code>, <code>depth</code>, <code>type</code>, <code>name</code>, <code>guid</code></td></tr>
 <tr><td><code>model</code></td><td>một thông tin về file</td><td><code>key</code>, <code>value</code>: nguồn, schema, số entity, header, project và đơn vị</td></tr>
@@ -83,7 +83,7 @@ Parquet và truy vấn viết cho SQLite chạy được trong DuckDB.</p>
 file, được liệt kê trong cột <code>unit</code> và bảng <code>model</code>.</li>
 </ul>
 <pre data-lang="sh" data-verify><code>$ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc model.sqlite
-elements: 7 rows, 11 columns
+elements: 7 rows, 12 columns
 properties: 3 rows, 6 columns
 tree: 6 rows, 6 columns
 model: 15 rows, 2 columns

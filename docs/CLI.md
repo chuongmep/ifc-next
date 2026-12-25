@@ -124,7 +124,7 @@ ifcnext convert --formats
   (`IfcRepresentationMap`) once and places it with node transforms, instead of a copy per product.
   The file is smaller (often half) and draws the same geometry. 0 (the default) writes a copy per product.
 
-Text output (stderr) is one line per table (`elements: 7 rows, 11 columns`), or the geometry counts,
+Text output (stderr) is one line per table (`elements: 7 rows, 12 columns`), or the geometry counts,
 then `BYTES bytes in FILES | parse S, convert S`. With `-f json` the report goes to stdout:
 `{"format","files","bytes","tables","geometry"?,"warnings","seconds","parse_seconds"}`.
 `-vv` also logs the per-product geometry warnings.
@@ -179,7 +179,7 @@ Every object (IfcRoot with a GlobalId, not a relationship or property definition
 is a record with these fields:
 
 `id`, `type`, `guid`, `name`, `description`, `object_type`, `tag`, `storey`,
-`container`, `type_name`, `material`, `props`, and any property or quantity as
+`container`, `type_name`, `material`, `classification`, `props`, and any property or quantity as
 `PsetName.PropName` (case-insensitive fallback).
 
 Only what a query touches is computed: `--count` and `-g type` without filters are
@@ -192,6 +192,7 @@ materials are indexed only when a field or filter needs them.
 |---|---|
 | `FIELD=VALUE` | equal: numbers numerically, text case-insensitively, `*` / `?` wildcards |
 | `FIELD!=VALUE` | not equal |
+| `classification=CODE` | equal to one of the codes of an element with several |
 | `FIELD~TEXT` | contains (case-insensitive) |
 | `FIELD>N`, `>=`, `<`, `<=` | ordered comparison (numbers, else text) |
 | `FIELD?` / `!FIELD?` | present / absent |

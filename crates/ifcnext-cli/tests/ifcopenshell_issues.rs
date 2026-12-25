@@ -171,7 +171,6 @@ fn issue_9583_lining_and_panel_properties() {
 }
 
 #[test]
-#[ignore = "missing feature: no filter by classification"]
 fn issue_10523_filter_by_classification() {
     assert_eq!(found("10523_classification", "IfcPump", "classification=Pr_65_53"), ["P-01"]);
     assert_eq!(found("10523_classification", "IfcPump", "classification!=Pr_65_53"), ["P-02", "P-03"]);

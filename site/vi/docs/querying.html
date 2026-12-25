@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="11c0b3bf3efa">
+<meta name="ifcnext-source" content="8aabde5f12b6">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Truy vấn phần tử · Tài liệu ifcnext</title>
 <meta name="description" content="Lọc, chọn trường, nhóm, cộng tổng và đếm đối tượng IFC bằng ifcnext elements.">
@@ -67,6 +67,7 @@ shell, vì <code>&lt;</code>, <code>&gt;</code> và <code>!</code> có ý nghĩa
 <tr><th>Cú pháp</th><th>Ý nghĩa</th><th>Ví dụ</th></tr>
 <tr><td><code>FIELD=VALUE</code></td><td>Bằng. Số được so theo giá trị số, văn bản so không phân biệt hoa thường. <code>*</code> và <code>?</code> là ký tự đại diện.</td><td><code>Pset_WallCommon.FireRating=REI*</code></td></tr>
 <tr><td><code>FIELD!=VALUE</code></td><td>Khác</td><td><code>storey!=Level 1</code></td></tr>
+<tr><td><code>classification=CODE</code></td><td>Bằng một trong các mã phân loại</td><td><code>classification=Ss_25*</code></td></tr>
 <tr><td><code>FIELD~TEXT</code></td><td>Chứa (không phân biệt hoa thường)</td><td><code>material~concrete</code></td></tr>
 <tr><td><code>FIELD&gt;N</code>, <code>&gt;=</code>, <code>&lt;</code>, <code>&lt;=</code></td><td>So sánh thứ tự: theo số khi cả hai vế là số, ngược lại theo văn bản</td><td><code>Qto_WallBaseQuantities.Length&gt;=3000</code></td></tr>
 <tr><td><code>FIELD?</code></td><td>Trường có mặt (có giá trị)</td><td><code>Pset_DoorCommon.FireRating?</code></td></tr>

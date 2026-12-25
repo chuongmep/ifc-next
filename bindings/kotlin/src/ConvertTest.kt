@@ -65,7 +65,7 @@ fun main(args: Array<String>) {
             eq("SQLite format 3\u0000", head(db, 16), "SQLite header")
             eq("exists", code { IfcModel.convert(file, db.path) }, "existing file kept")
             r = IfcModel.convert(file, db.path, mapOf("overwrite" to true, "tables" to listOf("elements"), "wide" to true))
-            verify(r.tables.size == 1 && r.tables[0].columns > 11, "wide elements")
+            verify(r.tables.size == 1 && r.tables[0].columns > 12, "wide elements")
 
             // geometry and schedule
             r = m.convert(File(dir, "w.glb").path, mapOf("center" to true))
