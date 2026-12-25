@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="fd7804175b0a">
+<meta name="ifcnext-source" content="9380c3555cd0">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI 参考 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 命令行完整参考：全局选项、所有命令、参数、输出结构和示例。">
@@ -52,7 +52,7 @@
 </table></div>
 
 <h2 id="commands">命令</h2>
-<p>对于所有读取类命令，<code>FILE</code> 可以是 <code>-</code>（从标准输入读取模型）、gzip 文件（<code>.ifc.gz</code>），或对象存储或 Web 服务器上的位置：<code>ifcnext info s3://models/tower.ifc.gz</code>、<code>az://account/container/tower.ifc</code>、<code>https://…/tower.ifc</code>。这些会读入内存，而不是内存映射。见 <a href="cloud-storage.html">从 S3、Azure、HTTP 读取</a>。</p>
+<p>对于所有读取类命令，<code>FILE</code> 可以是 <code>-</code>（从标准输入读取模型）、压缩文件（<code>.ifc.gz</code>、<code>.ifczip</code>），或对象存储或 Web 服务器上的位置：<code>ifcnext info s3://models/tower.ifc.gz</code>、<code>az://account/container/tower.ifc</code>、<code>https://…/tower.ifc</code>。这些会读入内存，而不是内存映射。见 <a href="cloud-storage.html">从 S3、Azure、HTTP 读取</a>。</p>
 <div class="table-wrap"><table>
 <tr><th>命令</th><th>用途</th></tr>
 <tr><td><a href="#info"><code>info</code></a></td><td>文件头、schema、单位和实体统计</td></tr>

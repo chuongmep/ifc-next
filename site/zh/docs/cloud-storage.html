@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="65d18d8f8259">
+<meta name="ifcnext-source" content="24795fc4ff57">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>从 S3、Azure Blob 或 HTTP 读取 IFC · ifcnext 文档</title>
 <meta name="description" content="在每个 SDK 和 CLI 中，从内存或任意流（Amazon S3、Azure Blob Storage、Google Cloud Storage、HTTP、你自己的服务器）打开 IFC 文件，支持普通文件和 gzip，无需写入磁盘。">
@@ -288,7 +288,7 @@ ifcnext_call(m, "{\"op\":\"count\",\"types\":[\"IfcWall\"]}", NULL, 0, &amp;json
   <li>已保存的索引（<code>.ifcx</code>，见<a href="large-models.html">大型模型</a>）只用于按路径打开的文件。来自流的模型在字节到达时
     就在所有核心上并行建立索引，<code>finish</code> 只需为最后几 MB 建索引。</li>
   <li>写入器和编辑器仍然基于文件工作：先写入或保存到本地路径，再上传结果。</li>
-  <li>暂不支持读取 <code>.ifczip</code>（zip 压缩包）；请先解压，或改为存储 <code>.ifc.gz</code>。</li>
+  <li>也支持读取 <code>.ifczip</code>（zip 压缩包）：读取其中第一个 <code>.ifc</code> 文件。解压前整个压缩包会保存在内存中，因此大模型更适合用 <code>.ifc.gz</code>。</li>
 </ul>
 </main>
 <script src="../../assets/search-index.zh.js"></script>

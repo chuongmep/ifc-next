@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="fd7804175b0a">
+<meta name="ifcnext-source" content="9380c3555cd0">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI リファレンス · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。">
@@ -60,7 +60,7 @@ Docker（<code>ghcr.io/chuongmep/ifc-next</code>）または <code>cargo install
 </table></div>
 
 <h2 id="commands">コマンド</h2>
-<p>読み取りを行うすべてのコマンドで、<code>FILE</code> には標準入力からモデルを読む <code>-</code>、gzip ファイル（<code>.ifc.gz</code>）、
+<p>読み取りを行うすべてのコマンドで、<code>FILE</code> には標準入力からモデルを読む <code>-</code>、圧縮ファイル（<code>.ifc.gz</code>、<code>.ifczip</code>）、
 オブジェクトストレージや Web サーバー上の場所を指定できます: <code>ifcnext info s3://models/tower.ifc.gz</code>、
 <code>az://account/container/tower.ifc</code>、<code>https://…/tower.ifc</code>。これらはメモリマップされず、メモリに読み込まれます。
 <a href="cloud-storage.html">S3、Azure、HTTP からの読み込み</a>を参照してください。</p>

@@ -35,8 +35,8 @@ pub struct Ctx {
 
 impl Ctx {
     /// Open `p` (with its saved index, or saving it, unless `--no-index`); also the seconds it took.
-    /// `-` reads the model from standard input, and a gzip file (`.ifc.gz`) is
-    /// unpacked: both into memory, so `curl ... | ifcnext info -` needs no file.
+    /// `-` reads the model from standard input, and a gzip file (`.ifc.gz`)
+    /// or a zip archive (`.ifczip`) is unpacked: both into memory, so `curl ... | ifcnext info -` needs no file.
     /// So are `https://`, `s3://` and `az://` locations (see `remote`).
     pub fn load(&self, p: &Path) -> Result<(Model, f64), Fail> {
         let t = Instant::now();
@@ -46,7 +46,7 @@ impl Ctx {
             ifcnext_ops::ops::model::read_model(body).map_err(|e| crate::error::op_fail(ifcnext_ops::OpError { message: format!("{loc}: {}", e.message), ..e }))?
         } else if p.as_os_str() == "-" {
             read(&mut std::io::stdin().lock(), Path::new("<stdin>"))?
-        } else if ifcnext_ops::ops::model::is_gzip_file(p) {
+        } else if ifcnext_ops::ops::model::is_packed_file(p) {
             read(&mut std::io::BufReader::new(std::fs::File::open(p)?), p)?
         } else {
             if self.no_index { Model::open_with(p, &OpenOptions::default())? } else { Model::open(p)? }

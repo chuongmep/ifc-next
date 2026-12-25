@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="65d18d8f8259">
+<meta name="ifcnext-source" content="24795fc4ff57">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>S3、Azure Blob、HTTP から IFC を読む · ifcnext ドキュメント</title>
 <meta name="description" content="メモリや任意のストリーム（Amazon S3、Azure Blob Storage、Google Cloud Storage、HTTP、自前のサーバー）から、非圧縮でも gzip でも、ディスクに書き出さずに IFC ファイルを開けます。すべての SDK と CLI に対応しています。">
@@ -293,7 +293,7 @@ gzip メンバーからなるファイル（<code>cat a.gz b.gz</code>、<code>b
   <li>保存済みインデックス（<code>.ifcx</code>、<a href="large-models.html">大規模モデル</a>を参照）が使われるのは、パスで開いたファイルだけです。
     ストリームからのモデルは、バイト列の到着とともに全コアで並列にインデックスが作られ、<code>finish</code> は最後の数 MB をインデックスするだけです。</li>
   <li>ライターとエディターは引き続きファイルを扱います。ローカルのパスに書き出すか保存し、その結果をアップロードしてください。</li>
-  <li><code>.ifczip</code>（zip アーカイブ）はまだ読めません。先に解凍するか、<code>.ifc.gz</code> で保存してください。</li>
+  <li><code>.ifczip</code>（zip アーカイブ）も読めます。中の最初の <code>.ifc</code> ファイルが対象です。展開する前に全体をメモリに保持するため、大きなモデルには <code>.ifc.gz</code> が向いています。</li>
 </ul>
 </main>
 <script src="../../assets/search-index.ja.js"></script>

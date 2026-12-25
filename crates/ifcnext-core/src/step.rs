@@ -917,6 +917,9 @@ fn string_list(v: Option<&Value>) -> Vec<String> {
 pub(crate) fn parse_header(buf: &[u8]) -> Result<(Header, usize)> {
     let bom = if buf.starts_with(b"\xEF\xBB\xBF") { 3 } else { 0 };
     let mut i = skip_ws(buf, bom, buf.len());
+    if buf.starts_with(b"PK\x03\x04") || buf.starts_with(b"\x1f\x8b") {
+        bail!("this file is packed (zip or gzip): unpack it to an .ifc file first");
+    }
     if !buf[i..].starts_with(b"ISO-10303-21") {
         bail!("not a STEP file: missing ISO-10303-21 signature");
     }

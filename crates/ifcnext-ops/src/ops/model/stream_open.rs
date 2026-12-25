@@ -1,6 +1,7 @@
 //! `open.stream`: a model from bytes sent in pieces, unpacked and indexed as they arrive.
 
 use super::open::{max_bytes, too_large, GZIP_MAGIC};
+use super::zipped::{model_in_zip, ZIP_MAGIC};
 use super::ModelObj;
 use crate::{ErrorCode, Object, OpError, OpResult, Out, Records};
 use ifcnext::{Indexer, Model};
@@ -12,7 +13,7 @@ use std::sync::Arc;
 /// no file on disk. `append` adds a piece, `finish` indexes the whole and turns
 /// the object into a model; every model operation works after that. Only one
 /// piece at a time needs to be in the caller's memory. Gzip data (magic bytes
-/// 1f 8b) is unpacked as it arrives. The bytes are indexed as they arrive
+/// 1f 8b) is unpacked as it arrives, a zip archive (`.ifczip`) at the end. The bytes are indexed as they arrive
 /// too ([`Indexer`]), so `finish` has little left to do.
 pub struct StreamModelObj {
     name: String,
@@ -25,7 +26,7 @@ pub struct StreamModelObj {
 }
 
 pub(super) enum Loading {
-    /// Nothing yet: the first bytes tell whether the data is gzip. `size`:
+    /// Nothing yet: the first bytes tell whether the data is packed. `size`:
     /// bytes announced; `max`: the largest model to accept.
     Empty { size: usize, max: Option<u64> },
     /// Plain data of a known size: straight into one buffer (at most the
@@ -34,6 +35,8 @@ pub(super) enum Loading {
     /// Plain data of unknown size.
     Plain(Blocks),
     Gzip(Inflater),
+    /// A zip archive, as it is (at most the second field's bytes): unpacked in the end.
+    Zip(Vec<u8>, Option<u64>),
 }
 
 /// The error a [`Blocks`] writer returns past its limit, carried through the
@@ -219,9 +222,12 @@ impl Loading {
                 return Ok(());
             }
             // a piece of one byte cannot show the magic: the first byte of a
-            // gzip stream is 1f, which never starts an IFC file (it is "ISO-")
+            // gzip stream is 1f and of a zip archive P, which never start an
+            // IFC file (it is "ISO-")
             *self = if piece[0] == GZIP_MAGIC[0] {
                 Loading::Gzip(Inflater::new(max))
+            } else if piece[0] == ZIP_MAGIC[0] {
+                Loading::Zip(Vec::new(), max)
             } else {
                 // reserve what was announced (never more than the limit); a
                 // size that cannot be reserved is not an error: the bytes are
@@ -249,6 +255,13 @@ impl Loading {
                 None => OpError::new(ErrorCode::Internal, format!("writing to memory failed: {e}")),
             }),
             Loading::Gzip(d) => d.append(piece),
+            Loading::Zip(v, max) => {
+                if let Some(m) = max.filter(|&m| (v.len() + piece.len()) as u64 > m) {
+                    return Err(too_large(m));
+                }
+                v.extend_from_slice(piece);
+                Ok(())
+            }
             Loading::Empty { .. } => unreachable!(),
         }
     }
@@ -263,12 +276,26 @@ impl Loading {
             }
             Loading::Plain(b) => Ok(b.into_vec()),
             Loading::Gzip(d) => d.finish(),
+            // not an archive after all: the reader says what it is not
+            Loading::Zip(v, _) if !v.starts_with(&ZIP_MAGIC) => {
+                let mut ix = Box::<Indexer>::default();
+                feed(&mut ix, &v, 0, 0);
+                Ok((v, ix))
+            }
+            Loading::Zip(v, max) => {
+                let mut b = Blocks { max, ..Blocks::default() };
+                let unpacked = model_in_zip(&v[..]).and_then(|mut r| std::io::copy(&mut r, &mut b));
+                match unpacked {
+                    Ok(_) => Ok(b.into_vec()),
+                    Err(e) => Err(over_limit(&e).map_or_else(|| OpError::new(ErrorCode::Ifc, e.to_string()), too_large)),
+                }
+            }
         }
     }
 }
 
 /// `open.stream`: `{"size"?: bytes expected (reserves them), "name"?: shown
-/// as "path", "max_bytes"?: the largest model to accept (after unpacking gzip)}`.
+/// as "path", "max_bytes"?: the largest model to accept (after unpacking)}`.
 pub fn open_stream(req: &Json) -> OpResult<Arc<dyn Object>> {
     let size = req.get("size").and_then(Json::as_u64).unwrap_or(0);
     // reserve what was announced, within reason (a wrong size only costs a

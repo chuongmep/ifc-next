@@ -189,7 +189,7 @@ impl Session {
         // only models: other files in the folder are not the API's to hand out
         let path = self.root.resolve(target)?;
         if !is_model(&path) {
-            return Err(OpError::new(ErrorCode::NotFound, format!("no model {target:?} (.ifc or .ifc.gz)")));
+            return Err(OpError::new(ErrorCode::NotFound, format!("no model {target:?} (.ifc, .ifc.gz or .ifczip)")));
         }
         let f = fs::File::open(&path).map_err(|e| OpError::new(ErrorCode::NotFound, format!("{target}: {e}")))?;
         let md = f.metadata().map_err(|e| OpError::new(ErrorCode::Io, format!("{target}: {e}")))?;
@@ -214,7 +214,7 @@ impl Session {
             return Err(OpError::new(ErrorCode::NotFound, format!("no file {target:?} written through the API in {}", self.root.display())));
         }
         if !is_model(&self.root.resolve(target)?) {
-            return Err(OpError::new(ErrorCode::NotFound, format!("no model {target:?} (.ifc or .ifc.gz)")));
+            return Err(OpError::new(ErrorCode::NotFound, format!("no model {target:?} (.ifc, .ifc.gz or .ifczip)")));
         }
         Ok(client_path(target))
     }

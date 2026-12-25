@@ -59,7 +59,7 @@ Releases</a>, or use Docker (<code>ghcr.io/chuongmep/ifc-next</code>) or <code>c
 </table></div>
 
 <h2>Commands</h2>
-<p><code>FILE</code> may be <code>-</code> to read the model from standard input, a gzip file (<code>.ifc.gz</code>), or
+<p><code>FILE</code> may be <code>-</code> to read the model from standard input, a packed file (<code>.ifc.gz</code>, <code>.ifczip</code>), or
 a location in object storage or on a web server, for every reading command: <code>ifcnext info s3://models/tower.ifc.gz</code>,
 <code>az://account/container/tower.ifc</code>, <code>https://…/tower.ifc</code>. These are read into memory instead
 of being mapped. See <a href="cloud-storage.html">Read from S3, Azure, HTTP</a>.</p>

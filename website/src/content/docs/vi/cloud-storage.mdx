@@ -3,7 +3,7 @@ title: "Đọc IFC từ S3, Azure Blob hoặc HTTP"
 badge: "mới"
 description: "Mở file IFC từ bộ nhớ hoặc từ bất kỳ stream nào (Amazon S3, Azure Blob Storage, Google Cloud Storage, HTTP, server của riêng bạn) trong mọi SDK và CLI, dạng thường hoặc gzip, không cần ghi ra đĩa."
 updated: "2026-12-11"
-source: "91695726871d"
+source: "4f877ab7b3f4"
 ---
 
 <p class="lead">Lưu file IFC ở bất cứ đâu rẻ nhất: object storage (Amazon S3, Azure Blob Storage, Google Cloud Storage, MinIO, Cloudflare R2), một web server bình thường, hoặc một cơ sở dữ liệu. Mọi SDK đều mở được mô hình từ byte hoặc từ một stream, từng phần một, nên không có file tạm hay bước tải về nào phải quản lý. File gzip (`.ifc.gz`) được giải nén ngay khi dữ liệu tới.</p>
@@ -322,4 +322,4 @@ Khi dữ liệu đi qua mạng, lưu `.ifc.gz` vừa nhanh hơn vừa rẻ hơn:
 - Để giới hạn bộ nhớ đó với dữ liệu bạn không kiểm soát, truyền `max_bytes` cho `open.stream` (trong trình duyệt là `maxBytes`); `ifcnext serve` và `ifcnext mcp` dùng `--max-model-mb`. Với gzip, số byte sau giải nén được tính, nên một file nhỏ giải nén ra hàng gigabyte sẽ thất bại với `too_large` ngay khi chạm giới hạn.
 - Chỉ mục đã lưu (`.ifcx`, xem [Mô hình lớn](large-models.html)) chỉ được dùng cho file mở theo đường dẫn. Mô hình từ stream được lập chỉ mục khi các byte tới, song song trên mọi core, và `finish` chỉ lập chỉ mục vài megabyte cuối.
 - Writer và editor vẫn làm việc với file: ghi hoặc lưu ra một đường dẫn cục bộ, rồi upload kết quả.
-- `.ifczip` (một file nén zip) hiện chưa đọc được; hãy giải nén trước, hoặc lưu dạng `.ifc.gz`.
+- `.ifczip` (một file nén zip) cũng đọc được: lấy file `.ifc` đầu tiên bên trong. Cả file nén được giữ trong bộ nhớ trước khi giải nén, nên `.ifc.gz` hợp hơn với mô hình lớn.

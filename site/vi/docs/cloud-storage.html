@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="65d18d8f8259">
+<meta name="ifcnext-source" content="24795fc4ff57">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Đọc IFC từ S3, Azure Blob hoặc HTTP · Tài liệu ifcnext</title>
 <meta name="description" content="Mở file IFC từ bộ nhớ hoặc từ bất kỳ stream nào (Amazon S3, Azure Blob Storage, Google Cloud Storage, HTTP, server của riêng bạn) trong mọi SDK và CLI, dạng thường hoặc gzip, không cần ghi ra đĩa.">
@@ -303,7 +303,7 @@ gzip member (<code>cat a.gz b.gz</code>, <code>bgzip</code>) cũng đọc đư�
     mở theo đường dẫn. Mô hình từ stream được lập chỉ mục khi các byte tới, song song trên mọi core, và
     <code>finish</code> chỉ lập chỉ mục vài megabyte cuối.</li>
   <li>Writer và editor vẫn làm việc với file: ghi hoặc lưu ra một đường dẫn cục bộ, rồi upload kết quả.</li>
-  <li><code>.ifczip</code> (một file nén zip) hiện chưa đọc được; hãy giải nén trước, hoặc lưu dạng <code>.ifc.gz</code>.</li>
+  <li><code>.ifczip</code> (một file nén zip) cũng đọc được: lấy file <code>.ifc</code> đầu tiên bên trong. Cả file nén được giữ trong bộ nhớ trước khi giải nén, nên <code>.ifc.gz</code> hợp hơn với mô hình lớn.</li>
 </ul>
 </main>
 <script src="../../assets/search-index.vi.js"></script>

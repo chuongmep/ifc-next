@@ -2,7 +2,7 @@
 title: "Xử lý sự cố"
 description: "Những lỗi hay gặp nhất khi bắt đầu dùng ifcnext, kèm cách sửa cho từng lỗi."
 updated: "2026-12-22"
-source: "0ff078446b02"
+source: "f38c4b72e426"
 ---
 
 <p class="lead">Tìm lỗi của bạn trong các tiêu đề, rồi làm theo cách sửa. Có thêm câu trả lời trong [Hỏi đáp](faq.html) và [Lỗi & mã thoát](errors.html).</p>
@@ -61,7 +61,7 @@ Nếu lệnh nào cũng chậm, hãy chạy `ifcnext doctor --cache`: lệnh nà
 
 ## File của tôi không mở được {#wont-open}
 
-- File `.ifc` và `.ifc.gz` mở được. Hãy giải nén file `.ifczip` trước. File `.ifcxml` không đọc được.
+- File `.ifc`, `.ifc.gz` và `.ifczip` mở được; trong trình duyệt, hãy giải nén file `.ifczip` trước. File `.ifcxml` không đọc được. Muốn sửa một file nén, hãy giải nén trước.
 - `not a STEP file: missing ISO-10303-21 signature`: file này không phải file IFC định dạng STEP. Hãy xuất lại thành `.ifc` từ phần mềm BIM của bạn.
 - Đường dẫn có dấu cách cần đặt trong ngoặc kép: `"My model.ifc"`.
 

@@ -26,7 +26,7 @@
 It does not replace IfcOpenShell's Python editing API or BCF tools. See the <a href="roadmap.html">roadmap</a>.</p>
 <h3>Which IFC versions are supported?</h3>
 <p>IFC2X3, IFC4 and IFC4X3 STEP files (<code>.ifc</code>). The reader does not depend on a schema, so files that mix vendor
-entities also open. <code>.ifc.gz</code> is read as it is. <code>.ifczip</code> and <code>.ifcxml</code> are not read directly: unzip <code>.ifczip</code> first.</p>
+entities also open. <code>.ifc.gz</code> and <code>.ifczip</code> are read as they are. <code>.ifcxml</code> is not read. In the browser, unzip <code>.ifczip</code> first.</p>
 <h3>Does it modify my files?</h3>
 <p>Only when you ask it to. Commands that read open the file read-only. <code>ifcnext edit FILE SPEC</code> <b>replaces the
 file</b> when it has finished; give <code>-o OUT</code> to write the result elsewhere and keep the original.

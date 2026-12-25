@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="2de47fb1f5a0">
+<meta name="ifcnext-source" content="b29954e3c6b8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Câu hỏi thường gặp &amp; xử lý sự cố · Tài liệu ifcnext</title>
 <meta name="description" content="Giải đáp các câu hỏi và vấn đề thường gặp khi dùng ifcnext.">
@@ -27,7 +27,7 @@
 Nó không thay thế Python API chỉnh sửa hay các công cụ BCF của IfcOpenShell. Xem <a href="roadmap.html">lộ trình</a>.</p>
 <h3 id="which-ifc-versions-are-supported">Hỗ trợ những phiên bản IFC nào?</h3>
 <p>Các file STEP IFC2X3, IFC4 và IFC4X3 (<code>.ifc</code>). Bộ đọc không phụ thuộc schema, nên file trộn lẫn entity riêng của
-từng hãng cũng mở được. <code>.ifc.gz</code> được đọc trực tiếp. <code>.ifczip</code> và <code>.ifcxml</code> không được đọc trực tiếp: hãy giải nén <code>.ifczip</code> trước.</p>
+từng hãng cũng mở được. <code>.ifc.gz</code> và <code>.ifczip</code> được đọc trực tiếp. <code>.ifcxml</code> không đọc được. Trong trình duyệt, hãy giải nén <code>.ifczip</code> trước.</p>
 <h3 id="does-it-modify-my-files">Nó có sửa file của tôi không?</h3>
 <p>Chỉ khi bạn yêu cầu. Các lệnh đọc mở file ở chế độ chỉ đọc. <code>ifcnext edit FILE SPEC</code> <b>thay thế chính
 file đó</b> khi chạy xong; hãy thêm <code>-o OUT</code> để ghi kết quả ra nơi khác và giữ nguyên bản gốc.

@@ -303,7 +303,6 @@ fn issue_6702_texture() {
 
 /// Issue #6498 asks for .ifczip and ifcXML; this is the first.
 #[test]
-#[ignore = "missing feature: .ifczip"]
 fn issue_6498_ifczip() {
     let d = Dir::new("zip");
     let f = d.file("a.ifczip");

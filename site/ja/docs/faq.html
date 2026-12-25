@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="2de47fb1f5a0">
+<meta name="ifcnext-source" content="b29954e3c6b8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FAQ とトラブルシューティング · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext を使うときによくある質問と問題への回答。">
@@ -26,7 +26,7 @@
 <p>読み込み、クエリ、ファイル構造の検証、ジオメトリの変換については、はい。しかも非常に大きなファイル向けに作られています。
 IfcOpenShell の Python 編集 API や BCF ツールの代わりにはなりません。<a href="roadmap.html">ロードマップ</a>を参照してください。</p>
 <h3 id="which-ifc-versions-are-supported">どの IFC バージョンに対応していますか？</h3>
-<p>IFC2X3、IFC4、IFC4X3 の STEP ファイル（<code>.ifc</code>）です。リーダーはスキーマに依存しないため、ベンダー独自のエンティティが混在するファイルも開けます。<code>.ifc.gz</code> はそのまま読めます。<code>.ifczip</code> と <code>.ifcxml</code> は直接読めません。<code>.ifczip</code> は先に展開してください。</p>
+<p>IFC2X3、IFC4、IFC4X3 の STEP ファイル（<code>.ifc</code>）です。リーダーはスキーマに依存しないため、ベンダー独自のエンティティが混在するファイルも開けます。<code>.ifc.gz</code> と <code>.ifczip</code> はそのまま読めます。<code>.ifcxml</code> は読めません。ブラウザーでは <code>.ifczip</code> を先に展開してください。</p>
 <h3 id="does-it-modify-my-files">ファイルが変更されることはありますか？</h3>
 <p>指示したときだけです。読み取り系のコマンドはファイルを読み取り専用で開きます。<code>ifcnext edit FILE SPEC</code> は完了すると<b>そのファイルを置き換えます</b>。
 <code>-o OUT</code> を付けると結果を別の場所に書き、元のファイルを残します。<code>ifcnext index</code> はファイルの隣に <code>.ifcx</code> インデックスを書き込みます。

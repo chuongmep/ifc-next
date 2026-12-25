@@ -52,7 +52,7 @@ Global options can appear before or after the command name.
 
 ## Commands
 
-`FILE` may be `-` to read the model from standard input, a gzip file (`.ifc.gz`), or a location in object storage or on a web server, for every reading command: `ifcnext info s3://models/tower.ifc.gz`, `az://account/container/tower.ifc`, `https://…/tower.ifc`. These are read into memory instead of being mapped. See [Read from S3, Azure, HTTP](cloud-storage.html).
+`FILE` may be `-` to read the model from standard input, a packed file (`.ifc.gz`, `.ifczip`), or a location in object storage or on a web server, for every reading command: `ifcnext info s3://models/tower.ifc.gz`, `az://account/container/tower.ifc`, `https://…/tower.ifc`. These are read into memory instead of being mapped. See [Read from S3, Azure, HTTP](cloud-storage.html).
 
 | Command | Purpose |
 |---|---|
