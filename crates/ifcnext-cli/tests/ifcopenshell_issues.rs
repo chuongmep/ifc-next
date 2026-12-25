@@ -531,7 +531,6 @@ fn issue_9831_ids_without_a_property_name() {
 
 /// The element has reference 22, a child of 2: it is in class 2 as well.
 #[test]
-#[ignore = "known bug: the parents of a classification reference are not looked at"]
 fn issue_10434_ids_classification_sub_reference() {
     let lines = wall("$") + "\n#80=IFCCLASSIFICATION($,$,$,'Foobar',$,$,$);\n#81=IFCCLASSIFICATIONREFERENCE($,'2','two',#80,$,$);\n#82=IFCCLASSIFICATIONREFERENCE($,'22','twenty two',#81,$,$);\n#83=IFCRELASSOCIATESCLASSIFICATION('0YvctVUKr0kugbFTf53P83',$,$,$,(#60),#82);";
     let requires = "<classification><value><simpleValue>2</simpleValue></value><system><simpleValue>Foobar</simpleValue></system></classification>";
