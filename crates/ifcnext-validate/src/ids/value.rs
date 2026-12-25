@@ -63,7 +63,8 @@ pub fn is_number(s: &str) -> bool {
     mant_ok && exp_ok
 }
 
-fn is_integer(s: &str) -> bool {
+/// Whether `s` is a whole number: `42`, not `42.0`.
+pub fn is_integer(s: &str) -> bool {
     let s = s.trim();
     let s = s.strip_prefix(['+', '-']).unwrap_or(s);
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())

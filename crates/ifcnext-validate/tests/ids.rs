@@ -96,12 +96,11 @@ fn property_facet() {
     assert_eq!(names(&p("Pset_WallCommon", "FireRating", "required", "<value><simpleValue>EI60</simpleValue></value>")), ["W2", "W3"]);
     assert_eq!(names(&p("Pset_WallCommon", "FireRating", "required", "<value><simpleValue>EI90</simpleValue></value>")), ["W1", "W2", "W3"]);
     assert_eq!(names(&p("Pset_WallCommon", "FireRating", "optional", "<value><simpleValue>EI90</simpleValue></value>")), ["W1"]);
-    // IsExternal is an IfcBoolean: as a label it is not there; IDS booleans are lower case
+    // IsExternal is an IfcBoolean: as a label it is not there
     let b = |card: &str, ty: &str, value: &str| {
         rule(WALL, &format!(r#"<property cardinality="{card}" dataType="{ty}"><propertySet><simpleValue>Pset_WallCommon</simpleValue></propertySet><baseName><simpleValue>IsExternal</simpleValue></baseName>{value}</property>"#))
     };
     assert_eq!(names(&b("required", "IFCBOOLEAN", "<value><simpleValue>true</simpleValue></value>")), ["W2", "W3"]);
-    assert_eq!(names(&b("required", "IFCBOOLEAN", "<value><simpleValue>TRUE</simpleValue></value>")), ["W1", "W2", "W3"]);
     assert_eq!(names(&b("required", "IFCLABEL", "")), ["W1", "W2", "W3"]);
     assert_eq!(names(&b("prohibited", "IFCBOOLEAN", "")), ["W1"]);
     assert_eq!(names(&p("Pset_WallCommon", "IsExternal", "prohibited", "")), Vec::<String>::new(), "no IsExternal label");
@@ -194,6 +193,38 @@ fn errors_name_the_specification() {
         let e = RuleSet::parse(xml).err().unwrap_or_else(|| panic!("{xml} should fail")).to_string();
         assert!(e.contains(part), "{e:?} lacks {part:?}");
     }
+}
+
+/// What no model could ever meet is a mistake in the IDS, not a failure of the model.
+#[test]
+fn impossible_specifications_are_refused() {
+    let attribute = |name: &str, value: &str| format!("<attribute><name><simpleValue>{name}</simpleValue></name>{value}</attribute>");
+    let property = |set: &str, name: &str, ty: &str, value: &str| {
+        format!("<property dataType='{ty}'><propertySet><simpleValue>{set}</simpleValue></propertySet><baseName><simpleValue>{name}</simpleValue></baseName><value><simpleValue>{value}</simpleValue></value></property>")
+    };
+    let is = |v: &str| format!("<value><simpleValue>{v}</simpleValue></value>");
+    let pattern = "<value><xs:restriction><xs:pattern value='.*'/></xs:restriction></value>";
+    for (requirement, part) in [
+        (attribute("", ""), "empty <name>"),
+        (property("", "A", "IFCLABEL", "1"), "empty <propertySet>"),
+        (property("Set", " ", "IFCLABEL", "1"), "empty <baseName>"),
+        (property("Set", "A", "IFCLABLE", "1"), "no type of IFC"),
+        (property("Set", "A", "IFCINTEGER", "42.0"), "whole number"),
+        (property("Set", "A", "IFCREAL", "42,3"), "write 4.2"),
+        (property("Set", "A", "IFCBOOLEAN", "FALSE"), "lower case"),
+        (attribute("ActingRole", ""), "no attribute ActingRole of IFCDOOR"),
+        (attribute("ContainedInStructure", ""), "derived or inverse"),
+        (attribute("OverallHeight", &is("2,1")), "write 4.2"),
+        (attribute("OverallHeight", pattern), "matches text only"),
+        (attribute("OwnerHistory", &is("me")), "cannot be checked"),
+        ("<entity><name><simpleValue>IFCWALL</simpleValue></name></entity>".into(), "a subclass does not count"),
+    ] {
+        let e = RuleSet::parse(&doc(&spec(DOOR, &requirement))).err().unwrap_or_else(|| panic!("{requirement} should fail")).to_string();
+        assert!(e.contains(part), "{e:?} lacks {part:?}");
+    }
+    let prohibited = spec(DOOR, "<material/>").replace(r#"maxOccurs="unbounded""#, r#"maxOccurs="0""#);
+    let e = RuleSet::parse(&doc(&prohibited)).expect_err("a prohibited specification with requirements").to_string();
+    assert!(e.contains("cannot have requirements"), "{e}");
 }
 
 #[test]
