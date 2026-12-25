@@ -7,6 +7,7 @@
 //!   material selection (layer sets, profile sets, constituent sets, lists
 //!   and their usages), used for colours (geometry) and the `material`
 //!   record field (queries);
+//! * [`is_product_shape`]: the types that hold the representations of a product;
 //! * [`csv_cell`]: the quoting of a CSV field, for every table written as CSV.
 
 use crate::meta::{json_str, value_json};
@@ -20,6 +21,12 @@ pub fn csv_cell(s: &str) -> Cow<'_, str> {
     } else {
         Cow::Borrowed(s)
     }
+}
+
+/// Whether an entity of type `ty` holds the representations of a product.
+/// IFC2X3 also allows the supertype itself (AutoCAD Architecture 2010).
+pub fn is_product_shape(ty: &str) -> bool {
+    matches!(ty, "IFCPRODUCTDEFINITIONSHAPE" | "IFCPRODUCTREPRESENTATION")
 }
 
 /// One entity as a JSON record: `{"id":1,"type":"IFCWALL","args":[...]}`
