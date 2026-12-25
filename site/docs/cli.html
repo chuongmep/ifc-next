@@ -237,7 +237,7 @@ elements: 1 rows, 14 columns
 <p>Finds elements that run into each other. A <strong>hard</strong> test reports overlaps deeper than the tolerance
 (the depth is how far one element would have to move to clear the other: a pipe through a wall gives the wall's
 thickness), a <strong>clearance</strong> test elements closer than the tolerance, a <strong>duplicate</strong> test
-elements with the same box and volume. Distances are metres: negative is an overlap, positive the gap left.</p>
+elements with the same shape in the same place. Distances are metres: negative is an overlap, positive the gap left.</p>
 <p>Each side of a test selects elements by type (globs: <code>IfcDuct*</code>), by <a href="#elements">filter</a>
 (<code>--a-where 'storey=Level 1'</code>) and, with several files, by model; side B defaults to side A. Pairs are
 skipped when they belong together (a door in its wall, the parts of an assembly), when they share the fields of

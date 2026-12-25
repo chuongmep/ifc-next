@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="fd7804175b0a">
+<meta name="ifcnext-source" content="5942f57202a0">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI 参考 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 命令行完整参考：全局选项、所有命令、参数、输出结构和示例。">
@@ -205,7 +205,7 @@ elements: 1 rows, 14 columns
 <h2 id="clash">clash</h2>
 <pre data-lang="sh"><code>ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicate] [-t METRES]
               [-a TYPES] [-b TYPES] [--a-where F] [--b-where F] [--ignore-same FIELD] [--cross] [-l N]</code></pre>
-<p>查找相互碰撞的构件。<strong>硬碰撞</strong>测试报告深度超过容差的重叠（深度是一个构件需要移动多远才能与另一个分开：管道穿墙时即为墙厚），<strong>净距</strong>测试报告距离小于容差的构件，<strong>重复</strong>测试报告包围盒和体积都相同的构件。距离单位为米：负值表示重叠，正值表示剩余间隙。</p>
+<p>查找相互碰撞的构件。<strong>硬碰撞</strong>测试报告深度超过容差的重叠（深度是一个构件需要移动多远才能与另一个分开：管道穿墙时即为墙厚），<strong>净距</strong>测试报告距离小于容差的构件，<strong>重复</strong>测试报告位于同一位置且形状相同的构件。距离单位为米：负值表示重叠，正值表示剩余间隙。</p>
 <p>测试的每一方按类型（通配模式：<code>IfcDuct*</code>）、按<a href="#elements">筛选条件</a>（<code>--a-where 'storey=Level 1'</code>）选择构件，有多个文件时还可按模型选择；B 方默认与 A 方相同。以下构件对会被跳过：属于同一整体的（墙中的门、组件的各部件）、<code>--ignore-same</code> 指定的字段相同的，以及使用 <code>--cross</code> 时来自同一模型的。同一楼层的房间不是装配体的部件，因此重叠的房间会被报告。若某个测试中彼此靠近的构件对超过 2000 万，则不会运行并报错（退出码 2）：请选择更少的构件。</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext clash crates/ifcnext-core/tests/data/geometry.ifc -k duplicate -l 2
 19 elements, 7056 triangles, meshed in … ms
