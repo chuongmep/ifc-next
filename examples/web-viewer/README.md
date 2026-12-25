@@ -41,7 +41,7 @@ node examples/web-viewer/serve.mjs 8000    # serves the page with the headers th
 ```
 
 Open <http://localhost:8000/> and click **Open the sample apartment**, or drop
-your own file (`.ifc` or `.ifc.gz`).
+your own file (`.ifc`, `.ifc.gz` or `.ifczip`).
 
 Working on the viewer itself? Build the repository's `bindings/web` first
 (`bindings/web/build.ps1`, or `sh bindings/web/build.sh`): `serve.mjs` then serves

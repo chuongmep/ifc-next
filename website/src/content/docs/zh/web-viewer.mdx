@@ -57,7 +57,7 @@ $ npm install @chuongmep/ifcnext-web three
 import { Viewer } from "@chuongmep/ifcnext-web/viewer";
 
 const viewer = await Viewer.create("#app");
-await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc or .ifc.gz
+await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc, .ifc.gz or .ifczip
 ```
 
 也可以在普通 HTML 页面中通过 CDN 使用，无需构建步骤：
@@ -122,7 +122,7 @@ script 标签可用 `data-three="URL"` 指定另一个 three.js 模块，用 `da
 
 ### 打开模型 {#use-open}
 
-1. 点击右上角的 **打开 .ifc** 并选择文件，或把 `.ifc`（或 `.ifc.gz`）文件拖放到页面任意位置。也可以通过链接打开：`?file=models/house.ifc`。
+1. 点击右上角的 **打开 .ifc** 并选择文件，或把 `.ifc`（或 `.ifc.gz`、`.ifczip`）文件拖放到页面任意位置。也可以通过链接打开：`?file=models/house.ifc`。
 2. 左下角的状态条显示加载进度。片刻后模型出现并逐步补全；在其余部分到达期间，你就可以旋转视图、选择构件和打开面板。
 
 文件不会离开你的电脑：它在浏览器中读取。
@@ -610,7 +610,7 @@ const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.ext
 视图中的模型：第一个模型和后来添加的模型，每个都显示构件数（加载时显示转圈）。眼睛图标显示或隐藏模型，靶心图标缩放到它，叉号关闭它（第一个模型没有叉号：它决定视图的原点）。**添加模型**可在同一视图中打开更多 IFC 文件。
 
 选项
-: `accept`（可选的文件类型，默认 `".ifc,.gz"`）、`open`、`panel`
+: `accept`（可选的文件类型，默认 `".ifc,.gz,.ifczip"`）、`open`、`panel`
 
 方法
 : `addFiles(files)`, `panel`

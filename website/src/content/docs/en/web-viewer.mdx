@@ -56,7 +56,7 @@ $ npm install @chuongmep/ifcnext-web three
 import { Viewer } from "@chuongmep/ifcnext-web/viewer";
 
 const viewer = await Viewer.create("#app");
-await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc or .ifc.gz
+await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc, .ifc.gz or .ifczip
 ```
 
 Or in a plain HTML page, from a CDN, with no build step:
@@ -121,7 +121,7 @@ The toolbar along the bottom holds, from left to right: **Home view**, **Orbit**
 
 ### Open a model {#use-open}
 
-1. Click **Open .ifc** at the top right and pick a file, or drop an `.ifc` (or `.ifc.gz`) file anywhere on the page. A link can also open one: `?file=models/house.ifc`.
+1. Click **Open .ifc** at the top right and pick a file, or drop an `.ifc` (or `.ifc.gz`, `.ifczip`) file anywhere on the page. A link can also open one: `?file=models/house.ifc`.
 2. A pill at the bottom left shows the loading progress. The model appears, then fills in. You can turn it, select and open panels while the rest arrives.
 
 The file never leaves your computer: the browser reads it.
@@ -609,7 +609,7 @@ Methods
 The models in the view: the first one and those added, each with its element count (a spinner while it loads). The eye shows or hides a model, the target frames it, the cross closes it (the first model has none: it sets the view's origin). **Add model** opens more IFC files in the same view.
 
 Options
-: `accept` (the file types offered, default `".ifc,.gz"`), `open`, `panel`
+: `accept` (the file types offered, default `".ifc,.gz,.ifczip"`), `open`, `panel`
 
 Methods
 : `addFiles(files)`, `panel`

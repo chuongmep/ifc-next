@@ -7,13 +7,13 @@ import { PanelExtension } from "./extension.js";
  * The models open in the view: the first one (`viewer.load`) and those added
  * to it (`viewer.add`). Each can be shown or hidden, framed, or closed; "Add
  * model" opens more IFC files beside them. Options: `open`, `panel`, `accept`
- * (the file types offered, default ".ifc,.gz").
+ * (the file types offered, default ".ifc,.gz,.ifczip").
  */
 export class ModelsExtension extends PanelExtension {
   load() {
     const v = this.viewer;
     this._panelButton("model", { id: "models", icon: "file", tooltip: () => this.t("toolbar.models"), description: () => this.t("toolbar.modelsHint"), title: () => this.t("models.title"), dock: "left", flush: true });
-    this.input = el("input", { type: "file", accept: this.options.accept ?? ".ifc,.gz", multiple: true, hidden: true, on: { change: (e) => this.addFiles(e.target.files) } });
+    this.input = el("input", { type: "file", accept: this.options.accept ?? ".ifc,.gz,.ifczip", multiple: true, hidden: true, on: { change: (e) => this.addFiles(e.target.files) } });
     this.addBtn = el("button.ifc-btn.small", { type: "button", "data-key": "add-model", on: { click: () => this.input.click() } }, icon("plus"), el("span"));
     this.list = el("ul.ifc-list", { role: "list" });
     this.panel.content.append(el("div.ifc-panel-toolbar", {}, this.addBtn, this.input), this.list);

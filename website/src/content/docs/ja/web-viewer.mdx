@@ -57,7 +57,7 @@ $ npm install @chuongmep/ifcnext-web three
 import { Viewer } from "@chuongmep/ifcnext-web/viewer";
 
 const viewer = await Viewer.create("#app");
-await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc or .ifc.gz
+await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc, .ifc.gz or .ifczip
 ```
 
 ビルド手順なしで、普通の HTML ページから CDN 経由で使うこともできます:
@@ -122,7 +122,7 @@ script タグには、別の three.js モジュールを使う `data-three="URL"
 
 ### モデルを開く {#use-open}
 
-1. 右上の **Open .ifc** をクリックしてファイルを選ぶか、`.ifc`（または `.ifc.gz`）ファイルをページ上のどこかにドロップします。リンクから開くこともできます: `?file=models/house.ifc`。
+1. 右上の **Open .ifc** をクリックしてファイルを選ぶか、`.ifc`（または `.ifc.gz`、`.ifczip`）ファイルをページ上のどこかにドロップします。リンクから開くこともできます: `?file=models/house.ifc`。
 2. 左下のピルに読み込みの進み具合が表示されます。モデルはすぐに表示され、順に埋まっていきます。残りが届く間も、 回転、選択、パネルの表示ができます。
 
 ファイルがコンピューターの外に出ることはありません。ブラウザー内で読み込まれます。
@@ -610,7 +610,7 @@ const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.ext
 ビュー内のモデル：最初のモデルと追加されたモデル。それぞれ要素数（読み込み中はスピナー）が付きます。目のアイコンでモデルを表示・非表示、ターゲットでズーム、× で閉じます（最初のモデルにはありません。ビューの原点を決めるためです）。**モデルを追加**で同じビューに IFC ファイルを追加できます。
 
 オプション
-: `accept`（選べるファイルの種類、既定 `".ifc,.gz"`）、`open`、`panel`
+: `accept`（選べるファイルの種類、既定 `".ifc,.gz,.ifczip"`）、`open`、`panel`
 
 メソッド
 : `addFiles(files)`, `panel`

@@ -5,7 +5,7 @@
 //
 //   import { IfcEngine } from "./ifcnext-worker.js";
 //   const engine = await IfcEngine.create();
-//   await engine.open(file, {                 // File, Blob, ArrayBuffer or URL (.ifc or .ifc.gz)
+//   await engine.open(file, {                 // File, Blob, ArrayBuffer or URL (.ifc, .ifc.gz or .ifczip)
 //     onManifest: (m) => view.setManifest(m), // tiles known so far: bounds, size, types
 //     onTile: (i, chunk) => view.addTile(i, chunk), // tiles as they are converted
 //   });

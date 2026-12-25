@@ -5,8 +5,8 @@ import { toScene } from "../core/axes.js";
 import { globalId } from "../core/models.js";
 import { PanelExtension } from "./extension.js";
 
-// a model's name as the report gives it: without .ifc / .ifc.gz
-const stripIfc = (name) => name.replace(/\.ifc(\.gz)?$/i, "");
+// a model's name as the report gives it: without .ifc / .ifc.gz / .ifczip
+const stripIfc = (name) => name.replace(/\.ifc(\.gz|zip)?$/i, "");
 
 // a model of the view as a File (the clash worker opens files): the IFC its engine read, else its source
 async function fileOf(m) {

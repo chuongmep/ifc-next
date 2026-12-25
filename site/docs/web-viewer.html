@@ -37,7 +37,7 @@ element with a size, then open a model. With a bundler (Vite, webpack, esbuild, 
 <pre data-lang="js"><code>import { Viewer } from "@chuongmep/ifcnext-web/viewer";
 
 const viewer = await Viewer.create("#app");
-await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc or .ifc.gz</code></pre>
+await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc, .ifc.gz or .ifczip</code></pre>
 <p>Or in a plain HTML page, with no build step, from a CDN:</p>
 <pre data-lang="html"><code>&lt;div id="app" style="height: 100vh"&gt;&lt;/div&gt;
 
@@ -100,7 +100,7 @@ head and closed with ×; it opens again where you left it.</p>
 <h3 id="use-open">Open a model</h3>
 <ol>
 <li>Click <strong>Open .ifc</strong> at the top right and pick a file, or drop an <code>.ifc</code> (or
-<code>.ifc.gz</code>) file anywhere on the page. A link can also open one: <code>?file=models/house.ifc</code>.</li>
+<code>.ifc.gz</code>, <code>.ifczip</code>) file anywhere on the page. A link can also open one: <code>?file=models/house.ifc</code>.</li>
 <li>A pill at the bottom left shows how far the loading is. The model appears after a moment and fills in; you can
 turn it, select and open panels while the rest arrives.</li>
 </ol>
@@ -555,7 +555,7 @@ const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.ext
 
 <h4 id="ext-ifc-models"><code>ifc.models</code></h4>
 <p>The models in the view: the first one and those added, each with its element count (a spinner while it loads). The eye shows or hides a model, the target frames it, the cross closes it (the first model has none: it sets the view's origin). <strong>Add model</strong> opens more IFC files in the same view.</p>
-<dl class="api-list"><dt>Options</dt><dd><code>accept</code> (the file types offered, default <code>".ifc,.gz"</code>), <code>open</code>, <code>panel</code></dd><dt>Methods</dt><dd><code>addFiles(files)</code>, <code>panel</code></dd></dl>
+<dl class="api-list"><dt>Options</dt><dd><code>accept</code> (the file types offered, default <code>".ifc,.gz,.ifczip"</code>), <code>open</code>, <code>panel</code></dd><dt>Methods</dt><dd><code>addFiles(files)</code>, <code>panel</code></dd></dl>
 
 <h4 id="ext-ifc-properties"><code>ifc.properties</code></h4>
 <p>The selected element: the panel's title is its name, with its IFC class and <code>[STEP id]</code> under it. Then a fold per property set and quantity set (values with their units; complex properties and quantities, such as a material layer's, flattened as <code>Layer: Width</code>), then its identifiers (GlobalId, STEP id, class, description, object type, tag). A fold the user closes stays closed from one element to the next. Filter; click a value, or the copy icon at its right edge (it turns into a check), to copy it. With several selected: how many of each type and the list, click one to see it.</p>

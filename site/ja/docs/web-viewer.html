@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d98df57880df">
+<meta name="ifcnext-source" content="cac3923d2206">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Web ビューアーと UI フレームワーク · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext WebAssembly で作られた、ブラウザー用の既製 IFC ビューアー。ツールバー、パネル、コンテキストメニュー、ナビゲーションキューブ、プロパティ、断面、設定、ストリーミングされるジオメトリの読み込み UI、テーマ、言語、拡張機能の仕組みを備えています。">
@@ -38,7 +38,7 @@ CSS トークン、テキストは翻訳できるテーブル、機能は削除�
 <pre data-lang="js"><code>import { Viewer } from "@chuongmep/ifcnext-web/viewer";
 
 const viewer = await Viewer.create("#app");
-await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc or .ifc.gz</code></pre>
+await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc, .ifc.gz or .ifczip</code></pre>
 <p>ビルド手順なしで、普通の HTML ページから CDN 経由で使うこともできます:</p>
 <pre data-lang="html"><code>&lt;div id="app" style="height: 100vh"&gt;&lt;/div&gt;
 
@@ -101,7 +101,7 @@ URL の <code>?file=</code>）。</p>
 <h3 id="use-open">モデルを開く</h3>
 <ol>
 <li>右上の <strong>Open .ifc</strong> をクリックしてファイルを選ぶか、<code>.ifc</code>（または
-<code>.ifc.gz</code>）ファイルをページ上のどこかにドロップします。リンクから開くこともできます: <code>?file=models/house.ifc</code>。</li>
+<code>.ifc.gz</code>、<code>.ifczip</code>）ファイルをページ上のどこかにドロップします。リンクから開くこともできます: <code>?file=models/house.ifc</code>。</li>
 <li>左下のピルに読み込みの進み具合が表示されます。モデルはすぐに表示され、順に埋まっていきます。残りが届く間も、
 回転、選択、パネルの表示ができます。</li>
 </ol>
@@ -555,7 +555,7 @@ const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.ext
 
 <h4 id="ext-ifc-models"><code>ifc.models</code></h4>
 <p>ビュー内のモデル：最初のモデルと追加されたモデル。それぞれ要素数（読み込み中はスピナー）が付きます。目のアイコンでモデルを表示・非表示、ターゲットでズーム、× で閉じます（最初のモデルにはありません。ビューの原点を決めるためです）。<strong>モデルを追加</strong>で同じビューに IFC ファイルを追加できます。</p>
-<dl class="api-list"><dt>オプション</dt><dd><code>accept</code>（選べるファイルの種類、既定 <code>".ifc,.gz"</code>）、<code>open</code>、<code>panel</code></dd><dt>メソッド</dt><dd><code>addFiles(files)</code>, <code>panel</code></dd></dl>
+<dl class="api-list"><dt>オプション</dt><dd><code>accept</code>（選べるファイルの種類、既定 <code>".ifc,.gz,.ifczip"</code>）、<code>open</code>、<code>panel</code></dd><dt>メソッド</dt><dd><code>addFiles(files)</code>, <code>panel</code></dd></dl>
 
 <h4 id="ext-ifc-properties"><code>ifc.properties</code></h4>
 <p>選択した要素。パネルのタイトルは要素の名前で、その下に IFC クラスと <code>[STEP id]</code> が表示されます。続いてプロパティセットと数量セットごとの折りたたみ（値と単位。マテリアルレイヤーのものなど複合プロパティや複合数量は <code>Layer: Width</code> の形に展開）、最後に識別子（GlobalId、STEP id、クラス、説明、オブジェクトタイプ、タグ）。ユーザーが閉じた折りたたみは、別の要素に移っても閉じたままです。絞り込みができ、値か右端のコピーアイコン（チェックに変わります）をクリックするとコピーします。複数選択時: タイプごとの数と一覧。1 つをクリックすると表示します。</p>

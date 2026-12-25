@@ -57,7 +57,7 @@ $ npm install @chuongmep/ifcnext-web three
 import { Viewer } from "@chuongmep/ifcnext-web/viewer";
 
 const viewer = await Viewer.create("#app");
-await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc or .ifc.gz
+await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc, .ifc.gz or .ifczip
 ```
 
 Hoặc trong một trang HTML thuần, không cần bước build, từ CDN:
@@ -122,7 +122,7 @@ Thanh công cụ ở dưới cùng chứa, từ trái sang phải: **Về góc n
 
 ### Mở mô hình {#use-open}
 
-1. Bấm **Open .ifc** ở góc trên bên phải và chọn file, hoặc thả một file `.ifc` (hoặc `.ifc.gz`) vào bất kỳ đâu trên trang. Một liên kết cũng có thể mở mô hình: `?file=models/house.ifc`.
+1. Bấm **Open .ifc** ở góc trên bên phải và chọn file, hoặc thả một file `.ifc` (hoặc `.ifc.gz`, `.ifczip`) vào bất kỳ đâu trên trang. Một liên kết cũng có thể mở mô hình: `?file=models/house.ifc`.
 2. Một nhãn tròn ở góc dưới bên trái cho biết tiến độ tải. Mô hình xuất hiện sau giây lát rồi dần đầy đủ; bạn có thể xoay, chọn và mở panel trong khi phần còn lại đang về.
 
 File không bao giờ rời khỏi máy bạn: nó được đọc ngay trong trình duyệt.
@@ -610,7 +610,7 @@ Phương thức
 Các mô hình trong khung nhìn: mô hình đầu tiên và các mô hình thêm vào, mỗi mô hình kèm số phần tử (vòng xoay khi đang nạp). Con mắt hiện hoặc ẩn một mô hình, biểu tượng đích phóng tới nó, dấu x đóng nó (mô hình đầu tiên không có: nó là gốc toạ độ của khung nhìn). **Thêm mô hình** mở thêm file IFC vào cùng khung nhìn.
 
 Tùy chọn
-: `accept` (loại file được chọn, mặc định `".ifc,.gz"`), `open`, `panel`
+: `accept` (loại file được chọn, mặc định `".ifc,.gz,.ifczip"`), `open`, `panel`
 
 Phương thức
 : `addFiles(files)`, `panel`
