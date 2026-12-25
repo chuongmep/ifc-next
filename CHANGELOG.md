@@ -10,7 +10,8 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
-- Swept disks (reinforcing bars, pipes) no longer have spikes where their centre line turns back.
+- The walls of large cylinders in advanced breps no longer cave in (up to half of the volume was missing).
+
 
 ## [0.7.0] - 2026-12-25
 
