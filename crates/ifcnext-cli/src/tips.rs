@@ -44,7 +44,7 @@ pub fn for_fields<'a>(fields: impl Iterator<Item = &'a str>) {
 }
 
 /// Up to three of `names` that `asked` (upper case) is probably meant to be, the closest first.
-fn similar<'a>(asked: &str, names: impl Iterator<Item = &'a str>) -> String {
+pub fn similar<'a>(asked: &str, names: impl Iterator<Item = &'a str>) -> String {
     let plain = asked.trim_start_matches("IFC").trim_matches('*');
     let score = |name: &str| {
         let name = name.to_ascii_uppercase();

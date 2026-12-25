@@ -79,6 +79,7 @@ pub fn tools(writes: Writes) -> Json {
     let model = json!({"type": "string", "description": "Model path (its latest version) or id (one version), as listed by ifc_list_models"});
     let types = json!({"type": "array", "items": {"type": "string"}, "description": "IFC classes or globs, case-insensitive (e.g. [\"IfcWall*\", \"IfcDoor\"]); a class does not select its subtypes (IfcWall* also matches IfcWallStandardCase). In IFC2X3 models an IFC4 class such as IfcDuctSegment also selects the IfcFlowSegment elements typed IfcDuctSegmentType. Omit for all elements."});
     let filters = json!({"type": "array", "items": {"type": "string"}, "description": "Filters, all must match: FIELD OP VALUE with = != ~ (contains) > >= < <=, or FIELD? / !FIELD? for presence. FIELD is a record field or Pset.Property."});
+    let side = json!({"type": "object", "additionalProperties": false, "properties": {"models": {"type": "array", "items": {"type": "string"}}, "types": types, "where": filters}});
     let fields = ifcnext::query::FIELDS.join(", ");
     let mut list = json!([
         {
@@ -92,7 +93,7 @@ pub fn tools(writes: Writes) -> Json {
             "name": "ifc_info",
             "title": "Model summary",
             "description": "Schema, entity count, file size and the number of entities of each IFC type.",
-            "inputSchema": {"type": "object", "properties": {"model": model}, "required": ["model"], "additionalProperties": false},
+            "inputSchema": {"type": "object", "properties": {"model": model, "top": {"type": "integer", "minimum": 0, "description": "Only the N most frequent types (default: all)"}}, "required": ["model"], "additionalProperties": false},
             "annotations": {"readOnlyHint": true, "openWorldHint": false},
         },
         {
@@ -134,7 +135,14 @@ pub fn tools(writes: Writes) -> Json {
                     {"type": "string"},
                     {"type": "object", "properties": {"path": {"type": "string"}, "name": {"type": "string"}}, "required": ["path"]},
                 ]}},
-                "tests": {"type": "array", "minItems": 1, "items": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["hard", "clearance", "duplicate"]}}}, "description": "Clash tests, run in order"},
+                "tests": {"type": "array", "minItems": 1, "description": "Clash tests, run in order", "items": {"type": "object", "additionalProperties": false, "properties": {
+                    "name": {"type": "string"},
+                    "kind": {"type": "string", "enum": ["hard", "clearance", "duplicate"]},
+                    "tolerance": {"type": "number", "description": "Metres"},
+                    "a": side, "b": side,
+                    "ignore": {"type": "object", "additionalProperties": false, "properties": {"same": {"type": "array", "items": {"type": "string"}}, "related": {"type": "boolean"}, "same_model": {"type": "boolean"}}},
+                    "limit": {"type": "integer", "minimum": 1},
+                }}},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "description": format!("Clashes listed per test when a test sets no limit (default {CLASH_LIMIT}); all are counted")},
             }, "required": ["tests"], "additionalProperties": false},
             "annotations": {"readOnlyHint": true, "openWorldHint": false},
@@ -258,6 +266,9 @@ pub fn tools(writes: Writes) -> Json {
 
 /// Run a tool; Ok is the structured result, Err a tool error (reported with isError).
 fn call_tool(ws: &Session, name: &str, args: &Map<String, Json>) -> Result<Json, OpError> {
+    if let Some(tool) = tools(Writes::of(ws)).as_array().into_iter().flatten().find(|t| t["name"] == name) {
+        crate::mcp_args::check(tool, args)?;
+    }
     let req = |op: &str| {
         let mut m = args.clone();
         m.insert("op".into(), json!(op));
