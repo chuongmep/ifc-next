@@ -129,12 +129,12 @@ when the minor version goes up, and each one is listed here.
   (`load({ failures })`) instead of a wait without end.
 - Rhino exporter: block instances were missing from the IFC file. Each is one element now, named after
   the block, with all its geometry (nested and mirrored blocks too).
-- Tekla exporter: storeys above the second grid level were too high, because the Z coordinates of a
-  grid were added up. They are heights, and the origin of the grid now counts too.
 - Saving over a file (`ifcnext edit` in place, `save` in the SDKs, `create`, `write` and `convert` with
   overwrite) replaced a symbolic link with a file of its own, gave a private file (mode 600) the
   permissions everybody can read, and replaced a read-only file. The file a link names is replaced now, the
   permissions stay, and a read-only file is refused.
+- Tekla exporter: storeys above the second grid level were too high, because the Z coordinates of a
+  grid were added up. They are heights, and the origin of the grid now counts too.
 - Models on an S3-compatible store whose endpoint has a path (Supabase Storage:
   `https://<ref>.storage.supabase.co/storage/v1/s3`), names the default port (`:443`) or has capital
   letters: every request was refused (`403 SignatureDoesNotMatch`). The regions of AWS in China are
