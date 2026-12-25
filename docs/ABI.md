@@ -517,11 +517,15 @@ Values and conventions:
   `weight` or `time`. It comes from the existing quantity, else it is guessed from the
   name (`*Area*`, `*Volume*`, ...). Lengths are in the file's unit.
 - **Deleting** an element also deletes its openings (`IfcRelVoidsElement`), the doors and
-  windows that fill them (`IfcRelFillsElement`) and its aggregated or nested parts
-  (not for spatial elements: deleting a storey leaves its contents). Every `IfcRel*`
+  windows that fill them (`IfcRelFillsElement`), its aggregated or nested parts, the
+  features added to it (`IfcRelProjectsElement`, `IfcRelAdheresToElement`) and its ports
+  (`IfcRelConnectsPortToElement`). What a spatial element holds stays: the storeys, spaces
+  and elements of a deleted building, storey, ... move up to its parent (elements only when
+  that is not the project, which cannot contain any). Every `IfcRel*`
   that names a deleted element loses it. A relationship whose list becomes empty, or
   whose single reference was deleted, is deleted too, and so is a property set that
-  nothing uses any more, with its properties. The element's `IfcProductDefinitionShape`,
+  nothing uses any more, with its properties, and a material layer or profile set usage
+  (not the layers and materials). The element's `IfcProductDefinitionShape`,
   the `IfcShapeRepresentation`s in it and its `IfcLocalPlacement` go when nothing else uses
   them (a presentation layer loses the representations); the geometry items in them (solids,
   faces, points) stay, unreferenced. Only objects can be deleted: elements, spatial elements, types and

@@ -86,13 +86,14 @@ pub(crate) fn can_have_sets(ty: &str, rooted: bool) -> bool {
 /// What [`Editor::delete`] removed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Deleted {
-    /// The elements asked for, plus their openings, fillings and parts.
+    /// The elements asked for, plus their openings, fillings, parts, added
+    /// features and ports.
     pub elements: Vec<u64>,
     /// Relationships left empty (or pointing at a deleted element).
     pub relationships: u64,
     /// Property / quantity sets (and their members) nobody used any more.
     pub property_sets: u64,
-    /// Relationships that lost some of their objects.
+    /// Relationships that lost some of their objects, or name another parent now.
     pub updated: u64,
 }
 
@@ -508,13 +509,15 @@ impl Editor {
         Ok(())
     }
 
-    /// Delete elements with their openings, the elements filling those, and
-    /// their aggregated parts (not for spatial elements such as storeys,
-    /// whose contents stay). References in relationships (`IfcRel*`) are
+    /// Delete elements with their openings, the elements filling those, their
+    /// aggregated parts, the features added to them (projections, surface
+    /// features) and their ports. What a spatial element such as a storey holds
+    /// stays and moves up to its parent (elements only when that is a spatial
+    /// element too: a project contains none). References in relationships (`IfcRel*`) are
     /// removed; a relationship whose list becomes empty, or whose single
     /// reference was deleted, is deleted too, and so are property sets no
     /// relationship uses any more, product shapes, their representations and
-    /// object placements. The items of the representations (solids, faces,
+    /// object placements, and material layer and profile set usages. The items of the representations (solids, faces,
     /// points) stay in the file, unreferenced.
     pub fn delete(&mut self, ids: &[u64]) -> Result<Deleted> {
         self.atomic(Operation::Edit, |ed| ed.delete_unguarded(ids))
@@ -527,9 +530,11 @@ impl Editor {
         self.add_dependents(&mut gone);
         self.check_unreferenced(&gone)?;
         let mut out = Deleted::default();
-        let orphan_sets = self.clean_relationships(&gone, &mut out)?;
+        self.move_contents_up(&gone, &mut out)?;
+        let (orphan_sets, orphan_usages) = self.clean_relationships(&gone, &mut out)?;
         out.elements = self.remove_with_geometry(&gone)?;
         self.remove_orphan_sets(orphan_sets, &mut out)?;
+        self.remove_orphan_usages(orphan_usages);
         Ok(out)
     }
 
@@ -550,25 +555,27 @@ impl Editor {
         Ok(gone)
     }
 
-    /// Add the openings, fillings and parts of what goes, until nothing new
-    /// turns up (the contents of spatial elements stay).
+    /// Add the openings, fillings, parts, added features and ports of what goes,
+    /// until nothing new turns up (the contents of spatial elements stay).
     fn add_dependents(&self, gone: &mut HashSet<u64>) {
         let mut frontier: Vec<u64> = gone.iter().copied().collect();
         while !frontier.is_empty() {
             let f: HashSet<u64> = frontier.drain(..).collect();
             for r in self.maybe_referring(&f) {
-                let cascade_spatial = match self.type_of(r) {
-                    Some("IFCRELVOIDSELEMENT" | "IFCRELFILLSELEMENT") => true,
-                    Some("IFCRELAGGREGATES" | "IFCRELNESTS") => false,
+                let (cascade_spatial, whole_at, parts_at) = match self.type_of(r) {
+                    Some("IFCRELVOIDSELEMENT" | "IFCRELFILLSELEMENT" | "IFCRELPROJECTSELEMENT" | "IFCRELADHERESTOELEMENT") => (true, REL_RELATING, REL_RELATED),
+                    // the port first, then the element that has it
+                    Some("IFCRELCONNECTSPORTTOELEMENT") => (true, REL_RELATED, REL_RELATING),
+                    Some("IFCRELAGGREGATES" | "IFCRELNESTS") => (false, REL_RELATING, REL_RELATED),
                     _ => continue,
                 };
                 let Ok(a) = self.args(r) else { continue };
-                let Some(whole) = a.get(REL_RELATING).and_then(Value::as_ref) else { continue };
+                let Some(whole) = a.get(whole_at).and_then(Value::as_ref) else { continue };
                 if !f.contains(&whole) || (!cascade_spatial && self.type_of(whole).is_some_and(|t| schema::family(t, true, true) == Family::Spatial)) {
                     continue;
                 }
-                let parts = match a.get(REL_RELATED) {
-                    Some(Value::List(_)) => a[REL_RELATED].as_refs(),
+                let parts = match a.get(parts_at) {
+                    Some(l @ Value::List(_)) => l.as_refs(),
                     Some(v) => v.as_ref().into_iter().collect(),
                     None => vec![],
                 };
@@ -594,12 +601,66 @@ impl Editor {
         Ok(())
     }
 
+    /// Give what the spatial elements of `gone` hold (storeys, spaces, elements)
+    /// to their nearest parent that stays, so that it is still in the project's tree.
+    fn move_contents_up(&mut self, gone: &HashSet<u64>, out: &mut Deleted) -> Result<()> {
+        for r in self.maybe_referring(gone) {
+            let (holder_at, held_at) = match self.type_of(r) {
+                Some("IFCRELAGGREGATES") => (REL_RELATING, REL_RELATED),
+                Some("IFCRELCONTAINEDINSPATIALSTRUCTURE") => (REL_DEFS, REL_OBJECTS),
+                _ => continue,
+            };
+            let Ok(a) = self.args(r) else { continue };
+            let Some(holder) = a.get(holder_at).and_then(Value::as_ref).filter(|h| gone.contains(h)) else { continue };
+            let held = a.get(held_at).map(Value::as_refs).unwrap_or_default();
+            if self.spatial_family(holder) != Some(Family::Spatial) || held.iter().all(|h| gone.contains(h)) {
+                continue;
+            }
+            let Some(parent) = self.parent_that_stays(holder, gone) else { continue };
+            // elements are contained in spatial elements only, not in a project
+            if holder_at == REL_DEFS && self.spatial_family(parent) != Some(Family::Spatial) {
+                continue;
+            }
+            let (_, args) = self.type_and_args(r).expect("exists");
+            let args = raw::replace_arg(args, holder_at, format!("#{parent}").as_bytes())?;
+            self.put_args(r, args)?;
+            // (one that loses objects as well is counted when it does)
+            out.updated += u64::from(!held.iter().any(|h| gone.contains(h)));
+        }
+        Ok(())
+    }
+
+    fn spatial_family(&self, id: u64) -> Option<Family> {
+        self.type_of(id).map(|t| schema::family(t, true, true))
+    }
+
+    /// The nearest ancestor of `id` by aggregation that is not in `gone`.
+    fn parent_that_stays(&self, id: u64, gone: &HashSet<u64>) -> Option<u64> {
+        let (mut at, mut seen) = (id, HashSet::from([id]));
+        loop {
+            let parent = self.maybe_referring(&HashSet::from([at])).into_iter().filter(|&r| self.type_of(r) == Some("IFCRELAGGREGATES")).find_map(|r| {
+                let a = self.args(r).ok()?;
+                a.get(REL_RELATED)?.as_refs().contains(&at).then(|| a.get(REL_RELATING)?.as_ref())?
+            })?;
+            if !gone.contains(&parent) {
+                return Some(parent);
+            }
+            // a file may have a loop
+            if !seen.insert(parent) {
+                return None;
+            }
+            at = parent;
+        }
+    }
+
     /// Clean every relationship that names something that goes: drop the
     /// references, or the relationship when its list becomes empty or its
     /// single reference goes. Returns the property sets of the
-    /// `IfcRelDefinesByProperties` removed (maybe orphans now).
-    fn clean_relationships(&mut self, gone: &HashSet<u64>, out: &mut Deleted) -> Result<Vec<u64>> {
+    /// `IfcRelDefinesByProperties` and the materials of the
+    /// `IfcRelAssociatesMaterial` removed (maybe orphans now).
+    fn clean_relationships(&mut self, gone: &HashSet<u64>, out: &mut Deleted) -> Result<(Vec<u64>, HashSet<u64>)> {
         let mut orphan_sets: Vec<u64> = vec![];
+        let mut orphan_usages: HashSet<u64> = HashSet::new();
         for r in self.maybe_referring(gone) {
             let Some((t, a)) = self.type_and_args(r).filter(|(t, _)| t.starts_with("IFCREL")) else { continue };
             let mut hit = false;
@@ -614,11 +675,26 @@ impl Editor {
             }
             if t == "IFCRELDEFINESBYPROPERTIES" {
                 orphan_sets.extend(self.args(r).map(|a| rel_defs(a.get(REL_DEFS))).unwrap_or_default());
+            } else if t == "IFCRELASSOCIATESMATERIAL" {
+                orphan_usages.extend(self.args(r).ok().and_then(|a| a.get(REL_DEFS)?.as_ref()));
             }
             self.remove(r);
             out.relationships += 1;
         }
-        Ok(orphan_sets)
+        Ok((orphan_sets, orphan_usages))
+    }
+
+    /// Remove the material usages of `candidates` that no relationship names any
+    /// more: IFC allows none without. The layers and materials stay.
+    fn remove_orphan_usages(&mut self, mut candidates: HashSet<u64>) {
+        candidates.retain(|&m| self.type_of(m).is_some_and(|t| matches!(t, "IFCMATERIALLAYERSETUSAGE" | "IFCMATERIALPROFILESETUSAGE" | "IFCMATERIALPROFILESETUSAGETAPERING")));
+        let users = self.maybe_referring(&candidates);
+        for used in self.targets_named_by(&users, &candidates) {
+            candidates.remove(&used);
+        }
+        for m in candidates {
+            self.remove(m);
+        }
     }
 
     /// Remove what goes, with the product shapes, their representations and the
