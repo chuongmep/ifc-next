@@ -14,8 +14,10 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  JAVA_VERSION: "22"
-  KOTLIN_VERSION: "2.1.0"
+  # preinstalled on the Ubuntu, Windows and macOS runners, so nothing is downloaded from
+  # Adoptium; packaging/build.py compiles with --release 22, the oldest supported version
+  JAVA_VERSION: "25"
+  KOTLIN_VERSION: "2.1.21" # 2.1.0 does not start on Java 25
   # linux natives: pinned (last versions seen working in CI); bump deliberately
   ZIG_VERSION: "0.17.1"            # PyPI ziglang
   CARGO_ZIGBUILD_VERSION: "0.24.1" # PyPI cargo-zigbuild
