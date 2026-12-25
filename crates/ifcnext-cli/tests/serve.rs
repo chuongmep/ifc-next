@@ -326,6 +326,10 @@ fn mcp_over_stdio() {
     // arguments that do not fit the tool are the tool's error, which the agent can read and correct
     let r = ask(json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "ifc_count", "arguments": {"model": 7}}})).unwrap();
     assert_eq!(r["result"]["isError"], true, "{r}");
+    // so is an argument the tool does not have: `type` for `types` must not count everything
+    let r = ask(json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "ifc_count", "arguments": {"model": "wall_opening.ifc", "type": "IfcWall"}}})).unwrap();
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("Did you mean types?"), "{r}");
     drop(stdin); // EOF ends the server
     assert!(child.wait().unwrap().success());
 }

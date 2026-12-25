@@ -28,6 +28,7 @@ mod http;
 mod later;
 mod login;
 mod mcp;
+mod mcp_args;
 mod output;
 mod records;
 mod registry;

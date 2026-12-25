@@ -116,6 +116,9 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
+- MCP: an argument a tool does not have is refused, with the name that was probably meant. It was ignored, so
+  `ifc_count` with `type` instead of `types` counted every element of the model. The tests of `ifc_clash` are
+  checked too, down to the fields of `a`, `b` and `ignore`.
 - Host exporters (Blender, Rhino, ArchiCAD, SketchUp, Revit, Tekla): an export that failed half way
   replaced the file of the last good export with a partial one. The file now stays as it was. In C#,
   `IfcNextWriter.Dispose()` only releases the writer; `Call("finish", null)` completes the file.
