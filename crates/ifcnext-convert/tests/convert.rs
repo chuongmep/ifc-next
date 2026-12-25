@@ -638,6 +638,33 @@ fn glb_splits_into_parts() {
     assert!(d.join("k.part9.glb").exists());
 }
 
+/// Replacing the output keeps what the file is: a link leads to the new file,
+/// permissions stay, and a read-only file is refused and kept.
+#[cfg(unix)]
+#[test]
+fn replacing_an_output_keeps_links_and_permissions() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let m = wall();
+    let d = scratch("links");
+    std::fs::create_dir_all(d.join("real")).unwrap();
+    let (real, link) = (d.join("real/w.csv"), d.join("w.csv"));
+    std::fs::write(&real, "old").unwrap();
+    symlink("real/w.csv", &link).unwrap();
+    let mode = |mode| std::fs::set_permissions(&real, PermissionsExt::from_mode(mode)).unwrap();
+    mode(0o600);
+    convert_file(&m, &link, &opts()).unwrap();
+    assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+    let text = std::fs::read_to_string(&real).unwrap();
+    assert!(text.starts_with("id,"), "{text}");
+    assert_eq!(std::fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o600);
+    mode(0o444);
+    let e = convert_file(&m, &link, &Options { types: vec!["IfcSlab".into()], ..opts() }).unwrap_err();
+    assert!(e.to_string().contains("read-only"), "{e}");
+    assert_eq!(std::fs::read_to_string(&real).unwrap(), text);
+    assert_eq!(std::fs::read_dir(d.join("real")).unwrap().count(), 1, "no temporary file is left");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn existing_files_are_kept_unless_overwrite() {
     let d = scratch("exists");

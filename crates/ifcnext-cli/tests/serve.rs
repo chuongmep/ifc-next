@@ -1140,6 +1140,32 @@ fn http_and_mcp_convert() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A file is written through a link, but never through one out of the served folder.
+#[cfg(unix)]
+#[test]
+fn convert_does_not_follow_links_out_of_the_folder() {
+    use std::os::unix::fs::symlink;
+    let (dir, outside) = (tmp_root("convert_links"), tmp_root("convert_links_outside"));
+    std::fs::copy(data_dir().join("wall_opening.ifc"), dir.join("w.ifc")).unwrap();
+    std::fs::write(outside.join("x.csv"), "theirs").unwrap();
+    symlink(outside.join("x.csv"), dir.join("out.csv")).unwrap();
+    symlink(outside.join("new.bin"), dir.join("shape.bin")).unwrap();
+    symlink("inside.csv", dir.join("in.csv")).unwrap();
+    let s = common::launch(common::ifcnext().args(["serve", "--bind", LOCAL, "--allow-write", "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
+    let convert = |output: &str| post(&s.addr, "/api/v1/convert", json!({"model": "w.ifc", "output": output, "overwrite": true}));
+    for output in ["out.csv", "shape.gltf"] {
+        let (status, v) = convert(output);
+        assert_eq!((status, &v["error"]["code"]), (403, &json!("forbidden")), "{output}: {v}");
+    }
+    assert_eq!(std::fs::read_to_string(outside.join("x.csv")).unwrap(), "theirs");
+    assert!(!outside.join("new.bin").exists());
+    let (status, v) = convert("in.csv");
+    assert_eq!(status, 200, "{v}");
+    assert!(dir.join("inside.csv").is_file());
+    drop(s);
+    let _ = (std::fs::remove_dir_all(&dir), std::fs::remove_dir_all(&outside));
+}
+
 /// Uploads are files under an id: a path written again is a new version,
 /// a model is opened by path (its latest version) or by id (that version),
 /// and versions can be read back, listed and deleted.

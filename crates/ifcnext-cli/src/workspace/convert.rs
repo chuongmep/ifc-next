@@ -71,6 +71,7 @@ impl Session {
             return Ok(ifcnext_ops::Out::json(json!({"dry_run": true, "model": client_path(&model), "files": [client_path(&out_rel)], "replaces": overwrites, "elements": count["count"]})));
         }
         let dest = self.root.make_parent(&out_rel, &self.root.folder().join(&relp))?.join(relp.file_name().unwrap_or_default());
+        self.root.refuse_link_out(&out_rel, &dest)?;
         req["output"] = json!(dest.to_string_lossy());
         // messages name the output as the client does: relative, with `/`
         let os_parent = dest.parent().and_then(|p| p.strip_prefix(self.root.folder()).ok()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();

@@ -572,7 +572,7 @@ pub fn run(fmt: Format, a: WriteArgs) -> CommandResult {
     // written next to the output and moved into place only when complete
     let cannot = |what: &str, e: std::io::Error| Fail::io(format!("cannot {what} {}: {e}", a.output.display()), &e);
     let tmp = atomic::TempFile::new(&a.output);
-    let file = File::create(tmp.path()).map_err(|e| cannot("create", e))?;
+    let file = atomic::create(tmp.path(), &a.output).map_err(|e| cannot("create", e))?;
     let session = Session::new(file, options).map_err(|e| input_error(e.message))?;
     let mut writer = IfcWriter::new(session, &sidecar, a.class.as_deref(), conversion)?;
     for object in &objects {
