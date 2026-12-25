@@ -126,6 +126,9 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
+- MCP: the instructions of the server and the description of `ifc_validate` were longer than the 2,048
+  characters some agents read, so the end was lost to them. All are shorter now; the syntax of formulas is with
+  the argument `rules`, and the important advice comes first.
 - A type, field or property the model does not have is said so, with the name that was probably meant:
   `the model has no Wall. Did you mean IFCWALL?`. Such a request answered 0 or an empty column, which reads
   like a fact about the building. In `warnings` of `count`, `group` and `convert` (every SDK, HTTP, MCP) and of
