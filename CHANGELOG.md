@@ -10,8 +10,8 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
-- Products of IFC2X3 files whose shape is an `IfcProductRepresentation` (AutoCAD Architecture 2010) are drawn,
-  and deleting one takes its shape along. They were left out without a warning.
+- The walls of large cylinders in advanced breps no longer cave in (up to half of the volume was missing).
+
 
 ## [0.7.0] - 2026-12-25
 
