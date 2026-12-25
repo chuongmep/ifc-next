@@ -182,7 +182,7 @@ left. Each clash also has both elements' <code>id</code>, <code>guid</code>, <co
 
 <h2>6. Streaming and cleanup</h2>
 <p><code>Stream</code> owns the native stream and closes it in its destructor, also when you <code>break</code> out of the loop or an exception is thrown. <code>Model</code> must outlive its streams.</p>
-<p>Open a model once and reuse it: with a saved index (<code>ifcnext index model.ifc</code>) opening takes milliseconds even
+<p>Open a model once and reuse it: with a saved index opening takes milliseconds even
 for very large files (see <a href="large-models.html">large models</a>).</p>
 
 <h2>7. Errors</h2>

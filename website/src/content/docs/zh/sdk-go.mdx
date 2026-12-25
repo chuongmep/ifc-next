@@ -3,7 +3,7 @@ title: "Go SDK 指南"
 badge: "草稿"
 description: "在 Go 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "7438ef644f8d"
+source: "1ea647402b3e"
 ---
 
 <p class="lead">通过 `go get` 在 Go 中使用 ifcnext：按 Go 的惯常方式返回值和错误，记录像 `database/sql` 的行一样逐条读取。</p>
@@ -324,8 +324,8 @@ fmt.Println(string(out)) // attach this to bug reports
 | `ifcnext.Validate(path, rules, options)` | (ValidationReport, error) | 校验文件而不保持其打开；`ifcnext.CheckFormula(formula)` 编译公式 |
 | `m.Call(op, args, &out), m.Stream(op, args, nil)` | error, (\*Records, error) | 任意操作；`out` 由 encoding/json 解码 |
 | `ifcnext.Call(op, args, &out)` | error | 无状态操作，例如 `version` |
-| `m.Units(fields)` | (UnitsResult, error) | [属性值与单位](#units) |
 | `*ifcnext.Error` | error | `.Code`, `.Message` |
+| `m.Units(fields)` | (UnitsResult, error) | [属性值与单位](#units) |
 | `m.Tree()` | (\[\]TreeNode, error) | [空间树](#tree) |
 
 ## 9. 创建 IFC 文件 {#writing}

@@ -3,7 +3,7 @@ title: "Hướng dẫn Java SDK"
 badge: "bản nháp"
 description: "Dùng ifcnext từ Java: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "33250d084d9d"
+source: "7bbf048a0c46"
 ---
 
 <p class="lead">Dùng ifcnext từ Java 22+: một class, không cần biên dịch gì ở phía native. Kết quả là văn bản JSON cho thư viện JSON bạn đang dùng.</p>
@@ -256,8 +256,8 @@ System.out.println(Ifcnext.diagnostics(200).json()); // attach this to bug repor
 | `Ifcnext.validate(path, rules, options)` | ValidationReport | Kiểm tra một file mà không giữ nó mở; `Ifcnext.checkFormula(formula)` biên dịch một công thức |
 | `m.call(requestJson), m.stream(requestJson)` | String, Records | Mọi operation |
 | `Ifcnext.version(), Ifcnext.call(requestJson)` | String | Operation không cần trạng thái |
-| `m.units(fields)` | Ifcnext.UnitsResult | [Giá trị thuộc tính và đơn vị](#units) |
 | `Ifcnext.IfcException` | RuntimeException | Trường `.code` |
+| `m.units(fields)` | Ifcnext.UnitsResult | [Giá trị thuộc tính và đơn vị](#units) |
 | `m.tree()` | List\<Ifcnext.TreeNode\> | [Cây không gian](#tree) |
 
 ## 9. Tạo file IFC {#writing}

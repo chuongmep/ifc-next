@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d9c2b953f6d8">
+<meta name="ifcnext-source" content="a8d9d4c7d180">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ruby SDK ガイド · ifcnext ドキュメント</title>
 <meta name="description" content="Ruby から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。">
@@ -159,7 +159,7 @@ rail near wall: 2 clashes
 
 <h2 id="6-streaming-and-cleanup">6. ストリーミングと後始末</h2>
 <p><code>elements</code> は遅延評価の Enumerable です。<code>each</code>、<code>lazy.select</code>、<code>first(10)</code> はいずれも必要な分だけを読みます。<code>open</code> のブロック形式でモデルが閉じられます。</p>
-<p>モデルは一度開いて再利用してください。インデックスを保存しておけば（<code>ifcnext index model.ifc</code>）、非常に大きなファイルでも数ミリ秒で開けます（<a href="large-models.html">大規模モデル</a>を参照）。</p>
+<p>モデルは一度開いて再利用してください。インデックスを保存しておけば、非常に大きなファイルでも数ミリ秒で開けます（<a href="large-models.html">大規模モデル</a>を参照）。</p>
 
 <h2 id="7-errors">7. エラー</h2>
 <p>失敗すると <code>#code</code> を持つ <code>Ifcnext::Error</code> が発生します。リクエストのエラーはストリーム作成時に発生します。</p>

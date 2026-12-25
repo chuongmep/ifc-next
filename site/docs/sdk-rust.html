@@ -199,7 +199,7 @@ left. Each clash also has both elements' <code>id</code>, <code>guid</code>, <co
 
 <h2>6. Streaming and cleanup</h2>
 <p>Records are passed to your closure one at a time; nothing is collected unless you collect it. Return <code>false</code> from the closure to stop early. <code>Model</code> unmaps the file when it is dropped.</p>
-<p>Open a model once and reuse it: with a saved index (<code>ifcnext index model.ifc</code>) opening takes milliseconds even
+<p>Open a model once and reuse it: with a saved index opening takes milliseconds even
 for very large files (see <a href="large-models.html">large models</a>).</p>
 
 <h2>7. Errors</h2>

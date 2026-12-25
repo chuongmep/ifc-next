@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="d9c2b953f6d8">
+<meta name="ifcnext-source" content="a8d9d4c7d180">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn SDK Ruby · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ Ruby: cài đặt, nạp thư viện, truy vấn phần tử, stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi.">
@@ -164,7 +164,7 @@ rail near wall: 2 clashes
 
 <h2 id="6-streaming-and-cleanup">6. Stream và giải phóng</h2>
 <p><code>elements</code> là một Enumerable lazy: <code>each</code>, <code>lazy.select</code>, <code>first(10)</code> đều chỉ đọc phần cần thiết. Dạng block của <code>open</code> sẽ đóng mô hình.</p>
-<p>Hãy mở mô hình một lần và dùng lại: khi có chỉ mục đã lưu (<code>ifcnext index model.ifc</code>), việc mở chỉ mất vài mili giây kể cả
+<p>Hãy mở mô hình một lần và dùng lại: khi có chỉ mục đã lưu, việc mở chỉ mất vài mili giây kể cả
 với file rất lớn (xem <a href="large-models.html">mô hình lớn</a>).</p>
 
 <h2 id="7-errors">7. Lỗi</h2>

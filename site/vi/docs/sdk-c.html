@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="6b495ee90524">
+<meta name="ifcnext-source" content="eacfd789097a">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hướng dẫn C SDK · Tài liệu ifcnext</title>
 <meta name="description" content="Dùng ifcnext từ C: cài đặt, nạp thư viện, truy vấn phần tử, stream, xử lý lỗi. Ví dụ hoàn chỉnh kèm đầu ra mong đợi.">
@@ -206,7 +206,7 @@ ifcnext_free(bin);</code></pre>
 
 <h2 id="6-streaming-and-cleanup">6. Streaming và dọn dẹp</h2>
 <p>Gọi <code>ifcnext_next</code> cho tới khi nó trả về 1. Bạn có thể dừng sớm: <code>ifcnext_stream_close</code> giải phóng stream ở bất kỳ thời điểm nào. Hãy giải phóng mọi <code>ifcnext_bytes</code> bạn nhận được, kể cả những cái rỗng.</p>
-<p>Mở mô hình một lần rồi dùng lại: với chỉ mục đã lưu (<code>ifcnext index model.ifc</code>), việc mở chỉ mất vài mili giây kể cả
+<p>Mở mô hình một lần rồi dùng lại: với chỉ mục đã lưu, việc mở chỉ mất vài mili giây kể cả
 với file rất lớn (xem <a href="large-models.html">mô hình lớn</a>).</p>
 
 <h2 id="7-errors">7. Lỗi</h2>
