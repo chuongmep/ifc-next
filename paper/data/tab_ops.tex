@@ -1,0 +1,31 @@
+\begin{table}[t]
+\centering\small
+\caption{Other operations, each as one command without a saved index.}\label{tab:ops}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Operation & Time, median & Memory (MB) & Output (MB) \\ \midrule
+\multicolumn{4}{@{}l}{\emph{Schependomlaan, 49 MB}} \\
+\hspace{1em}Set one property, save & 83.8\,ms & 20 & 49.3 \\
+\hspace{1em}The same with IfcOpenShell & 3.88\,s & 296 & 48.3 \\
+\hspace{1em}Check of references & 101\,ms & 20 & -- \\
+\hspace{1em}Check against an IDS file & 142\,ms & 21 & -- \\
+\hspace{1em}Check against the schema & 377\,ms & 37 & -- \\
+\hspace{1em}Clash of all products & 279\,ms & 87 & -- \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Advanced Project, 44 MB}} \\
+\hspace{1em}Convert to CSV & 208\,ms & 47 & 4.7 \\
+\hspace{1em}Convert to Excel & 387\,ms & 72 & 3.6 \\
+\hspace{1em}Convert to Parquet & 250\,ms & 64 & 0.4 \\
+\hspace{1em}Convert to SQLite & 282\,ms & 44 & 7.3 \\
+\hspace{1em}Convert to GLB & 197\,ms & 104 & 41.7 \\
+\hspace{1em}Convert to GLB with instances & 203\,ms & 71 & 8.2 \\
+\hspace{1em}Convert to STL & 238\,ms & 110 & 110.1 \\
+\hspace{1em}Clash of all products & 503\,ms & 481 & -- \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Synthetic, 1.1 GB}} \\
+\hspace{1em}Set one property, save & 1.29\,s & 267 & 1{,}094.2 \\
+\hspace{1em}Convert to STL & 9.44\,s & 643 & 3{,}922.0 \\
+\hspace{1em}Convert to GLB & 13.0\,s & 2{,}781 & 2{,}207.9 \\
+\bottomrule
+\end{tabular}
+\end{table}
