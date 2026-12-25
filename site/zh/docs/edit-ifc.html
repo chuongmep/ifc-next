@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="3d9fb3754712">
+<meta name="ifcnext-source" content="5c6addeded30">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>编辑 IFC 文件 · ifcnext 文档</title>
 <meta name="description" content="在任意语言、CLI 或 AI 智能体（MCP）中修改已有 IFC 文件的特性、属性和工程量，删除构件并添加新构件，无需将文件载入内存。">
@@ -39,7 +39,7 @@
 <tr><td><code>set_attribute</code></td><td><code>id</code>、<code>attribute</code>（名称或索引）和 <code>value</code>，或 <code>attributes</code> {name: value}</td><td>设置直接特性（<code>Name</code>、<code>Description</code>、<code>Tag</code>、<code>PredefinedType</code>…）。接受字符串、数字、枚举（<code>".SOLID."</code>）、引用（<code>"#12"</code>）和 <code>null</code>（<code>$</code>）。</td></tr>
 <tr><td><code>set_property</code></td><td><code>element</code>、<code>pset</code>、<code>name</code> 和 <code>value</code>，或 <code>properties</code> {name: value}</td><td>更新单个值、将其加入构件的属性集，或新建属性集。与其他构件共享的属性集会先被复制，因此其他构件的值保持不变。<code>null</code> 删除属性，空的属性集会被删除。</td></tr>
 <tr><td><code>set_quantity</code></td><td><code>element</code>、<code>qto</code>、<code>name</code> 和 <code>value</code>（<code>kind</code>：length、area、volume、count、weight、time），或 <code>quantities</code></td><td>对工程量集（<code>IfcElementQuantity</code>）做同样的操作。未指定 kind 时，沿用已有工程量的类型，或根据名称推断（<code>…Area</code> → area）。</td></tr>
-<tr><td><code>delete_element</code>（<code>delete</code>）</td><td><code>id</code> 或 <code>ids</code></td><td>删除构件及仅属于它们的内容：洞口及填充洞口的门窗、它们的部件、附加的特征和端口、定位和形状，以及没有其他构件使用的属性集。所有引用它们的关系都会更新，变空时则被删除。被删除的楼层或建筑所包含的内容会移到其上级。</td></tr>
+<tr><td><code>delete_element</code>（<code>delete</code>）</td><td><code>id</code> 或 <code>ids</code></td><td>删除构件及仅属于它们的内容：洞口及填充洞口的门窗、它们的部件、附加的特征和端口、定位和形状，以及没有其他构件使用的属性集。所有引用它们的关系都会更新，变空时则被删除。被删除的楼层或建筑所包含的内容会移到其上级。如果上级只剩项目，构件将不属于任何位置（项目不能包含构件），结果会在 <code>without_place</code> 中列出它们。</td></tr>
 <tr><td><code>wall</code>, <code>slab</code>, <code>space</code>, <code>column</code>, <code>beam</code>, <code>box</code>, <code>element</code>, <code>pset</code>, …</td><td>与<a href="create-ifc.html">创建 IFC 文件</a>中相同，<code>storey</code> 指定一个已有楼层</td><td>添加新构件。坐标相对于楼层的定位，因此无论场地坐标如何，都能与已有模型对齐。会复用已有的所有者历史、几何上下文、楼层、材料和类型。</td></tr>
 <tr><td><code>get</code>, <code>status</code></td><td><code>ids</code></td><td>读取实体的当前状态（包含你的修改），并统计变更情况。</td></tr>
 <tr><td><code>save</code></td><td><code>path</code>?</td><td>写入文件。不指定路径时以原子方式替换原文件（先写入临时文件，同步后再重命名），之后可以继续编辑。</td></tr>
