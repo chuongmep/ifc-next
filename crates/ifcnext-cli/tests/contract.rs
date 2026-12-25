@@ -18,7 +18,7 @@ use std::sync::Arc;
 const MODEL: &str = "wall_opening.ifc";
 
 /// Model operations with no MCP tool of their own. Remove an entry when its tool is added.
-const NOT_IN_MCP: &[&str] = &["tree", "props", "fields", "units", "entities"];
+const NOT_IN_MCP: &[&str] = &["props", "units", "entities"];
 
 /// One request per model operation, as its arguments without `op` and `model`.
 fn cases() -> Vec<(&'static str, Value)> {
@@ -158,6 +158,24 @@ fn mcp_answers_as_the_operations() {
             let added = got.as_object_mut().unwrap();
             assert_eq!((added.remove("groups"), added.remove("truncated")), (Some(json!(1)), Some(json!(false))));
         }
+        if op == "info" {
+            let added = got.as_object_mut().unwrap();
+            assert_eq!((added.remove("project"), added.remove("units").unwrap()["LENGTHUNIT"].is_string()), (Some(json!("Demo École")), true));
+        }
+        if op == "fields" {
+            let added = got.as_object_mut().unwrap();
+            added.remove("truncated");
+            let total = added.remove("total").unwrap();
+            let list = added["properties"].as_array_mut().unwrap();
+            assert_eq!(total, list.len());
+            let units: Vec<Value> = list.iter_mut().filter_map(|p| p.as_object_mut().unwrap().remove("unit")).collect();
+            assert!(!units.is_empty());
+        }
+        if op == "tree" {
+            // an outline: the elements are counted, not listed (tested in serve.rs)
+            assert_eq!(got["tree"][0]["id"], expected(&model, op, false, &args)[0]["id"]);
+            continue;
+        }
         // lists come wrapped in an object: MCP results are objects
         let got = match op {
             "get" => got["entities"].clone(),
@@ -175,6 +193,7 @@ fn cli_answers_as_the_operations() {
     let op = |name: &str, args: Value| expected(&model, name, name == "elements", &args);
 
     assert_eq!(cli_json(&["tree", file]), op("tree", json!({})));
+    assert_eq!(cli_json(&["fields", file, "-t", "IfcWall"]), op("fields", json!({"types": ["IfcWall"]})));
     assert_eq!(cli_json(&["props", file, "--id", "100,300"]), op("props", json!({"ids": [100, 300]})));
     let elements = cli_json(&["elements", file, "--type", "IfcWall", "--select", "id,name,storey"]);
     assert_eq!(elements, op("elements", json!({"types": ["IfcWall"], "select": ["id", "name", "storey"]})));

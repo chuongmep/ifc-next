@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="e8ac06812bf4">
+<meta name="ifcnext-source" content="0bce5fd80c38">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>面向 AI 智能体的 MCP 服务器 · ifcnext 文档</title>
 <meta name="description" content="通过 ifcnext 的 Model Context Protocol 服务器（stdio 或 HTTP），让 Claude 和其他 AI 智能体读取 IFC 模型。">
@@ -84,7 +84,9 @@ claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Au
 <div class="table-wrap"><table>
 <tr><th>工具</th><th>参数</th><th>返回</th></tr>
 <tr><td><code>ifc_list_models</code></td><td>无</td><td>模型路径、大小，以及是否已保存索引</td></tr>
-<tr><td><code>ifc_info</code></td><td><code>model</code></td><td>Schema、实体数量、各 IFC 类型的数量</td></tr>
+<tr><td><code>ifc_info</code></td><td><code>model</code></td><td>Schema、项目名称、单位、实体数量、各 IFC 类型的数量</td></tr>
+<tr><td><code>ifc_tree</code></td><td><code>model</code>, <code>spaces</code></td><td>项目、场地、建筑和楼层，以及各处按类型统计的构件数量；<code>spaces: true</code> 会同时列出空间</td></tr>
+<tr><td><code>ifc_fields</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>search</code>, <code>limit</code></td><td>匹配构件所具有的属性和工程量，名称与 <code>where</code> 和 <code>select</code> 中的写法一致：有多少构件具有该项，以及其单位。<code>search</code> 只保留包含指定文字的名称</td></tr>
 <tr><td><code>ifc_count</code></td><td><code>model</code>, <code>types</code>, <code>where</code></td><td><code>{"count": n}</code>；带楼层或 container 过滤器时还返回 <code>spatial</code> 和 <code>warnings</code>：有多少构件没有楼层因而无法计入、哪些门窗与其所在墙不在同一楼层，以及文件是否看起来被截断（<a href="querying.html#storey-coverage">按楼层计数</a>）</td></tr>
 <tr><td><code>ifc_group</code></td><td><code>model</code>, <code>by</code>, <code>types</code>, <code>where</code>, <code>sum</code>, <code>limit</code></td><td>每组的数量与合计（例如按楼层、按类型）：最多 <code>limit</code> 组（默认 100），超出时返回最大的几组，总组数在 <code>groups</code> 中</td></tr>
 <tr><td><code>ifc_elements</code></td><td><code>model</code>, <code>types</code>, <code>where</code>, <code>select</code>, <code>limit</code>, <code>offset</code></td><td>一页最多 <code>limit</code> 条记录（默认 100，最多 5000），匹配总数 <code>total</code>，以及当 <code>truncated</code> 为 true 时用于下一页的 <code>next_offset</code>。不带 <code>select</code> 时记录只有字段而没有属性；<code>"props"</code> 会加入全部属性</td></tr>

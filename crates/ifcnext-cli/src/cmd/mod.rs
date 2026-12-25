@@ -7,6 +7,7 @@ pub mod describe;
 pub mod doctor;
 pub mod doctor_cache;
 pub mod elements;
+pub mod fields;
 pub mod index;
 pub mod keys;
 pub mod info;

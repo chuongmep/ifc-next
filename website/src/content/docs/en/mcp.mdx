@@ -89,7 +89,9 @@ With `--allow-write` the tools take `dry_run: true` for the same report, and the
 | Tool | Arguments | Returns |
 |---|---|---|
 | `ifc_list_models` | none | Model paths, sizes, and whether each has a saved index |
-| `ifc_info` | `model` | Schema, entity count, count per IFC type |
+| `ifc_info` | `model` | Schema, project name, units, entity count, count per IFC type |
+| `ifc_tree` | `model`, `spaces` | The project, sites, buildings and storeys, with the elements on each counted per type; `spaces: true` lists the spaces too |
+| `ifc_fields` | `model`, `types`, `where`, `search`, `limit` | The properties and quantities the matching elements have, as `where` and `select` name them: how many elements have each, and its unit. `search` keeps the names with a text |
 | `ifc_count` | `model`, `types`, `where` | `{"count": n}`; with a storey or container filter also `spatial` and `warnings`: how many elements have no storey and so cannot be counted, which doors and windows are on another storey than their wall, and whether the file looks cut off ([counts by storey](querying.html#storey-coverage)) |
 | `ifc_group` | `model`, `by`, `types`, `where`, `sum`, `limit` | Counts and sums per group (e.g. per storey, per type): at most `limit` groups (default 100), the largest when there are more, and their number in `groups` |
 | `ifc_elements` | `model`, `types`, `where`, `select`, `limit`, `offset` | A page of at most `limit` records (default 100, max 5000), the `total` that match, and `next_offset` for the next page while `truncated` is true. Without `select` a record has its fields but not its properties; `"props"` adds them all |

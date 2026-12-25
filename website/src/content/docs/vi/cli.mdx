@@ -2,7 +2,7 @@
 title: "Tham chiếu CLI"
 description: "Tham chiếu đầy đủ cho công cụ dòng lệnh ifcnext: tùy chọn toàn cục, mọi lệnh, đối số, dạng đầu ra và ví dụ."
 updated: "2026-12-13"
-source: "5a86a7bb151b"
+source: "a9401d481cff"
 ---
 
 <p class="lead">Đây là tham chiếu đầy đủ của lệnh `ifcnext`. Để lấy cùng thông tin đó từ chính file thực thi, hãy chạy `ifcnext --help`, `ifcnext <command> --help`, hoặc `ifcnext describe` để có JSON.</p>
@@ -193,6 +193,21 @@ Thoát với mã 1 khi không có gì khớp. Hướng dẫn đầy đủ, với
 ```sh verify
 $ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey
 100	Wall 'A'	Level 1
+```
+
+## fields
+
+```sh
+ifcnext fields FILE [-t TYPES] [-w FILTER]... [--search TEXT]
+```
+
+Liệt kê các thuộc tính và khối lượng mà phần tử có, đúng tên dùng cho `-s`, `-w` và `-g`, và bao nhiêu phần tử có mỗi thuộc tính. `-t` và `-w` chọn phần tử như trong [elements](#elements); `--search TEXT` chỉ giữ các tên chứa đoạn chữ đó. Thoát với mã 1 khi không có gì.
+
+```sh verify
+$ ifcnext fields crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
+Pset_WallCommon.FireRating	1
+Pset_WallCommon.IsExternal	1
+Qto_WallBaseQuantities.Length	1
 ```
 
 ## tree

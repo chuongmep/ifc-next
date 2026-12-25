@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="73b4bbfc9baa">
+<meta name="ifcnext-source" content="bdd2dee75135">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CLI 参考 · ifcnext 文档</title>
 <meta name="description" content="ifcnext 命令行完整参考：全局选项、所有命令、参数、输出结构和示例。">
@@ -157,6 +157,14 @@ duplicate id #1
 <p>没有任何匹配时以退出码 1 退出。包含所有运算符的完整指南见 <a href="querying.html">查询构件</a>。</p>
 <pre data-lang="sh" data-verify><code>$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s id,name,storey
 100	Wall 'A'	Level 1</code></pre>
+
+<h2 id="fields">fields</h2>
+<pre data-lang="sh"><code>ifcnext fields FILE [-t TYPES] [-w FILTER]... [--search TEXT]</code></pre>
+<p>列出构件所具有的属性和工程量，名称即 <code>-s</code>、<code>-w</code> 和 <code>-g</code> 所用的名称，并给出具有该项的构件数量。<code>-t</code> 和 <code>-w</code> 按 <a href="#elements">elements</a> 中的方式选择构件；<code>--search TEXT</code> 只保留包含该文字的名称。没有结果时以代码 1 退出。</p>
+<pre data-lang="sh" data-verify><code>$ ifcnext fields crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
+Pset_WallCommon.FireRating	1
+Pset_WallCommon.IsExternal	1
+Qto_WallBaseQuantities.Length	1</code></pre>
 
 <h2 id="tree">tree</h2>
 <pre data-lang="sh"><code>ifcnext tree FILE</code></pre>

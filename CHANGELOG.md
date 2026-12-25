@@ -10,6 +10,10 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- `ifcnext fields FILE` lists the properties and quantities the elements have, as `-s`, `-w` and `-g` name
+  them, and how many have each; `-t` and `-w` choose the elements, `--search` the names.
+- MCP tools `ifc_fields` (the same list, with units) and `ifc_tree` (project, buildings and storeys, with the
+  elements of each counted per type). `ifc_info` also gives the name and the units of the project.
 - The complete schemas of IFC2X3 TC1, IFC4 ADD2 TC1 and IFC4X3 ADD2 (every entity, attribute,
   enumeration value and select), generated from the EXPRESS files of buildingSMART
   (`crates/ifcnext-write/tools/gen_schema.py`) and public in Rust as `write::schema::tables`. The

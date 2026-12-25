@@ -49,6 +49,7 @@ session tokens or presigned signatures.
 | `index FILE [-o PATH]` | rarely needed (the first commands on a file do it by themselves; not in `--help`): build and save the index and the table for queries in the cache, or only the index at `PATH` (`FILE.ifcx` next to the file is used too) |
 | `query FILE SEL...` | raw STEP entities by `#id`, type, or glob (`Ifc*Type`); in machine formats an entity whose arguments do not parse is an error (`ifc`, exit 2) |
 | `elements FILE` (alias `select`) | objects as flat records with filters, projection, grouping |
+| `fields FILE [-t TYPES] [-w FILTER]... [--search TEXT]` | the properties and quantities elements have, as `-s`, `-w` and `-g` name them, with counts |
 | `tree FILE` | spatial decomposition |
 | `props FILE [--id N,...]` | property sets per object: a JSON array (`text`, `json`), one object per line (`ndjson`) or `id,type,guid,name,properties` rows (`csv`); ids that do not exist are reported on stderr, and nothing found exits 1 |
 | `convert IN OUT` | the model as tables (`.csv` `.tsv` `.json` `.ndjson` `.xlsx` `.sqlite` `.parquet` `.duckdb`), a Primavera P6 schedule (`.xer`) or 3D (`.obj` `.stl` `.glb` `.gltf` `.usda`), the format from the extension or `--to`; see [convert](#convert) |

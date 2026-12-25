@@ -194,6 +194,21 @@ $ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -s
 100	Wall 'A'	Level 1
 ```
 
+## fields
+
+```sh
+ifcnext fields FILE [-t TYPES] [-w FILTER]... [--search TEXT]
+```
+
+Lists the properties and quantities the elements have, with the names that `-s`, `-w` and `-g` take, and how many of the elements have each. `-t` and `-w` choose the elements as in [elements](#elements); `--search TEXT` keeps the names with that text. Exits with code 1 when there are none.
+
+```sh verify
+$ ifcnext fields crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
+Pset_WallCommon.FireRating	1
+Pset_WallCommon.IsExternal	1
+Qto_WallBaseQuantities.Length	1
+```
+
 ## tree
 
 ```sh

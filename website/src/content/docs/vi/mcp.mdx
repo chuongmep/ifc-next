@@ -3,7 +3,7 @@ title: "MCP server cho AI agent"
 badge: "mới"
 description: "Cho Claude và các AI agent khác quyền đọc mô hình IFC qua MCP server (Model Context Protocol) của ifcnext, bằng stdio hoặc HTTP."
 updated: "2026-12-13"
-source: "14171974ee24"
+source: "ae0b6230800c"
 ---
 
 <p class="lead">ifcnext có sẵn một server [Model Context Protocol](https://modelcontextprotocol.io). Claude và các MCP client khác có thể liệt kê, đếm, nhóm và đọc trực tiếp các phần tử của mô hình IFC. Câu trả lời lấy từ chỉ mục, nên agent nhận được con số tổng chính xác từ một mô hình 1 GB trong vài mili giây, thay vì đoán từ một mẫu.</p>
@@ -90,7 +90,9 @@ Khi có `--allow-write`, các tool nhận `dry_run: true` để có cùng báo c
 | Tool | Tham số | Trả về |
 |---|---|---|
 | `ifc_list_models` | không có | Đường dẫn mô hình, kích thước, và mỗi mô hình đã có chỉ mục lưu sẵn hay chưa |
-| `ifc_info` | `model` | Schema, số entity, số lượng theo từng kiểu IFC |
+| `ifc_info` | `model` | Schema, tên dự án, đơn vị, số entity, số lượng theo từng kiểu IFC |
+| `ifc_tree` | `model`, `spaces` | Dự án, khu đất, tòa nhà và các tầng, kèm số phần tử theo từng kiểu trên mỗi tầng; `spaces: true` liệt kê thêm các không gian |
+| `ifc_fields` | `model`, `types`, `where`, `search`, `limit` | Các thuộc tính và khối lượng mà phần tử khớp đang có, viết đúng như trong `where` và `select`: bao nhiêu phần tử có mỗi thuộc tính, và đơn vị của nó. `search` chỉ giữ các tên chứa một đoạn chữ |
 | `ifc_count` | `model`, `types`, `where` | `{"count": n}`; có bộ lọc tầng hoặc container thì thêm `spatial` và `warnings`: bao nhiêu phần tử không có tầng nên không thể được đếm, cửa đi và cửa sổ nào nằm khác tầng với tường của nó, và file có vẻ bị cắt hay không ([đếm theo tầng](querying.html#storey-coverage)) |
 | `ifc_group` | `model`, `by`, `types`, `where`, `sum`, `limit` | Số lượng và tổng theo nhóm (ví dụ theo tầng, theo kiểu): tối đa `limit` nhóm (mặc định 100), lấy các nhóm lớn nhất khi có nhiều hơn, và tổng số nhóm trong `groups` |
 | `ifc_elements` | `model`, `types`, `where`, `select`, `limit`, `offset` | Một trang tối đa `limit` bản ghi (mặc định 100, tối đa 5000), tổng số khớp trong `total`, và `next_offset` cho trang tiếp theo khi `truncated` là true. Không có `select` thì bản ghi có các trường nhưng không có thuộc tính; `"props"` thêm tất cả thuộc tính |

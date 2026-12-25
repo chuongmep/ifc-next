@@ -3,7 +3,7 @@ title: "面向 AI 智能体的 MCP 服务器"
 badge: "新"
 description: "通过 ifcnext 的 Model Context Protocol 服务器（stdio 或 HTTP），让 Claude 和其他 AI 智能体读取 IFC 模型。"
 updated: "2026-12-13"
-source: "14171974ee24"
+source: "ae0b6230800c"
 ---
 
 <p class="lead">ifcnext 内置一个 [Model Context Protocol](https://modelcontextprotocol.io) 服务器。Claude 和其他 MCP 客户端可以直接列出、统计、分组和读取 IFC 模型中的构件。答案来自索引，因此智能体能在几毫秒内从 1 GB 的模型中得到精确的总数，而不是根据样本去猜。</p>
@@ -90,7 +90,9 @@ HTTP：携带 `Authorization: Bearer TOKEN`，将 JSON-RPC 消息 POST 到 `http
 | 工具 | 参数 | 返回 |
 |---|---|---|
 | `ifc_list_models` | 无 | 模型路径、大小，以及是否已保存索引 |
-| `ifc_info` | `model` | Schema、实体数量、各 IFC 类型的数量 |
+| `ifc_info` | `model` | Schema、项目名称、单位、实体数量、各 IFC 类型的数量 |
+| `ifc_tree` | `model`, `spaces` | 项目、场地、建筑和楼层，以及各处按类型统计的构件数量；`spaces: true` 会同时列出空间 |
+| `ifc_fields` | `model`, `types`, `where`, `search`, `limit` | 匹配构件所具有的属性和工程量，名称与 `where` 和 `select` 中的写法一致：有多少构件具有该项，以及其单位。`search` 只保留包含指定文字的名称 |
 | `ifc_count` | `model`, `types`, `where` | `{"count": n}`；带楼层或 container 过滤器时还返回 `spatial` 和 `warnings`：有多少构件没有楼层因而无法计入、哪些门窗与其所在墙不在同一楼层，以及文件是否看起来被截断（[按楼层计数](querying.html#storey-coverage)） |
 | `ifc_group` | `model`, `by`, `types`, `where`, `sum`, `limit` | 每组的数量与合计（例如按楼层、按类型）：最多 `limit` 组（默认 100），超出时返回最大的几组，总组数在 `groups` 中 |
 | `ifc_elements` | `model`, `types`, `where`, `select`, `limit`, `offset` | 一页最多 `limit` 条记录（默认 100，最多 5000），匹配总数 `total`，以及当 `truncated` 为 true 时用于下一页的 `next_offset`。不带 `select` 时记录只有字段而没有属性；`"props"` 会加入全部属性 |

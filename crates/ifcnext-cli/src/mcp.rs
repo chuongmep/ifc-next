@@ -5,6 +5,7 @@
 //! a model in the served folder, so agents get the same answers as the CLI,
 //! the HTTP API and the language SDKs.
 
+use crate::mcp_lists;
 use crate::workspace::{explain_write_error, Session};
 use ifcnext_ops::{ErrorCode, OpError};
 use serde_json::{json, Map, Value as Json};
@@ -12,11 +13,8 @@ use std::io::{self, BufRead, Write};
 
 /// Protocol revisions this server speaks (newest first).
 const PROTOCOLS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-/// About how many characters the records or groups of one reply may have: more
-/// would fill the context of an agent, or be cut off by its host.
-const REPLY_CHARS: usize = 60_000;
 /// Default and maximum number of records `ifc_elements` returns, and of groups `ifc_group` does.
-const DEFAULT_LIMIT: u64 = 100;
+pub(crate) const DEFAULT_LIMIT: u64 = 100;
 const MAX_LIMIT: u64 = 5000;
 /// Default number of clashes `ifc_clash` lists per test (all are counted).
 const CLASH_LIMIT: u64 = 50;
@@ -24,7 +22,7 @@ const CLASH_LIMIT: u64 = 50;
 const VALIDATE_LIMIT: u64 = 20;
 
 const INSTRUCTIONS: &str = "ifcnext answers questions about IFC (BIM) models in a served folder. \
-Start with ifc_list_models, then ifc_info for the schema and the entity types. \
+Start with ifc_list_models, then ifc_info for the schema, units and entity types, ifc_tree for the storeys, and ifc_fields for the names of properties. \
 Use ifc_count and ifc_group for totals (they are fast, even on huge models), \
 and ifc_elements for records (a page at a time, with the total). \
 Filters (`where`) are FIELD OP VALUE, e.g. `storey=Level 1`, `name~door`, \
@@ -95,8 +93,26 @@ pub fn tools(writes: Writes) -> Json {
         {
             "name": "ifc_info",
             "title": "Model summary",
-            "description": "Schema, entity count, file size and the number of entities of each IFC type.",
+            "description": "Schema, project name, units of the project, entity count, file size and the number of entities of each IFC type.",
             "inputSchema": {"type": "object", "properties": {"model": model, "top": {"type": "integer", "minimum": 0, "description": "Only the N most frequent types (default: all)"}}, "required": ["model"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false},
+        },
+        {
+            "name": "ifc_tree",
+            "title": "Spatial structure",
+            "description": "The project, sites, buildings and storeys as a tree. `elements` counts, per IFC type, what is directly on each of them (parts of an element included). List the elements of a storey with ifc_elements and where=[\"storey=NAME\"].",
+            "inputSchema": {"type": "object", "properties": {"model": model, "spaces": {"type": "boolean", "description": "List each space too, with its elements (default false: spaces are counted, and what is in them counts for their storey)"}}, "required": ["model"], "additionalProperties": false},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false},
+        },
+        {
+            "name": "ifc_fields",
+            "title": "Fields and properties",
+            "description": "The properties and quantities the matching elements have, as `select`, `where`, `by` and `sum` name them (Pset.Property): how many of the elements have each, and its unit. Look here first when you do not know a property's exact name.",
+            "inputSchema": {"type": "object", "properties": {
+                "model": model, "types": types, "where": filters,
+                "search": {"type": "string", "description": "Only names with this text, e.g. \"fire\""},
+                "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "description": format!("Properties to return (default {DEFAULT_LIMIT}): the most common ones when there are more")},
+            }, "required": ["model"], "additionalProperties": false},
             "annotations": {"readOnlyHint": true, "openWorldHint": false},
         },
         {
@@ -281,9 +297,11 @@ fn call_tool(ws: &Session, name: &str, args: &Map<String, Json>) -> Result<Json,
     };
     match name {
         "ifc_list_models" => ws.call("models", &req("models")),
-        "ifc_info" => ws.call("info", &req("info")),
+        "ifc_info" => mcp_lists::info(ws, req("info")),
+        "ifc_tree" => mcp_lists::tree(ws, args),
+        "ifc_fields" => mcp_lists::fields(ws, req("fields")),
         "ifc_count" => ws.call("count", &req("count")),
-        "ifc_group" => list_groups(ws, req("group")),
+        "ifc_group" => mcp_lists::groups(ws, req("group")),
         "ifc_get" => Ok(json!({"entities": ws.call("get", &req("get"))?})),
         "ifc_clash" => {
             let limit = limit_arg(args, CLASH_LIMIT)?;
@@ -335,7 +353,7 @@ fn call_tool(ws: &Session, name: &str, args: &Map<String, Json>) -> Result<Json,
             note_dry_run(&out.clone(), &mut out);
             Ok(out)
         }
-        "ifc_elements" => list_elements(ws, req("elements")),
+        "ifc_elements" => mcp_lists::elements(ws, req("elements")),
         _ => Err(OpError::new(ErrorCode::UnknownTool, format!("unknown tool {name:?}"))),
     }
 }
@@ -349,7 +367,7 @@ fn note_dry_run(r: &Json, out: &mut Json) {
 }
 
 /// The whole number `name` of the arguments, at least `min`; None when it is not given.
-fn number_arg(args: &Map<String, Json>, name: &str, min: u64) -> Result<Option<u64>, OpError> {
+pub(crate) fn number_arg(args: &Map<String, Json>, name: &str, min: u64) -> Result<Option<u64>, OpError> {
     match args.get(name) {
         None | Some(Json::Null) => Ok(None),
         Some(v) => v.as_u64().filter(|n| *n >= min).map(Some).ok_or_else(|| OpError::new(ErrorCode::BadRequest, format!("{name:?} must be a whole number of at least {min}, not {v}"))),
@@ -357,105 +375,8 @@ fn number_arg(args: &Map<String, Json>, name: &str, min: u64) -> Result<Option<u
 }
 
 /// How many results the tool may list: its argument `limit`, else `default`.
-fn limit_arg(args: &Map<String, Json>, default: u64) -> Result<u64, OpError> {
+pub(crate) fn limit_arg(args: &Map<String, Json>, default: u64) -> Result<u64, OpError> {
     Ok(number_arg(args, "limit", 1)?.unwrap_or(default).min(MAX_LIMIT))
-}
-
-/// Collects the items of a reply until it is full: `limit` items, or about [`REPLY_CHARS`].
-struct Page {
-    items: Vec<Json>,
-    limit: usize,
-    chars: usize,
-}
-
-impl Page {
-    fn new(limit: u64) -> Page {
-        Page { items: Vec::new(), limit: limit as usize, chars: 0 }
-    }
-
-    /// Add an item written with `chars` characters; false when it no longer fits. The first always does.
-    fn push(&mut self, item: Json, chars: usize) -> bool {
-        self.chars += chars;
-        let fits = self.items.len() < self.limit && (self.items.is_empty() || self.chars <= REPLY_CHARS);
-        if fits {
-            self.items.push(item);
-        }
-        fits
-    }
-}
-
-/// `ifc_elements`: one page of the records of `req`, how many there are in all, and where the next page starts.
-fn list_elements(ws: &Session, mut req: Json) -> Result<Json, OpError> {
-    let o = req.as_object_mut().expect("object");
-    let (limit, offset) = (limit_arg(o, DEFAULT_LIMIT)?, number_arg(o, "offset", 0)?.unwrap_or(0));
-    o.remove("offset");
-    o.insert("limit".into(), json!(offset.saturating_add(limit)));
-    // without a selection only the record fields: the property sets make a record ten times as long
-    let all_fields = o.get("select").is_none_or(Json::is_null);
-    if all_fields {
-        o.insert("select".into(), json!(ifcnext::query::FIELDS));
-    }
-    let mut page = Page::new(limit);
-    for rec in ws.stream("elements", &req)?.skip(usize::try_from(offset).unwrap_or(usize::MAX)) {
-        let text = rec?.json;
-        let mut record: Json = serde_json::from_slice(&text).map_err(|e| OpError::new(ErrorCode::Internal, e.to_string()))?;
-        if let Some(r) = record.as_object_mut().filter(|_| all_fields) {
-            r.retain(|k, v| !v.is_null() || matches!(k.as_str(), "id" | "type" | "guid" | "name"));
-        }
-        let chars = if all_fields { record.to_string().len() } else { text.len() };
-        if !page.push(record, chars) {
-            break;
-        }
-    }
-    let records = page.items;
-    // `count` gives the total, and says which names the model does not have, given the columns without any value
-    let o = req.as_object_mut().expect("object");
-    o.remove("limit");
-    if all_fields {
-        o.remove("select");
-    }
-    if let Some(columns) = o.get_mut("select").and_then(Json::as_array_mut) {
-        columns.retain(|c| c.as_str().is_some_and(|c| records.iter().all(|r| r.get(c).is_none_or(Json::is_null))));
-    }
-    let about = ws.call("count", &req)?;
-    let total = about["count"].as_u64().unwrap_or(0);
-    let next = offset + records.len() as u64;
-    let truncated = !records.is_empty() && next < total;
-    let mut out = json!({"count": records.len(), "total": total, "truncated": truncated, "records": records});
-    if truncated {
-        out["next_offset"] = json!(next);
-    }
-    if let Some(warnings) = about["warnings"].as_array().filter(|w| !w.is_empty()) {
-        out["warnings"] = json!(warnings);
-    }
-    Ok(out)
-}
-
-/// `ifc_group`: the rows of `req`, only the largest groups when there are more than fit.
-fn list_groups(ws: &Session, mut req: Json) -> Result<Json, OpError> {
-    let o = req.as_object_mut().expect("object");
-    let limit = limit_arg(o, DEFAULT_LIMIT)?;
-    o.remove("limit");
-    let mut out = ws.call("group", &req)?;
-    let Json::Array(rows) = out["rows"].take() else { return Err(OpError::new(ErrorCode::Internal, "group without rows")) };
-    let total = rows.len();
-    let sizes: Vec<usize> = rows.iter().map(|r| r.to_string().len()).collect();
-    if total as u64 <= limit && sizes.iter().sum::<usize>() <= REPLY_CHARS {
-        out["rows"] = Json::Array(rows);
-    } else {
-        let mut rows: Vec<(Json, usize)> = rows.into_iter().zip(sizes).collect();
-        rows.sort_by_key(|(r, _)| std::cmp::Reverse(r["count"].as_u64())); // stable: equal counts stay in the order of their keys
-        let mut page = Page::new(limit);
-        for (row, chars) in rows {
-            if !page.push(row, chars) {
-                break;
-            }
-        }
-        out["rows"] = Json::Array(page.items);
-    }
-    out["truncated"] = json!(out["rows"].as_array().map_or(0, Vec::len) < total);
-    out["groups"] = json!(total);
-    Ok(out)
 }
 
 fn reply(id: &Json, result: Json) -> Json {

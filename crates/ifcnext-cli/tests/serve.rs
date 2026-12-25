@@ -271,7 +271,7 @@ fn mcp_over_http() {
     assert_eq!((st, body.as_str()), (202, ""));
     let tools = rpc(a, json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}));
     let names: Vec<&str> = tools["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["ifc_list_models", "ifc_info", "ifc_count", "ifc_group", "ifc_elements", "ifc_clash", "ifc_validate", "ifc_evaluate", "ifc_validate_check", "ifc_get"]);
+    assert_eq!(names, ["ifc_list_models", "ifc_info", "ifc_tree", "ifc_fields", "ifc_count", "ifc_group", "ifc_elements", "ifc_clash", "ifc_validate", "ifc_evaluate", "ifc_validate_check", "ifc_get"]);
 
     let r = rpc(a, json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "ifc_elements", "arguments": {"model": "wall_opening.ifc", "types": ["IfcWall", "IfcSlab"], "select": ["id", "name"], "limit": 1}}}));
     assert_eq!(r["result"]["isError"], false);
@@ -345,6 +345,15 @@ fn mcp_over_stdio() {
     let r = ask(json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "ifc_group", "arguments": {"model": "wall_opening.ifc", "types": ["IfcWall", "IfcSlab"], "by": ["type"], "limit": 1}}})).unwrap();
     let r = &r["result"]["structuredContent"];
     assert_eq!((r["rows"].as_array().unwrap().len(), &r["groups"], &r["truncated"]), (1, &json!(2), &json!(true)), "{r}");
+    // the storeys, with their elements counted; and the names of the properties
+    let mut tool = |name: &str, args: Value| ask(json!({"jsonrpc": "2.0", "id": 11, "method": "tools/call", "params": {"name": name, "arguments": args}})).unwrap()["result"]["structuredContent"].clone();
+    let t = tool("ifc_tree", json!({"model": "wall_opening.ifc"}));
+    assert_eq!(t["tree"][0]["children"][0]["children"][0]["children"], json!([{"id": 50, "type": "IFCBUILDINGSTOREY", "name": "Level 1", "elements": {"IFCSLAB": 1, "IFCWALL": 1}}]), "{t}");
+    let f = tool("ifc_fields", json!({"model": "wall_opening.ifc", "types": ["IfcWall"], "search": "LENGTH"}));
+    assert_eq!((&f["properties"][0]["field"], &f["properties"][0]["count"], &f["total"]), (&json!("Qto_WallBaseQuantities.Length"), &json!(1), &json!(1)), "{f}");
+    assert!(f["properties"][0]["unit"].is_string(), "{f}");
+    let f = tool("ifc_fields", json!({"model": "wall_opening.ifc", "types": ["Wall"]}));
+    assert_eq!(f["warnings"], json!(["the model has no Wall. Did you mean IFCWALL?"]));
     // names the model does not have: the reply says so, also for a column
     let r = ask(json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "ifc_count", "arguments": {"model": "wall_opening.ifc", "types": ["Wall"]}}})).unwrap();
     assert_eq!(r["result"]["structuredContent"], json!({"count": 0, "warnings": ["the model has no Wall. Did you mean IFCWALL?"]}));

@@ -3,7 +3,7 @@ title: "AI エージェント向け MCP サーバー"
 badge: "新機能"
 description: "ifcnext の Model Context Protocol サーバーを使い、stdio または HTTP 経由で Claude などの AI エージェントに IFC モデルの読み取りアクセスを提供します。"
 updated: "2026-12-13"
-source: "14171974ee24"
+source: "ae0b6230800c"
 ---
 
 <p class="lead">ifcnext には [Model Context Protocol](https://modelcontextprotocol.io) サーバーが含まれています。Claude などの MCP クライアントは、IFC モデルの要素を直接一覧・集計・グループ化・読み取りできます。回答はインデックスから得られるため、エージェントはサンプルから推測するのではなく、1 GB のモデルでも数ミリ秒で正確な合計を得られます。</p>
@@ -90,7 +90,9 @@ HTTP：`Authorization: Bearer TOKEN` を付けて JSON-RPC メッセージを `h
 | ツール | 引数 | 戻り値 |
 |---|---|---|
 | `ifc_list_models` | なし | モデルのパス、サイズ、保存済みインデックスの有無 |
-| `ifc_info` | `model` | スキーマ、エンティティ数、IFC タイプごとの件数 |
+| `ifc_info` | `model` | スキーマ、プロジェクト名、単位、エンティティ数、IFC タイプごとの件数 |
+| `ifc_tree` | `model`, `spaces` | プロジェクト、敷地、建物、階と、それぞれにある要素のタイプごとの件数。`spaces: true` でスペースも一覧に含めます |
+| `ifc_fields` | `model`, `types`, `where`, `search`, `limit` | 一致する要素が持つプロパティと数量を、`where` と `select` で使う名前で返します。それぞれを持つ要素の数と単位も付きます。`search` で名前に含まれる文字を指定できます |
 | `ifc_count` | `model`, `types`, `where` | `{"count": n}`。階または container のフィルターがあると `spatial` と `warnings` も返します：階がないため数えられない要素の数、壁と別の階にあるドアや窓、ファイルが途切れていそうかどうか（[階ごとの件数](querying.html#storey-coverage)） |
 | `ifc_group` | `model`, `by`, `types`, `where`, `sum`, `limit` | グループごとの件数と合計（例：階ごと、タイプごと）。最大 `limit` グループ（既定 100）で、それより多い場合は大きいものから返し、グループ数は `groups` に入ります |
 | `ifc_elements` | `model`, `types`, `where`, `select`, `limit`, `offset` | 最大 `limit` 件のレコード（既定 100、最大 5000）の 1 ページと、一致する総数 `total`。`truncated` が true の間は `next_offset` で次のページを取得します。`select` がなければレコードはフィールドのみでプロパティを含まず、`"props"` ですべて追加されます |
