@@ -24,8 +24,11 @@ when the minor version goes up, and each one is listed here.
   areas are mandatory, are written as themselves instead of as proxies.
 - `ifcnext validate FILE --schema` checks a file against IFC2X3 TC1, IFC4 ADD2 TC1 or IFC4X3 ADD2: entities,
   attribute types, list sizes, inverse and unique constraints, and all WHERE rules with the functions
-  they call (for IFC2X3 only entities, values and `GlobalId`; the report says what was not checked). In every SDK, HTTP and MCP: `validate` with `"schema"` as the rules. Rust:
+  they call (for IFC2X3 only entities, values, `GlobalId` and the sets below; the report says what was not checked). In every SDK, HTTP and MCP: `validate` with `"schema"` as the rules. Rust:
   `validate::check_schema`.
+- `--schema` also compares property and quantity sets called `Pset_...` and `Qto_...` with the ones
+  buildingSMART defines for the schema: set names, classes, property names, types and enumeration values.
+  A difference is a warning. Rust: the definitions are in `validate::schema::psets`.
 - `set_attribute` takes every attribute of every entity by name (`NumberOfRisers`, `IsMilestone`,
   `LayerThickness`, ...), not only about 30 common ones.
 - `ifcnext elements` shows a table in a terminal: aligned columns that fit its width, the first 20 rows (`-l`
@@ -124,8 +127,14 @@ when the minor version goes up, and each one is listed here.
   thread could use memory another one had just added before the engine had told it of the new size, and died;
   the others waited for it for ever. A thread that dies for any other reason now ends the call with an error
   (`load({ failures })`) instead of a wait without end.
+- Rhino exporter: block instances were missing from the IFC file. Each is one element now, named after
+  the block, with all its geometry (nested and mirrored blocks too).
 - Tekla exporter: storeys above the second grid level were too high, because the Z coordinates of a
   grid were added up. They are heights, and the origin of the grid now counts too.
+- Models on an S3-compatible store whose endpoint has a path (Supabase Storage:
+  `https://<ref>.storage.supabase.co/storage/v1/s3`), names the default port (`:443`) or has capital
+  letters: every request was refused (`403 SignatureDoesNotMatch`). The regions of AWS in China are
+  asked at their own domain, `amazonaws.com.cn`.
 - A file replaced by another of the same name, size and date could be read with the index saved of the one
   before, and by `ifcnext serve` as the model it had open. What the file system itself records of a file
   now tells them apart.
@@ -151,6 +160,9 @@ when the minor version goes up, and each one is listed here.
   of the IDS: 5 kW did not pass `at least 4000 W`. Every measure is now converted from the project's
   unit, as the file defines it: prefixes, conversion based units, derived units and °C. Rust:
   `units::si_scale` and `Units::si_scale`.
+- .NET: in an app published as a single file, the native library was looked up in the current
+  directory, so a file planted there was loaded. It is looked up next to the app now, and
+  `runtimes/<rid>/native/` next to the app is found.
 - Profiles whose holes overlap, touch each other or cross the outline gave open solids with a wrong
   volume. They are now cut exactly.
 - Mirrored objects came out inside out in `ifcnext write` (glTF nodes with a negative scale) and in

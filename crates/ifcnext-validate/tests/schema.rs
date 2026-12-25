@@ -39,7 +39,7 @@ fn a_building_is_valid() {
         ifcnext_write::json::build(&mut buf, &spec).unwrap();
         let report = check_schema(&Model::from_bytes(buf).unwrap(), &Options::default()).unwrap();
         assert!(report.ok(), "{schema}\n{}", report.to_text(5));
-        assert_eq!(report.rules.len(), 5, "one entry per group");
+        assert_eq!(report.rules.len(), 6, "one entry per group");
     }
 }
 
@@ -136,6 +136,41 @@ fn ifc2x3_without_rules() {
     assert_eq!(failed("IFC2X3", "#1=IFCPROPERTYSINGLEVALUE('P',$,IFCCOUNTMEASURE(3),$);#2=IFCBSPLINESURFACE();"), ["IFCBSPLINESURFACE #2"]);
     let twice = "#1=IFCRELAGGREGATES('0aS3BCk291UvhgP2a6eflL',#3,$,$,#1,(#1));#2=IFCRELAGGREGATES('0aS3BCk291UvhgP2a6eflL',#3,$,$,#1,(#1));#3=IFCOWNERHISTORY(#3,#3,$,.ADDED.,$,$,$,0);";
     assert!(failed("IFC2X3", twice).contains(&"IFCROOT.GlobalId #2".to_string()));
+}
+
+/// Sets with a standard name: a wrong use is a warning, and the file is valid.
+#[test]
+fn standard_property_sets() {
+    let check = |class: &str, set: &str, property: &str| {
+        let data = format!(
+            "#1={class};#2=IFCPROPERTYSET('1aS3BCk291UvhgP2a6eflL',$,'{set}',$,(#3));#3={property};\
+             #4=IFCRELDEFINESBYPROPERTIES('2aS3BCk291UvhgP2a6eflL',$,$,$,(#1),#2);"
+        );
+        let r = check("IFC4", &data);
+        assert!(r.ok(), "{}", r.to_text(5));
+        r.rules.iter().flat_map(|r| r.failures.iter().map(|f| format!("{} #{}: {}", r.id, f.id, f.message))).collect::<Vec<_>>()
+    };
+    let wall = "IFCWALL('0aS3BCk291UvhgP2a6eflL',$,$,$,$,$,$,$,$)";
+    let fire = "IFCPROPERTYSINGLEVALUE('FireRating',$,IFCLABEL('REI60'),$)";
+    let none: [&str; 0] = [];
+    assert_eq!(check(wall, "Pset_WallCommon", fire), none);
+    assert_eq!(check(wall, "Office data", "IFCPROPERTYSINGLEVALUE('Anything',$,IFCTEXT('x'),$)"), none);
+    assert_eq!(check(wall, "Pset_WallComon", fire), ["Pset_WallComon #2: Pset_WallComon is not a standard set (did you mean \"Pset_WallCommon\"?): Pset_ and Qto_ are reserved for them"]);
+    assert_eq!(check(wall, "Pset_WallCommon", "IFCPROPERTYSINGLEVALUE('Firerating',$,IFCLABEL('REI60'),$)"), ["Pset_WallCommon.Firerating #2: Pset_WallCommon has no \"Firerating\" (did you mean \"FireRating\"?)"]);
+    assert_eq!(check(wall, "Pset_WallCommon", "IFCPROPERTYSINGLEVALUE('FireRating',$,IFCTEXT('REI60'),$)"), ["Pset_WallCommon.FireRating #2: FireRating is an IFCTEXT, not an IFCLABEL"]);
+    assert_eq!(check(wall, "Pset_WallCommon", "IFCPROPERTYSINGLEVALUE('Status',$,IFCLABEL('NEW'),$)"), ["Pset_WallCommon.Status #2: Status is an IFCPROPERTYSINGLEVALUE, not an IFCPROPERTYENUMERATEDVALUE"]);
+    let status = |v: &str| check(wall, "Pset_WallCommon", &format!("IFCPROPERTYENUMERATEDVALUE('Status',$,(IFCLABEL('{v}')),$)"));
+    assert_eq!(status("EXISTING"), none);
+    assert_eq!(status("Old"), ["Pset_WallCommon.Status #2: Status is \"Old\", not one of NEW, EXISTING, DEMOLISH, TEMPORARY, OTHER, NOTKNOWN, UNSET"]);
+    assert_eq!(check("IFCSLAB('0aS3BCk291UvhgP2a6eflL',$,$,$,$,$,$,$,$)", "Pset_WallCommon", fire), ["Pset_WallCommon #2: is on #1 IFCSLAB, but is for IFCWALL"]);
+
+    // on a type, and quantities
+    let ty = |class: &str| failed("IFC4", &format!("#1={class}('0aS3BCk291UvhgP2a6eflL',$,$,$,$,(#2),$,$,$,.NOTDEFINED.);#2=IFCPROPERTYSET('1aS3BCk291UvhgP2a6eflL',$,'Pset_WallCommon',$,(#3));#3={fire};"));
+    assert!(!ty("IFCWALLTYPE").iter().any(|f| f.starts_with("Pset_")));
+    assert!(ty("IFCSLABTYPE").contains(&"Pset_WallCommon #2".to_string()));
+    let quantity = |schema: &str, q: &str| failed(schema, &format!("#2=IFCELEMENTQUANTITY('1aS3BCk291UvhgP2a6eflL',$,'Qto_WallBaseQuantities',$,$,(#3));#3={q}('Length',$,$,1.,$);"));
+    assert!(quantity("IFC4", "IFCQUANTITYLENGTH").is_empty());
+    assert_eq!(quantity("IFC4X3", "IFCQUANTITYAREA"), ["Qto_WallBaseQuantities.Length #2"]);
 }
 
 /// The report names the instance and says what is expected.

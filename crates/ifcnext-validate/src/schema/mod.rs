@@ -6,7 +6,9 @@
 //!   of the right size, strings not too long);
 //! * inverse attributes have the number of instances the schema allows;
 //! * no two instances share a value that must be UNIQUE (GlobalId);
-//! * every WHERE rule of entities and types, and the global RULEs, holds.
+//! * every WHERE rule of entities and types, and the global RULEs, holds;
+//! * property and quantity sets with a standard name (`Pset_*`, `Qto_*`) are
+//!   what buildingSMART defines under it. These are warnings.
 //!
 //! The rules come from tables that `tools/gen_rules.py` translates from the
 //! EXPRESS files of IFC4 ADD2 TC1 and IFC4X3 ADD2, with the functions they
@@ -16,6 +18,7 @@
 //! each group of rules that holds as a whole.
 
 pub mod eval;
+pub mod psets;
 pub mod rules;
 mod structure;
 
@@ -31,18 +34,20 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use structure::{Plan, Problem};
 
 /// The groups of checks, in the order of the report.
-const GROUPS: [(&str, &str); 5] = [
+const GROUPS: [(&str, &str); 6] = [
     ("schema.entities", "Entities the schema has, with all their attributes"),
     ("schema.attributes", "Attribute values of the declared type"),
     ("schema.inverses", "Number of instances of inverse attributes"),
     ("schema.unique", "Values no two instances share"),
     ("schema.where", "WHERE rules"),
+    ("schema.psets", "Standard property and quantity sets"),
 ];
 const ENTITIES: usize = 0;
 const ATTRIBUTES: usize = 1;
 const INVERSES: usize = 2;
 const UNIQUE: usize = 3;
 const WHERE: usize = 4;
+const PSETS: usize = 5;
 
 /// A rule that does not hold somewhere.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -79,9 +84,9 @@ fn schema_of(m: &Model) -> Result<Schema, String> {
 }
 
 /// Check `m` against its schema. `o` chooses the instances (`ids`) and the
-/// rules or groups (`only`) to report and how many failures to list; all are
-/// errors, so `min_severity` changes nothing. An error when the file is of a
-/// schema whose rules are not known.
+/// rules or groups (`only`) to report and how many failures to list, and with
+/// `min_severity` leaves out the standard property sets, which are warnings.
+/// An error when the file is of a schema whose rules are not known.
 pub fn check_schema(m: &Model, o: &Options) -> Result<Report, String> {
     #[cfg(not(target_arch = "wasm32"))]
     let start = std::time::Instant::now();
@@ -115,6 +120,9 @@ pub fn check_schema(m: &Model, o: &Options) -> Result<Report, String> {
     check_inverses(m, rules, &referrers, &mut hits);
     check_unique(m, rules, &mut hits);
     check_globals(m, rules, &referrers, &mut hits);
+    for p in psets::misuses(m, rules.tables, psets::templates(schema)) {
+        add(&mut hits, PSETS, &p.set, &p.property, p.id, p.message);
+    }
 
     if let Some(ids) = &o.ids {
         let ids: HashSet<u64> = ids.iter().copied().collect();
@@ -241,6 +249,15 @@ fn check_globals(m: &Model, rules: &'static Rules, referrers: &Referrers, hits: 
     }
 }
 
+/// Files with other data under a standard name are common, and still valid.
+fn severity_of(group: usize) -> Severity {
+    if group == PSETS {
+        Severity::Warning
+    } else {
+        Severity::Error
+    }
+}
+
 /// The report entries: the rules that do not hold, and the groups that do.
 fn reports(m: &Model, rules: &Rules, hits: &Hits, schema: Schema, o: &Options) -> Vec<RuleReport> {
     let max = o.max_failures.unwrap_or(usize::MAX);
@@ -253,6 +270,10 @@ fn reports(m: &Model, rules: &Rules, hits: &Hits, schema: Schema, o: &Options) -
     }
     let mut out = vec![];
     for (group, (id, name)) in GROUPS.iter().enumerate() {
+        let severity = severity_of(group);
+        if o.min_severity.is_some_and(|least| severity < least) {
+            continue;
+        }
         if !rules::complete(schema) && matches!(group, INVERSES | WHERE) {
             // said whatever is asked for: nothing found is not the same as nothing wrong
             let hint = format!("{name}: not checked for IFC2X3, only for IFC4 and IFC4X3");
@@ -260,13 +281,14 @@ fn reports(m: &Model, rules: &Rules, hits: &Hits, schema: Schema, o: &Options) -
             continue;
         }
         if wanted(o, id) && !hits.keys().any(|b| b.group == group) {
-            out.push(entry(id, name, m.len(), vec![], max));
+            out.push(RuleReport { severity, ..entry(id, name, m.len(), vec![], max) });
         }
         for (broken, found) in hits.iter().filter(|(b, _)| b.group == group) {
             let failed: HashSet<u64> = found.iter().map(|h| h.id).collect();
             let scope = counts.get(broken.owner.as_str()).copied().unwrap_or(0).max(failed.len());
             let failures = found.iter().take(max).map(|h| failure(m, rules, h)).collect();
             let mut r = entry(&broken.id, name, scope, failures, max);
+            r.severity = severity;
             r.model = found.iter().all(|h| h.id == 0);
             r.failed = failed.len();
             r.passed = scope - failed.len();
