@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="86c0ffcdb228">
+<meta name="ifcnext-source" content="cd5e71837840">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>変換：テーブル、スケジュール、3D · ifcnext ドキュメント</title>
 <meta name="description" content="ifcnext で IFC モデルを CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL、USD に変換する：CLI、SDK、HTTP、MCP、ブラウザーから。">
@@ -141,7 +141,7 @@ TASKPRED: 0 rows, 11 columns
 開口は壁とスラブから差し引かれます。</p>
 <div class="table-wrap"><table>
 <tr><th>形式</th><th>構造</th><th>要素への対応</th></tr>
-<tr><td>GLB, glTF</td><td>プロダクトごとに 1 ノード、繰り返しのアイテムはインスタンス化されたメッシュ、マテリアルは IFC スタイルから。
+<tr><td>GLB, glTF</td><td>プロダクトごとに 1 ノード、繰り返しのアイテムはインスタンス化されたメッシュ、マテリアルは IFC スタイルから（名前と粗さを含む）。
 <code>.gltf</code> には隣に <code>.bin</code> が付きます（<code>--embed</code> ならバッファーは中に入ります）。</td><td>ノード名 = GlobalId。<code>extras</code>：<code>id</code>、<code>type</code>、<code>name</code></td></tr>
 <tr><td>OBJ + MTL</td><td>プロダクトごとに 1 グループ</td><td>グループ名 = GlobalId</td></tr>
 <tr><td>STL</td><td>1 つのバイナリの三角形の集まり</td><td>なし</td></tr>

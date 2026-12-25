@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="ifcnext-source" content="86c0ffcdb228">
+<meta name="ifcnext-source" content="cd5e71837840">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>转换：表格、进度计划、3D · ifcnext 文档</title>
 <meta name="description" content="用 ifcnext 将 IFC 模型转换为 CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL 和 USD，可通过命令行、SDK、HTTP、MCP 或浏览器完成。">
@@ -139,7 +139,7 @@ TASKPRED: 0 rows, 11 columns
 并从墙和楼板中切出洞口。</p>
 <div class="table-wrap"><table>
 <tr><th>格式</th><th>结构</th><th>回溯到构件</th></tr>
-<tr><td>GLB, glTF</td><td>每个产品一个节点，重复项使用实例化网格，材质来自 IFC 样式。
+<tr><td>GLB, glTF</td><td>每个产品一个节点，重复项使用实例化网格，材质来自 IFC 样式（包括名称和粗糙度）。
 <code>.gltf</code> 旁边有一个 <code>.bin</code>，使用 <code>--embed</code> 时缓冲区放在其内部。</td><td>节点名 = GlobalId；<code>extras</code>：<code>id</code>、<code>type</code>、<code>name</code></td></tr>
 <tr><td>OBJ + MTL</td><td>每个产品一个组</td><td>组名 = GlobalId</td></tr>
 <tr><td>STL</td><td>一个二进制三角形集合</td><td>无</td></tr>

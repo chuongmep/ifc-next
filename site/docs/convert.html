@@ -143,7 +143,7 @@ The defaults match IfcOpenShell's <code>IfcConvert</code>: <code>IfcOpeningEleme
 and openings are cut from walls and slabs.</p>
 <div class="table-wrap"><table>
 <tr><th>Format</th><th>Structure</th><th>Back to the element</th></tr>
-<tr><td>GLB, glTF</td><td>One node per product, instanced meshes for repeated items, materials from the IFC styles. A
+<tr><td>GLB, glTF</td><td>One node per product, instanced meshes for repeated items, materials from the IFC styles, with their names and roughness. A
 <code>.gltf</code> has a <code>.bin</code> next to it, or the buffer inside with <code>--embed</code>.</td><td>Node name = GlobalId; <code>extras</code>: <code>id</code>, <code>type</code>, <code>name</code></td></tr>
 <tr><td>OBJ + MTL</td><td>One group per product</td><td>Group name = GlobalId</td></tr>
 <tr><td>STL</td><td>One binary triangle soup</td><td>none</td></tr>
