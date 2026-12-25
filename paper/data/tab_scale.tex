@@ -1,0 +1,22 @@
+\begin{table}[t]
+\centering\small
+\caption{Cost of each step by file size. 5, 3 and 2 runs.}\label{tab:scale}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Time, median} & \multicolumn{3}{c}{Private memory (MB)} \\ \cmidrule(lr){2-4}\cmidrule(l){5-7}
+Step & 1.1\,GB & 11.3\,GB & 36.2\,GB & 1.1\,GB & 11.3\,GB & 36.2\,GB \\ \midrule
+Scan, nothing saved & 666\,ms & 5.71\,s & 45.0\,s & 268 & 2{,}608 & 8{,}217 \\
+Check of references, no index & 2.22\,s & 19.7\,s & 110\,s & 265 & 2{,}613 & 8{,}219 \\
+First open, index saved & 895\,ms & 8.22\,s & 53.2\,s & 261 & 2{,}614 & 8{,}216 \\
+Reopen & 2.9\,ms & 3.6\,ms & 6.6\,ms & 0.1 & 0.9 & 0.9 \\
+One entity by number & 2.8\,ms & 2.7\,ms & 3.2\,ms & 0.1 & 0.1 & 0.1 \\
+Count of walls & 2.9\,ms & 2.7\,ms & 3.1\,ms & 0.1 & 0.1 & 0.1 \\
+Group by type & 2.8\,ms & 2.9\,ms & 3.4\,ms & 0.1 & 0.1 & 0.5 \\
+Filter by name, first five & 60.5\,ms & 145\,ms & 402\,ms & 11 & 29 & 90 \\
+Check of references, with index & 1.50\,s & 13.1\,s & 57.4\,s & 1.0 & 1.0 & 1.0 \\
+\midrule
+Entities (million) & 17.0 & 170.2 & 538.2 & & & \\
+Index on disk (MB) & 204 & 2{,}042 & 6{,}458 & & & \\
+\bottomrule
+\end{tabular}
+\end{table}

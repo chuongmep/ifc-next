@@ -1,0 +1,39 @@
+\begin{table}[t]
+\centering\scriptsize\setlength{\tabcolsep}{3.5pt}
+\caption{IfcOpenShell (IOS) and IFClite (Lite) against \nx{} (NX) through its Python package. The answer is the schema, the number of elements counted, properties read, rows found and products meshed. Three values are given in the order of the libraries where they differ.}\label{tab:libs}
+\begin{tabular}{@{}llrrrrrrrl@{}}
+\toprule
+ & & \multicolumn{4}{c}{Time, median} & \multicolumn{3}{c}{Memory (MB)} & \\ \cmidrule(lr){3-6}\cmidrule(lr){7-9}
+Model & Task & IOS & Lite & NX cold & NX warm & IOS & Lite & NX & Answer \\ \midrule
+Schependomlaan & Open & 1.68\,s & 1.60\,s & 45.6\,ms & 0.74\,ms & 295 & 285 & 29 & IFC2X3 \\
+ & Count & 1.40\,s & 1.58\,s & 48.1\,ms & 2.8\,ms & 295 & 289 & 29 & 3{,}590 \\
+ & Properties & 2.29\,s & 2.83\,s & 288\,ms & 134\,ms & 295 & 310 & 136 & 291{,}675 / 291{,}019 / 291{,}019 \\
+ & Query & 1.35\,s & 1.66\,s & 95.1\,ms & 7.5\,ms & 295 & 289 & 75 & 348 \\
+ & Geometry & 12.3\,s & 1.31\,s & 157\,ms & 102\,ms & 561 & 368 & 45 & 3{,}569 / 3{,}504 / 3{,}504 \\
+\midrule
+Utilities & Open & 539\,ms & 992\,ms & 29.2\,ms & 0.64\,ms & 164 & 220 & 22 & IFC2X3 \\
+ & Count & 574\,ms & 975\,ms & 28.4\,ms & 0.76\,ms & 164 & 223 & 21 & 42 \\
+ & Properties & 596\,ms & 1.01\,s & 30.8\,ms & 1.7\,ms & 164 & 222 & 22 & 0 \\
+ & Query & 662\,ms & 1.04\,s & 29.9\,ms & 1.8\,ms & 164 & 220 & 21 & 42 \\
+ & Geometry & 10.1\,s & 642\,ms & 101\,ms & 74.9\,ms & 842 & 281 & 44 & 42 \\
+\midrule
+Advanced Project & Open & 1.49\,s & 1.63\,s & 51.2\,ms & 0.73\,ms & 271 & 279 & 32 & IFC2X3 \\
+ & Count & 1.34\,s & 1.61\,s & 52.8\,ms & 2.3\,ms & 271 & 285 & 32 & 1{,}756 \\
+ & Properties & 2.33\,s & 1.76\,s & 149\,ms & 51.0\,ms & 271 & 287 & 93 & 97{,}178 / 96{,}926 / 96{,}926 \\
+ & Query & 1.70\,s & 1.42\,s & 67.2\,ms & 4.8\,ms & 271 & 283 & 70 & 307 \\
+ & Geometry & 117\,s & 6.93\,s & 216\,ms & 189\,ms & 1{,}093 & 613 & 114 & 1{,}767 \\
+\midrule
+Basic House & Open & 1.55\,s & 1.54\,s & 58.3\,ms & 0.61\,ms & 315 & 324 & 38 & IFC2X3 \\
+ & Count & 1.52\,s & 1.76\,s & 66.3\,ms & 1.9\,ms & 315 & 318 & 39 & 126 \\
+ & Properties & 1.84\,s & 1.89\,s & 74.8\,ms & 6.3\,ms & 315 & 322 & 64 & 5{,}914 / 5{,}898 / 5{,}898 \\
+ & Query & 1.84\,s & 1.87\,s & 65.2\,ms & 2.4\,ms & 315 & 322 & 39 & 71 \\
+ & Geometry & 64.9\,s & 1.98\,s & 259\,ms & 197\,ms & 4{,}071 & 449 & 138 & 126 \\
+\midrule
+Synthetic & Open & 1.34\,s & 2.50\,s & 49.9\,ms & 0.66\,ms & 352 & 434 & 30 & IFC4 \\
+ & Count & 1.56\,s & 3.00\,s & 52.1\,ms & 0.63\,ms & 352 & 450 & 30 & 80{,}000 \\
+ & Properties & 3.15\,s & 3.13\,s & 1.65\,s & 1.59\,s & 352 & 452 & 182 & 0 \\
+ & Query & 1.56\,s & 2.38\,s & 420\,ms & 367\,ms & 352 & 442 & 44 & 20{,}000 \\
+ & Geometry & 143\,s & 48.8\,s & 659\,ms & 631\,ms & 1{,}025 & 1{,}564 & 190 & 80{,}000 \\
+\bottomrule
+\end{tabular}
+\end{table}
