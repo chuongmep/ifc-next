@@ -457,7 +457,7 @@ impl<'m> Kernel<'m> {
             // IfcProduct: (GlobalId, OwnerHistory, Name, Description, ObjectType, ObjectPlacement, Representation, ...)
             let rooted = |a: &[Value]| a.len() >= 7 && attr::has_global_id(a);
             let shaped = |a: &[Value]| {
-                rooted(a) && (a[5].is_null() || a[5].as_ref().is_some()) && a[6].as_ref().is_some_and(|r| self.model.type_of(r) == Some("IFCPRODUCTDEFINITIONSHAPE"))
+                rooted(a) && (a[5].is_null() || a[5].as_ref().is_some()) && a[6].as_ref().is_some_and(|r| self.model.type_of(r).is_some_and(crate::common::is_product_shape))
             };
             let ents: Vec<_> = self.model.by_type(name).collect();
             // the first readable instance tells whether the type is structurally a product (its own GlobalId may be broken)

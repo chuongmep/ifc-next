@@ -5,6 +5,7 @@
 use crate::edits::{is_object_placement, may_refer_to_objects};
 use crate::statements::Stmt;
 use crate::{raw, Editor};
+use ifcnext::common::is_product_shape;
 use ifcnext::FxMap;
 use ifcnext_write::schema;
 use rayon::prelude::*;
@@ -27,7 +28,7 @@ fn followed(ty: &str) -> bool {
 /// Whether entities of type `ty` hold shape representations. Those that are not
 /// here (maps, aspects, layers) [`may_refer_to_objects`] has.
 fn names_representations(ty: &str) -> bool {
-    matches!(ty, "IFCPRODUCTDEFINITIONSHAPE" | "IFCMATERIALDEFINITIONREPRESENTATION")
+    is_product_shape(ty) || ty == "IFCMATERIALDEFINITIONREPRESENTATION"
 }
 
 fn references(args: &[u8]) -> Vec<u64> {

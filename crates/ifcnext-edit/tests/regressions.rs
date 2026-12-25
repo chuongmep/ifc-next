@@ -814,6 +814,11 @@ fn a_delete_takes_the_representations_nothing_else_uses() {
     // IFC needs a shape representation to be in a shape, a map or an aspect
     let t = deleted("");
     assert!(!t.contains("IFCSHAPEREPRESENTATION") && t.contains("#32=IFCEXTRUDEDAREASOLID"), "{t}");
+    // IFC2X3 also allows the supertype of the product shape (AutoCAD Architecture 2010)
+    let mut ed = Editor::from_bytes(tmp("representations.ifc"), BASE.replace("IFCPRODUCTDEFINITIONSHAPE", "IFCPRODUCTREPRESENTATION").into_bytes()).unwrap();
+    ed.call("delete_element", &json!({"id": 36}), &[]).unwrap();
+    let t = text(&mut ed);
+    assert!(!t.contains("IFCPRODUCTREPRESENTATION") && !t.contains("IFCSHAPEREPRESENTATION"), "{t}");
     // each of these still uses it
     for user in ["#60=IFCREPRESENTATIONMAP(#16,#34);", "#60=IFCSHAPEASPECT((#34),$,$,.U.,#61);\n#61=IFCREPRESENTATIONMAP(#16,#34);", "#60=IFCBUILDINGELEMENTPROXY('1YiFkWFuXTUBRCLPUq1M3r',#5,$,$,$,#27,#61,$,$);\n#61=IFCPRODUCTDEFINITIONSHAPE($,$,(#34));"] {
         let t = deleted(user);

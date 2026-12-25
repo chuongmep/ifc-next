@@ -4,6 +4,7 @@ use crate::attr::{NAME, NOMINAL_VALUE, PLACEMENT_RELATIVE_TO, PRODUCT_PLACEMENT,
 use crate::indexes::type_psets;
 use crate::overlay::Operation;
 use crate::{bail, raw, Editor, Error, Result};
+use ifcnext::common::is_product_shape;
 use ifcnext::Value;
 use ifcnext_write::schema::{self, AttrKind as Kind, Family, Schema};
 use ifcnext_write::{layout, step, PropValue, QuantityKind};
@@ -702,11 +703,11 @@ impl Editor {
     /// shapes, representations and placements.
     fn remove_with_geometry(&mut self, gone: &HashSet<u64>) -> Result<Vec<u64>> {
         // product shapes: IFC needs every IfcProductDefinitionShape to have a product
-        let shapes = self.attribute_refs(gone, PRODUCT_SHAPE, "IFCPRODUCTDEFINITIONSHAPE");
+        let shapes = self.attribute_refs(gone, PRODUCT_SHAPE, is_product_shape);
         let shapes_kept = self.still_referenced(&shapes, gone, Placements::Skip);
         // object placements (IFC2X3: each places exactly one product), unless
         // a surviving placement is relative to them
-        let places = self.attribute_refs(gone, PRODUCT_PLACEMENT, "IFCLOCALPLACEMENT");
+        let places = self.attribute_refs(gone, PRODUCT_PLACEMENT, |t| t == "IFCLOCALPLACEMENT");
         let mut skip: HashSet<u64> = gone.clone();
         skip.extend(places.iter().copied());
         let mut places_kept = self.still_referenced(&places, &skip, Placements::Scan);
@@ -754,12 +755,12 @@ impl Editor {
         Ok(())
     }
 
-    /// The entities of type `ty` that argument `at` of `ids` refers to.
-    fn attribute_refs(&self, ids: &HashSet<u64>, at: usize, ty: &str) -> HashSet<u64> {
+    /// The entities of a `wanted` type that argument `at` of `ids` refers to.
+    fn attribute_refs(&self, ids: &HashSet<u64>, at: usize, wanted: impl Fn(&str) -> bool) -> HashSet<u64> {
         let mut found: HashSet<u64> = HashSet::new();
         for &e in ids {
             if let Some(r) = self.args(e).ok().and_then(|a| a.get(at).and_then(Value::as_ref)) {
-                if self.type_of(r) == Some(ty) {
+                if self.type_of(r).is_some_and(&wanted) {
                     found.insert(r);
                 }
             }
@@ -850,7 +851,7 @@ pub(crate) fn may_refer_to_objects(ty: &str) -> bool {
         "IFCSTYLEDITEM", "IFCTRIANGULATED", "IFCPOLYGONALFACESET", "IFCINDEXED", "IFCEXTRUDED", "IFCCOLOUR", "IFCSURFACESTYLE", "IFCPRESENTATIONSTYLE",
         "IFCREL", "IFCCLOSEDSHELL", "IFCOPENSHELL", "IFCFACETEDBREP", "IFCMAPPEDITEM", "IFCBOOLEAN", "IFCHALFSPACE", "IFCPOLYGONALBOUNDEDHALFSPACE",
         "IFCPLANE", "IFCCIRCLE", "IFCVECTOR", "IFCTRIMMEDCURVE", "IFCCOMPOSITECURVE", "IFCRECTANGLEPROFILEDEF", "IFCCIRCLEPROFILEDEF",
-        "IFCARBITRARY", "IFCMATERIAL", "IFCSIUNIT", "IFCPRODUCTDEFINITIONSHAPE", "IFCELEMENTQUANTITY", "IFCOWNERHISTORY",
+        "IFCARBITRARY", "IFCMATERIAL", "IFCSIUNIT", "IFCPRODUCTDEFINITIONSHAPE", "IFCPRODUCTREPRESENTATION", "IFCELEMENTQUANTITY", "IFCOWNERHISTORY",
     ];
     // not as a prefix: IFCLINEARELEMENT is a product
     ty != "IFCLINE" && !NEVER.iter().any(|prefix| ty.starts_with(prefix))

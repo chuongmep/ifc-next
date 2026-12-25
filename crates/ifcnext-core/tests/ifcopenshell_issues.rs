@@ -267,9 +267,9 @@ fn issue_762_half_space_with_a_far_origin() {
 
 /// IFC2X3 allows an IfcProductRepresentation (AutoCAD Architecture 2010).
 #[test]
-#[ignore = "known bug: IfcProductRepresentation of IFC2X3 is not read"]
 fn sample_acad2010_product_representation() {
     assert_eq!(products("acad2010_product_representation"), [60]);
+    solid("acad2010_product_representation", 1.0, 6.0);
 }
 
 #[test]

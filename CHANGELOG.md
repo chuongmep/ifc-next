@@ -8,6 +8,11 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Products of IFC2X3 files whose shape is an `IfcProductRepresentation` (AutoCAD Architecture 2010) are drawn,
+  and deleting one takes its shape along. They were left out without a warning.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added
