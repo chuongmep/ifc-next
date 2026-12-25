@@ -624,6 +624,32 @@ fn http_create_needs_allow_write() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Edits of one model sent at the same time all end up in its latest version,
+/// the first of them included, which starts from a plain file of the folder.
+#[test]
+fn concurrent_edits_keep_every_change() {
+    let dir = tmp_root("concurrent_edits");
+    std::fs::copy(data_dir().join("wall_opening.ifc"), dir.join("a.ifc")).unwrap();
+    let s = common::launch(common::ifcnext().args(["serve", "--bind", LOCAL, "--allow-write", "--root"]).arg(&dir).env_remove("IFCNEXT_TOKEN"));
+    let mut versions: Vec<u64> = std::thread::scope(|scope| {
+        let edit = |i: u32| {
+            let body = json!({"model": "a.ifc", "ops": [{"op": "set_property", "element": 100, "pset": "Test", "name": format!("P{i}"), "value": i}]});
+            let (status, v) = post(&s.addr, "/api/v1/edit", body);
+            assert_eq!(status, 200, "{v}");
+            v["version"].as_u64().unwrap()
+        };
+        let running: Vec<_> = (0..12).map(|i| scope.spawn(move || edit(i))).collect();
+        running.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    versions.sort_unstable();
+    assert_eq!(versions, (1..=12).collect::<Vec<u64>>());
+    for i in 0..12 {
+        assert_eq!(get(&s.addr, &format!("/api/v1/count?model=a.ifc&where=Test.P{i}%3D{i}")).1, json!({"count": 1}), "P{i}");
+    }
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A web page must not be able to drive a local server (CSRF, DNS rebinding).
 #[test]
 fn browsers_cannot_drive_a_local_server() {

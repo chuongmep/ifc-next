@@ -39,7 +39,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Where the files live, below the store's root.
@@ -203,6 +203,33 @@ pub struct Files {
     /// sharing a store can still number two files alike: their ids, which
     /// sort by time, then order them.)
     adding: Mutex<()>,
+    /// The paths (see [`path_key`]) being edited, and what tells that one is free again.
+    editing: (Mutex<HashSet<String>>, Condvar),
+}
+
+/// What has to hold of the versions of a path for another one to be added.
+#[derive(Clone, Copy)]
+pub enum Expect<'a> {
+    /// Nothing: it is the next version, whatever is there.
+    Any,
+    /// There is none yet.
+    New,
+    /// The latest is still the file with this id (`None`: there is still none).
+    Latest(Option<&'a str>),
+}
+
+/// The right to edit a path, until dropped (see [`Files::start_edit`]).
+pub struct Editing<'a> {
+    files: &'a Files,
+    key: String,
+}
+
+impl Drop for Editing<'_> {
+    fn drop(&mut self) {
+        let (paths, freed) = &self.files.editing;
+        paths.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.key);
+        freed.notify_all();
+    }
 }
 
 #[derive(Default)]
@@ -215,7 +242,21 @@ struct Index {
 
 impl Files {
     pub fn new(cache: Option<PathBuf>, cache_max: u64) -> Files {
-        Files { index: Mutex::new(Index::default()), cache, cache_max, adding: Mutex::new(()) }
+        Files { index: Mutex::new(Index::default()), cache, cache_max, adding: Mutex::new(()), editing: Default::default() }
+    }
+
+    /// Wait until no other request of this server edits `path`, and keep the
+    /// others waiting until the result is dropped: each edit then starts from
+    /// the version the one before it wrote.
+    pub fn start_edit(&self, path: &str) -> Editing<'_> {
+        let key = path_key(path);
+        let (paths, freed) = &self.editing;
+        let mut paths = paths.lock().unwrap_or_else(|e| e.into_inner());
+        while paths.contains(&key) {
+            paths = freed.wait(paths).unwrap_or_else(|e| e.into_inner());
+        }
+        paths.insert(key.clone());
+        Editing { files: self, key }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Index> {
@@ -340,16 +381,16 @@ impl Files {
         r
     }
 
-    /// Add `r` as the next version of `path` (`only_new`: refused when `path`
-    /// has a version already). The bytes go first, then the `.json`: once
+    /// Add `r` as the next version of `path` (refused when
+    /// `expect` does not hold). The bytes go first, then the `.json`: once
     /// that is there, the file is; when it cannot be written, the bytes go.
-    pub fn add(&self, st: Store, path: &str, r: Received, only_new: bool) -> OpResult<FileRecord> {
-        let res = self.add_inner(st, path, &r, only_new);
+    pub fn add(&self, st: Store, path: &str, r: Received, expect: Expect) -> OpResult<FileRecord> {
+        let res = self.add_inner(st, path, &r, expect);
         let _ = fs::remove_file(&r.tmp);
         res
     }
 
-    fn add_inner(&self, st: Store, path: &str, r: &Received, only_new: bool) -> OpResult<FileRecord> {
+    fn add_inner(&self, st: Store, path: &str, r: &Received, expect: Expect) -> OpResult<FileRecord> {
         let id = new_id();
         let bytes_at = stored_path(&id, true);
         // the bytes, under their id: a large upload to a bucket takes a
@@ -361,7 +402,7 @@ impl Files {
             }
             Store::Remote(_, client) => client.put(&st.location_of(&bytes_at)?, &Body::File { path: &r.tmp, bytes: r.stored, sha256: &r.stored_sha256 })?,
         }
-        let recorded = self.record_version(st, path, &id, r, only_new);
+        let recorded = self.record_version(st, path, &id, r, expect);
         match (&recorded, st) {
             // no .json: the bytes would be kept, unlisted, for ever
             (Err(_), Store::Local(root)) => {
@@ -377,12 +418,17 @@ impl Files {
     }
 
     /// Write the `.json` of the file `id`, whose bytes are stored, as the next version of `path`.
-    fn record_version(&self, st: Store, path: &str, id: &str, r: &Received, only_new: bool) -> OpResult<FileRecord> {
+    fn record_version(&self, st: Store, path: &str, id: &str, r: &Received, expect: Expect) -> OpResult<FileRecord> {
         let _adding = self.adding.lock().unwrap_or_else(|e| e.into_inner());
-        self.refresh(st, false)?;
+        // another server may have added the version that must not be there
+        self.refresh(st, matches!(expect, Expect::Latest(_)))?;
         let versions = self.versions(path);
-        if only_new && !versions.is_empty() {
-            return Err(OpError::new(ErrorCode::Exists, format!("{path} exists (written by another request just now)")));
+        match expect {
+            Expect::New if !versions.is_empty() => return Err(OpError::new(ErrorCode::Exists, format!("{path} exists (written by another request just now)"))),
+            Expect::Latest(id) if versions.last().map(|m| m.id.as_str()) != id => {
+                return Err(OpError::new(ErrorCode::Conflict, format!("{path} got a new version while it was edited; nothing was saved, send the edit again")));
+            }
+            _ => {}
         }
         let version = versions.last().map_or(1, |m| m.version + 1);
         let record = FileRecord { id: id.to_string(), path: path.to_string(), version, bytes: r.bytes, sha256: r.sha256.clone(), created: crate::remote::utc_now(), stored: Some(r.stored) };
@@ -644,6 +690,11 @@ fn path_key(p: &str) -> String {
     p.replace('\\', "/").to_lowercase()
 }
 
+/// Whether `a` and `b` name one model.
+pub fn same_path(a: &str, b: &str) -> bool {
+    path_key(a) == path_key(b)
+}
+
 /// Whether `s` is a file id: a UUID, written in lower case.
 pub fn is_id(s: &str) -> bool {
     s.len() == 36 && s.bytes().enumerate().all(|(i, b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_digit() || (b'a'..=b'f').contains(&b) })
@@ -750,10 +801,31 @@ mod tests {
         let files = Files::new(None, 0);
         let a = files.receive(st, &mut &IFC[..], 0, None).unwrap();
         let b = files.receive(st, &mut &IFC[..], 0, None).unwrap();
-        files.add(st, "x.ifc", a, true).unwrap();
-        assert_eq!(files.add(st, "X.ifc", b, true).unwrap_err().code, "exists");
+        files.add(st, "x.ifc", a, Expect::New).unwrap();
+        assert_eq!(files.add(st, "X.ifc", b, Expect::New).unwrap_err().code, "exists");
         assert_eq!(fs::read_dir(root.join(DIR)).unwrap().count(), 2, "one .ifc and its .json");
         assert_eq!(fs::read_dir(root.join(TMP)).unwrap().count(), 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// A version made from another one is refused when that is no longer the
+    /// latest, also when another server sharing the store added the newer one.
+    #[test]
+    fn an_edit_of_an_older_version_is_a_conflict() {
+        let root = std::env::temp_dir().join(format!("ifcnext_files_latest_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let st = Store::Local(&root);
+        let (files, other) = (Files::new(None, 0), Files::new(None, 0));
+        let new = |f: &Files, expect: Expect| f.add(st, "x.ifc", f.receive(st, &mut &IFC[..], 0, None).unwrap(), expect);
+        let v1 = new(&files, Expect::Latest(None)).unwrap();
+        assert_eq!(new(&files, Expect::Latest(None)).unwrap_err().code, "conflict");
+        let v2 = new(&files, Expect::Latest(Some(&v1.id))).unwrap();
+        let v3 = new(&other, Expect::Any).unwrap();
+        assert_eq!((v2.version, v3.version), (2, 3));
+        assert_eq!(new(&files, Expect::Latest(Some(&v2.id))).unwrap_err().code, "conflict");
+        assert_eq!(new(&files, Expect::Latest(Some(&v3.id))).unwrap().version, 4);
+        assert_eq!(fs::read_dir(root.join(DIR)).unwrap().count(), 8, "four .ifc and their .json");
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -770,7 +842,7 @@ mod tests {
         assert!(here.find(st, &new_id()).unwrap().is_none());
         // another server adds a file: found by id once the wait is over
         let r = other.receive(st, &mut &IFC[..], 0, None).unwrap();
-        let m = other.add(st, "a.ifc", r, false).unwrap();
+        let m = other.add(st, "a.ifc", r, Expect::Any).unwrap();
         assert!(here.find(st, &m.id).unwrap().is_none(), "listed again too soon");
         std::thread::sleep(wait_between_misses(st) + Duration::from_millis(50));
         assert_eq!(here.find(st, &m.id).unwrap().map(|f| f.id), Some(m.id));
@@ -785,9 +857,9 @@ mod tests {
         let st = Store::Local(&root);
         let files = Files::new(None, 0);
         let r = files.receive(st, &mut &IFC[..], 0, Some(IFC.len() as u64)).unwrap();
-        let v1 = files.add(st, "P/A/ARC.ifc", r, false).unwrap();
+        let v1 = files.add(st, "P/A/ARC.ifc", r, Expect::Any).unwrap();
         let r = files.receive(st, &mut &IFC[..], 0, None).unwrap();
-        let v2 = files.add(st, "p/a/arc.IFC", r, false).unwrap();
+        let v2 = files.add(st, "p/a/arc.IFC", r, Expect::Any).unwrap();
         assert_eq!((v1.version, v2.version), (1, 2));
         assert_eq!(v1.sha256, v2.sha256);
         // by path (any case): the latest; by id: that version
@@ -882,7 +954,7 @@ mod tests {
     /// that take it. Files of an older server (plain `.ifc`) still read.
     /// A compressed file added to `st`.
     fn packed_ok(files: &Files, st: Store, body: &[u8]) -> FileRecord {
-        files.add(st, "c.ifc", files.receive(st, &mut &body[..], 0, None).unwrap(), false).unwrap()
+        files.add(st, "c.ifc", files.receive(st, &mut &body[..], 0, None).unwrap(), Expect::Any).unwrap()
     }
 
     #[test]
@@ -893,10 +965,10 @@ mod tests {
         let st = Store::Local(&root);
         let files = Files::new(None, 0);
         let big: Vec<u8> = [&IFC[..41], &b"#1=IFCWALL('x',$,$,$,$,$,$,$,$);\n".repeat(2000), &IFC[41..]].concat();
-        let plain = files.add(st, "a.ifc", files.receive(st, &mut &big[..], 0, None).unwrap(), false).unwrap();
+        let plain = files.add(st, "a.ifc", files.receive(st, &mut &big[..], 0, None).unwrap(), Expect::Any).unwrap();
         let sent_packed = pack(&big);
         let r = files.receive(st, &mut &sent_packed[..], 0, Some(sent_packed.len() as u64)).unwrap();
-        let packed = files.add(st, "b.ifc", r, false).unwrap();
+        let packed = files.add(st, "b.ifc", r, Expect::Any).unwrap();
         for m in [&plain, &packed] {
             assert_eq!((m.bytes, m.sha256.as_str()), (big.len() as u64, plain.sha256.as_str()), "the IFC file's size and hash");
             assert!(m.stored.unwrap() * 10 < m.bytes, "compressed: {:?} of {}", m.stored, m.bytes);
@@ -953,9 +1025,9 @@ mod tests {
         let _ = fs::remove_dir_all(&cache);
         let files = Files::new(Some(cache.clone()), 0);
         let r = files.receive(st, &mut &IFC[..], 0, None).unwrap();
-        let v1 = files.add(st, "A/ARC.ifc", r, false).unwrap();
+        let v1 = files.add(st, "A/ARC.ifc", r, Expect::Any).unwrap();
         let r = files.receive(st, &mut &IFC[..], 0, None).unwrap();
-        let v2 = files.add(st, "A/ARC.ifc", r, false).unwrap();
+        let v2 = files.add(st, "A/ARC.ifc", r, Expect::Any).unwrap();
         {
             let objects = objects.lock().unwrap();
             assert_eq!(objects.len(), 4, "two .ifc.gz, two .json: {:?}", objects.keys().collect::<Vec<_>>());
