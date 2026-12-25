@@ -6,7 +6,9 @@
 //!   check by accident.
 //! * Numbers are `f64`; `==` treats two numbers as equal within a relative
 //!   tolerance of 1e-9 (so `0.1 + 0.2 == 0.3`).
-//! * Text that reads as a number compares as a number with a number.
+//! * Text that reads as a number compares as a number with a number. A whole
+//!   number that `f64` would round (9007199254740993) is held as such text, so
+//!   that two of them are compared, counted and shown with all their digits.
 //! * `Elem` is an entity of the model (a type object, a host wall, a storey,
 //!   a material). Compared with text or turned into text it is its name.
 
@@ -119,6 +121,23 @@ pub fn parse_num(s: &str) -> Option<f64> {
         return None;
     }
     t.parse::<f64>().ok().filter(|n| n.is_finite())
+}
+
+/// Whether `s` is a whole number that `f64` would round.
+pub(crate) fn is_long_integer(s: &str) -> bool {
+    s.parse::<i128>().is_ok_and(|i| (i as f64) as i128 != i)
+}
+
+/// Order of two whole numbers one of which `f64` would round (see
+/// [`is_long_integer`]); `None` for all others.
+pub(crate) fn cmp_long(a: &Value, b: &Value) -> Option<Ordering> {
+    let long = |v: &Value| matches!(v, Value::Str(s) if is_long_integer(s));
+    let whole = |v: &Value| match v {
+        Value::Num(n) if n.fract() == 0.0 && n.abs() < 1e38 => Some(*n as i128),
+        Value::Str(s) => s.trim().parse().ok(),
+        _ => None,
+    };
+    if long(a) || long(b) { Some(whole(a)?.cmp(&whole(b)?)) } else { None }
 }
 
 /// A number as text: integers without a fraction, others in the shortest

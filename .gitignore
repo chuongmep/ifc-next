@@ -19,5 +19,3 @@ bindings/web/ifcnext-mt.wasm
 # local Claude Code settings
 .claude/
 
-# Live demo: the generated folder (site/tools/build-demo.sh)
-site/demo/

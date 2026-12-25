@@ -84,6 +84,9 @@ pub struct Deleted {
     pub property_sets: u64,
     /// Relationships that lost some of their objects, or name another parent now.
     pub updated: u64,
+    /// Elements that stay but are in no storey, building or site any more:
+    /// only the project was left above them, and it cannot contain any.
+    pub without_place: Vec<u64>,
 }
 
 impl Editor {
@@ -502,7 +505,7 @@ impl Editor {
     /// aggregated parts, the features added to them (projections, surface
     /// features) and their ports. What a spatial element such as a storey holds
     /// stays and moves up to its parent (elements only when that is a spatial
-    /// element too: a project contains none). References in relationships (`IfcRel*`) are
+    /// element too: a project contains none, see [`Deleted::without_place`]). References in relationships (`IfcRel*`) are
     /// removed; a relationship whose list becomes empty, or whose single
     /// reference was deleted, is deleted too, and so are property sets no
     /// relationship uses any more, product shapes, their representations and
@@ -605,17 +608,20 @@ impl Editor {
             if self.spatial_family(holder) != Some(Family::Spatial) || held.iter().all(|h| gone.contains(h)) {
                 continue;
             }
-            let Some(parent) = self.parent_that_stays(holder, gone) else { continue };
+            let parent = self.parent_that_stays(holder, gone);
             // elements are contained in spatial elements only, not in a project
-            if holder_at == REL_DEFS && self.spatial_family(parent) != Some(Family::Spatial) {
+            if holder_at == REL_DEFS && parent.and_then(|p| self.spatial_family(p)) != Some(Family::Spatial) {
+                out.without_place.extend(held.into_iter().filter(|h| !gone.contains(h)));
                 continue;
             }
+            let Some(parent) = parent else { continue };
             let (_, args) = self.type_and_args(r).expect("exists");
             let args = raw::replace_arg(args, holder_at, format!("#{parent}").as_bytes())?;
             self.put_args(r, args)?;
             // (one that loses objects as well is counted when it does)
             out.updated += u64::from(!held.iter().any(|h| gone.contains(h)));
         }
+        out.without_place.sort_unstable();
         Ok(())
     }
 

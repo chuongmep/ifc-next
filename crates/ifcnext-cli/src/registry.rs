@@ -88,8 +88,8 @@ impl Registry {
             return Ok(());
         }
         let mut items = BTreeMap::new();
-        for id in self.records.ids(st)? {
-            if let Some(v) = self.records.read(st, &id)? {
+        for (id, record) in self.records.read_all(st, &self.records.ids(st)?) {
+            if let Some(v) = record? {
                 items.insert(id, v);
             }
         }

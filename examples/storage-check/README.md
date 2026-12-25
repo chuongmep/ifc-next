@@ -1,6 +1,6 @@
 # Storage checks: IFC in S3, Azure Blob or on a VPS
 
-Checks the use cases of [Cloud storage](../../site/docs/cloud-storage.html)
+Checks the use cases of [Cloud storage](https://ifcnext.org/docs/cloud-storage.html)
 on this machine, with no cloud account: `storage-mock.mjs` stands in for the
 three stores.
 

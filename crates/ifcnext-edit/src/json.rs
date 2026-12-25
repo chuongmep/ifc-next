@@ -168,7 +168,11 @@ impl Editor {
         }
         let ids = list.iter().map(|v| self.object(Some(v), "id")).collect::<Result<Vec<_>>>()?;
         let d = self.delete(&ids)?;
-        Ok(json!({"deleted": d.elements, "relationships": d.relationships, "property_sets": d.property_sets, "updated": d.updated}))
+        let mut out = json!({"deleted": d.elements, "relationships": d.relationships, "property_sets": d.property_sets, "updated": d.updated});
+        if !d.without_place.is_empty() {
+            out["without_place"] = json!(d.without_place);
+        }
+        Ok(out)
     }
 
     fn op_save(&mut self, req: &Json) -> Result<Json> {

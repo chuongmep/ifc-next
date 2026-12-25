@@ -3,7 +3,7 @@ title: "Kotlin SDK 指南"
 badge: "草稿"
 description: "在 Kotlin 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "dcb182e1ba73"
+source: "0e3566a70e43"
 ---
 
 <p class="lead">在 Kotlin 中使用 ifcnext：支持命名参数，用 `use { }` 关闭模型，记录以序列形式返回。</p>
@@ -39,7 +39,7 @@ implementation(files("libs/ifcnext-0.7.0.jar", "libs/ifcnext-kotlin-0.7.0.jar"))
 示例打开一个模型，打印其 schema，统计墙的数量，流式读取墙和楼板的记录，按楼层分组， 并演示错误是如何返回的。后面的章节逐一解释各个部分。
 
 ```kotlin source="bindings/kotlin/src/Example.kt"
-// ifcnext from Kotlin/JVM (JDK 22+): the example used in the docs (site/docs/sdk-kotlin.html).
+// ifcnext from Kotlin/JVM (JDK 22+): the example used in the docs (ifcnext.org/docs/sdk-kotlin.html).
 // kotlinc -cp ../java/out src/Ifcnext.kt src/Example.kt -d out
 // java --enable-native-access=ALL-UNNAMED -cp "out;../java/out;<kotlin-stdlib.jar>" ExampleKt <model.ifc>
 import dev.ifcnext.kotlin.IfcException

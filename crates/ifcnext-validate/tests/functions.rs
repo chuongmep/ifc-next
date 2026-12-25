@@ -421,6 +421,27 @@ fn element_fields_and_attributes() {
     ]);
 }
 
+/// Whole numbers above 2^53, which a real rounds: `9007199254740993` is one.
+#[test]
+fn long_integers_keep_their_digits() {
+    let data = common::DATA.replace("IFCLABEL('EI60')", "IFCINTEGER(9007199254740993)").replace("IFCLABEL('')", "IFCINTEGER(9007199254740992)");
+    let m = Model::from_bytes(common::step(&data).into_bytes()).unwrap();
+    let on = |wall: &str, f: &str| show(&evaluate(&m, &Formula::compile(f).unwrap(), &["IfcWall".into()], &[Filter::parse(wall).unwrap()], 1)[0].value);
+    for (formula, wall_1, wall_2) in [
+        ("[Pset_WallCommon].[FireRating] == 9007199254740993", "true", "false"),
+        ("[Pset_WallCommon].[FireRating] > 9007199254740992", "true", "false"),
+        ("[Pset_WallCommon].[FireRating] < 9007199254740993", "false", "true"),
+        ("[Pset_WallCommon].[FireRating] > 5", "true", "true"),
+        ("is_number([Pset_WallCommon].[FireRating])", "true", "true"),
+        ("'no ' & [Pset_WallCommon].[FireRating]", "'no 9007199254740993'", "'no 9007199254740992'"),
+        ("9007199254740993 == 9007199254740992", "false", "false"),
+        // text is still compared as text
+        ("'09007199254740993' == '9007199254740993'", "false", "false"),
+    ] {
+        assert_eq!((on("name=W1", formula).as_str(), on("name=W2", formula).as_str()), (wall_1, wall_2), "{formula}");
+    }
+}
+
 #[test]
 fn every_listed_function_compiles() {
     // each name is a known function: a call with the right number of

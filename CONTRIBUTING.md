@@ -2,7 +2,7 @@
 
 Thank you for helping. Bug reports with a sample IFC file, geometry fixes, bindings, exporters and
 documentation are all welcome. The full guide, with the quality bar and a map of the code, is
-[site/docs/contributing.html](site/docs/contributing.html).
+[ifcnext.org/docs/contributing.html](https://ifcnext.org/docs/contributing.html).
 
 ## Build and test
 
@@ -13,13 +13,14 @@ cargo build --workspace
 cargo test --workspace                                  # unit, integration, CLI and C ABI tests
 cargo clippy --workspace --all-targets -- -D warnings
 powershell -File bindings/test_all.ps1                  # every SDK whose toolchain is installed
-powershell -File bindings/test_all.ps1 -Snippets        # the code on the SDK pages (site/tools/snippets)
-node site/tools/gen-sdk.mjs                             # regenerate the SDK pages of the site
-node site/tools/check.mjs                               # docs: links, examples, search index
-node site/tools/e2e.mjs                                 # docs in a browser (Playwright; see the file)
+powershell -File bindings/test_all.ps1 -Snippets        # the code on the SDK pages (website/tools/snippets)
+cd website && bun install
+bun run gen-sdk                                         # regenerate the SDK pages of the site
+bun run check                                           # docs: links, examples, translations
+bun run build                                           # every page, into website/dist
 ```
 
-`node site/tools/check.mjs` runs the documented examples against `target/release/ifcnext`, so build
+`bun run check` runs the documented examples against `target/release/ifcnext`, so build
 it first with `cargo build --release -p ifcnext-cli`.
 
 Clippy also fails for a function longer than 80 lines or with more than 7 arguments. Split it, or
@@ -34,22 +35,22 @@ say why it stays with `#[expect(clippy::too_many_lines, reason = "...")]`.
   `bindings/go/COPYING*` and `crates/ifcnext-core/COPYING*` (copies of the root `COPYING*`) are kept
   identical by the packaging unit tests (`python -m unittest discover -s packaging/tests`). Edit
   the original, then copy it.
-- `site/docs/sdk-*.html` come from `node site/tools/gen-sdk.mjs`, and `site/assets/search-index*.js`
-  from `node site/tools/check.mjs`; never edit them by hand.
+- `website/src/content/docs/en/sdk-*.mdx` and `build-from-source.mdx` come from `bun run gen-sdk`;
+  edit `website/tools/sdk-pages.mjs`, never the pages.
 
 ### Translations of the docs
 
-The site is in English, Vietnamese, Chinese and Japanese. English (`site/index.html`,
-`site/docs/`) is the source; `site/vi/`, `site/zh/` and `site/ja/` hold the same pages translated.
-Menu and button labels are in `L10N` in `site/assets/app.js`.
+The site (`website/`, see its [README](website/README.md)) is in English, Vietnamese, Chinese and
+Japanese. English (`website/src/content/docs/en/`) is the source; `vi/`, `zh/` and `ja/` next to it
+hold the same pages translated. Menu and button labels are in `website/src/data/i18n.json`.
 
-- A translated page keeps the English page's code blocks, inline code, ids, links and tabs exactly;
-  only prose changes. `node site/tools/check.mjs` fails otherwise.
-- New English page: `node site/tools/i18n.mjs prepare vi` (and `zh`, `ja`) copies it into each
-  language folder, ready to translate, and add its title to `L10N`.
-- Changed English page: `check.mjs` lists the translations older than it. Update them (or ask a
-  maintainer), then `node site/tools/i18n.mjs stamp <lang> <page>`. An untranslated change never
-  blocks a pull request: the English page is right, the translation catches up.
+- A translated page keeps the English page's code blocks, ids and links exactly; only prose
+  changes. `bun run check` fails otherwise.
+- New English page: `bun tools/i18n.mjs new vi <page>` (and `zh`, `ja`) starts a translation. Until
+  there is one, the page is shown in English.
+- Changed English page: the check lists the translations older than it. Update them (or ask a
+  maintainer), then `bun tools/i18n.mjs stamp <lang> <page>`. An untranslated change never blocks a
+  pull request: the English page is right, the translation catches up.
 
 ## Branches
 

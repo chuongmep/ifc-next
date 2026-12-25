@@ -3,7 +3,7 @@ title: "Java SDK ガイド"
 badge: "ドラフト"
 description: "Java から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
 updated: "2026-12-11"
-source: "7bbf048a0c46"
+source: "dffead15021f"
 ---
 
 <p class="lead">Java 22+ から ifcnext を使います。クラスは 1 つで、ネイティブ側でコンパイルするものはありません。結果は JSON テキストなので、使い慣れた JSON ライブラリで扱えます。</p>
@@ -48,7 +48,7 @@ mvn install:install-file -Dfile=ifcnext-0.7.0.jar -DpomFile=ifcnext-0.7.0.pom
 この例はモデルを開き、スキーマを表示し、壁を数え、壁とスラブのレコードをストリーミングし、階ごとにグループ化し、 エラーがどのように返るかを示します。各部分は後続のセクションで説明します。
 
 ```java source="bindings/java/src/Example.java"
-// ifcnext from Java (JDK 22+): the example used in the docs (site/docs/sdk-java.html).
+// ifcnext from Java (JDK 22+): the example used in the docs (ifcnext.org/docs/sdk-java.html).
 // javac -d out src/dev/ifcnext/Ifcnext.java src/Example.java
 // java --enable-native-access=ALL-UNNAMED -cp out Example <model.ifc>      (IFCNEXT_LIB=<library>)
 import dev.ifcnext.Ifcnext;

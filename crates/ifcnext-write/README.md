@@ -50,7 +50,7 @@ C ABI `writer.*` operations speak it.
 ## Documentation
 
 - API reference: [docs.rs/ifcnext-write](https://docs.rs/ifcnext-write)
-- Guide: [Create IFC files](https://github.com/chuongmep/ifc-next/blob/main/site/docs/create-ifc.html)
+- Guide: [Create IFC files](https://ifcnext.org/docs/create-ifc.html)
 - To read, query and mesh IFC files, use [`ifcnext`](https://crates.io/crates/ifcnext).
 - Project home: [github.com/chuongmep/ifc-next](https://github.com/chuongmep/ifc-next)
 
