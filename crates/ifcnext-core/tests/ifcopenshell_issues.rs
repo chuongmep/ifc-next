@@ -291,7 +291,6 @@ fn issue_7728_cylinder_brep_with_rational_bspline_edges() {
 
 /// Curves only are not a failure: there is nothing to draw as a surface.
 #[test]
-#[ignore = "known bug: a set of curves is counted as a failure"]
 fn issue_452_set_of_curves() {
     let m = load("452_curve_set");
     assert!(matches!(Kernel::new(&m, settings()).shape(60), Ok(None)));
