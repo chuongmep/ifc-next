@@ -216,7 +216,7 @@ pub enum Cmd {
     /// reads it gets all of them as plain text, with tabs between the fields. -f chooses.
     ///
     /// Fields: id, type, guid, name, description, object_type, tag, storey, container, type_name, material,
-    /// props, and any property or quantity as SET.NAME, e.g. Pset_WallCommon.FireRating.
+    /// classification, props, and any property or quantity as SET.NAME, e.g. Pset_WallCommon.FireRating.
     #[command(alias = "select")]
     #[command(after_help = "Examples:\n  ifcnext elements house.ifc -t IfcDoor --count\n  ifcnext elements house.ifc -t IfcWall -s name,storey\n  ifcnext elements house.ifc -w \"storey=Level 1\"\n  ifcnext elements house.ifc -g storey\n  ifcnext elements house.ifc -f csv")]
     Elements(ElementsArgs),

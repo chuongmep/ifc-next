@@ -1,6 +1,6 @@
 //! [`Filter`]: parsing and matching `FIELD OP VALUE`.
 
-use super::record::{parse_num, Record, FieldValue};
+use super::record::{parse_num, Record, FieldValue, CODE_SEPARATOR};
 use crate::{bail, Result};
 
 /// Order of two field values compared as numbers: exactly when both are
@@ -43,7 +43,8 @@ pub enum FilterOp {
 /// `field OP value`: `=`, `!=`, `~` (contains, case-insensitive), `>`, `>=`,
 /// `<`, `<=`; `field?` (exists) and `!field?` (missing). Values compare as
 /// numbers when both sides are numeric, otherwise as case-insensitive text;
-/// `*` in a `=`/`!=` value is a wildcard.
+/// `*` in a `=`/`!=` value is a wildcard. An object with several
+/// classifications equals each of its codes.
 #[derive(Clone, Debug)]
 pub struct Filter {
     /// Built-in field or `Pset.Property`.
@@ -133,9 +134,11 @@ impl Filter {
             return matches!(self.op, FilterOp::Missing | FilterOp::Ne);
         };
         let text = || v.to_text().to_lowercase();
-        let eq = || match num_cmp(v, rhs) {
+        // codes are text ("21.10" is not "21.1"), and any of them may be the one
+        let is_code = self.field.eq_ignore_ascii_case("classification");
+        let eq = || match num_cmp(v, rhs).filter(|_| !is_code) {
             Some(o) => o.is_some_and(|o| o.is_eq()),
-            None => wildcard(&text(), &rhs.lower),
+            None => wildcard(&text(), &rhs.lower) || is_code && text().split(CODE_SEPARATOR).any(|code| wildcard(code, &rhs.lower)),
         };
         let ord = || match num_cmp(v, rhs) {
             Some(o) => o,
@@ -200,6 +203,11 @@ mod tests {
         assert_eq!(ids(&m, &q(&[], &["name~w"])), vec![10, 11]);
         assert_eq!(ids(&m, &q(&[], &["name=w*", "storey!=Level 2"])), vec![10]);
         assert_eq!(ids(&m, &q(&[], &["material~plaster"])), vec![10]);
+        // the type's code, one of two codes, a name where there is no code
+        assert_eq!(ids(&m, &q(&["IfcWall"], &["classification=21.10"])), vec![10, 11]);
+        assert_eq!(ids(&m, &q(&["IfcWall"], &["classification!=ss_*"])), vec![10]);
+        assert_eq!(ids(&m, &q(&["IfcWall"], &["classification=21.1"])), Vec::<u64>::new());
+        assert_eq!(ids(&m, &q(&[], &["Classification=Doors"])), vec![12]);
         // objects only: no relationships, property sets or materials
         let all = ids(&m, &q(&[], &[]));
         assert_eq!(all, vec![1, 2, 3, 10, 11, 12, 30]);

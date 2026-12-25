@@ -2,7 +2,7 @@
 title: "转换：表格、进度计划、3D"
 description: "用 ifcnext 将 IFC 模型转换为 CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL 和 USD，可通过命令行、SDK、HTTP、MCP 或浏览器完成。"
 updated: "2026-12-13"
-source: "76f1ffe51064"
+source: "14381e5703b4"
 ---
 
 <p class="lead">`ifcnext convert` 把 IFC 模型写成另一种格式：用于电子表格和数据库的**表格**、 **Primavera P6 进度计划**，或用于查看器和游戏引擎的 **3D**。格式由输出文件的扩展名决定。 同样的转换在每个 SDK 中都可用，也可以通过 HTTP、通过 MCP 提供给 AI 智能体，或在浏览器中完成。</p>
@@ -28,7 +28,7 @@ source: "76f1ffe51064"
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.xlsx
-elements: 7 rows, 14 columns
+elements: 7 rows, 15 columns
 properties: 3 rows, 6 columns
 tree: 6 rows, 6 columns
 model: 15 rows, 2 columns
@@ -51,7 +51,7 @@ id,name,Pset_WallCommon.FireRating
 
 | 表 | 每行对应 | 列 |
 |---|---|---|
-| `elements` | 一个带 GlobalId 的对象（不包括关系和属性定义） | `id`、`type`、`guid`、`name`、`description`、`object_type`、`tag`、`storey`、`container`、`type_name`、`material`；宽表布局中每个属性再多一列，例如 `Pset_WallCommon.FireRating` |
+| `elements` | 一个带 GlobalId 的对象（不包括关系和属性定义） | `id`、`type`、`guid`、`name`、`description`、`object_type`、`tag`、`storey`、`container`、`type_name`、`material`、`classification`；宽表布局中每个属性再多一列，例如 `Pset_WallCommon.FireRating` |
 | `properties` | 一个属性值或工程量值 | `element_id`、`pset`、`name`、`value`（文本）、`number`（数值时）、`unit` |
 | `tree` | 空间结构中的一个节点 | `id`、`parent_id`、`depth`、`type`、`name`、`guid` |
 | `model` | 关于文件的一项信息 | `key`、`value`：来源、schema、实体数量、文件头、项目和单位 |
@@ -68,7 +68,7 @@ id,name,Pset_WallCommon.FireRating
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc model.sqlite
-elements: 7 rows, 11 columns
+elements: 7 rows, 12 columns
 properties: 3 rows, 6 columns
 tree: 6 rows, 6 columns
 model: 15 rows, 2 columns

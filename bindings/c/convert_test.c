@@ -93,7 +93,7 @@ int main(int argc, char **argv) {
     cur = s;
     OK(st);
     HAS(s, "\"format\":\"csv\"");
-    HAS(s, "{\"columns\":14,\"name\":\"elements\",\"rows\":7}");
+    HAS(s, "{\"columns\":15,\"name\":\"elements\",\"rows\":7}");
     if (!starts_with_file("convert_test.csv", "id,type,", 8)) FAIL("the CSV starts with its header");
     free(s);
 

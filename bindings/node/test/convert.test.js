@@ -67,7 +67,7 @@ describe("convert", () => {
     code(() => ifcnext.convert(F, out("w.sqlite")), "exists");
     const again = ifcnext.convert(F, out("w.sqlite"), { overwrite: true, tables: ["elements"], wide: true });
     assert.equal(again.tables.length, 1);
-    assert.ok(again.tables[0].columns > 11);
+    assert.ok(again.tables[0].columns > 12);
   });
 
   test("geometry and schedule", () => {

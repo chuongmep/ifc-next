@@ -2,7 +2,7 @@
 title: "核心概念"
 description: "ifcnext 中的实体、对象、构件记录、索引和输出格式。"
 updated: "2026-12-08"
-source: "ce4250899db2"
+source: "15dd925466af"
 ---
 
 <p class="lead">五个概念解释了 ifcnext 的工作方式：实体、对象、构件记录、索引和机器输出。理解了它们，每个命令和 API 调用都遵循同样的逻辑。</p>
@@ -41,6 +41,7 @@ ifcnext **与 schema 无关**。它不从 EXPRESS schema 生成类，而是依�
 | `storey` | 对象所在楼层的名称 | 包含关系，再向上经 `IfcRelAggregates` / `IfcRelNests` |
 | `type_name` | 类型对象的名称（例如 "Basic Wall: 200mm"） | `IfcRelDefinesByType` |
 | `material` | 材料名称，经由层集、截面集和组分集获取 | `IfcRelAssociatesMaterial` |
+| `classification` | 分类引用的编码；构件本身没有时取其类型的编码（`Ss_25_10 / 21.10`）；`classification=CODE` 可匹配其中任意一个 | `IfcRelAssociatesClassification` |
 | `props` | 所有属性集和工程量集，作为嵌套对象 | `IfcRelDefinesByProperties`、类型属性 |
 | `Pset.Prop` | 任意单个属性或工程量，例如 `Pset_WallCommon.FireRating` | 与 `props` 相同；名称匹配不到时会退而进行不区分大小写的匹配 |
 

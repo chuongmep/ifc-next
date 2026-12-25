@@ -4,7 +4,10 @@ use crate::meta::json_str;
 use crate::Value;
 
 /// Built-in fields, in output order.
-pub const FIELDS: &[&str] = &["id", "type", "guid", "name", "description", "object_type", "tag", "storey", "container", "type_name", "material"];
+pub const FIELDS: &[&str] = &["id", "type", "guid", "name", "description", "object_type", "tag", "storey", "container", "type_name", "material", "classification"];
+
+/// Between the codes of an object that has several classifications.
+pub(super) const CODE_SEPARATOR: &str = " / ";
 
 /// A field value.
 #[derive(Clone, Debug, PartialEq)]

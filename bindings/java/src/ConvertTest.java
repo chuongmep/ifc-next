@@ -99,7 +99,7 @@ public class ConvertTest {
             eq("SQLite format 3\0", head(db, 16), "SQLite header");
             eq("exists", code(() -> Ifcnext.convert(file, db.toString())), "existing file kept");
             r = Ifcnext.convert(file, db.toString(), Map.of("overwrite", true, "tables", List.of("elements"), "wide", true));
-            check(r.tables().size() == 1 && r.tables().get(0).columns() > 11, "wide elements");
+            check(r.tables().size() == 1 && r.tables().get(0).columns() > 12, "wide elements");
 
             // geometry and schedule
             r = m.convert(dir.resolve("w.glb").toString(), Map.of("center", true));

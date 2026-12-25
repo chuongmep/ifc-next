@@ -344,11 +344,12 @@ fn add_filter_reads(reads: &mut Reads, filters: &[Filter]) {
     reads.spatial |= need.spatial;
     reads.types |= need.types;
     reads.material |= need.material;
+    reads.classification |= need.classification;
 }
 
 /// The model with the indices for what is read.
 fn context(m: &Model, reads: Reads) -> Ctx<'_> {
-    let need = NeededFields { attrs: true, props: reads.props, spatial: reads.spatial, types: reads.types, material: reads.material };
+    let need = NeededFields { attrs: true, props: reads.props, spatial: reads.spatial, types: reads.types, material: reads.material, classification: reads.classification };
     let cx = Ctx::new(m, RecordBuilder::new(m, need).in_project_units(Units::of(m)), Graph::build(m, reads.graph));
     cx.warm(reads);
     cx

@@ -209,6 +209,7 @@ impl Facts {
                 "storey" | "container" => (need.spatial, true),
                 "type_name" => (need.types, true),
                 "material" => (need.material, true),
+                "classification" => (need.classification, true),
                 _ => (true, need.attrs),
             };
             if there {
