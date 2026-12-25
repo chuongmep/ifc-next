@@ -64,7 +64,7 @@ public sealed class ConvertTests : IDisposable
         // an anonymous object with the JSON names works as well
         var again = Ifc.Convert(F, Out("w.sqlite"), new { overwrite = true, tables = new[] { "elements" }, wide = true });
         Assert.Single(again.Tables);
-        Assert.True(again.Tables[0].Columns > 11);
+        Assert.True(again.Tables[0].Columns > 12);
     }
 
     [Fact]

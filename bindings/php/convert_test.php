@@ -83,7 +83,7 @@ try {
     eq("SQLite format 3\0", head($db, 16), 'SQLite header');
     eq('exists', code(fn () => Ifcnext\convert($F, $db)), 'existing file kept');
     $r = Ifcnext\convert($F, $db, ['overwrite' => true, 'tables' => ['elements'], 'wide' => true]);
-    ok(count($r['tables']) === 1 && $r['tables'][0]['columns'] > 11, 'wide elements', $r['tables']);
+    ok(count($r['tables']) === 1 && $r['tables'][0]['columns'] > 12, 'wide elements', $r['tables']);
 
     // geometry and schedule
     $r = $m->convert($out('w.glb'), ['center' => true]);

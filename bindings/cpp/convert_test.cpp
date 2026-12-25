@@ -75,7 +75,7 @@ int main(int argc, char** argv) {
     CHECK(head("convert_test_cpp.sqlite", 16) == std::string("SQLite format 3\0", 16), "SQLite file");
     CHECK(code_of([&] { ifcnext::convert(fixture, "convert_test_cpp.sqlite"); }) == "exists", "existing file kept");
     r = ifcnext::convert(fixture, "convert_test_cpp.sqlite", R"({"overwrite":true,"tables":["elements"],"wide":true})");
-    CHECK(r.tables().size() == 1 && r.tables()[0].columns() > 11, "wide elements");
+    CHECK(r.tables().size() == 1 && r.tables()[0].columns() > 12, "wide elements");
 
     // geometry and schedule
     r = m.convert("convert_test_cpp.glb", R"({"center":true})");
