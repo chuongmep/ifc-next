@@ -244,14 +244,12 @@ fn issue_471_sheets_after_a_cut() {
 
 /// The directrix goes back by half a micrometre.
 #[test]
-#[ignore = "known bug: a very short leg that turns back makes a spike in a swept disk"]
 fn issue_330_358_1001_directrix_turns_back_a_little() {
     close(mesh("330_reversed_micro_leg").volume(), PI * 0.05 * 0.05 * 2.0, 3e-3, "volume");
 }
 
 /// The directrix turns by nearly 180 degrees: the mitre must have an end.
 #[test]
-#[ignore = "known bug: the mitre of a swept disk has no limit"]
 fn issue_330_hairpin() {
     let [x, ..] = size(&mesh("330_hairpin"));
     assert!(x < 1.5, "{x} m long");
