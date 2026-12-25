@@ -450,6 +450,31 @@ impl Mesh {
         }
         Edges::new(self.pos.len(), self.tri.iter()).is_some_and(|e| e.all_sewn())
     }
+    /// Whether the mesh is the skin of a solid: closed, or open only along
+    /// cracks no wider than `gap`, as a boolean of faces that nearly touch
+    /// leaves them. An open surface, such as terrain, is not.
+    pub(crate) fn is_solid(&self, gap: f64) -> bool {
+        if self.is_closed() {
+            return true;
+        }
+        let Some(edges) = Edges::new(self.pos.len(), self.tri.iter()).filter(|_| !self.tri.is_empty()) else { return false };
+        // the open edges, each in the direction of the triangle it belongs to
+        let mut open: Vec<(V3, V3)> = Vec::new();
+        for a in 0..self.pos.len() {
+            for &(b, way) in edges.of(a).iter().filter(|e| e.1 != 0) {
+                let (p, q) = (self.pos[a], self.pos[b as usize]);
+                open.push(if way > 0 { (p, q - p) } else { (q, p - q) });
+            }
+        }
+        // all along each of them there must be one that runs the other way
+        let across = |p: V3, d: V3| {
+            open.iter().any(|&(q, e)| {
+                let along = ((p - q).dot(e) / e.dot(e).max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
+                (q + e * along - p).len() <= gap && d.dot(e) < 0.0
+            })
+        };
+        open.iter().all(|&(p, d)| d.len() <= gap || [0.1, 0.3, 0.5, 0.7, 0.9].iter().all(|&k| across(p + d * k, d)))
+    }
     /// The mesh with only the first of the triangles that have the same three
     /// vertices; `None` when there are no such triangles.
     pub(crate) fn without_repeats(&self) -> Option<Mesh> {
@@ -792,5 +817,29 @@ mod tests {
         let mut m = Mesh::cuboid(V3::ZERO, v3(1., 1., 1.));
         m.pos.pop();
         assert!(!m.is_closed());
+    }
+
+    #[test]
+    fn a_crack_does_not_open_a_solid() {
+        // the lid of a box, moved up by `gap`, and without a lid
+        let lid = |gap: f64| {
+            let mut m = Mesh::cuboid(V3::ZERO, v3(2.0, 1.0, 1.0));
+            let up = |m: &Mesh, t: &[u32; 3]| t.iter().all(|&i| m.pos[i as usize].z == 1.0);
+            let (top, rest): (Vec<_>, Vec<_>) = m.tri.iter().partition(|t| up(&m, t));
+            m.tri = rest;
+            for t in top {
+                let c = t.map(|i| m.pos[i as usize] + v3(0.0, 0.0, gap)).map(|p| m.add_vertex(p));
+                m.tri.push(c);
+            }
+            m.weld(1e-9);
+            m
+        };
+        assert!(lid(0.0).is_closed());
+        assert!(!lid(5e-4).is_closed() && lid(5e-4).is_solid(1e-3));
+        assert!(!lid(5e-3).is_solid(1e-3));
+        let mut open = lid(0.0);
+        open.tri.truncate(10);
+        assert!(!open.is_solid(1e-3));
+        assert!(!Mesh::default().is_solid(1e-3));
     }
 }

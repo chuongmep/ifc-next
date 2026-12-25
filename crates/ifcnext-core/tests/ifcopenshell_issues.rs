@@ -230,14 +230,12 @@ fn issue_6750_damaged_files() {
 /// A wall cut by a roof whose points are a few micrometres off. The cut body
 /// is not watertight, so the window only makes a hole in its two sides.
 #[test]
-#[ignore = "known bug: an opening in a body that is not watertight after a boolean has no reveal"]
 fn issue_602_380_474_1948_opening_after_a_rough_cut() {
     close(mesh("602_opening_after_rough_cut").volume(), 4.8, 1e-3, "volume");
 }
 
 /// The volume is right, but surfaces without a thickness are left behind.
 #[test]
-#[ignore = "known bug: sheets without a thickness stay after a boolean"]
 fn issue_471_sheets_after_a_cut() {
     let m = mesh("471_sheets_after_cut");
     close(m.volume(), 5.674_348, 1e-3, "volume");
