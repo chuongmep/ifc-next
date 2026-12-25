@@ -461,7 +461,7 @@ fn wall(value: &str) -> String {
 #[test]
 fn issues_9856_7245_ids_values_and_their_types() {
     for (i, (value, kind, wanted, code)) in [
-        ("IFCBOOLEAN(.T.)", "IFCBOOLEAN", "FALSE", 1),
+        ("IFCBOOLEAN(.T.)", "IFCBOOLEAN", "FALSE", 2),
         ("IFCBOOLEAN(.F.)", "IFCBOOLEAN", "false", 0),
         ("IFCLABEL('1')", "IFCLABEL", "1", 0),
         ("IFCINTEGER(1)", "IFCINTEGER", "1", 0),
@@ -522,7 +522,6 @@ fn issues_8046_9112_ids_nothing_applies() {
 
 /// An IDS file that breaks its own schema is an input error (2), not a model that fails (1).
 #[test]
-#[ignore = "known bug: an invalid IDS file is used all the same"]
 fn issue_9831_ids_without_a_property_name() {
     let empty = property("IFCLABEL", "1").replace("<simpleValue>A</simpleValue>", "<simpleValue></simpleValue>");
     let (code, out) = ids("empty", "$", &wall("IFCLABEL('1')"), REQUIRED, WALL, &empty);
