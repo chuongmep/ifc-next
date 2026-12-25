@@ -60,6 +60,12 @@ pub(crate) fn repair_eps(diag: f64) -> f64 {
     1e-9 * diag.max(1e-3)
 }
 
+/// A triangle of a boolean result thinner than this is rounding: a few times
+/// [`bsp_eps`], as each cut adds its own.
+pub(crate) fn needle(diag: f64) -> f64 {
+    10.0 * bsp_eps(diag)
+}
+
 /// Consecutive sweep path points closer than this are merged; a path whose
 /// ends are this close is closed.
 pub(crate) const PATH_POINT_EPS: f64 = 1e-9;

@@ -1008,6 +1008,13 @@ impl Kernel<'_> {
         // the swept curve, in space
         let swept = |cx: &mut ItemContext| -> Result<(Vec<V3>, Transform)> {
             let tf = self.placement(a.at(1))?;
+            let (pty, profile) = self.type_and_args(a.reference(0)?)?;
+            // a line in space, which some programs (Revit) also write as a closed profile when it is not closed
+            if matches!(pty, "IFCARBITRARYOPENPROFILEDEF" | "IFCARBITRARYCLOSEDPROFILEDEF") && profile.at(0).as_enum() == Some("CURVE") {
+                let mut line: Vec<V3> = self.whole_curve(profile.reference(2)?, 0, cx)?.into_iter().map(|p| tf.point(p)).collect();
+                line.dedup_by(|a, b| (*a - *b).len() <= self.eps);
+                return Ok((line, tf));
+            }
             let p = self.profile(a.reference(0)?, cx)?.swap_remove(0);
             let mut line: Vec<V3> = p.outer.iter().map(|q| tf.point(v3(q[0], q[1], 0.0))).collect();
             if !p.open {

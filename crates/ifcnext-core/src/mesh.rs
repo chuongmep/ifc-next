@@ -450,6 +450,58 @@ impl Mesh {
         }
         Edges::new(self.pos.len(), self.tri.iter()).is_some_and(|e| e.all_sewn())
     }
+    /// Remove the triangles thinner than `eps` that no other triangle is sewn
+    /// to: they cover nothing, but show as a line, for example across a doorway.
+    pub(crate) fn drop_loose_needles(&mut self, eps: f64) {
+        let Some(edges) = Edges::new(self.pos.len(), self.tri.iter()).filter(|e| !e.all_sewn()) else { return };
+        let pos = &self.pos;
+        self.tri.retain(|t| {
+            let [a, b, c] = t.map(|i| pos[i as usize]);
+            let longest = (b - a).len().max((c - b).len()).max((a - c).len());
+            let loose = [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])].iter().all(|&(a, b)| edges.is_open(a, b));
+            !loose || (b - a).cross(c - a).len() > eps * longest
+        });
+    }
+    /// The parts of a welded mesh that share no vertex, in the order of their first triangle.
+    pub(crate) fn pieces(&self) -> Vec<Mesh> {
+        // each vertex leads to another of its piece, the first one to itself
+        let mut lead: Vec<u32> = (0..self.pos.len() as u32).collect();
+        fn first(lead: &mut [u32], mut v: u32) -> u32 {
+            while lead[v as usize] != v {
+                lead[v as usize] = lead[lead[v as usize] as usize];
+                v = lead[v as usize];
+            }
+            v
+        }
+        for t in &self.tri {
+            let a = first(&mut lead, t[0]);
+            for &v in &t[1..] {
+                let b = first(&mut lead, v);
+                lead[b as usize] = a;
+            }
+        }
+        let mut place = crate::FxMap::default();
+        let mut pieces: Vec<Mesh> = Vec::new();
+        // where each vertex is in its piece: it belongs to one only
+        let mut index = vec![NONE; self.pos.len()];
+        for t in &self.tri {
+            let at = *place.entry(first(&mut lead, t[0])).or_insert(pieces.len());
+            if at == pieces.len() {
+                pieces.push(Mesh::default());
+            }
+            let piece = &mut pieces[at];
+            let tri = t.map(|v| {
+                let i = &mut index[v as usize];
+                if *i == NONE {
+                    *i = piece.pos.len() as u32;
+                    piece.pos.push(self.pos[v as usize]);
+                }
+                *i
+            });
+            piece.tri.push(tri);
+        }
+        pieces
+    }
     /// Whether the mesh is the skin of a solid: closed, or open only along
     /// cracks no wider than `gap`, as a boolean of faces that nearly touch
     /// leaves them. An open surface, such as terrain, is not.
@@ -606,6 +658,37 @@ mod tests {
     use super::*;
     use crate::math::v3;
     use crate::FxMap;
+
+    #[test]
+    fn pieces_share_no_vertex() {
+        let mut m = Mesh::cuboid(V3::ZERO, v3(2., 3., 4.));
+        let n = m.pos.len() as u32;
+        let far = Mesh::cuboid(v3(5., 0., 0.), v3(6., 1., 1.));
+        m.pos.extend(&far.pos);
+        m.tri.extend(far.tri.iter().map(|t| t.map(|v| v + n)));
+        m.tri.pop();
+        let pieces = m.pieces();
+        assert_eq!(pieces.len(), 2);
+        assert!(pieces[0].is_closed() && !pieces[1].is_closed());
+        assert!((pieces[0].volume() - 24.0).abs() < 1e-12);
+        assert_eq!(pieces[1].tri.len(), 11);
+        assert!(Mesh::default().pieces().is_empty());
+    }
+
+    #[test]
+    fn only_loose_needles_are_dropped() {
+        let mut m = Mesh::cuboid(V3::ZERO, v3(2., 3., 4.));
+        let add = |m: &mut Mesh, height: f64| {
+            let n = m.pos.len() as u32;
+            m.pos.extend([v3(5., 0., 0.), v3(6., 0., 0.), v3(5.5, height, 0.)]);
+            m.tri.push([n, n + 1, n + 2]);
+        };
+        add(&mut m, 1e-7);
+        add(&mut m, 1e-3);
+        m.drop_loose_needles(1e-6);
+        assert_eq!(m.tri.len(), 13);
+        assert_eq!(m.tri[12], [11, 12, 13]);
+    }
 
     #[test]
     fn cuboid_properties() {

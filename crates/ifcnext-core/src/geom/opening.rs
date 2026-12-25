@@ -183,12 +183,11 @@ impl Kernel<'_> {
             // `resolved`: an opening placed as a mapped item has its triangles in the instance
             let mut cutter = p.part.resolved().into_owned().transformed(&rel);
             cutter.weld(weld_eps);
-            if !(p.of_solids || cutter.is_solid(tol::crack(weld_eps))) {
-                warnings.push(format!("opening #{op} is not a closed solid; skipped"));
-                continue;
+            let solids = if p.of_solids || cutter.is_solid(tol::crack(weld_eps)) { vec![cutter] } else { closed_pieces(op, cutter, weld_eps, warnings) };
+            for mut solid in solids {
+                solid.orient_outward();
+                cutters.push(boxcut::Cutter::new(solid, weld_eps));
             }
-            cutter.orient_outward();
-            cutters.push(boxcut::Cutter::new(cutter, weld_eps));
         }
         Ok(())
     }
@@ -203,16 +202,28 @@ impl Kernel<'_> {
         for mut p in parts {
             p.part = p.part.materialized();
             let closed = p.weld(weld_eps);
-            let mut m = p.part.mesh;
-            if closed {
+            let solids = if closed { vec![p.part.mesh] } else { closed_pieces(op, p.part.mesh, weld_eps, &mut out.warnings) };
+            out.solids.extend(solids.into_iter().map(|mut m| {
                 m.orient_outward();
-                out.solids.push(m);
-            } else {
-                out.warnings.push(format!("opening #{op} is not a closed solid; skipped"));
-            }
+                m
+            }));
         }
         out
     }
+}
+
+/// The solids among the separate pieces of `m`, the welded mesh of opening
+/// `op` that is not closed as a whole, with a warning about the others.
+fn closed_pieces(op: u64, m: Mesh, weld_eps: f64, warnings: &mut Vec<String>) -> Vec<Mesh> {
+    let mut pieces = m.pieces();
+    let all = pieces.len();
+    pieces.retain(|piece| piece.is_solid(tol::crack(weld_eps)));
+    if pieces.is_empty() {
+        warnings.push(format!("opening #{op} is not a closed solid; skipped"));
+    } else {
+        warnings.push(format!("opening #{op}: {} of its {all} pieces are not closed solids; skipped", all - pieces.len()));
+    }
+    pieces
 }
 
 /// Whether cutter `c` changes part `m`: some triangle of the part enters

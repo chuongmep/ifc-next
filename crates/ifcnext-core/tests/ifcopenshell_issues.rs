@@ -305,3 +305,22 @@ fn issue_10359_profile_that_crosses_itself() {
     assert!(m.is_closed() && warnings.is_empty(), "{warnings:?}");
     assert!((m.volume() - 2.0).abs() < 1e-6, "{}", m.volume());
 }
+
+/// A cone face as Revit writes it: a line in space, not closed, as the closed
+/// profile of a surface of revolution. Radius 5 m, 3 m at the top, height 2 m.
+/// The faces of samples 338 and 576 were drawn flat.
+#[test]
+fn issue_338_revolved_line_in_space() {
+    solid("338_revolved_line_in_space", 98.0 / 3.0 * PI, (34.0 + 8.0 * 8f64.sqrt()) * PI);
+    let (_, warnings) = product("338_revolved_line_in_space", 60).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+/// One opening made of three boxes, the last without its top: the two closed
+/// ones are cut, and a warning tells of the third.
+#[test]
+fn issue_456_opening_partly_open() {
+    solid("456_opening_partly_open", 2.8 - 2.0 * 0.2, 2.0 * (14.0 + 1.0 + 0.56) - 4.0 + 1.6);
+    let (_, warnings) = product("456_opening_partly_open", 60).unwrap();
+    assert_eq!(warnings, ["opening #106: 1 of its 3 pieces are not closed solids; skipped"]);
+}
