@@ -1,5 +1,5 @@
 <?php
-// ifcnext from PHP (8.1+, FFI extension): the example used in the docs (site/docs/sdk-php.html).
+// ifcnext from PHP (8.1+, FFI extension): the example used in the docs (ifcnext.org/docs/sdk-php.html).
 // usage: IFCNEXT_LIB=<library> php -d ffi.enable=1 example.php <model.ifc>
 declare(strict_types=1);
 require __DIR__ . '/Ifcnext.php';

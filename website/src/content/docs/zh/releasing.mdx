@@ -3,7 +3,7 @@ title: "CI/CD 与发布"
 badge: "新"
 description: "ifcnext 如何在每次提交时测试，如何构建并发布各语言的包，以及文档如何部署到 Cloudflare Pages。"
 updated: "2026-12-08"
-source: "3ee65d5a446a"
+source: "a940c197cead"
 ---
 
 <p class="lead">每次提交都会在 Rust 和每种语言中测试。每个包都为六个平台构建，然后在 Windows、Linux 和 macOS 的干净项目中安装验证。 发布只需一个 tag：CI 会发布到所有包仓库。某个仓库失败不会阻塞其他仓库，重新运行时会跳过已发布的内容。</p>
@@ -22,7 +22,7 @@ source: "3ee65d5a446a"
 | `.github/workflows/build.yml` | 由 ci 和 release 调用 | 为 6 个平台构建原生库和每个包，`twine check`，Maven bundle 校验，在 3 个操作系统上对每个包做干净安装测试；交叉编译的原生库（linux-arm64、win-arm64、osx-x64）在对应架构的 runner 上测试 |
 | `.github/workflows/release.yml` | tag `vX.Y.Z`（semver，如 `v0.2.0`、`v0.2.0-rc.1`），或手动触发作为试运行 | tag 必须与版本一致；`build.yml`；附带 `SHA256SUMS.txt` 的 GitHub Release；每个包仓库一个任务 |
 | `.github/workflows/docker.yml` | 推送到 `main`、tag `vX.Y.Z`；pull request 只构建 | 在 GitHub Container Registry 上发布 amd64 和 arm64 的服务器镜像：`main` 生成 `edge`，tag 生成 `X.Y.Z`、`X.Y` 和 `latest` |
-| `.github/workflows/docs.yml` | `main`、`dev` 或 pull request 中 `site/`、`bindings/`、`crates/` 有改动时 | 构建 CLI，检查站点上的每个链接、锚点和示例（发布由 Cloudflare Pages 完成，见下文） |
+| `.github/workflows/website.yml` | `main`、`dev` 或 pull request 中 `website/`、`bindings/`、`crates/` 有改动时 | 构建 CLI，检查站点上的每个链接、锚点和示例（发布由 Cloudflare Pages 完成，见下文） |
 | `.github/dependabot.yml` | 每周 | 为 actions、Cargo、npm 和 NuGet 创建更新 pull request，CI 会逐个测试。 |
 
 ## CI 中的测试 {#tests-in-ci}
@@ -38,7 +38,7 @@ source: "3ee65d5a446a"
 | arm64 原生库 | 在 `ubuntu-24.04-arm` 和 `windows-11-arm` 上（macOS 在 Apple 芯片的 `macos-15` 上测试；Intel Mac 原生库只构建、不运行）：`cargo test --workspace`，Python、Node.js 和 .NET 冒烟测试，以及 `test_packages.py --only python,node,nuget` |
 | 打包工具 | `python -m unittest discover -s packaging/tests`：wheel RECORD 哈希、归档布局、Maven bundle、版本工具 |
 | 包 | `packaging/test_packages.py`：在空项目中安装每个包，运行示例，比对输出 |
-| 文档 | `node site/tools/check.mjs`：链接、锚点、导航，运行每个示例 |
+| 文档 | `bun run check`：链接、锚点、导航，运行每个示例 |
 
 以上所有测试也都可以用相同的命令在本地运行。
 
@@ -105,7 +105,7 @@ GitHub Container Registry 上的新包默认是私有的，与仓库的可见性
 
 ## Cloudflare Pages 上的文档 {#docs-site}
 
-`website/` 中的站点构建后是静态的（Astro）。Cloudflare Pages 已连接到 GitHub 仓库：它会自行拉取每次推送，因此发布不消耗 GitHub Actions 分钟数，私有仓库也能使用。`site/` 文件夹保存的是之前站点的页面，仍会检查，但不再发布。
+`website/` 中的站点构建后是静态的（Astro）。Cloudflare Pages 已连接到 GitHub 仓库：它会自行拉取每次推送，因此发布不消耗 GitHub Actions 分钟数，私有仓库也能使用。
 
 | 推送到 | 结果 |
 |---|---|
@@ -128,4 +128,4 @@ GitHub Container Registry 上的新包默认是私有的，与仓库的可见性
 
 ## 保护 main 分支（推荐） {#protect-main-recommended}
 
-Settings \> Branches \> 为 `main` 添加规则：要求通过 pull request，并要求 `ci` 和 `docs` 检查通过。这样 CI 会把关每一项变更，包括 Dependabot 的更新。
+Settings \> Branches \> 为 `main` 添加规则：要求通过 pull request，并要求 `ci` 和 `website` 检查通过。这样 CI 会把关每一项变更，包括 Dependabot 的更新。

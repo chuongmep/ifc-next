@@ -3,7 +3,7 @@ title: "CI/CD & phát hành"
 badge: "mới"
 description: "Cách ifcnext được kiểm thử ở mỗi commit, cách package cho mọi ngôn ngữ được build và phát hành, và cách tài liệu được đưa lên Cloudflare Pages."
 updated: "2026-12-08"
-source: "3ee65d5a446a"
+source: "a940c197cead"
 ---
 
 <p class="lead">Mỗi commit đều được kiểm thử bằng Rust và bằng từng ngôn ngữ. Mỗi package được build cho sáu nền tảng rồi cài vào một project sạch trên Windows, Linux và macOS. Một release là một tag: CI phát hành lên mọi registry. Nếu một registry lỗi, các registry khác không bị chặn, và lần chạy lại sẽ bỏ qua những gì đã phát hành.</p>
@@ -22,7 +22,7 @@ source: "3ee65d5a446a"
 | `.github/workflows/build.yml` | được ci và release gọi | Thư viện native cho 6 nền tảng, mọi package, `twine check`, kiểm tra Maven bundle, test cài đặt sạch của mọi package trên 3 hệ điều hành; các bản native cross-compile (linux-arm64, win-arm64, osx-x64) được test trên runner đúng kiến trúc của chúng |
 | `.github/workflows/release.yml` | tag `vX.Y.Z` (semver, ví dụ `v0.2.0`, `v0.2.0-rc.1`), hoặc chạy tay dưới dạng dry run | Tag phải khớp phiên bản; `build.yml`; GitHub Release kèm `SHA256SUMS.txt`; mỗi registry một job |
 | `.github/workflows/docker.yml` | push lên `main`, tag `vX.Y.Z`; pull request chỉ build | Image server cho amd64 và arm64 trên GitHub Container Registry: `edge` từ `main`, `X.Y.Z`, `X.Y` và `latest` từ một tag |
-| `.github/workflows/docs.yml` | thay đổi trong `site/`, `bindings/`, `crates/` trên `main`, `dev` hoặc một pull request | Build CLI, kiểm tra mọi link, anchor và ví dụ trên site (việc xuất bản do Cloudflare Pages đảm nhận, xem bên dưới) |
+| `.github/workflows/website.yml` | thay đổi trong `website/`, `bindings/`, `crates/` trên `main`, `dev` hoặc một pull request | Build CLI, kiểm tra mọi link, anchor và ví dụ trên site (việc xuất bản do Cloudflare Pages đảm nhận, xem bên dưới) |
 | `.github/dependabot.yml` | hằng tuần | Pull request cập nhật cho actions, Cargo, npm và NuGet. CI test từng cái. |
 
 ## Test trong CI {#tests-in-ci}
@@ -38,7 +38,7 @@ source: "3ee65d5a446a"
 | Bản native arm64 | Trên `ubuntu-24.04-arm` và `windows-11-arm` (macOS được test trên chip Apple, `macos-15`; bản native cho Mac Intel được build nhưng không chạy test): `cargo test --workspace`, smoke test của Python, Node.js và .NET, và `test_packages.py --only python,node,nuget` |
 | Công cụ đóng gói | `python -m unittest discover -s packaging/tests`: hash RECORD của wheel, cấu trúc archive, Maven bundle, công cụ quản lý phiên bản |
 | Package | `packaging/test_packages.py`: cài từng package vào một project trống, chạy ví dụ, so sánh đầu ra |
-| Tài liệu | `node site/tools/check.mjs`: link, anchor, điều hướng, chạy mọi ví dụ |
+| Tài liệu | `bun run check`: link, anchor, điều hướng, chạy mọi ví dụ |
 
 Tất cả đều chạy được ở máy local, với cùng các lệnh đó.
 
@@ -105,7 +105,7 @@ Package mới trên GitHub Container Registry mặc định là private, bất k
 
 ## Tài liệu trên Cloudflare Pages {#docs-site}
 
-Site trong `website/` là site tĩnh sau khi build (Astro). Cloudflare Pages được kết nối với GitHub repository: nó tự lấy mọi lần push, nên việc xuất bản không tốn phút GitHub Actions nào và dùng được với repository private. Thư mục `site/` chứa các trang của site trước đó; nó vẫn được kiểm tra nhưng không được xuất bản.
+Site trong `website/` là site tĩnh sau khi build (Astro). Cloudflare Pages được kết nối với GitHub repository: nó tự lấy mọi lần push, nên việc xuất bản không tốn phút GitHub Actions nào và dùng được với repository private.
 
 | Push lên | Kết quả |
 |---|---|
@@ -128,4 +128,4 @@ Thiết lập một lần, trong Cloudflare dashboard: Workers & Pages \> Create
 
 ## Bảo vệ main (khuyến nghị) {#protect-main-recommended}
 
-Settings \> Branches \> thêm một rule cho `main`: bắt buộc qua pull request và bắt buộc các check `ci` và `docs` phải pass. Khi đó CI kiểm soát mọi thay đổi, kể cả các bản cập nhật của Dependabot.
+Settings \> Branches \> thêm một rule cho `main`: bắt buộc qua pull request và bắt buộc các check `ci` và `website` phải pass. Khi đó CI kiểm soát mọi thay đổi, kể cả các bản cập nhật của Dependabot.

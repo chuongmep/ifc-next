@@ -179,7 +179,7 @@ the ABI version (still 1). Neither is offered over HTTP `/api/v1` or MCP.
 - `IFCNEXT_LOG` (`off` ... `trace`, to stderr) and `IFCNEXT_LOG_FILE` (append to a
   file, at `info` unless `IFCNEXT_LOG` says otherwise) set the log at start-up.
   Nothing is printed by default. What is logged and never logged:
-  `site/docs/logging.html`.
+  `ifcnext.org/docs/logging.html`.
 
 ## Conversion
 

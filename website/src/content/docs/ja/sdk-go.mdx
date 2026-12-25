@@ -3,7 +3,7 @@ title: "Go SDK ガイド"
 badge: "ドラフト"
 description: "Go から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
 updated: "2026-12-11"
-source: "1ea647402b3e"
+source: "75abf7f68fce"
 ---
 
 <p class="lead">`go get` で Go から ifcnext を使います。値とエラーは Go の通常の方法で返り、レコードは `database/sql` の行のように 1 件ずつ読み取ります。</p>
@@ -35,7 +35,7 @@ go get github.com/chuongmep/ifc-next/bindings/go@v0.7.0
 この例はモデルを開き、スキーマを表示し、壁を数え、壁とスラブのレコードをストリーミングし、階ごとにグループ化し、 エラーがどのように返るかを示します。各部分は後続のセクションで説明します。
 
 ```go source="bindings/go/example/main.go"
-// ifcnext from Go: the example used in the docs (site/docs/sdk-go.html).
+// ifcnext from Go: the example used in the docs (ifcnext.org/docs/sdk-go.html).
 //
 //	CGO_LDFLAGS="-L<dir with the library> -lifcnext" go run ./example <model.ifc>
 package main

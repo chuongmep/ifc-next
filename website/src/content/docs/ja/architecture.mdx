@@ -2,7 +2,7 @@
 title: "アーキテクチャ"
 description: "ifcnext の構成：クレート、解析、インデックス、クエリ、ジオメトリカーネル、エクスポーター、C ABI と、主要な設計判断。"
 updated: "2026-12-08"
-source: "8179632a6dcd"
+source: "9be85637902d"
 ---
 
 <p class="lead">ifcnext は小さなコアと薄い外縁でできています。すべての処理は 1 つの Rust ライブラリが行い、CLI、C ABI、各言語のバインディングはその上の薄い層です。このページはコントリビューターと、なぜ高速なのかを知りたい人に向けたものです。</p>
@@ -24,7 +24,7 @@ source: "8179632a6dcd"
 | `crates/ifcnext-cli` | `ifcnext` バイナリ：コマンド（`cmd/`）、出力形式、エラーの約束事、HTTP API（`http/`）、MCP サーバー（`mcp.rs`） |
 | `bindings/` | 言語ごとに 1 フォルダーと `test_all.ps1` |
 | `bench/` | スケーリングのベンチマークと結果 |
-| `docs/`, `site/` | Markdown のリファレンスとこのウェブサイト |
+| `docs/`, `website/` | Markdown のリファレンスとこのウェブサイト |
 
 ## ライブラリのモジュール {#library-modules}
 

@@ -21,7 +21,7 @@ updated: "2026-12-08"
 | `.github/workflows/build.yml` | called by ci and release | Native library for 6 platforms, every package, `twine check`, Maven bundle validation, clean-install test of every package on 3 OSes; the cross-compiled natives (linux-arm64, win-arm64, osx-x64) tested on runners of their own architecture |
 | `.github/workflows/release.yml` | tag `vX.Y.Z` (semver, e.g. `v0.2.0`, `v0.2.0-rc.1`), or by hand as a dry run | Tag must match the version; `build.yml`; GitHub Release with `SHA256SUMS.txt`; one job per registry |
 | `.github/workflows/docker.yml` | pushes to `main`, tags `vX.Y.Z`; pull requests build only | Server image for amd64 and arm64 on GitHub Container Registry: `edge` from `main`, `X.Y.Z`, `X.Y` and `latest` from a tag |
-| `.github/workflows/docs.yml` | changes to `site/`, `bindings/`, `crates/` on `main`, `dev` or a pull request | Builds the CLI, checks every link, anchor and example on the site (publishing is done by Cloudflare Pages, below) |
+| `.github/workflows/website.yml` | changes to `website/`, `bindings/`, `crates/` on `main`, `dev` or a pull request | Builds the CLI, checks every link, anchor and example on the site (publishing is done by Cloudflare Pages, below) |
 | `.github/dependabot.yml` | weekly | Update pull requests for actions, Cargo, npm and NuGet. CI tests each one. |
 
 ## Tests in CI
@@ -37,7 +37,7 @@ updated: "2026-12-08"
 | arm64 natives | On `ubuntu-24.04-arm` and `windows-11-arm` (macOS is tested on Apple silicon, `macos-15`; the Intel-mac native is built but not run): `cargo test --workspace`, the Python, Node.js and .NET smoke tests, and `test_packages.py --only python,node,nuget` |
 | Packaging tools | `python -m unittest discover -s packaging/tests`: wheel RECORD hashes, archive layouts, Maven bundle, version tool |
 | Packages | `packaging/test_packages.py`: install each package in an empty project, run the example, compare the output |
-| Docs | `node site/tools/check.mjs`: links, anchors, navigation, every example run |
+| Docs | `bun run check`: links, anchors, navigation, every example run |
 
 All of these run locally too, with the same commands.
 
@@ -104,7 +104,7 @@ A new package on GitHub Container Registry starts private, whatever the reposito
 
 ## Docs on Cloudflare Pages {#docs-site}
 
-The site in `website/` is static once built (Astro). Cloudflare Pages is connected to the GitHub repository: it fetches every push itself, so publishing needs no GitHub Actions minutes and works for a private repository. The folder `site/` holds the pages of the site before it; it is still checked, but not published.
+The site in `website/` is static once built (Astro). Cloudflare Pages is connected to the GitHub repository: it fetches every push itself, so publishing needs no GitHub Actions minutes and works for a private repository.
 
 | Push to | Result |
 |---|---|
@@ -127,4 +127,4 @@ Set up once, in the Cloudflare dashboard: Workers & Pages \> Create \> Pages \> 
 
 ## Protect main (recommended)
 
-Settings \> Branches \> add a rule for `main`: require a pull request and require the `ci` and `docs` checks to pass. CI then gates every change, Dependabot updates included.
+Settings \> Branches \> add a rule for `main`: require a pull request and require the `ci` and `website` checks to pass. CI then gates every change, Dependabot updates included.

@@ -2,7 +2,7 @@
 title: "Hướng dẫn Rust SDK"
 description: "Dùng ifcnext từ Rust: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "b06535c65446"
+source: "f673ffa3a758"
 ---
 
 <p class="lead">Mở mô hình IFC từ Rust, đếm và lọc phần tử, đọc thuộc tính và ghi file mới. Cài đặt bằng `cargo add ifcnext`.</p>
@@ -22,7 +22,7 @@ Yêu cầu: Rust 1.88+.
 Ví dụ mở một mô hình, in schema, đếm số tường, đọc dạng stream các bản ghi tường và sàn, nhóm chúng theo tầng và cho thấy lỗi được trả về thế nào. Các phần sau giải thích từng bước.
 
 ```rust source="bindings/rust/example.rs"
-//! ifcnext from Rust: the example used in the docs (site/docs/sdk-rust.html).
+//! ifcnext from Rust: the example used in the docs (ifcnext.org/docs/sdk-rust.html).
 //!
 //! Rust needs no binding. In Cargo.toml:  ifcnext = { path = "<repo>/crates/ifcnext" }
 //! Run: cargo run --manifest-path bindings/rust/Cargo.toml --bin example -- <model.ifc>

@@ -1,27 +1,7 @@
-// Converts the hand-written HTML site (site/) to MDX pages for the Astro site (website/).
-//
-//   bun tools/convert.mjs                 every page, every language (the one-time migration)
-//   bun tools/convert.mjs --only sdk-,build-from-source   only pages whose names start so (gen-sdk.mjs)
-//   bun tools/convert.mjs --lang en       only one language
-//
-// Writes src/content/docs/<lang>/<page>.mdx (index.html becomes <lang>/index.mdx) and, on a full
-// run, src/data/nav.json and src/data/i18n.json from site/assets/app.js. After the migration the
-// MDX files are the source: edit them, not site/. Only the SDK pages are still generated from HTML
-// (site/tools/gen-sdk.mjs writes them, tools/gen-sdk.mjs converts them).
-import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync } from "node:fs";
-import { createHash } from "node:crypto";
-import { join, dirname, resolve, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+// HTML to MDX, for the generated pages (tools/gen-sdk.mjs). Every other page is written in MDX.
+import { posix } from "node:path";
 import { parse } from "parse5";
 import { slugify } from "../src/plugins/slug.mjs";
-import { PATCHES, NAV_ADD } from "./patches.mjs";
-import { mdxHash } from "./lib.mjs";
-
-const web = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const site = resolve(web, "../site");
-const out = join(web, "src/content/docs");
-const LANGS = ["en", "vi", "zh", "ja"];
-const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : null; };
 
 // ------------------------------------------------------------------ DOM helpers
 
@@ -84,15 +64,10 @@ function inlineNode(n, before, after) {
     default: return `<${t}${attrsOf(n)}>${inner()}</${t}>`;
   }
 }
-/** A relative link that leaves site/ (e.g. ../../examples/web-viewer/) goes to the repository on GitHub. */
-let pageDir = site;
+/** A relative link that leaves the docs (../../bindings/python/) goes to the repository on GitHub. */
 function fixHref(href) {
-  if (/^([a-z]+:|#|\/)/.test(href)) return href;
-  const [file, anchor] = href.split("#");
-  const abs = resolve(pageDir, file);
-  if (!relative(site, abs).startsWith("..")) return href;
-  const rel = relative(resolve(site, ".."), abs).replace(/\\/g, "/");
-  return `https://github.com/chuongmep/ifc-next/tree/main/${rel}${href.endsWith("/") ? "/" : ""}${anchor ? "#" + anchor : ""}`;
+  if (/^([a-z]+:|#|\/)/.test(href) || !href.startsWith("../../")) return href;
+  return `https://github.com/chuongmep/ifc-next/tree/main/${posix.normalize(href.slice(6))}`;
 }
 function link(n, inner) {
   for (const a of n.attrs || []) if (a.name === "href") a.value = fixHref(a.value);
@@ -256,85 +231,21 @@ function blocks(nodes) {
 
 const yaml = (v) => JSON.stringify(v);
 
-function convertPage(file, lang, name) {
-  const html = readFileSync(file, "utf8").replace(/\r\n/g, "\n");
-  pageDir = dirname(file);
+/** The MDX of one page, from its whole HTML document. */
+export function toMdx(html) {
   const doc = parse(html);
   const main = find(doc, (n) => n.tagName === "main");
   const body = find(doc, (n) => n.tagName === "body");
-  const meta = (key) => attr(find(doc, (n) => n.tagName === "meta" && (attr(n, "name") === key || attr(n, "property") === key)) || {}, "content");
-  const isHome = name === "index";
-  const h1 = isHome ? null : kids(main).find((n) => n.tagName === "h1");
-  const titleTag = text(find(doc, (n) => n.tagName === "title") || { nodeName: "#text", value: "" }).trim();
+  const description = find(doc, (n) => n.tagName === "meta" && attr(n, "name") === "description");
+  const h1 = kids(main).find((n) => n.tagName === "h1");
   // a "new" / "beta" / "draft" mark in the title becomes the badge field
-  const mark = h1 && kids(h1).find((n) => isEl(n) && /\b(tag|badge)\b/.test(attr(n, "class") || ""));
-  const title = h1 ? kids(h1).filter((n) => n !== mark).map(text).join("").replace(/\s+/g, " ").trim() : titleTag;
-  const fm = { title, badge: mark ? text(mark).trim() : undefined, description: meta("description") || undefined, updated: attr(body, "data-updated") || undefined };
-  if (lang !== "en") fm.source = translationSource(name, lang, meta("ifcnext-source"));
-  const parts = blocks(kids(main).filter((n) => n !== h1));
-  let md = parts.join("\n\n") + "\n";
-  for (const p of PATCHES.filter((x) => x.page === name && (x.lang || "en") === lang)) md = p.apply(md);
+  const mark = kids(h1).find((n) => isEl(n) && /\b(tag|badge)\b/.test(attr(n, "class") || ""));
+  const fm = {
+    title: kids(h1).filter((n) => n !== mark).map(text).join("").replace(/\s+/g, " ").trim(),
+    badge: mark ? text(mark).trim() : undefined,
+    description: attr(description, "content"),
+    updated: attr(body, "data-updated"),
+  };
   const front = Object.entries(fm).filter(([, v]) => v != null).map(([k, v]) => `${k}: ${yaml(v)}`).join("\n");
-  return `---\n${front}\n---\n\n${md}`;
+  return `---\n${front}\n---\n\n${blocks(kids(main).filter((n) => n !== h1)).join("\n\n")}\n`;
 }
-
-/** A translation records which English MDX it follows: the current one if it was up to date, else "stale". */
-function translationSource(name, lang, hash) {
-  const enFile = join(site, name === "index" ? "index.html" : `docs/${name}.html`);
-  const enHash = createHash("sha1").update(readFileSync(enFile, "utf8").replace(/\r\n/g, "\n")).digest("hex").slice(0, 12);
-  return hash === enHash ? "current" : "stale";
-}
-
-function pagesOf(lang) {
-  const base = lang === "en" ? site : join(site, lang);
-  if (!existsSync(base)) return [];
-  const docs = readdirSync(join(base, "docs")).filter((f) => f.endsWith(".html")).map((f) => [join(base, "docs", f), f.slice(0, -5)]);
-  return existsSync(join(base, "index.html")) ? [[join(base, "index.html"), "index"], ...docs] : docs;
-}
-
-function main() {
-  const only = arg("--only")?.split(","), langs = arg("--lang") ? [arg("--lang")] : LANGS;
-  let n = 0;
-  const later = [];
-  for (const lang of langs) {
-    mkdirSync(join(out, lang), { recursive: true });
-    for (const [file, name] of pagesOf(lang)) {
-      if (only && !only.some((o) => name.startsWith(o))) continue;
-      const mdx = convertPage(file, lang, name);
-      if (/source: "current"/.test(mdx)) later.push([lang, name]);
-      writeFileSync(join(out, lang, `${name}.mdx`), mdx);
-      n++;
-    }
-  }
-  stampCurrent(later);
-  if (!only) writeNav();
-  console.log(`converted ${n} page(s) to ${out}`);
-}
-
-/** "current" becomes the hash of the English MDX just written (what tools/check.mjs compares). */
-function stampCurrent(list) {
-  for (const [lang, name] of list) {
-    const en = join(out, "en", `${name}.mdx`);
-    if (!existsSync(en)) continue;
-    const hash = mdxHash(readFileSync(en, "utf8"));
-    const f = join(out, lang, `${name}.mdx`);
-    writeFileSync(f, readFileSync(f, "utf8").replace('source: "current"', `source: "${hash}"`));
-  }
-}
-
-function writeNav() {
-  const app = readFileSync(join(site, "assets/app.js"), "utf8");
-  const grab = (start, end) => app.slice(app.indexOf(start) + start.length, app.indexOf(end, app.indexOf(start)));
-  const NAV = new Function(`return ${grab("var NAV =", "var PAGES")}`.replace(/;\s*$/, ""))();
-  const L10N = new Function(`return ${grab("var L10N =", "var LANG =")}`.trim().replace(/;$/, ""))();
-  const nav = NAV.map(([section, pages]) => ({ section, pages: pages.map(([slug, title, tag]) => ({ slug, title, ...(tag ? { tag } : {}) })) }));
-  for (const [section, slug, title, tr] of NAV_ADD) {
-    nav.find((s) => s.section === section).pages.push({ slug, title });
-    for (const [l, text] of Object.entries(tr)) L10N[l].pages[slug] = text;
-  }
-  mkdirSync(join(web, "src/data"), { recursive: true });
-  writeFileSync(join(web, "src/data/nav.json"), JSON.stringify(nav, null, 2) + "\n");
-  writeFileSync(join(web, "src/data/i18n.json"), JSON.stringify(L10N, null, 2) + "\n");
-}
-
-main();

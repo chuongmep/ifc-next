@@ -8,7 +8,6 @@
     "build": "bun tools/copy-engine.mjs && bunx --bun astro build",
     "preview": "bunx --bun astro preview",
     "check": "bun tools/check.mjs",
-    "convert": "bun tools/convert.mjs",
     "gen-sdk": "bun tools/gen-sdk.mjs"
   },
   "dependencies": {

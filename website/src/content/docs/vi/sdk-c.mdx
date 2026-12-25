@@ -2,7 +2,7 @@
 title: "Hướng dẫn C SDK"
 description: "Dùng ifcnext từ C: cài đặt, nạp thư viện, truy vấn phần tử, stream, xử lý lỗi. Ví dụ hoàn chỉnh kèm đầu ra mong đợi."
 updated: "2026-12-11"
-source: "a8620e420a27"
+source: "ac2b38c60009"
 ---
 
 <p class="lead">Dùng ifcnext từ C: tải một archive chứa header và thư viện, link nó, rồi gửi các request JSON.</p>
@@ -42,7 +42,7 @@ Yêu cầu: bất kỳ trình biên dịch C99 nào (MSVC, gcc, clang).
 Ví dụ mở một mô hình, in schema của nó, đếm tường, stream các bản ghi tường và sàn, nhóm chúng theo tầng và cho thấy lỗi được trả về như thế nào. Các phần sau giải thích từng bước.
 
 ```c source="bindings/c/example.c"
-/* ifcnext from C: the example used in the docs (site/docs/sdk-c.html).
+/* ifcnext from C: the example used in the docs (ifcnext.org/docs/sdk-c.html).
  *
  * Build (MSVC): cl /I <repo>\crates\ifcnext-ffi\include example.c <repo>\target\release\ifcnext.dll.lib
  * Build (gcc):  cc -I <repo>/crates/ifcnext-ffi/include example.c -L <repo>/target/release -lifcnext
