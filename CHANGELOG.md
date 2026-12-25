@@ -131,6 +131,10 @@ when the minor version goes up, and each one is listed here.
   the block, with all its geometry (nested and mirrored blocks too).
 - Tekla exporter: storeys above the second grid level were too high, because the Z coordinates of a
   grid were added up. They are heights, and the origin of the grid now counts too.
+- Server and MCP: of several edits of one model sent at the same time only some were in its latest version,
+  though all were answered with success. They now run one after the other, each on the version before it.
+  When an upload or another server on the same store adds a version meanwhile, the edit is refused
+  (`409 conflict`) and can be sent again.
 - Models on an S3-compatible store whose endpoint has a path (Supabase Storage:
   `https://<ref>.storage.supabase.co/storage/v1/s3`), names the default port (`:443`) or has capital
   letters: every request was refused (`403 SignatureDoesNotMatch`). The regions of AWS in China are
