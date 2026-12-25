@@ -19,6 +19,8 @@ fn value_json(v: &Value) -> Json {
         Value::Str(_) => json!(v.as_str().unwrap_or_default()),
         Value::Enum(_) => match v.as_bool() {
             Some(b) => json!(b),
+            // an unknown logical
+            None if v.as_enum() == Some("U") => json!("UNKNOWN"),
             None => json!(v.as_enum().unwrap_or("")),
         },
         Value::Binary(b) => json!(String::from_utf8_lossy(b)),
