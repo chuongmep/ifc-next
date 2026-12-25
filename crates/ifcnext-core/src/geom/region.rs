@@ -1,5 +1,6 @@
-//! Profiles whose holes touch or cross each other or the outline: the region
-//! they leave, as simple outlines that can be triangulated.
+//! Profiles whose rings cross themselves, or whose holes touch or cross each
+//! other or the outline: the region they leave, as simple outlines that can be
+//! triangulated.
 
 use super::profile::Profile;
 use crate::tess::{twice_signed_area, P2};
@@ -57,6 +58,33 @@ pub(super) fn inside(p: P2, ring: &[P2]) -> bool {
     edges(ring).filter(|(a, b)| (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])).count() % 2 == 1
 }
 
+/// Whether `p` is inside a ring that may cross itself: also where the ring runs
+/// round it twice, which an even-odd test takes for a hole.
+fn enclosed(p: P2, ring: &[P2]) -> bool {
+    let turns: i64 = edges(ring)
+        .filter(|(a, b)| (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]))
+        .map(|(a, b)| if b[1] > a[1] { 1 } else { -1 })
+        .sum();
+    turns != 0
+}
+
+/// Whether two edges of `ring` that do not follow each other touch or cross.
+fn meets_itself(ring: &[P2], eps: f64) -> bool {
+    if ring.len() < 4 {
+        return false;
+    }
+    let (lo, hi) = bounds(ring);
+    // along the longer side, where fewer edges are beside each other
+    let k = usize::from(hi[1] - lo[1] > hi[0] - lo[0]);
+    let mut sorted: Vec<(usize, P2, P2)> = edges(ring).enumerate().map(|(i, (a, b))| (i, a, b)).collect();
+    sorted.sort_by(|x, y| x.1[k].min(x.2[k]).total_cmp(&y.1[k].min(y.2[k])));
+    sorted.iter().enumerate().any(|(n, &(i, a, b))| {
+        let end = a[k].max(b[k]) + eps;
+        let next = |i: usize, j: usize| (i + 1) % ring.len() == j;
+        sorted[n + 1..].iter().take_while(|(_, c, d)| c[k].min(d[k]) <= end).any(|&(j, c, d)| !next(i, j) && !next(j, i) && !apart(bounds(&[a, b]), bounds(&[c, d]), eps) && meet(a, b, c, d, eps))
+    })
+}
+
 /// Whether rings `a` and `b` (with their bounds) touch or cross.
 fn rings_meet(a: &[P2], b: &[P2], box_a: (P2, P2), box_b: (P2, P2), eps: f64) -> bool {
     if apart(box_a, box_b, eps) {
@@ -69,8 +97,12 @@ fn rings_meet(a: &[P2], b: &[P2], box_a: (P2, P2), box_b: (P2, P2), eps: f64) ->
     })
 }
 
-/// Whether every hole of `p` lies free inside the outline, clear of the others.
+/// Whether no ring of `p` meets itself, and every hole lies free inside the
+/// outline, clear of the others.
 fn is_simple(p: &Profile, eps: f64) -> bool {
+    if p.rings().any(|r| meets_itself(r, eps)) {
+        return false;
+    }
     let outer = bounds(&p.outer);
     let boxes: Vec<_> = p.holes.iter().map(|h| bounds(h)).collect();
     p.holes.iter().enumerate().all(|(i, h)| {
@@ -162,7 +194,7 @@ fn noded(p: &Profile, eps: f64) -> (Vec<P2>, Vec<Vec<usize>>) {
 /// only share a point get a loop each, two holes that do are one loop.
 fn boundary(at: &[P2], rings: &[Vec<usize>]) -> Option<Vec<Vec<P2>>> {
     let shapes: Vec<Vec<P2>> = rings.iter().map(|r| r.iter().map(|i| at[*i]).collect()).collect();
-    let solid = |p: P2| inside(p, &shapes[0]) && !shapes[1..].iter().any(|h| inside(p, h));
+    let solid = |p: P2| enclosed(p, &shapes[0]) && !shapes[1..].iter().any(|h| enclosed(p, h));
     let mut seen = crate::FxMap::default();
     let mut from: FxMap<usize, Vec<usize>> = FxMap::default();
     let mut count = 0;
@@ -217,10 +249,10 @@ fn closes(at: &[P2], from: &FxMap<usize, Vec<usize>>, last: usize, start: usize,
     from.get(&start).is_none_or(|n| n.iter().all(|to| turn(first) <= turn(*to)))
 }
 
-/// `p` without what its holes take away, when they touch or cross each other
-/// or the outline; otherwise `p` itself. `p` is normalised.
+/// `p` without what its holes take away, when a ring crosses itself or the holes
+/// touch or cross each other or the outline; otherwise `p` itself. `p` is normalised.
 pub(super) fn resolve(p: Profile, eps: f64) -> Vec<Profile> {
-    if p.open || p.holes.is_empty() || is_simple(&p, eps) {
+    if p.open || is_simple(&p, eps) {
         return vec![p];
     }
     let (at, rings) = noded(&p, eps);
@@ -298,6 +330,24 @@ mod tests {
         assert!(left(vec![square(-1.0, -1.0, 3.0)]).is_empty());
         // outside: nothing to take away
         assert!((area(&left(vec![square(2.0, 0.0, 1.0)])) - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn outlines_that_cross_themselves() {
+        let parts = |outer: Vec<P2>| {
+            let mut p = Profile::new(outer);
+            assert!(p.normalize(1e-6));
+            let out = resolve(p, 1e-6);
+            (out.len(), out.iter().map(|p| p.holes.len()).sum::<usize>(), (area(&out) * 1e9).round() / 1e9)
+        };
+        // a bow tie is two triangles, also with a corner where it crosses
+        assert_eq!(parts(vec![[0.0, 0.0], [2.0, 2.0], [2.0, 0.0], [0.0, 2.0]]), (2, 0, 2.0));
+        assert_eq!(parts(vec![[0.0, 0.0], [1.0, 1.0], [2.0, 2.0], [2.0, 0.0], [0.0, 2.0]]), (2, 0, 2.0));
+        // a strip whose ends overlap, all round a square: the overlap is no hole, the square is
+        let strip = vec![[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0], [0.0, -1.0], [1.0, -1.0], [1.0, 3.0], [3.0, 3.0], [3.0, 1.0], [0.0, 1.0]];
+        assert_eq!(parts(strip), (1, 1, 13.0));
+        // no crossing: as it is
+        assert_eq!(parts(vec![[0.0, 0.0], [4.0, 0.0], [4.0, 1.0], [1.0, 1.0], [1.0, 4.0], [0.0, 4.0]]), (1, 0, 7.0));
     }
 
     #[test]
