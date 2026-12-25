@@ -455,6 +455,8 @@ class ConvertOptions(TypedDict, total=False):
     """GLB: a new file (out.part1.glb, ...) past this many MB of binary buffer (default 1536)."""
     embed: bool
     """glTF: the buffer inside the .gltf (base64) instead of a .bin next to it."""
+    for_excel: bool
+    """CSV / TSV: for a file to open in Excel. Adds a byte order mark, and a ' before text that would run as a formula."""
 
 
 class ElementRef(TypedDict):

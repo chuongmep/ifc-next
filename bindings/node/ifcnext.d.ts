@@ -282,6 +282,8 @@ export interface ConvertOptions {
   split_mb?: number;
   /** glTF: the buffer inside the .gltf (base64) instead of a .bin next to it. */
   embed?: boolean;
+  /** CSV / TSV: for a file to open in Excel. Adds a byte order mark, and a `'` before text that would run as a formula. */
+  for_excel?: boolean;
 }
 
 /** A table written by a conversion (a sheet in Excel, a record type in XER). */

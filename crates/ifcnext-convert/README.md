@@ -168,6 +168,7 @@ HTTP, MCP, SDKs):
 | `center` | `center` | `false` | geometry: move the bounding-box centre to the origin |
 | `split_bytes` | `split_mb` | 1.5 GiB | GLB: start a new part file when the buffer passes this size |
 | `embed` | `embed` | `false` | glTF: the buffer as a `data:` URI inside the `.gltf` |
+| `for_excel` | `for_excel` | `false` | CSV / TSV: a file to open in Excel, see [Format notes](#format-notes) |
 | `activities` | `activities` | `tasks` | XER: `tasks` (the model's schedule) or `elements` (one per element) |
 | `duckdb` | `duckdb` | `IFCNEXT_DUCKDB`, else `duckdb` | DuckDB: the program |
 
