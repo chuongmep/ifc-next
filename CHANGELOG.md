@@ -10,8 +10,8 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
-- A cut by a half space whose plane has its origin very far away keeps its precision. It gave bodies of
-  absurd size.
+- The walls of large cylinders in advanced breps no longer cave in (up to half of the volume was missing).
+
 
 ## [0.7.0] - 2026-12-25
 

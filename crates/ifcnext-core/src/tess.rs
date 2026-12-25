@@ -376,7 +376,7 @@ pub fn fillet(corners: &[(P2, f64)], segs: Sampling) -> Vec<P2> {
     out
 }
 
-/// Improve a CCW triangulation towards (constrained) Delaunay by flipping
+/// Turn a CCW triangulation into the (constrained) Delaunay one by flipping
 /// interior edges. Boundary edges are never touched.
 pub fn delaunay_flip(pts: &[P2], tris: &mut [[u32; 3]]) {
     let incircle = |a: P2, b: P2, c: P2, d: P2| {
@@ -387,47 +387,40 @@ pub fn delaunay_flip(pts: &[P2], tris: &mut [[u32; 3]]) {
             + (cdx * cdx + cdy * cdy) * (adx * bdy - bdx * ady)
     };
     let p = |i: u32| pts[i as usize];
-    for _ in 0..64 {
-        let mut edges: crate::FxMap<(u32, u32), usize> = crate::FxMap::default();
-        for (ti, t) in tris.iter().enumerate() {
-            for k in 0..3 {
-                edges.insert((t[k], t[(k + 1) % 3]), ti);
-            }
+    let edges_of = |t: [u32; 3]| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])];
+    // the third corner of `t`, if it has the edge from `a` to `b`
+    let apex = |t: [u32; 3], a: u32, b: u32| (0..3).find(|&k| t[k] == a && t[(k + 1) % 3] == b).map(|k| t[(k + 2) % 3]);
+    // the triangle to the left of each directed edge
+    let mut left: crate::FxMap<(u32, u32), usize> = crate::FxMap::default();
+    left.reserve(3 * tris.len());
+    for (ti, t) in tris.iter().enumerate() {
+        left.extend(edges_of(*t).map(|e| (e, ti)));
+    }
+    // the edges to look at: all, and after a flip the four around it
+    let mut todo: Vec<(u32, u32)> = tris.iter().rev().flat_map(|t| edges_of(*t)).filter(|(a, b)| a < b).collect();
+    // every flip gets closer to the one Delaunay triangulation, in n^2 flips at
+    // worst; rounding must not turn that into an endless loop
+    let mut flips = tris.len().saturating_mul(tris.len()).max(64);
+    while let Some((a, b)) = todo.pop() {
+        let (Some(&ti), Some(&tj)) = (left.get(&(a, b)), left.get(&(b, a))) else { continue };
+        // an edge that was flipped away is still in `left`
+        let (Some(c), Some(d)) = (apex(tris[ti], a, b), apex(tris[tj], b, a)) else { continue };
+        if ti == tj || c == d {
+            continue;
         }
-        let mut touched = vec![false; tris.len()];
-        let mut flipped = false;
-        for ti in 0..tris.len() {
-            if touched[ti] {
-                continue;
+        let scale = (p(a)[0] - p(b)[0]).abs() + (p(a)[1] - p(b)[1]).abs();
+        if incircle(p(a), p(b), p(c), p(d)) > 1e-12 * scale.powi(4).max(1e-300)
+            && cross(p(a), p(d), p(c)) > 0.0
+            && cross(p(d), p(b), p(c)) > 0.0
+        {
+            if flips == 0 {
+                break;
             }
-            for k in 0..3 {
-                let t = tris[ti];
-                let (a, b, c) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
-                let Some(&tj) = edges.get(&(b, a)) else { continue };
-                if tj == ti || touched[tj] {
-                    continue;
-                }
-                let u = tris[tj];
-                let Some(d) = u.iter().copied().find(|&x| x != a && x != b) else { continue };
-                if d == c {
-                    continue;
-                }
-                let scale = (p(a)[0] - p(b)[0]).abs() + (p(a)[1] - p(b)[1]).abs();
-                if incircle(p(a), p(b), p(c), p(d)) > 1e-12 * scale.powi(4).max(1e-300)
-                    && cross(p(a), p(d), p(c)) > 0.0
-                    && cross(p(d), p(b), p(c)) > 0.0
-                {
-                    tris[ti] = [a, d, c];
-                    tris[tj] = [d, b, c];
-                    touched[ti] = true;
-                    touched[tj] = true;
-                    flipped = true;
-                    break;
-                }
-            }
-        }
-        if !flipped {
-            break;
+            flips -= 1;
+            tris[ti] = [a, d, c];
+            tris[tj] = [d, b, c];
+            left.extend([((a, d), ti), ((d, c), ti), ((c, a), ti), ((d, b), tj), ((b, c), tj), ((c, d), tj)]);
+            todo.extend([(a, d), (d, b), (b, c), (c, a)]);
         }
     }
 }
