@@ -8,6 +8,8 @@ updated: "2026-12-13"
 
 ## Quick start
 
+<Video name="http-api" />
+
 ```sh
 ifcnext serve --root ./models                                   # http://127.0.0.1:8080
 curl 'http://localhost:8080/api/v1/count?model=house.ifc&types=IfcWall'
@@ -164,6 +166,8 @@ To let your web app call the API, list its origin: `--cors https://app.example.c
 ## Projects and API keys {#projects}
 
 A **project** groups the models of one job: its models are the paths that start with its id, so `hospital/Block A/ARC.ifc` is in project `hospital`. An **API key** belongs to one person or program and has **permissions** over **scopes**: what it may do, and where. Both are kept in the store (`.ifcnext/projects`, `.ifcnext/keys`), with no database, so every server on the same folder or bucket shares them.
+
+<Video name="share-models" />
 
 ```sh
 ADMIN="X-API-Key: $IFCNEXT_TOKEN"

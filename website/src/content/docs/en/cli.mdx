@@ -273,6 +273,8 @@ ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicat
 
 Finds elements that run into each other. A **hard** test reports overlaps deeper than the tolerance (the depth is how far one element would have to move to clear the other: a pipe through a wall gives the wall's thickness), a **clearance** test elements closer than the tolerance, a **duplicate** test elements with the same shape in the same place. Distances are metres: negative is an overlap, positive the gap left.
 
+<Video name="clash" />
+
 Each side of a test selects elements by type (globs: `IfcDuct*`), by [filter](#elements) (`--a-where 'storey=Level 1'`) and, with several files, by model; side B defaults to side A. Pairs are skipped when they belong together (a door in its wall, the parts of an assembly), when they share the fields of `--ignore-same`, or, with `--cross`, when they come from the same model. The rooms of a storey are not parts of an assembly, so two that overlap are reported. A test with more than 20 million pairs of elements near each other is not run and is an error (exit code 2): select fewer elements.
 
 ```sh verify

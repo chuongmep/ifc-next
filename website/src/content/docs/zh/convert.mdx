@@ -2,7 +2,7 @@
 title: "转换：表格、进度计划、3D"
 description: "用 ifcnext 将 IFC 模型转换为 CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL 和 USD，可通过命令行、SDK、HTTP、MCP 或浏览器完成。"
 updated: "2026-12-13"
-source: "14381e5703b4"
+source: "227e68dc03ba"
 ---
 
 <p class="lead">`ifcnext convert` 把 IFC 模型写成另一种格式：用于电子表格和数据库的**表格**、 **Primavera P6 进度计划**，或用于查看器和游戏引擎的 **3D**。格式由输出文件的扩展名决定。 同样的转换在每个 SDK 中都可用，也可以通过 HTTP、通过 MCP 提供给 AI 智能体，或在浏览器中完成。</p>
@@ -25,6 +25,8 @@ source: "14381e5703b4"
 所有表格格式都包含相同的表（见[表的内容](#tables)）， `ifcnext convert --formats` 会列出所有格式。
 
 ## 快速上手 {#quick-start}
+
+<Video name="convert-tables" />
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.xlsx
@@ -97,6 +99,8 @@ GROUP BY e.storey;
 
 ## 进度计划：Primavera P6 XER {#schedules}
 
+<Video name="convert-schedule" />
+
 `.xer` 把模型的 4D 工作进度计划写成 P6 导入文件中的 `PROJECT`、`CALENDAR`、`PROJWBS`、 `TASK` 和 `TASKPRED` 表：
 
 - 项目是 WBS 的根，每个工作进度计划（`IfcWorkSchedule`、`IfcWorkPlan`）是其下的一个 WBS 节点。
@@ -123,6 +127,8 @@ TASKPRED: 0 rows, 11 columns
 ## 3D
 
 产品被并行生成网格并以流式写入文件，因此任意大小的模型转换时内存占用都有上限。 默认行为与 IfcOpenShell 的 `IfcConvert` 一致：不导出 `IfcOpeningElement` 和 `IfcSpace`， 并从墙和楼板中切出洞口。
+
+<Video name="convert-3d" />
 
 | 格式 | 结构 | 回溯到构件 |
 |---|---|---|

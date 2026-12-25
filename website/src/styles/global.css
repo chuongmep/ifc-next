@@ -310,6 +310,22 @@ a.card:hover .card-go { transform: translateX(3px); }
 .checks li { position: relative; padding-left: 28px; }
 .checks li::before { content: ""; position: absolute; left: 2px; top: .45em; width: 16px; height: 16px; border-radius: 50%; background: var(--brand-soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230e7c66' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 10px no-repeat; }
 
+/* <Video> */
+.video { margin: 0 0 1.4em; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--surface); box-shadow: var(--shadow); }
+.video-stage { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: var(--bg-soft); }
+.video-stage img { display: block; width: 100%; height: 100%; object-fit: cover; border: 0; border-radius: 0; }
+.video-play { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 68px; height: 68px; border-radius: 50%; background: var(--brand); color: #fff; box-shadow: 0 6px 24px rgb(0 0 0 / 30%); transition: transform .15s; }
+:root[data-theme="dark"] .video-play { color: #06231c; }
+.video-play .icon { fill: currentColor; transform: translateX(2px); }
+a.video-stage:is(:hover, :focus-visible) .video-play { transform: scale(1.08); }
+a.video-stage:focus-visible { outline: 3px solid var(--brand); outline-offset: -3px; }
+.video-length { position: absolute; right: 10px; bottom: 10px; padding: 2px 7px; border-radius: 6px; background: rgb(0 0 0 / 78%); color: #fff; font-size: 12.5px; font-weight: 600; }
+.video figcaption { display: flex; align-items: center; gap: 12px; padding: 9px 14px; border-top: 1px solid var(--line); font-size: 14px; color: var(--fg); }
+.video-title { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.video-title small { font-size: 12.5px; color: var(--fg-faint); }
+.video-link { display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .video-play { transition: none; } }
+
 /* <View3D> */
 .view3d { margin: 0 0 1.4em; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--bg-soft); box-shadow: var(--shadow); }
 .view3d-stage { position: relative; height: var(--h, 420px); min-height: 260px; }

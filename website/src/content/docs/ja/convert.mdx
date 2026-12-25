@@ -2,7 +2,7 @@
 title: "変換：テーブル、スケジュール、3D"
 description: "ifcnext で IFC モデルを CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL、USD に変換する：CLI、SDK、HTTP、MCP、ブラウザーから。"
 updated: "2026-12-13"
-source: "14381e5703b4"
+source: "227e68dc03ba"
 ---
 
 <p class="lead">`ifcnext convert` は IFC モデルを別の形式で書き出します：スプレッドシートやデータベース向けの**テーブル**、 **Primavera P6 スケジュール**、ビューアーやゲームエンジン向けの **3D** です。形式は出力の拡張子で決まります。 同じ変換は、すべての SDK、HTTP、MCP 経由の AI エージェント、ブラウザーでも使えます。</p>
@@ -25,6 +25,8 @@ source: "14381e5703b4"
 どのテーブル形式にも同じテーブルが入ります（[テーブル](#tables)を参照）。 `ifcnext convert --formats` で形式の一覧を表示できます。
 
 ## クイックスタート {#quick-start}
+
+<Video name="convert-tables" />
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.xlsx
@@ -97,6 +99,8 @@ GROUP BY e.storey;
 
 ## スケジュール：Primavera P6 XER {#schedules}
 
+<Video name="convert-schedule" />
+
 `.xer` はモデルの 4D 作業スケジュールを、P6 インポートファイルの `PROJECT`、`CALENDAR`、`PROJWBS`、 `TASK`、`TASKPRED` テーブルとして書き出します：
 
 - プロジェクトが WBS のルートで、各作業スケジュール（`IfcWorkSchedule`、`IfcWorkPlan`）はその下の WBS ノードになります。
@@ -123,6 +127,8 @@ TASKPRED: 0 rows, 11 columns
 ## 3D
 
 プロダクトは並列にメッシュ化されてファイルにストリーミングされるので、どんな大きさのモデルも限られたメモリで変換できます。 デフォルトは IfcOpenShell の `IfcConvert` と同じです：`IfcOpeningElement` と `IfcSpace` は省かれ、 開口は壁とスラブから差し引かれます。
+
+<Video name="convert-3d" />
 
 | 形式 | 構造 | 要素への対応 |
 |---|---|---|

@@ -2,12 +2,14 @@
 title: "HTTP API"
 description: "ifcnext の REST API。すべての操作に共通の URL パターン、Bearer トークンによる認可、NDJSON ストリーミング、アップロード、作成と編集、安定したエラーコード。"
 updated: "2026-12-13"
-source: "769f3d3c4138"
+source: "92ef710e4a52"
 ---
 
 <p class="lead">`ifcnext serve` は、IFC ファイルのフォルダーを小さな JSON API にします。URL パターンはすべての操作で共通、 認可の方法も 1 つ、エラー形式も 1 つです。操作は CLI、[SDK](bindings.html)、[MCP サーバー](mcp.html)が 実行するものと同じなので、同じ答えを返します。</p>
 
 ## クイックスタート {#quick-start}
+
+<Video name="http-api" />
 
 ```sh
 ifcnext serve --root ./models                                   # http://127.0.0.1:8080
@@ -165,6 +167,8 @@ Web アプリから API を呼べるようにするには、そのオリジン�
 ## プロジェクトと API キー {#projects}
 
 **プロジェクト**は 1 つの案件のモデルをまとめたものです。プロジェクトのモデルはその id で始まるパスなので、 `hospital/Block A/ARC.ifc` はプロジェクト `hospital` に属します。**API キー**は 1 人の人または 1 つのプログラムのもので、 **スコープ**に対する**権限**（何を、どこでできるか）を持ちます。どちらもデータベースを使わずストア （`.ifcnext/projects`、`.ifcnext/keys`）に保存されるため、同じフォルダーやバケットを使うサーバーはすべてこれらを共有します。
+
+<Video name="share-models" />
 
 ```sh
 ADMIN="X-API-Key: $IFCNEXT_TOKEN"

@@ -2,7 +2,7 @@
 title: "校验：用规则检查数据"
 description: "用 ifcnext 按规则检查 IFC 模型数据：基于特性、属性和关系的公式，正则表达式，聚合，严重级别和消息，可通过命令行、SDK、HTTP、MCP 或浏览器完成。"
 updated: "2026-12-24"
-source: "15eb89fa9005"
+source: "d1790571edab"
 ---
 
 <p class="lead">`ifcnext validate` 按**规则**检查模型的数据。规则是一个基于构件的特性、属性和关系的公式， 可以使用正则表达式；引擎在一次并行遍历中运行整个规则集，并为每条规则列出不通过的构件及其读取到的值。 同样的规则在每个 SDK 中都可运行，也可以通过 HTTP、通过 MCP 提供给 AI 智能体，或在浏览器中运行。</p>
@@ -66,6 +66,8 @@ PASS warning schema.psets  Standard property and quantity sets  (111/111 passed)
 ## 规则 {#rules}
 
 规则集是一个带 `rules` 的 JSON 对象（也可以只是列表）。一条规则可以是字符串 `"TYPES: FORMULA"`，也可以是一个对象：
+
+<Video name="validate-rules" />
 
 ```json
 {
@@ -373,6 +375,8 @@ const ids = report.rules.flatMap((r) => r.failures.map((f) => f.id));   // e.g. 
 ## IDS 文件
 
 buildingSMART 的 [Information Delivery Specification](https://technical.buildingsmart.org/projects/information-delivery-specification-ids/)（IDS 1.0，`.ids`）也是一种规则集：把它传给 `--rules`，或在 SDK 中作为规则 文本传入。每个 specification 成为一条规则：其 applicability 给出类型和 `if`，其 requirements 给出 `check`。每个 facet 由公式函数 `ids_facet()` 按 IDS 1.0 规则检查： 在 buildingSMART IDS 测试套件的 333 个用例上，全部 333 个得到预期结果。文件省略 `minOccurs` 时其值为 1： 必须有构件匹配（`minOccurs="1"`）或不得有构件匹配（`maxOccurs="0"`）的 specification 还会得到一条模型规则 `ID-applies`。
+
+<Video name="validate-ids" />
 
 ```sh
 ifcnext validate model.ifc --rules crates/ifcnext-validate/rules/basic.ids

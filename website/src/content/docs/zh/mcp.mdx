@@ -3,7 +3,7 @@ title: "面向 AI 智能体的 MCP 服务器"
 badge: "新"
 description: "通过 ifcnext 的 Model Context Protocol 服务器（stdio 或 HTTP），让 Claude 和其他 AI 智能体读取 IFC 模型。"
 updated: "2026-12-13"
-source: "7c9738b4febd"
+source: "5d9d2fc32b94"
 ---
 
 <p class="lead">ifcnext 内置一个 [Model Context Protocol](https://modelcontextprotocol.io) 服务器。Claude 和其他 MCP 客户端可以直接列出、统计、分组和读取 IFC 模型中的构件。答案来自索引，因此智能体能在几毫秒内从 1 GB 的模型中得到精确的总数，而不是根据样本去猜。</p>
@@ -22,6 +22,8 @@ source: "7c9738b4febd"
 | Streamable HTTP | `ifcnext serve --root DIR`，端点 `/mcp` | 模型放在你[自托管](self-hosting.html)的服务器上，供团队或远程智能体共享。[HTTP API](http-api.html) 运行在同一端口。 |
 
 ## 连接客户端 {#connect-a-client}
+
+<Video name="mcp-ask" />
 
 <Tabs>
 <Tab label="Claude Code">
@@ -80,6 +82,8 @@ HTTP：携带 `Authorization: Bearer TOKEN`，将 JSON-RPC 消息 POST 到 `http
 ## 工具 {#tools}
 
 查询工具是只读的（`readOnlyHint`），作用于 `--root` 下的文件。 `ifc_create` 在其中写入新文件，`ifc_edit` 修改已有文件（原地修改或写入新文件），`ifc_convert` 写出转换后的副本。只有指定 `--allow-write` 时它们才会写入：否则模型中的文本可能诱导智能体修改文件。
+
+<Video name="mcp-write" />
 
 ### 试运行 {#dry-run}
 
