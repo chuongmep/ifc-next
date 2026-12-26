@@ -50,6 +50,8 @@ when the minor version goes up, and each one is listed here.
 - Cuts near the end of long sections with round corners leave no spikes and no open edges behind.
 - An `IfcEarthworksCut` that is taken out of an element is a hole like an opening: it is not drawn, and never a clash.
 - A text with `\S\'` (the sign §) no longer hides the statements after it.
+- A header entry that ends with a path in single backslashes (`'C:\S\');`) no longer makes the file unreadable, and a crafted
+  string of many `\S\'` is read in no time (1.5 MB took 8 seconds).
 - Files with a form feed or a vertical tab between statements are read, and header keywords in lower case are understood.
 - An enumerated value (`IfcPropertyEnumeratedValue`) is read in the unit of its `IfcPropertyEnumeration`, in queries, exports,
   IDS checks and the warning of `edit`. Before, 1 m counted as 1 mm in a millimetre project. A table value, whose two
