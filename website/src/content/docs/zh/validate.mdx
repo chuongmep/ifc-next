@@ -2,7 +2,7 @@
 title: "校验：用规则检查数据"
 description: "用 ifcnext 按规则检查 IFC 模型数据：基于特性、属性和关系的公式，正则表达式，聚合，严重级别和消息，可通过命令行、SDK、HTTP、MCP 或浏览器完成。"
 updated: "2026-12-24"
-source: "e5f3310eff64"
+source: "c04459c79691"
 ---
 
 <p class="lead">`ifcnext validate` 按**规则**检查模型的数据。规则是一个基于构件的特性、属性和关系的公式， 可以使用正则表达式；引擎在一次并行遍历中运行整个规则集，并为每条规则列出不通过的构件及其读取到的值。 同样的规则在每个 SDK 中都可运行，也可以通过 HTTP、通过 MCP 提供给 AI 智能体，或在浏览器中运行。</p>
@@ -391,7 +391,7 @@ ifcnext validate model.ifc --rules crates/ifcnext-validate/rules/basic.ids
 | material | 材料、材料层、型材和组分的名称与类别，以及它们所在集合的名称 |
 | partOf | 聚合、包含、组和系统、开洞与填充、嵌套；间接父级也计入。给出 `relation` 时只沿该关系查找：房间内的椅子只有在省略 `relation` 时才算位于该楼层 |
 
-值可以是单一值或约束：枚举、模式（按 XSD 定义匹配整个值；用于文本，或 `true` 和 `false`）、边界（用于数字、日期、时间和时长）和长度。IDS 的值使用 SI 单位（米、平方米、弧度等）： 先换算模型的值，数值在相对 10<sup>-6</sup> 加 10<sup>-6</sup> 的范围内比较。基数 `required`、 `optional` 和 `prohibited` 适用于所有 facet。文件中的错误（小写或拼错的类名、不是正则表达式的模式、 既不是数字也不是日期的边界）会在读取模型之前连同 specification 和提示一起报告。
+值可以是单一值或约束：枚举、模式（按 XSD 定义匹配整个值；用于文本，或 `true` 和 `false`）、边界（用于数字、日期、时间和时长）和长度。IDS 的值使用 SI 单位（米、平方米、弧度等）： 先换算模型的值，数值在相对 10<sup>-6</sup> 加 10<sup>-6</sup> 的范围内比较。基数 `required`、 `optional` 和 `prohibited` 适用于所有 facet。文件中的错误（小写或拼错的类名、不是正则表达式的模式、 既不是数字也不是日期的边界）会在读取模型之前连同 specification 和提示一起报告。不妨碍检查的错误会成为规则的注释（JSON 中为 `hints`），不改变结果：未知的 `ifcVersion`，所列版本都没有的类、predefined type 或标准属性，任何构件都无法满足的 `partOf`，IDS 1.0 没有的 XML 属性。无需模型即可查看：运行 `ifcnext validate --rules file.ids`。
 
 ## 电子表格风格的名称 {#spreadsheet-names}
 

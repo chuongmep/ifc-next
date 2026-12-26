@@ -146,12 +146,15 @@ fn lint(cx: &Ctx, a: &ValidateArgs) -> CommandResult {
     for p in &a.rules {
         let set = rule_file(p)?;
         match cx.fmt {
-            Format::Json => docs.push(json!({"source": p.display().to_string(), "name": set.name, "rules": set.rules.iter().map(|r| json!({"id": r.id, "name": r.name, "severity": r.severity.name(), "types": r.types, "check": r.check.src})).collect::<Vec<_>>()})),
+            Format::Json => docs.push(json!({"source": p.display().to_string(), "name": set.name, "rules": set.rules.iter().map(|r| json!({"id": r.id, "name": r.name, "severity": r.severity.name(), "types": r.types, "check": r.check.src, "hints": r.hints})).collect::<Vec<_>>()})),
             _ => {
                 out.line(&format!("{}: {} rule(s), no mistakes ({})", p.display(), set.rules.len(), if set.name.is_empty() { "unnamed" } else { &set.name }))?;
                 for r in &set.rules {
                     let types = if r.types.is_empty() { "every element".to_string() } else { r.types.join(", ") };
                     out.line(&format!("  {:<8} {:<7} {}  [{}]", r.id, r.severity.name(), r.name, types))?;
+                    for h in &r.hints {
+                        out.line(&format!("           note: {h}"))?;
+                    }
                 }
             }
         }

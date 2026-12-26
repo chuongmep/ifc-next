@@ -41,8 +41,8 @@ fn refused(folder: &Path) -> Vec<String> {
     ids_files(folder).into_iter().filter(|f| read(&folder.join(f)).is_err()).collect()
 }
 
-/// `invalid` cases that fail on their model, as they must, but are not
-/// reported as a mistake of the IDS.
+/// `invalid` cases that fail on their model, as they must, with a note on the
+/// mistake: they are read, not refused.
 const INVALID_BUT_READ: &[&str] = &[
     // IfcInventory has no PredefinedType in IFC2X3, one of the versions the file names
     "partof/invalid-a_group_predefined_type_must_match_exactly_1_2.ids",
@@ -66,6 +66,7 @@ fn conformance_suite() {
             }
         };
         if (expected, result) == ("invalid", "fail") {
+            assert!(read(&ids).unwrap().rules.iter().any(|r| !r.hints.is_empty()), "{f}: no note");
             invalid_but_read.push(f.as_str());
         } else if result != expected {
             wrong.push(format!("{f}: {result}"));
@@ -81,6 +82,7 @@ fn examples() {
     assert_eq!(ids_files(&folder).len(), 12);
     // half of them have an `xs:annotation` in a restriction
     assert_eq!(refused(&folder), [""; 0]);
+    assert_eq!(without_notes(&folder).len(), 12);
 
     // the one example with a model; IfcTester 0.9.0 finds the same elements
     let model = Model::open(folder.join("IDS_wooden-windows_IFC.ifc")).unwrap();
@@ -101,27 +103,11 @@ const VALID_REFUSED: &[&str] = &[
     "RichFileAttribute_Ifc4x3.ids",
 ];
 
-/// Mistakes the audit tool reports and ifcnext does not.
-const INVALID_READ: &[&str] = &[
-    "EntityImpossible.ids",
-    "InvalidAttributeCardinality.ids",
-    "InvalidClassification.ids",
-    "InvalidClassificationImplication.ids",
-    "InvalidCustomPsetBecauseOfPrefix.ids",
-    "InvalidEmptyRequirements.ids",
-    "InvalidIfcEntityPredefinedType.ids",
-    "InvalidIfcPartOf.ids",
-    "InvalidIfcPartOfType.ids",
-    "InvalidIfcPropertyForType.ids",
-    "InvalidIfcPropertyInPset.ids",
-    "InvalidIfcVersion.ids",
-    "InvalidMaterialCardinality.ids",
-    "InvalidMeasureForStandardPsetProperty.ids",
-    "InvalidPropertyCardinality.ids",
-    "InvalidRestriction.ids",
-    "InvalidSchemaLocation.ids",
-    "xsdFailure.ids",
-];
+/// The files that ifcnext reads with nothing to say about them.
+fn without_notes(folder: &Path) -> Vec<String> {
+    let silent = |f: &String| read(&folder.join(f)).is_ok_and(|set| set.rules.iter().all(|r| r.hints.is_empty()));
+    ids_files(folder).into_iter().filter(silent).collect()
+}
 
 #[test]
 fn audit_tool_files() {
@@ -130,8 +116,9 @@ fn audit_tool_files() {
     assert_eq!(ids_files(&folder).len(), 80);
     refused(&folder);
     assert_eq!(refused(&folder.join("ValidFiles")), VALID_REFUSED);
-    let invalid = folder.join("InvalidFiles");
-    let refused = refused(&invalid);
-    let read: Vec<String> = ids_files(&invalid).into_iter().filter(|f| !refused.contains(f)).collect();
-    assert_eq!(read, INVALID_READ);
+    // a note on a file that is right would be a false alarm
+    assert_eq!(without_notes(&folder.join("ValidFiles")).len(), 12 - VALID_REFUSED.len());
+    // every mistake is told, by a refusal or by a note
+    assert_eq!(ids_files(&folder.join("InvalidFiles")).len(), 39);
+    assert_eq!(without_notes(&folder.join("InvalidFiles")), [""; 0]);
 }

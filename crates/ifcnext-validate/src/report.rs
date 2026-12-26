@@ -125,7 +125,8 @@ pub struct RuleReport {
     /// misspelt property name, or a property the model does not carry.
     pub fields_without_value: Vec<String>,
     /// What may be misspelt: a class the model does not have, a field close
-    /// to one the elements carry ("did you mean ...").
+    /// to one the elements carry ("did you mean ..."), and the notes on an IDS
+    /// specification.
     pub hints: Vec<String>,
     /// The check as written.
     pub check: String,
@@ -150,7 +151,7 @@ impl RuleReport {
             failures: Vec::new(),
             truncated: false,
             fields_without_value: Vec::new(),
-            hints: Vec::new(),
+            hints: r.hints.clone(),
             check: r.check.src.clone(),
             tags: r.tags.clone(),
         }

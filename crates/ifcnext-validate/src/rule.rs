@@ -276,6 +276,9 @@ pub struct Rule {
     pub message_src: Option<String>,
     /// Free labels (`ISO 19650`, `fire`).
     pub tags: Vec<String>,
+    /// What is odd about the rule, found when it was read (mistakes in an IDS
+    /// specification that do not stop the check); part of its report.
+    pub hints: Vec<String>,
 }
 
 /// A compiled rule set.
@@ -587,7 +590,7 @@ impl Rule {
         let check = check?;
         let name = name.unwrap_or_else(|| name_from_check(&types, &check.src));
         let types = types.iter().map(|t| t.to_ascii_uppercase()).collect();
-        Some(Rule { id, name, description, severity, scope, types, filters, where_src, when, check, message, message_src, tags })
+        Some(Rule { id, name, description, severity, scope, types, filters, where_src, when, check, message, message_src, tags, hints: Vec::new() })
     }
 }
 
