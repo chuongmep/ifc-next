@@ -225,11 +225,17 @@ const EMPTY_IFC: &[u8] = b"ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');
 /// Offset of the `ENDSEC` closing the (last) DATA section.
 fn data_end(buf: &[u8]) -> Result<usize> {
     let tail = buf.len().saturating_sub(1 << 20);
-    let end = memchr::memmem::rfind(&buf[tail..], b"END-ISO-10303-21").map(|p| p + tail).unwrap_or(buf.len());
-    match memchr::memmem::rfind(&buf[..end], b"ENDSEC") {
+    let end = rfind_word(&buf[tail..], b"END-ISO-10303-21").map(|p| p + tail).unwrap_or(buf.len());
+    match rfind_word(&buf[..end], b"ENDSEC") {
         Some(p) => Ok(p),
         None => bail!("no ENDSEC closing the DATA section"),
     }
+}
+
+/// Where the keyword `word`, which begins with an `E`, is last in `buf`: in
+/// capitals or not, as it is read.
+fn rfind_word(buf: &[u8], word: &[u8]) -> Option<usize> {
+    memchr::memrchr2_iter(b'E', b'e', buf).find(|&at| buf[at..].get(..word.len()).is_some_and(|w| w.eq_ignore_ascii_case(word)))
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {

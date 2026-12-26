@@ -41,6 +41,10 @@ when the minor version goes up, and each one is listed here.
   the model was lost. A `--log-file` that is a model is refused too.
 - The profile of an `IfcSurfaceCurveSweptAreaSolid` is turned with the normal of its reference surface when that is
   curved. Before, it came out on the wrong side of the curve.
+- A file with keywords in lower case (`endsec;`) can be edited, uploaded to the server and is refused as a `--log-file`, as
+  others are. When only the header was in capitals, `edit` wrote the new entities into the header and the file could not
+  be opened again. White space or a comment before the last `;` no longer makes `validate` call a file cut off, and
+  `--log-file` with a named pipe does not wait for ever.
 - A face with several outer bounds is drawn as separate pieces. Before, it got a wrong shape and pieces were missing.
 - A sweep along an `IfcCompositeCurve` follows `StartParam` and `EndParam`. Before, the whole curve was swept.
 - Cuts near the end of long sections with round corners leave no spikes and no open edges behind.

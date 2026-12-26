@@ -734,7 +734,7 @@ fn skip_ws_or_open_comment(buf: &[u8], mut i: usize, end: usize) -> std::result:
 /// Skip whitespace and comments in `buf[i..end]` (`end` if a comment is
 /// still open there).
 #[inline]
-fn skip_ws(buf: &[u8], i: usize, end: usize) -> usize {
+pub(crate) fn skip_ws(buf: &[u8], i: usize, end: usize) -> usize {
     skip_ws_or_open_comment(buf, i, end).unwrap_or(end)
 }
 
