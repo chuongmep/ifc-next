@@ -807,6 +807,42 @@ fn sectioned_surfaces_match_their_tags() {
     }
 }
 
+/// A corner of one cross section is on a straight line of the next: a point that is
+/// not needed there still belongs to the corner.
+#[test]
+fn a_corner_that_flattens_out_keeps_its_place() {
+    let gable = "((0.,0.),(2.,0.),(2.,1.),(1.,1.5),(0.,1.))";
+    let flat = "((0.,0.),(2.,0.),(2.,1.),(1.,1.),(0.,1.))";
+    // six points each, one of them on a line, but not the same one
+    let above = "((0.,0.),(1.,0.),(2.,0.),(2.,1.),(1.,1.5),(0.,1.))";
+    let below = "((0.,0.),(1.,-0.5),(2.,0.),(2.,1.),(1.,1.),(0.,1.))";
+    // the same as `flat`, the other way round
+    let (gable_back, flat_back) = ("((0.,1.),(1.,1.5),(2.,1.),(2.,0.),(0.,0.))", "((0.,1.),(1.,1.),(2.,1.),(2.,0.),(0.,0.))");
+    for (a, b, area) in [(gable, flat, 2.25), (flat, gable, 2.25), (above, below, 2.5), (gable_back, flat_back, 2.25), (flat, flat, 2.0)] {
+        let profile = |id: u64, points: &str| {
+            format!("#{id}=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#{});\n#{}=IFCINDEXEDPOLYCURVE(#{},$,$);\n#{}=IFCCARTESIANPOINTLIST2D({points},$);\n", id + 1, id + 1, id + 2, id + 2)
+        };
+        let m = model(
+            &(product("IFCPAVEMENT", 1000, 1010)
+                + &product("IFCBEAM", 1100, 1110)
+                + &profile(600, a)
+                + &profile(610, b)
+                + "#1010=IFCSECTIONEDSOLIDHORIZONTAL(#500,(#600,#610),(#510,#520));
+#1110=IFCEXTRUDEDAREASOLIDTAPERED(#600,$,#23,10.,#610);
+#500=IFCPOLYLINE((#22,#501));
+#501=IFCCARTESIANPOINT((10.,0.,0.));
+#510=IFCAXIS2PLACEMENTLINEAR(#511,$,$);
+#511=IFCPOINTBYDISTANCEEXPRESSION(IFCLENGTHMEASURE(0.),$,$,$,#500);
+#520=IFCAXIS2PLACEMENTLINEAR(#521,$,$);
+#521=IFCPOINTBYDISTANCEEXPRESSION(IFCLENGTHMEASURE(10.),$,$,$,#500);
+"),
+        );
+        let s = built(&m, Settings::default());
+        near(volume(&s, 1000), 10.0 * area, 1e-9);
+        near(volume(&s, 1100), 10.0 * area, 1e-9);
+    }
+}
+
 /// Sections that cannot be joined are an error, not a wrong solid.
 #[test]
 fn cross_sections_that_do_not_fit_are_an_error() {

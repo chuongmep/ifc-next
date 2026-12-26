@@ -681,15 +681,20 @@ impl Kernel<'_> {
             return Ok((start, None));
         }
         let end_id = a.reference(4);
-        let problem = match end_id.and_then(|e| Ok((e, self.profile(e, cx)?))) {
-            Ok((_, end)) if same_rings(&end, &start) => return Ok((start, Some(end))),
-            Ok((end_id, end)) => {
+        let both = |end_id: u64, cx: &mut ItemContext| -> Result<Option<(Vec<Profile>, Vec<Profile>)>> {
+            let mut v = self.profiles_to_join(&[start_id, end_id], cx)?;
+            let (end, start) = (v.pop().unwrap_or_default(), v.pop().unwrap_or_default());
+            Ok(same_rings(&start, &end).then_some((start, end)))
+        };
+        let problem = match end_id.and_then(|e| Ok((e, self.profile(e, cx)?, both(e, cx)?))) {
+            Ok((_, _, Some((s, e)))) => return Ok((s, Some(e))),
+            Ok((end_id, end, None)) => {
                 // arcs of different radii are divided differently: both again, all circles alike
                 let finest = start.iter().chain(&end).flat_map(|p| p.rings()).map(|r| r.len()).max().unwrap_or(0);
                 let same = Sampling::fixed(finest.clamp(cx.sampling.min, Sampling::MAX.max(cx.sampling.min)));
-                match self.with_sampling(same, cx, |cx| Ok((self.profile(start_id, cx)?, self.profile(end_id, cx)?))) {
-                    Ok((s, e)) if same_rings(&s, &e) => return Ok((s, Some(e))),
-                    Ok(_) => "it does not match the start profile".to_string(),
+                match self.with_sampling(same, cx, |cx| both(end_id, cx)) {
+                    Ok(Some((s, e))) => return Ok((s, Some(e))),
+                    Ok(None) => "it does not match the start profile".to_string(),
                     Err(e) => e.to_string(),
                 }
             }
