@@ -21,6 +21,11 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
+- IDS files with many attribute facets that name no class are read about 50 times faster (0.02 s for 86 KB).
+- An IDS pattern on a boolean (`true|false`) is matched against `true` and `false`. Before, the whole file was
+  refused.
+- IDS bounds on dates, dates with a time, times and durations (`xs:date`, `xs:dateTime`, `xs:time`,
+  `xs:duration`) are checked, in the order XSD defines. Before, the whole file was refused.
 - An IDS `partOf` with the relation `IFCRELCONTAINEDINSPATIALSTRUCTURE` follows containment only, as IDS 1.0
   defines it. Before, it also climbed aggregation, so furniture contained in a space passed as contained in the
   storey, and a curtain wall panel as contained in the storey of its wall. Leave the relation out to accept both.
