@@ -9,6 +9,8 @@ repository.workspace = true
 homepage.workspace = true
 readme = "README.md"
 documentation = "https://docs.rs/ifcnext-validate"
+# needs testdata/ of the repository
+exclude = ["tests/buildingsmart.rs"]
 keywords = ["ifc", "bim", "validation", "rules", "openbim"]
 categories = ["science::geo", "parser-implementations"]
 
