@@ -1,0 +1,1590 @@
+{
+ "versions": {
+  "node": "v22.24.0",
+  "ifcnext": "0.8.0",
+  "@ifc-lite/sdk": "13.1.0",
+  "@ifc-lite/geometry": "12.1.0",
+  "@ifc-lite/create": "9.0.0",
+  "web-ifc": "0.0.81"
+ },
+ "repeat": 5,
+ "runs": [
+  {
+   "task": "open",
+   "model": "duplex.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.10405439300000001,
+     "all": [
+      0.09696590100000003,
+      0.10405439300000001,
+      0.10718674599999997,
+      0.09736505799999998,
+      0.10783133499999997
+     ],
+     "mem_mb": 19.11328125,
+     "result": {
+      "schema": "IFC2X3"
+     }
+    },
+    "webifc": {
+     "seconds": 0.025954778000000005,
+     "all": [
+      0.025954778000000005,
+      0.03339648600000001,
+      0.025395879000000007,
+      0.026377021000000014,
+      0.025365828999999993
+     ],
+     "mem_mb": 15.57421875,
+     "result": {
+      "schema": "IFC2X3"
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.003770817000000001,
+     "all": [
+      0.00391835,
+      0.0037751040000000026,
+      0.003770817000000001,
+      0.0037602520000000013,
+      0.0036391619999999987
+     ],
+     "mem_mb": 5.74609375,
+     "result": {
+      "schema": "IFC2X3"
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "count",
+   "model": "duplex.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.10965425500000003,
+     "all": [
+      0.10269018799999997,
+      0.11028837399999998,
+      0.10965425500000003,
+      0.11388190299999996,
+      0.10424021399999998
+     ],
+     "mem_mb": 18.75390625,
+     "result": {
+      "IfcFurnishingElement": 61,
+      "IfcWallStandardCase": 56,
+      "IfcWindow": 24,
+      "IfcSlab": 21,
+      "IfcDoor": 14,
+      "IfcCovering": 13,
+      "IfcBeam": 8,
+      "IfcFooting": 7,
+      "IfcMember": 4,
+      "IfcRailing": 4,
+      "IfcStair": 2,
+      "IfcStairFlight": 2
+     }
+    },
+    "webifc": {
+     "seconds": 0.026529519000000022,
+     "all": [
+      0.026114754000000004,
+      0.028721149999999994,
+      0.02736438199999998,
+      0.026222163000000024,
+      0.026529519000000022
+     ],
+     "mem_mb": 16.0234375,
+     "result": {
+      "IfcFurnishingElement": 61,
+      "IfcWallStandardCase": 56,
+      "IfcWindow": 24,
+      "IfcSlab": 21,
+      "IfcDoor": 14,
+      "IfcCovering": 13,
+      "IfcBeam": 8,
+      "IfcFooting": 7,
+      "IfcMember": 4,
+      "IfcRailing": 4,
+      "IfcStair": 2,
+      "IfcStairFlight": 2
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.0050213909999999974,
+     "all": [
+      0.005130389000000001,
+      0.0051133360000000004,
+      0.005010517000000003,
+      0.005000135,
+      0.0050213909999999974
+     ],
+     "mem_mb": 5.69140625,
+     "result": {
+      "IfcFurnishingElement": 61,
+      "IfcWallStandardCase": 56,
+      "IfcWindow": 24,
+      "IfcSlab": 21,
+      "IfcDoor": 14,
+      "IfcCovering": 13,
+      "IfcBeam": 8,
+      "IfcFooting": 7,
+      "IfcMember": 4,
+      "IfcRailing": 4,
+      "IfcStair": 2,
+      "IfcStairFlight": 2
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "props",
+   "model": "duplex.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.16835020199999998,
+     "all": [
+      0.16475064000000003,
+      0.16835020199999998,
+      0.171179956,
+      0.179111039,
+      0.16385479400000003
+     ],
+     "mem_mb": 20.03125,
+     "result": {
+      "elements": 218,
+      "properties": 12030
+     }
+    },
+    "webifc": {
+     "seconds": 0.08847760399999999,
+     "all": [
+      0.09008042300000002,
+      0.09114686699999999,
+      0.08697217600000001,
+      0.087597072,
+      0.08847760399999999
+     ],
+     "mem_mb": 26.80859375,
+     "result": {
+      "elements": 218,
+      "properties": 12030
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.011467991999999998,
+     "all": [
+      0.011467991999999998,
+      0.011499414000000005,
+      0.011118703000000004,
+      0.011779974000000002,
+      0.011197960999999996
+     ],
+     "mem_mb": 11.2890625,
+     "result": {
+      "elements": 218,
+      "properties": 12030
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "query",
+   "model": "duplex.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.11198699299999998,
+     "all": [
+      0.11978558099999997,
+      0.10860182600000001,
+      0.11198699299999998,
+      0.10886893400000003,
+      0.11547875199999999
+     ],
+     "mem_mb": 18.61328125,
+     "result": {
+      "rows": 15,
+      "guids": [
+       "0iEHWY1$XA8eQeeULq4ien",
+       "0iEHWY1$XA8eQeeULq4jJA",
+       "0iEHWY1$XA8eQeeULq4jKO",
+       "0iEHWY1$XA8eQeeULq4jMl",
+       "0wkEuT1wr1kOyafLY4vyMO"
+      ]
+     }
+    },
+    "webifc": {
+     "seconds": 0.09111843900000002,
+     "all": [
+      0.09070932300000001,
+      0.09174857400000001,
+      0.089260863,
+      0.09176385000000002,
+      0.09111843900000002
+     ],
+     "mem_mb": 27.05078125,
+     "result": {
+      "rows": 15,
+      "guids": [
+       "0iEHWY1$XA8eQeeULq4ien",
+       "0iEHWY1$XA8eQeeULq4jJA",
+       "0iEHWY1$XA8eQeeULq4jKO",
+       "0iEHWY1$XA8eQeeULq4jMl",
+       "0wkEuT1wr1kOyafLY4vyMO"
+      ]
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.005497817000000001,
+     "all": [
+      0.005825864000000003,
+      0.005560911999999999,
+      0.005497817000000001,
+      0.005363007000000003,
+      0.005442945999999999
+     ],
+     "mem_mb": 6.91015625,
+     "result": {
+      "rows": 15,
+      "guids": [
+       "0iEHWY1$XA8eQeeULq4ien",
+       "0iEHWY1$XA8eQeeULq4jJA",
+       "0iEHWY1$XA8eQeeULq4jKO",
+       "0iEHWY1$XA8eQeeULq4jMl",
+       "0wkEuT1wr1kOyafLY4vyMO"
+      ]
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "geometry",
+   "model": "duplex.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.24222822299999996,
+     "all": [
+      0.235643353,
+      0.246344691,
+      0.235213802,
+      0.24601995300000004,
+      0.24222822299999996
+     ],
+     "mem_mb": 71.28125,
+     "result": {
+      "products": 215,
+      "triangles": 36169,
+      "opening_meshes": 71
+     }
+    },
+    "webifc": {
+     "seconds": 0.139576739,
+     "all": [
+      0.13529984899999997,
+      0.13777400699999998,
+      0.142046575,
+      0.139576739,
+      0.14262677299999998
+     ],
+     "mem_mb": 86.41015625,
+     "result": {
+      "products": 215,
+      "triangles": 26768
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.01490589,
+     "all": [
+      0.015812866,
+      0.015026902999999998,
+      0.014666225000000001,
+      0.01490589,
+      0.014452753999999995
+     ],
+     "mem_mb": 1.625,
+     "result": {
+      "products": 215,
+      "triangles": 31246
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "open",
+   "model": "C20-Institute-Var-2.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.2907638939999999,
+     "all": [
+      0.29233241299999996,
+      0.28488527700000005,
+      0.27685918299999995,
+      0.2907638939999999,
+      0.29505179100000006
+     ],
+     "mem_mb": 44.265625,
+     "result": {
+      "schema": "IFC4"
+     }
+    },
+    "webifc": {
+     "seconds": 0.10106352799999996,
+     "all": [
+      0.10135101799999999,
+      0.10106352799999996,
+      0.10057382799999999,
+      0.10083523700000001,
+      0.102545739
+     ],
+     "mem_mb": 30.72265625,
+     "result": {
+      "schema": "IFC4"
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.008792955,
+     "all": [
+      0.008949260999999997,
+      0.008851472,
+      0.008655631,
+      0.008792955,
+      0.008695379999999997
+     ],
+     "mem_mb": 16.7890625,
+     "result": {
+      "schema": "IFC4"
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "count",
+   "model": "C20-Institute-Var-2.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.29315404300000003,
+     "all": [
+      0.301418697,
+      0.292476945,
+      0.298706575,
+      0.28509285600000006,
+      0.29315404300000003
+     ],
+     "mem_mb": 44.7734375,
+     "result": {
+      "IfcFurnishingElement": 253,
+      "IfcWindow": 206,
+      "IfcWallStandardCase": 121,
+      "IfcDoor": 77,
+      "IfcSlab": 26,
+      "IfcRailing": 12,
+      "IfcStair": 4,
+      "IfcColumn": 2
+     }
+    },
+    "webifc": {
+     "seconds": 0.100472821,
+     "all": [
+      0.100351865,
+      0.10008788999999998,
+      0.10124894100000004,
+      0.100472821,
+      0.10075982099999999
+     ],
+     "mem_mb": 31.62890625,
+     "result": {
+      "IfcFurnishingElement": 253,
+      "IfcWindow": 206,
+      "IfcWallStandardCase": 121,
+      "IfcDoor": 77,
+      "IfcSlab": 26,
+      "IfcRailing": 12,
+      "IfcStair": 4,
+      "IfcColumn": 2
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.009333566000000001,
+     "all": [
+      0.009605328999999998,
+      0.009392558999999998,
+      0.009162920000000003,
+      0.009333566000000001,
+      0.009061799999999998
+     ],
+     "mem_mb": 16.71875,
+     "result": {
+      "IfcFurnishingElement": 253,
+      "IfcWindow": 206,
+      "IfcWallStandardCase": 121,
+      "IfcDoor": 77,
+      "IfcSlab": 26,
+      "IfcRailing": 12,
+      "IfcStair": 4,
+      "IfcColumn": 2
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "props",
+   "model": "C20-Institute-Var-2.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.520791488,
+     "all": [
+      0.520791488,
+      0.525439961,
+      0.518808491,
+      0.52626938,
+      0.520156082
+     ],
+     "mem_mb": 49.203125,
+     "result": {
+      "elements": 701,
+      "properties": 69100
+     }
+    },
+    "webifc": {
+     "seconds": 0.502732307,
+     "all": [
+      0.492201925,
+      0.505333633,
+      0.502732307,
+      0.503085647,
+      0.496809746
+     ],
+     "mem_mb": 68.0546875,
+     "result": {
+      "elements": 701,
+      "properties": 69100
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.041229537,
+     "all": [
+      0.041888305,
+      0.043518394,
+      0.040831461000000006,
+      0.041229537,
+      0.04018359600000001
+     ],
+     "mem_mb": 37.125,
+     "result": {
+      "elements": 701,
+      "properties": 69100
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "query",
+   "model": "C20-Institute-Var-2.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.314229541,
+     "all": [
+      0.313483633,
+      0.32024854599999997,
+      0.32087935900000003,
+      0.314229541,
+      0.31338491999999996
+     ],
+     "mem_mb": 49.6015625,
+     "result": {
+      "rows": 76,
+      "guids": [
+       "0$h$6iqvH7uuMv8xHW4e2S",
+       "0D6CHqaN11nArwOYCNX_5Z",
+       "0Md6zOio1EyORL9lp07Mhq",
+       "0OfiUXCAX6LfIaxpPfB_xJ",
+       "0OwNcV9erFMvQIJeFqhaw0"
+      ]
+     }
+    },
+    "webifc": {
+     "seconds": 0.499822184,
+     "all": [
+      0.5083029,
+      0.49113078599999993,
+      0.49943006700000003,
+      0.504489186,
+      0.499822184
+     ],
+     "mem_mb": 67.46484375,
+     "result": {
+      "rows": 76,
+      "guids": [
+       "0$h$6iqvH7uuMv8xHW4e2S",
+       "0D6CHqaN11nArwOYCNX_5Z",
+       "0Md6zOio1EyORL9lp07Mhq",
+       "0OfiUXCAX6LfIaxpPfB_xJ",
+       "0OwNcV9erFMvQIJeFqhaw0"
+      ]
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.015111716999999998,
+     "all": [
+      0.015111716999999998,
+      0.015576967,
+      0.015157122999999998,
+      0.014804244000000001,
+      0.0150244
+     ],
+     "mem_mb": 18.48046875,
+     "result": {
+      "rows": 76,
+      "guids": [
+       "0$h$6iqvH7uuMv8xHW4e2S",
+       "0D6CHqaN11nArwOYCNX_5Z",
+       "0Md6zOio1EyORL9lp07Mhq",
+       "0OfiUXCAX6LfIaxpPfB_xJ",
+       "0OwNcV9erFMvQIJeFqhaw0"
+      ]
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "geometry",
+   "model": "C20-Institute-Var-2.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.883600588,
+     "all": [
+      0.883600588,
+      0.8799639589999999,
+      0.881213651,
+      0.886890464,
+      0.8991319329999999
+     ],
+     "mem_mb": 95.81640625,
+     "result": {
+      "products": 712,
+      "triangles": 45874,
+      "opening_meshes": 652
+     }
+    },
+    "webifc": {
+     "seconds": 0.46558424000000004,
+     "all": [
+      0.4814290319999999,
+      0.46558424000000004,
+      0.464680568,
+      0.46675260100000004,
+      0.460000186
+     ],
+     "mem_mb": 104.66015625,
+     "result": {
+      "products": 702,
+      "triangles": 43768
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.07256933,
+     "all": [
+      0.07256933,
+      0.064759698,
+      0.080522189,
+      0.066107956,
+      0.083347785
+     ],
+     "mem_mb": 1.62890625,
+     "result": {
+      "products": 702,
+      "triangles": 72070
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "open",
+   "model": "dental_clinic.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.4100233,
+     "all": [
+      0.412503924,
+      0.4100233,
+      0.4174348029999999,
+      0.40032490299999995,
+      0.403496022
+     ],
+     "mem_mb": 73.66015625,
+     "result": {
+      "schema": "IFC2X3"
+     }
+    },
+    "webifc": {
+     "seconds": 0.118508357,
+     "all": [
+      0.11930244500000003,
+      0.118508357,
+      0.11850758199999999,
+      0.11729916900000001,
+      0.11937976300000003
+     ],
+     "mem_mb": 35.609375,
+     "result": {
+      "schema": "IFC2X3"
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.009021573000000003,
+     "all": [
+      0.009174233,
+      0.009021573000000003,
+      0.008819256,
+      0.009043175000000002,
+      0.008946955
+     ],
+     "mem_mb": 19.46875,
+     "result": {
+      "schema": "IFC2X3"
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "count",
+   "model": "dental_clinic.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.431416791,
+     "all": [
+      0.430519338,
+      0.445906996,
+      0.431416791,
+      0.42860586300000003,
+      0.447963635
+     ],
+     "mem_mb": 75.74609375,
+     "result": {
+      "IfcWallStandardCase": 1065,
+      "IfcMember": 534,
+      "IfcDoor": 254,
+      "IfcCovering": 250,
+      "IfcPlate": 172,
+      "IfcFurnishingElement": 118,
+      "IfcFlowTerminal": 102,
+      "IfcWindow": 58,
+      "IfcCurtainWall": 31,
+      "IfcWall": 15,
+      "IfcRailing": 9,
+      "IfcStairFlight": 6
+     }
+    },
+    "webifc": {
+     "seconds": 0.12029402300000004,
+     "all": [
+      0.121374966,
+      0.11977995399999998,
+      0.12065393,
+      0.11889489200000003,
+      0.12029402300000004
+     ],
+     "mem_mb": 36.29296875,
+     "result": {
+      "IfcWallStandardCase": 1065,
+      "IfcMember": 534,
+      "IfcDoor": 254,
+      "IfcCovering": 250,
+      "IfcPlate": 172,
+      "IfcFurnishingElement": 118,
+      "IfcFlowTerminal": 102,
+      "IfcWindow": 58,
+      "IfcCurtainWall": 31,
+      "IfcWall": 15,
+      "IfcRailing": 9,
+      "IfcStairFlight": 6
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.010672310000000003,
+     "all": [
+      0.010945981999999996,
+      0.010672310000000003,
+      0.010616475000000002,
+      0.010699580000000004,
+      0.010498858000000002
+     ],
+     "mem_mb": 19.40625,
+     "result": {
+      "IfcWallStandardCase": 1065,
+      "IfcMember": 534,
+      "IfcDoor": 254,
+      "IfcCovering": 250,
+      "IfcPlate": 172,
+      "IfcFurnishingElement": 118,
+      "IfcFlowTerminal": 102,
+      "IfcWindow": 58,
+      "IfcCurtainWall": 31,
+      "IfcWall": 15,
+      "IfcRailing": 9,
+      "IfcStairFlight": 6
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "props",
+   "model": "dental_clinic.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.9402319519999999,
+     "all": [
+      0.945634421,
+      0.9330634099999999,
+      0.9379284499999999,
+      0.9402319519999999,
+      0.940435334
+     ],
+     "mem_mb": 88.64453125,
+     "result": {
+      "elements": 2620,
+      "properties": 147593
+     }
+    },
+    "webifc": {
+     "seconds": 0.5200845940000001,
+     "all": [
+      0.5235229750000001,
+      0.5113008019999999,
+      0.525715839,
+      0.520035027,
+      0.5200845940000001
+     ],
+     "mem_mb": 76.046875,
+     "result": {
+      "elements": 2620,
+      "properties": 147593
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.077658407,
+     "all": [
+      0.07889111800000001,
+      0.076278629,
+      0.077658407,
+      0.07721706,
+      0.089056811
+     ],
+     "mem_mb": 59.5859375,
+     "result": {
+      "elements": 2620,
+      "properties": 147593
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "query",
+   "model": "dental_clinic.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.5767420689999999,
+     "all": [
+      0.5767420689999999,
+      0.585153217,
+      0.5778320680000001,
+      0.575331494,
+      0.572710706
+     ],
+     "mem_mb": 79.1328125,
+     "result": {
+      "rows": 652,
+      "guids": [
+       "0$T_kKFfj6eQu9LjJc1Knz",
+       "0$T_kKFfj6eQu9LjJc1L4V",
+       "0$T_kKFfj6eQu9LjJc1L7L",
+       "0$T_kKFfj6eQu9LjJc1L7M",
+       "0$T_kKFfj6eQu9LjJc1LC9"
+      ]
+     }
+    },
+    "webifc": {
+     "seconds": 0.526375356,
+     "all": [
+      0.526375356,
+      0.524810722,
+      0.5297586510000001,
+      0.5255717930000001,
+      0.531979571
+     ],
+     "mem_mb": 75.8203125,
+     "result": {
+      "rows": 652,
+      "guids": [
+       "0$T_kKFfj6eQu9LjJc1Knz",
+       "0$T_kKFfj6eQu9LjJc1L4V",
+       "0$T_kKFfj6eQu9LjJc1L7L",
+       "0$T_kKFfj6eQu9LjJc1L7M",
+       "0$T_kKFfj6eQu9LjJc1LC9"
+      ]
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.030047637999999995,
+     "all": [
+      0.030047637999999995,
+      0.029940844999999997,
+      0.030050977999999996,
+      0.030708529,
+      0.029509482000000004
+     ],
+     "mem_mb": 28.05078125,
+     "result": {
+      "rows": 652,
+      "guids": [
+       "0$T_kKFfj6eQu9LjJc1Knz",
+       "0$T_kKFfj6eQu9LjJc1L4V",
+       "0$T_kKFfj6eQu9LjJc1L7L",
+       "0$T_kKFfj6eQu9LjJc1L7M",
+       "0$T_kKFfj6eQu9LjJc1LC9"
+      ]
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "geometry",
+   "model": "dental_clinic.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.849880946,
+     "all": [
+      0.8511160110000001,
+      0.8406162389999999,
+      0.8403079099999998,
+      0.849880946,
+      0.8613105040000001
+     ],
+     "mem_mb": 155.609375,
+     "result": {
+      "products": 2586,
+      "triangles": 233389,
+      "opening_meshes": 672
+     }
+    },
+    "webifc": {
+     "seconds": 0.44322577,
+     "all": [
+      0.44322577,
+      0.43711993699999996,
+      0.46440469400000006,
+      0.44379703499999995,
+      0.439489053
+     ],
+     "mem_mb": 102.59765625,
+     "result": {
+      "products": 2586,
+      "triangles": 175685
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.048269081,
+     "all": [
+      0.04728236399999999,
+      0.048269081,
+      0.049283468000000004,
+      0.051068017,
+      0.04802919199999999
+     ],
+     "mem_mb": 1.6484375,
+     "result": {
+      "products": 2586,
+      "triangles": 187050
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "open",
+   "model": "schependomlaan.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.955285151,
+     "all": [
+      0.955285151,
+      0.971664464,
+      0.9544159170000001,
+      0.9542772559999999,
+      0.970536537
+     ],
+     "mem_mb": 198.578125,
+     "result": {
+      "schema": "IFC2X3"
+     }
+    },
+    "webifc": {
+     "seconds": 0.49437301100000003,
+     "all": [
+      0.484144865,
+      0.494547598,
+      0.49437301100000003,
+      0.49435470099999995,
+      0.494534526
+     ],
+     "mem_mb": 149.640625,
+     "result": {
+      "schema": "IFC2X3"
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.023379802,
+     "all": [
+      0.023450028000000005,
+      0.022908961000000002,
+      0.023165810999999998,
+      0.023610927,
+      0.023379802
+     ],
+     "mem_mb": 68.46875,
+     "result": {
+      "schema": "IFC2X3"
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "count",
+   "model": "schependomlaan.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.9913221680000001,
+     "all": [
+      0.9865227959999999,
+      1.005717779,
+      0.9919481560000001,
+      0.9913221680000001,
+      0.983086301
+     ],
+     "mem_mb": 200.18359375,
+     "result": {
+      "IfcCovering": 1262,
+      "IfcWall": 652,
+      "IfcWallStandardCase": 282,
+      "IfcSlab": 279,
+      "IfcBuildingElementPart": 277,
+      "IfcWindow": 259,
+      "IfcDoor": 205,
+      "IfcBeam": 174,
+      "IfcRailing": 90,
+      "IfcFlowSegment": 60,
+      "IfcBuildingElementProxy": 27,
+      "IfcColumn": 23
+     }
+    },
+    "webifc": {
+     "seconds": 0.49366756500000003,
+     "all": [
+      0.496311732,
+      0.49578245899999995,
+      0.49193412200000003,
+      0.49366756500000003,
+      0.491353417
+     ],
+     "mem_mb": 149.796875,
+     "result": {
+      "IfcCovering": 1262,
+      "IfcWall": 652,
+      "IfcWallStandardCase": 282,
+      "IfcSlab": 279,
+      "IfcBuildingElementPart": 277,
+      "IfcWindow": 259,
+      "IfcDoor": 205,
+      "IfcBeam": 174,
+      "IfcRailing": 90,
+      "IfcFlowSegment": 60,
+      "IfcBuildingElementProxy": 27,
+      "IfcColumn": 23
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.02418118,
+     "all": [
+      0.024733947,
+      0.023948898,
+      0.02418118,
+      0.024697991,
+      0.024023460000000003
+     ],
+     "mem_mb": 68.59375,
+     "result": {
+      "IfcCovering": 1262,
+      "IfcWall": 652,
+      "IfcWallStandardCase": 282,
+      "IfcSlab": 279,
+      "IfcBuildingElementPart": 277,
+      "IfcWindow": 259,
+      "IfcDoor": 205,
+      "IfcBeam": 174,
+      "IfcRailing": 90,
+      "IfcFlowSegment": 60,
+      "IfcBuildingElementProxy": 27,
+      "IfcColumn": 23
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "props",
+   "model": "schependomlaan.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 1.88398206,
+     "all": [
+      1.87310115,
+      1.8986041790000001,
+      1.88398206,
+      1.8785740000000002,
+      1.9056397449999998
+     ],
+     "mem_mb": 207.7421875,
+     "result": {
+      "elements": 3635,
+      "properties": 291675
+     }
+    },
+    "webifc": {
+     "seconds": 1.838584618,
+     "all": [
+      1.838584618,
+      1.811648944,
+      1.8421103030000001,
+      1.801935662,
+      1.8449711040000003
+     ],
+     "mem_mb": 220.46875,
+     "result": {
+      "elements": 3635,
+      "properties": 291675
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.165136402,
+     "all": [
+      0.16388202799999999,
+      0.16286202900000002,
+      0.165136402,
+      0.168590655,
+      0.168332705
+     ],
+     "mem_mb": 130.171875,
+     "result": {
+      "elements": 3635,
+      "properties": 291675
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "query",
+   "model": "schependomlaan.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 1.041990886,
+     "all": [
+      1.026486464,
+      1.041990886,
+      1.031424317,
+      1.048879077,
+      1.0431384849999998
+     ],
+     "mem_mb": 201.52734375,
+     "result": {
+      "rows": 348,
+      "guids": [
+       "00fSj8UXfAn8lUGu3HP6DA",
+       "014cl7EXz7Oure_B4J7Bbu",
+       "01cPWrrSTCXhTovWawdd4n",
+       "02F6_Ydh18Dg$NN2Rb$Hbi",
+       "02OgoTqBbAyxpkb$7g6oA2"
+      ]
+     }
+    },
+    "webifc": {
+     "seconds": 1.8413446480000002,
+     "all": [
+      1.8413446480000002,
+      1.885036718,
+      1.8565787230000002,
+      1.8076409370000002,
+      1.8211842440000001
+     ],
+     "mem_mb": 219.90625,
+     "result": {
+      "rows": 348,
+      "guids": [
+       "00fSj8UXfAn8lUGu3HP6DA",
+       "014cl7EXz7Oure_B4J7Bbu",
+       "01cPWrrSTCXhTovWawdd4n",
+       "02F6_Ydh18Dg$NN2Rb$Hbi",
+       "02OgoTqBbAyxpkb$7g6oA2"
+      ]
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.04353696800000001,
+     "all": [
+      0.04425030600000001,
+      0.04353696800000001,
+      0.042872636,
+      0.041987631,
+      0.044097843000000005
+     ],
+     "mem_mb": 68.74609375,
+     "result": {
+      "rows": 348,
+      "guids": [
+       "00fSj8UXfAn8lUGu3HP6DA",
+       "014cl7EXz7Oure_B4J7Bbu",
+       "01cPWrrSTCXhTovWawdd4n",
+       "02F6_Ydh18Dg$NN2Rb$Hbi",
+       "02OgoTqBbAyxpkb$7g6oA2"
+      ]
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "geometry",
+   "model": "schependomlaan.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 0.9494144309999999,
+     "all": [
+      0.9586282170000001,
+      0.9494144309999999,
+      0.8757308939999999,
+      0.9768617369999999,
+      0.9486384290000001
+     ],
+     "mem_mb": 261.671875,
+     "result": {
+      "products": 3504,
+      "triangles": 259880,
+      "opening_meshes": 85
+     }
+    },
+    "webifc": {
+     "seconds": 0.8319162779999999,
+     "all": [
+      0.822557729,
+      0.8336168990000001,
+      0.822181649,
+      0.8319162779999999,
+      0.841274856
+     ],
+     "mem_mb": 230.8359375,
+     "result": {
+      "products": 3504,
+      "triangles": 261321
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.086755888,
+     "all": [
+      0.09222867,
+      0.083950827,
+      0.08845964499999999,
+      0.08362150500000001,
+      0.086755888
+     ],
+     "mem_mb": 1.6484375,
+     "result": {
+      "products": 3504,
+      "triangles": 261358
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "open",
+   "model": "ISSUE_068_ARK_NUS_skolebygg.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 1.248599589,
+     "all": [
+      1.2367645379999999,
+      1.260390768,
+      1.2366615650000001,
+      1.249082115,
+      1.248599589
+     ],
+     "mem_mb": 261.6953125,
+     "result": {
+      "schema": "IFC2X3"
+     }
+    },
+    "webifc": {
+     "seconds": 0.5629570140000001,
+     "all": [
+      0.5629570140000001,
+      0.5615427,
+      0.556521968,
+      0.571016181,
+      0.56821651
+     ],
+     "mem_mb": 169.24609375,
+     "result": {
+      "schema": "IFC2X3"
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.030712573000000003,
+     "all": [
+      0.030712573000000003,
+      0.029971130999999998,
+      0.035501027000000004,
+      0.030400771000000004,
+      0.031240005000000005
+     ],
+     "mem_mb": 84.21875,
+     "result": {
+      "schema": "IFC2X3"
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "count",
+   "model": "ISSUE_068_ARK_NUS_skolebygg.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 1.2762793000000001,
+     "all": [
+      1.2692068200000002,
+      1.30184561,
+      1.2762793000000001,
+      1.29272269,
+      1.274974643
+     ],
+     "mem_mb": 265.30078125,
+     "result": {
+      "IfcWallStandardCase": 1041,
+      "IfcMember": 852,
+      "IfcFurnishingElement": 627,
+      "IfcDoor": 310,
+      "IfcBuildingElementProxy": 301,
+      "IfcWindow": 266,
+      "IfcCovering": 259,
+      "IfcPlate": 230,
+      "IfcFlowTerminal": 188,
+      "IfcSlab": 126,
+      "IfcFlowController": 88,
+      "IfcRailing": 46
+     }
+    },
+    "webifc": {
+     "seconds": 0.5657034819999999,
+     "all": [
+      0.55742439,
+      0.56258883,
+      0.5657034819999999,
+      0.56571471,
+      0.5744924130000001
+     ],
+     "mem_mb": 168.3515625,
+     "result": {
+      "IfcWallStandardCase": 1041,
+      "IfcMember": 852,
+      "IfcFurnishingElement": 627,
+      "IfcDoor": 310,
+      "IfcBuildingElementProxy": 301,
+      "IfcWindow": 266,
+      "IfcCovering": 259,
+      "IfcPlate": 230,
+      "IfcFlowTerminal": 188,
+      "IfcSlab": 126,
+      "IfcFlowController": 88,
+      "IfcRailing": 46
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.033179481999999996,
+     "all": [
+      0.034855804,
+      0.033179481999999996,
+      0.032466431,
+      0.033210633,
+      0.031662165
+     ],
+     "mem_mb": 84.34375,
+     "result": {
+      "IfcWallStandardCase": 1041,
+      "IfcMember": 852,
+      "IfcFurnishingElement": 627,
+      "IfcDoor": 310,
+      "IfcBuildingElementProxy": 301,
+      "IfcWindow": 266,
+      "IfcCovering": 259,
+      "IfcPlate": 230,
+      "IfcFlowTerminal": 188,
+      "IfcSlab": 126,
+      "IfcFlowController": 88,
+      "IfcRailing": 46
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "props",
+   "model": "ISSUE_068_ARK_NUS_skolebygg.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 2.0703873990000004,
+     "all": [
+      2.06837176,
+      2.091825414,
+      2.093500621,
+      2.0703873990000004,
+      2.063811447
+     ],
+     "mem_mb": 299.09375,
+     "result": {
+      "elements": 4530,
+      "properties": 223795
+     }
+    },
+    "webifc": {
+     "seconds": 1.7324360589999999,
+     "all": [
+      1.728909322,
+      1.751786725,
+      1.727047929,
+      1.741000027,
+      1.7324360589999999
+     ],
+     "mem_mb": 238.33984375,
+     "result": {
+      "elements": 4530,
+      "properties": 223795
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.154041346,
+     "all": [
+      0.15650715499999998,
+      0.154041346,
+      0.159296041,
+      0.153898987,
+      0.153569482
+     ],
+     "mem_mb": 138.0390625,
+     "result": {
+      "elements": 4530,
+      "properties": 223795
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "query",
+   "model": "ISSUE_068_ARK_NUS_skolebygg.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 1.3744612230000002,
+     "all": [
+      1.379578732,
+      1.364864257,
+      1.3744612230000002,
+      1.3767737729999998,
+      1.360702976
+     ],
+     "mem_mb": 267.61328125,
+     "result": {
+      "rows": 449,
+      "guids": [
+       "0$87mCuov0VuVfpXqOjPxF",
+       "00$0UoK_nAyve4IMhB8enG",
+       "00$0UoK_nAyve4IMhB8epu",
+       "00$0UoK_nAyve4IMhB8er5",
+       "00$0UoK_nAyve4IMhB8ew7"
+      ]
+     }
+    },
+    "webifc": {
+     "seconds": 1.7306233220000002,
+     "all": [
+      1.7306233220000002,
+      1.746941315,
+      1.707147686,
+      1.686205504,
+      1.7728457460000002
+     ],
+     "mem_mb": 236.75390625,
+     "result": {
+      "rows": 449,
+      "guids": [
+       "0$87mCuov0VuVfpXqOjPxF",
+       "00$0UoK_nAyve4IMhB8enG",
+       "00$0UoK_nAyve4IMhB8epu",
+       "00$0UoK_nAyve4IMhB8er5",
+       "00$0UoK_nAyve4IMhB8ew7"
+      ]
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.05779876899999999,
+     "all": [
+      0.061794411,
+      0.057216901,
+      0.05779876899999999,
+      0.056809214999999996,
+      0.058776481
+     ],
+     "mem_mb": 84.21875,
+     "result": {
+      "rows": 449,
+      "guids": [
+       "0$87mCuov0VuVfpXqOjPxF",
+       "00$0UoK_nAyve4IMhB8enG",
+       "00$0UoK_nAyve4IMhB8epu",
+       "00$0UoK_nAyve4IMhB8er5",
+       "00$0UoK_nAyve4IMhB8ew7"
+      ]
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "geometry",
+   "model": "ISSUE_068_ARK_NUS_skolebygg.ifc",
+   "results": {
+    "ifclite": {
+     "seconds": 3.467390215,
+     "all": [
+      3.467390215,
+      3.4681157579999997,
+      3.491804768,
+      3.4658808760000004,
+      3.4525602089999996
+     ],
+     "mem_mb": 544.80078125,
+     "result": {
+      "products": 4459,
+      "triangles": 1672209,
+      "opening_meshes": 1096
+     }
+    },
+    "webifc": {
+     "seconds": 2.5248086360000004,
+     "all": [
+      2.539446409,
+      2.521910511,
+      2.509232826,
+      2.5248086360000004,
+      2.525661801
+     ],
+     "mem_mb": 269.3515625,
+     "result": {
+      "products": 4459,
+      "triangles": 1277181
+     }
+    },
+    "ifcnext": {
+     "seconds": 0.15663685,
+     "all": [
+      0.15663685,
+      0.171206873,
+      0.16869274,
+      0.15229262799999999,
+      0.15337831500000002
+     ],
+     "mem_mb": 1.640625,
+     "result": {
+      "products": 4459,
+      "triangles": 1454054
+     }
+    }
+   },
+   "agree": true
+  },
+  {
+   "task": "write",
+   "model": "20000 walls",
+   "results": {
+    "ifclite": {
+     "seconds": 0.746945106,
+     "all": [
+      0.7804898350000001,
+      0.7325797700000001,
+      0.7367530430000001,
+      0.746945106,
+      0.751195567
+     ],
+     "mem_mb": 243.2421875,
+     "result": {
+      "walls": 20000
+     },
+     "file_mb": 19.54645824432373
+    },
+    "webifc": {
+     "seconds": 4.6642533219999995,
+     "all": [
+      4.642823912,
+      4.660748929,
+      4.827967299,
+      4.690200150000001,
+      4.6642533219999995
+     ],
+     "mem_mb": 109.28515625,
+     "result": {
+      "walls": 20000
+     },
+     "file_mb": 15.527152061462402
+    },
+    "ifcnext": {
+     "seconds": 0.299873136,
+     "all": [
+      0.311900872,
+      0.298881083,
+      0.299873136,
+      0.30121351900000004,
+      0.297780767
+     ],
+     "mem_mb": 23.9765625,
+     "result": {
+      "walls": 20000
+     },
+     "file_mb": 14.21176528930664
+    }
+   },
+   "cross": {
+    "ifclite file: IfcWall": 20000,
+    "webifc file: IfcWall": 20000,
+    "ifcnext file: IfcWall": 20000,
+    "ifclite reads ifcnext file: IfcWall": 20000,
+    "webifc reads ifcnext file: IfcWall": 20000
+   },
+   "agree": true
+  }
+ ]
+}
