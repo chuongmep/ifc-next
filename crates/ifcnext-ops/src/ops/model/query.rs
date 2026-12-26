@@ -4,6 +4,7 @@ use super::name_hints::{mixed_unit_warnings, name_hints};
 use super::spatial_report::{host_warnings, spatial_report, storey_name_warnings, NO_PATH};
 use crate::args::str_list;
 use crate::{ErrorCode, OpError, OpResult};
+use ifcnext::georef::MapPosition;
 use ifcnext::meta::json_str;
 use ifcnext::query::{self, Filter, Query};
 use ifcnext::units::Units;
@@ -35,6 +36,7 @@ fn ids(req: &Json) -> OpResult<Vec<u64>> {
 }
 
 /// `info`: `{"schema","entities","bytes","duplicates","types":{TYPE: count}}`;
+/// with `"map_position"` when the file says where it is on the map.
 /// `{"top": n}` keeps the n most frequent types (0 or absent: all).
 pub fn info(m: &Model, req: &Json) -> Json {
     let counts = m.type_counts();
@@ -48,10 +50,28 @@ pub fn info(m: &Model, req: &Json) -> Json {
         "type_count": counts.len(),
         "types": types,
     });
+    if let Some(p) = MapPosition::of(m) {
+        out["map_position"] = map_position_json(&p);
+    }
     let mut warnings: Vec<String> = incomplete_warning(m).into_iter().collect();
     warnings.extend(ifcnext::units::unit_warnings(m));
     if !warnings.is_empty() {
         out["warnings"] = json!(warnings);
+    }
+    out
+}
+
+/// `{"crs","east","north","height","rotation","scale"?,"source","id"}`: where the origin of a
+/// model is on the map, in metres, and the angle from east to its x axis in degrees. The
+/// numbers are null for a place given as latitude and longitude.
+fn map_position_json(p: &MapPosition) -> Json {
+    let origin = p.origin();
+    let mut out = json!({
+        "crs": p.crs, "east": origin.map(|o| o.x), "north": origin.map(|o| o.y), "height": origin.map(|o| o.z),
+        "rotation": p.rotation().map(|r| (r * 1e9).round() / 1e9), "source": p.source, "id": p.id,
+    });
+    if let Some(s) = p.to_map.map(|t| t.x.len()).filter(|s| (s - 1.0).abs() > 1e-9) {
+        out["scale"] = json!(s);
     }
     out
 }

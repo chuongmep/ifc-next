@@ -403,7 +403,9 @@ pub fn clash(models: &[(&str, &Model)], req: &Json) -> Result<String, OpError> {
 pub fn clash_docs(docs: &mut [(&str, &mut Doc)], req: &Json) -> Result<String, OpError> {
     let tests = ifcnext_ops::ops::clash::tests(req)?;
     let mut models: Vec<(&str, &Model, Option<&mut ifcnext_clash::Cache>)> = docs.iter_mut().map(|(n, d)| (*n, &d.obj.model, Some(&mut d.clash_cache))).collect();
-    Ok(ifcnext_clash::run_cached(&mut models, &tests).to_json().to_string())
+    // the viewer draws every model in its own coordinates
+    let coordinates = ifcnext_ops::ops::clash::coordinates(req, ifcnext_clash::Coordinates::Model)?;
+    Ok(ifcnext_clash::run_cached_in(&mut models, &tests, coordinates).to_json().to_string())
 }
 
 /// The options JSON of a geometry call: an object, or nothing (or `null`) for the defaults.

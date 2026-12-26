@@ -6,7 +6,7 @@ use crate::error::{CommandResult, Fail};
 use crate::output::Out;
 use ifcnext::common::csv_cell;
 use ifcnext::Model;
-use ifcnext_clash::{run as run_tests, tests_from_json, Report, Test};
+use ifcnext_clash::{run_in, tests_from_json, Coordinates, Report, Test};
 use serde_json::{json, Value as Json};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -27,9 +27,12 @@ pub fn run(cx: &Ctx, a: ClashArgs) -> CommandResult {
         models.push((name, m));
     }
     let refs: Vec<(&str, &Model)> = models.iter().map(|(n, m)| (n.as_str(), m)).collect();
-    let report = run_tests(&refs, &tests);
+    let report = run_in(&refs, &tests, Coordinates::parse(a.coordinates.as_deref()).map_err(Fail::input)?);
     let total: usize = report.tests.iter().map(|t| t.clashes.len() + t.dropped).sum();
     let mut out = Out::new(cx.fmt);
+    if !out.machine() || cx.fmt == Format::Csv {
+        report.warnings.iter().for_each(|w| eprintln!("warning: {w}"));
+    }
     match cx.fmt {
         Format::Json | Format::Ndjson => out.doc(&report.to_json())?,
         Format::Csv => csv(&mut out, &report)?,
