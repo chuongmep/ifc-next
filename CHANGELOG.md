@@ -8,6 +8,21 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Added
+
+- The docs show how to connect ChatGPT and VS Code to the MCP server, next to Claude.
+
+### Changed
+
+- 3D views in the docs no longer catch the mouse wheel: it scrolls the page, and zooms with Ctrl (⌘ on a Mac) held.
+- The home page of the docs has no 3D view any more; it stays in "Open a model in your browser".
+
+### Fixed
+
+- The text of the buttons on the home page of the docs is centred, and the lines and the terminal below them
+  no longer touch what is above.
+- The top bar of the docs shows the current version; `packaging/version.py` now keeps it up to date.
+
 ## [0.8.0] - 2026-12-25
 
 ### Added

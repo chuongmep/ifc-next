@@ -26,6 +26,7 @@ export function mountAll() {
     fig.dataset.state = "idle";
     fig.querySelector(".view3d-start")?.addEventListener("click", () => start(fig));
     openOwn(fig);
+    pageScroll(fig);
     io ? io.observe(fig) : start(fig);
   }
 }
@@ -69,6 +70,27 @@ async function start(fig) {
     console.warn("View3D:", e);
     done(fig.viewer);
   }
+}
+
+/** The wheel scrolls the page, also over the model, and zooms only with Ctrl or Cmd held (a pinch on
+ *  a trackpad arrives as Ctrl + wheel). A wheel without the key shows how to zoom. */
+function pageScroll(fig) {
+  const stage = fig.querySelector(".view3d-stage");
+  const hint = stage.querySelector(".view3d-zoom");
+  if (/Mac/.test(navigator.platform)) hint.textContent = hint.textContent.replace("Ctrl", "\u2318");
+  let timer;
+  const show = (on) => {
+    clearTimeout(timer);
+    hint.classList.toggle("show", on);
+    if (on) timer = setTimeout(show, 1200, false);
+  };
+  // in the capture phase, before the viewer's own listener on the canvas, which would zoom
+  stage.addEventListener("wheel", (e) => {
+    if (e.target.tagName !== "CANVAS") return; // a panel of the viewer scrolls its own list
+    if (e.ctrlKey || e.metaKey) return show(false);
+    e.stopPropagation();
+    show(true);
+  }, { capture: true, passive: true });
 }
 
 /** `<View3D open>`: the reader's own file, from the button or dropped on the view. It is read in

@@ -2,8 +2,8 @@
 title: "AI エージェント向け MCP サーバー"
 badge: "新機能"
 description: "ifcnext の Model Context Protocol サーバーを使い、stdio または HTTP 経由で Claude などの AI エージェントに IFC モデルの読み取りアクセスを提供します。"
-updated: "2026-12-13"
-source: "93eb2b19a4ff"
+updated: "2026-12-26"
+source: "602260f25999"
 ---
 
 <p class="lead">ifcnext には [Model Context Protocol](https://modelcontextprotocol.io) サーバーが含まれています。Claude などの MCP クライアントは、IFC モデルの要素を直接一覧・集計・グループ化・読み取りできます。回答はインデックスから得られるため、エージェントはサンプルから推測するのではなく、1 GB のモデルでも数ミリ秒で正確な合計を得られます。</p>
@@ -51,6 +51,25 @@ claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Au
   }
 }
 ```
+
+</Tab>
+<Tab label="ChatGPT">
+
+ChatGPT デスクトップアプリ、Codex CLI、その IDE 拡張機能は、1 つのファイル `~/.codex/config.toml` を共有します。次を加えてアプリを再起動します（またはアプリの **Settings → MCP servers → Add server** を使います）：
+
+```toml title="config.toml"
+[mcp_servers.ifcnext]
+command = 'C:\tools\ifcnext.exe'
+args = ["mcp", "--root", 'C:\Projects\IFC']
+```
+
+Codex CLI なら、コマンド 1 つで書き込めます：
+
+```sh
+$ codex mcp add ifcnext -- ifcnext mcp --root /path/to/models
+```
+
+Web ブラウザ版の ChatGPT が接続できるのはリモートサーバーだけです。モデルが自分のパソコンにある場合は、OpenAI の [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) を使い、MCP コマンドに `ifcnext mcp --root DIR` を指定します。
 
 </Tab>
 <Tab label="VS Code">

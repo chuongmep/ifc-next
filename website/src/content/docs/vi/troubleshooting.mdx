@@ -1,8 +1,8 @@
 ---
 title: "Xử lý sự cố"
 description: "Những lỗi hay gặp nhất khi bắt đầu dùng ifcnext, kèm cách sửa cho từng lỗi."
-updated: "2026-12-22"
-source: "f38c4b72e426"
+updated: "2026-12-26"
+source: "d2dbef05a027"
 ---
 
 <p class="lead">Tìm lỗi của bạn trong các tiêu đề, rồi làm theo cách sửa. Có thêm câu trả lời trong [Hỏi đáp](faq.html) và [Lỗi & mã thoát](errors.html).</p>
@@ -82,8 +82,8 @@ $ ifcnext convert model.ifc model.glb --center
 
 ## Trợ lý AI không thấy ifcnext {#ai-assistant}
 
-1. Thoát hẳn Claude Desktop rồi mở lại.
-2. Trong `claude_desktop_config.json`, `command` phải là đường dẫn đầy đủ tới ifcnext. Trên Windows, viết mỗi dấu `\` thành `\\`.
+1. Thoát hẳn trợ lý (Claude Desktop, ChatGPT hoặc VS Code) rồi mở lại.
+2. Trong cấu hình của trợ lý, lệnh phải là đường dẫn đầy đủ tới ifcnext. Trên Windows, viết mỗi dấu `\` thành `\\` trong file JSON như `claude_desktop_config.json`.
 3. Kiểm tra rằng `--root` là thư mục chứa các file `.ifc` của bạn.
 
 Các bước: [Hỏi trợ lý AI](ask-ai.html).

@@ -101,7 +101,8 @@ $ curl -fsSL https://ifcnext.org/install.sh | sh
 <View3D src="/samples/apartment.ifc" height="420" caption="An apartment" />
 ````
 
-`<View3D>` loads the engine only when it scrolls into view. Attributes: `src` (a file in
+`<View3D>` loads the engine only when it scrolls into view. The mouse wheel scrolls the page, also over the
+model; with Ctrl (⌘ on a Mac) held it zooms. Attributes: `src` (a file in
 `public/` or a URL), `height`, `caption`, `tools` for the viewer's full toolbar and panels, and `open` for a button (and drag and
 drop) that opens the reader's own `.ifc` file in the view.
 `<Video name="install-windows" />` shows a video of the YouTube channel; its id and titles are in

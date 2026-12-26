@@ -29,6 +29,8 @@ DOC_VERSIONS = [
     ("examples/web-viewer/index.html", re.compile(r"(@chuongmep/ifcnext-web@)(\d+\.\d+\.\d+)(/)")),
     # the version it pins the other files to
     ("bindings/web/ifcnext-embed.js", re.compile(r'(var VERSION = ")(\d+\.\d+\.\d+)(")')),
+    # the version shown at the top of the docs site
+    ("website/src/lib/site.ts", re.compile(r'(export const VERSION = ")(\d+\.\d+\.\d+)(")')),
 ]
 # The same with MAJOR.MINOR only: the short embed URL (@chuongmep/ifcnext-web@0.3), which takes
 # every patch release of that minor version.

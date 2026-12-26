@@ -2,8 +2,8 @@
 title: "MCP server cho AI agent"
 badge: "mới"
 description: "Cho Claude và các AI agent khác quyền đọc mô hình IFC qua MCP server (Model Context Protocol) của ifcnext, bằng stdio hoặc HTTP."
-updated: "2026-12-13"
-source: "93eb2b19a4ff"
+updated: "2026-12-26"
+source: "602260f25999"
 ---
 
 <p class="lead">ifcnext có sẵn một server [Model Context Protocol](https://modelcontextprotocol.io). Claude và các MCP client khác có thể liệt kê, đếm, nhóm và đọc trực tiếp các phần tử của mô hình IFC. Câu trả lời lấy từ chỉ mục, nên agent nhận được con số tổng chính xác từ một mô hình 1 GB trong vài mili giây, thay vì đoán từ một mẫu.</p>
@@ -51,6 +51,25 @@ Thêm đoạn này vào `claude_desktop_config.json` (Settings → Developer →
   }
 }
 ```
+
+</Tab>
+<Tab label="ChatGPT">
+
+Ứng dụng ChatGPT trên máy tính, Codex CLI và extension cho IDE dùng chung một file, `~/.codex/config.toml`. Thêm đoạn này rồi khởi động lại ứng dụng (hoặc dùng **Settings → MCP servers → Add server** trong ứng dụng):
+
+```toml title="config.toml"
+[mcp_servers.ifcnext]
+command = 'C:\tools\ifcnext.exe'
+args = ["mcp", "--root", 'C:\Projects\IFC']
+```
+
+Với Codex CLI, một lệnh là đủ:
+
+```sh
+$ codex mcp add ifcnext -- ifcnext mcp --root /path/to/models
+```
+
+ChatGPT trên trình duyệt web chỉ kết nối được tới server từ xa. Với mô hình nằm trên máy của bạn, hãy dùng [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) của OpenAI với `ifcnext mcp --root DIR` làm lệnh MCP.
 
 </Tab>
 <Tab label="VS Code">

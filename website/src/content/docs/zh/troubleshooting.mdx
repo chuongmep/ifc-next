@@ -1,8 +1,8 @@
 ---
 title: "故障排除"
 description: "刚开始使用 ifcnext 时最常见的问题，每个都附有解决方法。"
-updated: "2026-12-22"
-source: "f38c4b72e426"
+updated: "2026-12-26"
+source: "d2dbef05a027"
 ---
 
 <p class="lead">在标题中找到你的问题，然后按照解决方法操作。更多答案见 [常见问题](faq.html) 和 [错误与退出码](errors.html)。</p>
@@ -82,8 +82,8 @@ $ ifcnext convert model.ifc model.glb --center
 
 ## AI 助手看不到 ifcnext {#ai-assistant}
 
-1. 完全退出 Claude Desktop，然后重新启动。
-2. 在 `claude_desktop_config.json` 中，`command` 必须是 ifcnext 的完整路径。在 Windows 上，每个 `\` 都要写成 `\\`。
+1. 完全退出助手（Claude Desktop、ChatGPT 或 VS Code），然后重新启动。
+2. 在助手的配置中，命令必须是 ifcnext 的完整路径。在 Windows 上，`claude_desktop_config.json` 等 JSON 文件中的每个 `\` 都要写成 `\\`。
 3. 检查 `--root` 是否就是存放你的 `.ifc` 文件的文件夹。
 
 步骤：[向 AI 助手提问](ask-ai.html)。

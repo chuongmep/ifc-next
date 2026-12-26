@@ -334,6 +334,12 @@ a.video-stage:focus-visible { outline: 3px solid var(--brand); outline-offset: -
   position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--fg-faint);
   background: radial-gradient(ellipse at 50% 40%, var(--brand-soft), transparent 70%), repeating-linear-gradient(0deg, transparent 0 23px, var(--line) 23px 24px), repeating-linear-gradient(90deg, transparent 0 23px, var(--line) 23px 24px);
 }
+.view3d-zoom {
+  position: absolute; z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: calc(100% - 32px); padding: 9px 16px;
+  border-radius: 999px; background: rgb(8 16 14 / 78%); color: #fff; font-size: 14px; font-weight: 600; text-align: center;
+  pointer-events: none; opacity: 0; transition: opacity .2s;
+}
+.view3d-zoom.show { opacity: 1; }
 .view3d-name { font: 600 13px var(--mono); color: var(--fg-soft); }
 .view3d-start { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border: 0; border-radius: 999px; background: var(--brand); color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 :root[data-theme="dark"] .view3d-start { color: #06231c; }
@@ -381,8 +387,8 @@ main.home > section, main.home > div { margin: 0; }
 .hero h1 { margin: 0 auto 18px; max-width: 15em; font-size: clamp(36px, 6vw, 62px); line-height: 1.05; letter-spacing: -.035em; font-weight: 800; }
 .hero h1 span { display: block; color: var(--brand); background: linear-gradient(90deg, var(--brand), #2bb39a 60%, var(--accent)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
 .hero .lede { max-width: 62ch; margin: 0 auto 14px; font-size: clamp(17px, 2vw, 19.5px); color: var(--fg-soft); }
-.hero .links { color: var(--fg-faint); font-size: 15px; }
-.hero > pre { max-width: 760px; margin: 30px auto 0; text-align: left; box-shadow: var(--shadow); }
+.hero .links { margin-top: 16px; color: var(--fg-faint); font-size: 15px; }
+.hero > :is(pre, .code) { max-width: 760px; margin: 30px auto 0; text-align: left; box-shadow: var(--shadow); }
 .hero-small { padding-bottom: 80px; }
 .choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; max-width: 760px; margin: 30px auto 0; text-align: left; }
 .tile {
@@ -414,12 +420,11 @@ a.tile:hover .go::after { transform: translateX(3px); }
 .closing { margin-top: 72px; padding: 48px 24px; border-radius: 20px; text-align: center; background: linear-gradient(140deg, var(--brand-soft), transparent 75%), var(--bg-soft); border: 1px solid var(--line); }
 .cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 18px; }
 .btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border: 1px solid var(--line-strong); border-radius: 10px; color: var(--fg); text-decoration: none; font-weight: 600; background: var(--surface); }
+.btn > p, .pill > p { margin: 0; } /* MDX wraps their text in a paragraph */
 .btn:hover { border-color: var(--brand); color: var(--brand); }
 .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
 :root[data-theme="dark"] .btn.primary { color: #06231c; }
 .btn.primary:hover { background: var(--brand-strong); border-color: var(--brand-strong); color: #fff; }
-.home .demo { padding-top: 64px; }
-.home .view3d { margin-bottom: 0; }
 
 /* ---------------------------------------------------------------- footer */
 .footer { border-top: 1px solid var(--line); background: var(--bg-soft); margin-top: 40px; }
