@@ -576,13 +576,13 @@ fn an_output_never_replaces_the_input() {
     let model = dir.join("in.ifc");
     std::fs::copy(data("wall_opening.ifc"), &model).unwrap();
     let before = std::fs::read(&model).unwrap();
-    let mut outputs = vec![model.clone(), dir.join(".").join("in.ifc")];
+    let outputs = vec![model.clone(), dir.join(".").join("in.ifc")];
     #[cfg(unix)]
-    {
+    let outputs = {
         std::os::unix::fs::symlink(&model, dir.join("soft.ifc")).unwrap();
         std::fs::hard_link(&model, dir.join("hard.ifc")).unwrap();
-        outputs.extend([dir.join("soft.ifc"), dir.join("hard.ifc")]);
-    }
+        [outputs, vec![dir.join("soft.ifc"), dir.join("hard.ifc")]].concat()
+    };
     for out in &outputs {
         for command in ["props", "index"] {
             let o = common::ifcnext().args([command.as_ref(), model.as_os_str(), "-o".as_ref(), out.as_os_str()]).output().unwrap();
