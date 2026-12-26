@@ -376,6 +376,9 @@ pub(super) fn snap_to_faces(b: &mut Mesh, a: &Mesh, eps: f64) {
     std::mem::swap(&mut b.pos, &mut from);
     if (snapped - b.volume()).abs() <= 0.01 * b.volume().abs() {
         b.pos = from;
+        // A face narrower than `eps` is a line now. Its triangles have to go:
+        // rounding gives them any direction, and a boolean divides by their planes.
+        b.weld(1e-3 * eps);
     }
 }
 
@@ -435,6 +438,30 @@ mod tests {
         let hole = Mesh::cuboid(v3(1., 0., 0.), v3(2., 0.2, 2.));
         let r = boolean(&wall, &hole, BooleanOp::Difference);
         assert!((r.volume() - (2.4 - 0.4)).abs() < 1e-9, "{}", r.volume());
+    }
+
+    /// A cutter with a face narrower than the distance it is moved by, beside
+    /// an edge of the body: the face becomes a line, and what was left of its
+    /// triangles divided the body in odd directions.
+    #[test]
+    fn snapping_a_narrow_face_leaves_no_triangles_of_it() {
+        let outline = [[199.989, 49.995], [200., 50.], [194., 60.], [28., 60.], [128., 6.]];
+        for step in 1..100 {
+            // turned, or the triangles of the line have no direction at all
+            let (sin, cos) = (step as f64 * 0.01).sin_cos();
+            let turn = |p: V3| v3(p.x, cos * p.y - sin * p.z, sin * p.y + cos * p.z);
+            let mut body = Mesh::cuboid(V3::ZERO, v3(100., 200., 50.));
+            body.pos.iter_mut().for_each(|p| *p = turn(*p));
+            let mut cutter = Mesh::default();
+            cutter.pos.extend([-1e-4, 100.0001].iter().flat_map(|&x| outline.iter().map(move |p| turn(v3(x, p[0], p[1])))));
+            cutter.tri.extend((0..5).flat_map(|i| [[i, (i + 1) % 5, (i + 1) % 5 + 5], [i, (i + 1) % 5 + 5, i + 5]]));
+            cutter.tri.extend((1..4).flat_map(|i| [[0, i + 1, i], [5, 5 + i, 6 + i]]));
+            let want = boolean(&body, &cutter, BooleanOp::Difference).volume();
+            snap_to_faces(&mut cutter, &body, 0.05);
+            assert!(cutter.is_closed() && cutter.volume() > 0.);
+            let got = boolean(&body, &cutter, BooleanOp::Difference).volume();
+            assert!((got - want).abs() < 1e-3 * want, "turned by {}: {got} for {want}", step as f64 * 0.01);
+        }
     }
 
     #[test]
