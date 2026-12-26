@@ -3,7 +3,7 @@ title: "IFC ファイルの編集"
 badge: "新機能"
 description: "既存の IFC ファイルの属性、プロパティ、数量を変更し、要素を削除・追加します。ファイルをメモリに読み込まず、どの言語からも、CLI からも、AI エージェント（MCP）からも行えます。"
 updated: "2026-12-08"
-source: "1a87d0e67d34"
+source: "1979e60599be"
 ---
 
 <p class="lead">既存の IFC2X3、IFC4 または IFC4X3 ファイルを開き、属性値、プロパティ、数量を変更し、要素を削除し、階に新しい壁・スラブ・柱を追加して、その場または新しいファイルに保存します。ファイルはメモリに読み込まれません。手を付けなかったエンティティはすべて元のファイルからバイト単位でそのままコピーされます。</p>
@@ -28,6 +28,8 @@ source: "1a87d0e67d34"
 | `set_property` | `element`、`pset`、`name` と `value`、または `properties` \{name: value\} | 値を 1 つ更新するか、要素のセットに追加するか、セットを新規作成します。ほかの要素と共有されているセットは先にコピーされるため、ほかの要素の値は変わりません。`null` でプロパティを削除し、空になったセットは削除されます。 |
 | `set_quantity` | `element`、`qto`、`name` と `value`（`kind`：length、area、volume、count、weight、time）、または `quantities` | 数量セット（`IfcElementQuantity`）に対して同じことを行います。kind を省略すると既存の数量の種類が維持されるか、名前から推定されます（`…Area` → area）。 |
 | `set_material` | `element` または `elements`、`material`、`category`? | 要素またはタイプの材料を、今の材料と置き換えます：名前（その名前の材料がファイルになければ追加）、材料または層セットの id、または材料を外す `null`（要素はタイプの材料に戻ります）。他の要素の材料は変わりません。形状の色は変わりません。 |
+| `set_map_position` | `crs`、`east`、`north`、`height`?、`rotation`? | モデルの地図上の位置を、ファイルにある位置と置き換えて書き込みます：座標参照系（`EPSG:25832`）、モデル原点（メートル）、東からモデルの x 軸までの角度（度、反時計回り）。モデルの座標は変わりません。 |
+| `remove_unused` | | 削除した要素のものなど、どこからも使われていない形状、プロファイル、配置、スタイルを取り除きます。オブジェクト、タイプ、材料、プロパティは残ります。 |
 | `delete_element`（`delete`） | `id` または `ids` | 要素と、その要素だけに属するものを削除します：開口とそれを埋めるドアや窓、部品、付加されたフィーチャー、ポート、配置と形状、ほかで使われていないプロパティセット。それらを参照していたリレーションはすべて更新され、空になれば削除されます。削除した階や建物に含まれていたものは、その親に移ります。上にプロジェクトしか残らない場合、要素はどこにも属さなくなり（プロジェクトは要素を含められません）、応答の `without_place` に一覧されます。 |
 | `wall`, `slab`, `space`, `column`, `beam`, `box`, `element`, `pset`, … | [IFC ファイルの作成](create-ifc.html)と同じ。`storey` で既存の階を指定 | 新しい要素を追加します。座標は階の配置からの相対値なので、敷地の座標がどうであれ既存のモデルと揃います。既存の所有履歴、ジオメトリコンテキスト、階、材料、タイプが再利用されます。 |
 | `get`, `status` | `ids` | エンティティを現在の状態（変更を反映した状態）で読み、変更された件数を数えます。 |
@@ -72,6 +74,32 @@ IFCCOLUMN	New column
 ```
 
 `-o` を省略するとファイルをその場で変更します。既存の出力ファイルは `--overwrite` を指定したときだけ置き換えられ、`-` で操作を stdin から読みます。
+
+## 地図上の位置と、より小さいファイル {#map}
+
+測量者から、原点に描かれた角の座標が届きます。`set_map_position` はそれを `IfcMapConversion` として書き込みます（IFC2X3 では buildingSMART が提案したプロパティセット）。その後は `ifcnext info --point` で、モデルのほかの点が地図上のどこにあるかが分かります。削除の後に `remove_unused` を実行すると、削除した要素だけが使っていたものが取り除かれます：
+
+```json source="crates/ifcnext-edit/examples/map.json"
+{
+  "ops": [
+    {"op": "delete_element", "id": 245},
+    {"op": "remove_unused"},
+    {"op": "set_map_position", "crs": "EPSG:25832", "east": 691000.5, "north": 5334000.25, "height": 512, "rotation": 30}
+  ]
+}
+```
+
+```sh verify
+$ ifcnext create crates/ifcnext-write/examples/apartment.json -o plot.ifc --overwrite
+wrote plot.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 403 entities
+$ ifcnext edit plot.ifc crates/ifcnext-edit/examples/map.json -o plot2.ifc
+wrote plot2.ifc: 3 operation(s); 1 entities changed, 3 added, 46 deleted; 360 entities, … bytes
+$ ifcnext info plot2.ifc --point 6,4,0
+…
+map position  east 691000.500 m, north 5334000.250 m, height 512.000 m, turned by 30.0000° in EPSG:25832 (IFCMAPCONVERSION #406)
+  6,4,0  east 691003.696 m, north 5334006.714 m, height 512.000 m
+…
+```
 
 ## コードから {#from-code}
 

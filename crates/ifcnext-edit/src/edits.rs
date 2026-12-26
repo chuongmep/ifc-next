@@ -1243,7 +1243,7 @@ fn remove_ref(list: &[u8], old: u64) -> Result<Vec<u8>> {
 
 /// The arguments `args` of a relationship without the references to `gone`;
 /// `None` when a list becomes empty or a single reference goes.
-fn without_refs(args: &[u8], gone: &HashSet<u64>) -> Result<Option<Vec<u8>>> {
+pub(crate) fn without_refs(args: &[u8], gone: &HashSet<u64>) -> Result<Option<Vec<u8>>> {
     let goes = |item: &[u8]| raw::reference_of(item).is_some_and(|id| gone.contains(&id));
     let mut complete = true;
     let mut items: Vec<Vec<u8>> = vec![];

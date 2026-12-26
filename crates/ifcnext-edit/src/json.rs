@@ -9,11 +9,14 @@
 //! | `set_quantity` | `element`, `qto`, `name` + `value` (+ `kind`?), or `quantities` {name: value or {type,value}} | `{"element","qto","created"}` |
 //! | `set_material` | `element` or `elements`, `material` (name, or id of a material, layer set, ...; null takes it off) | `{"elements":[ids],"material","created"}` |
 //! | `delete_element` | `id` / `ids` / `element` (ids or GlobalIds) | `{"deleted":[ids],"relationships","property_sets","updated"}` |
+//! | `set_map_position` | `crs`, `east`, `north`, `height`?, `rotation`? (metres, degrees) | `{"ids","crs"}` |
+//! | `remove_unused` | | `{"removed","types":{type: count}}` |
 //! | `get` | `ids` | `[{"id","type","args"} or null]` |
 //! | `status` | | `{"path","schema","entities","changed","added","deleted","next_id"}` |
 //! | `save` | `path`? (default: in place, atomically), `overwrite`? | `{"path","bytes","entities","changed","added","deleted"}` |
 //! | writer ops | `storey`, `material`, `type`, `mesh`, `extrusion`, `element`, `opening`, `pset`, `wall`, `slab`, `space`, `column`, `beam`, `box` | as for writers |
 
+use crate::map::Place;
 use crate::overlay::Operation;
 use crate::{Editor, Error, Result, Saved};
 use ifcnext_write::json::check_value_object;
@@ -23,7 +26,7 @@ use serde_json::{json, Value as Json};
 use std::path::Path;
 
 /// Editing operations (besides the writer operations in [`WRITER_OPS`]).
-pub const OPS: &[&str] = &["set_attribute", "set_property", "set_quantity", "set_material", "delete_element", "get", "status", "save"];
+pub const OPS: &[&str] = &["set_attribute", "set_property", "set_quantity", "set_material", "delete_element", "set_map_position", "remove_unused", "get", "status", "save"];
 /// Writer operations an editor runs on the opened file: those of
 /// [`ifcnext_write::json::OPS`] but `status` and `finish` (a test keeps the
 /// two lists in step).
@@ -37,6 +40,8 @@ fn keys(op: &str) -> Option<&'static [&'static str]> {
         "set_quantity" => &["op", "id", "element", "qto", "set", "name", "value", "kind", "type", "quantities"],
         "set_material" => &["op", "id", "element", "elements", "material", "category", "remove"],
         "delete_element" | "delete" => &["op", "id", "element", "ids", "elements"],
+        "set_map_position" => &["op", "crs", "east", "north", "height", "rotation"],
+        "remove_unused" => &["op"],
         _ => return None,
     })
 }
@@ -94,6 +99,8 @@ impl Editor {
             "set_quantity" => self.op_set_quantity(req),
             "set_material" => self.op_set_material(req),
             "delete_element" | "delete" => self.op_delete(req),
+            "set_map_position" => self.op_set_map_position(req),
+            "remove_unused" => self.remove_unused().map(|u| json!({"removed": u.removed, "types": u.types})),
             "save" => self.op_save(req),
             _ if WRITER_OPS.contains(&op) => self.writer_call(op, req, bin),
             _ => Err(Error::refused(format!("unknown editor operation {op:?}"))),
@@ -237,6 +244,23 @@ impl Editor {
             out["without_place"] = json!(d.without_place);
         }
         Ok(out)
+    }
+
+    fn op_set_map_position(&mut self, req: &Json) -> Result<Json> {
+        let number = |key: &str| match req.get(key) {
+            None | Some(Json::Null) => Ok(None),
+            Some(v) => v.as_f64().map(Some).ok_or_else(|| Error::refused(format!("{key} must be a number, got {v}"))),
+        };
+        let needs = |key: &str| Error::refused(format!("set_map_position needs {key:?}, the {key} coordinate of the origin of the model in metres"));
+        let place = Place {
+            crs: args::required_str(req, "crs", "set_map_position needs \"crs\", the coordinate reference system, such as \"EPSG:25832\"")?.to_string(),
+            east: number("east")?.ok_or_else(|| needs("east"))?,
+            north: number("north")?.ok_or_else(|| needs("north"))?,
+            height: number("height")?.unwrap_or(0.0),
+            rotation: number("rotation")?.unwrap_or(0.0),
+        };
+        let ids = self.set_map_position(&place)?;
+        Ok(json!({"ids": ids, "crs": place.crs}))
     }
 
     fn op_save(&mut self, req: &Json) -> Result<Json> {

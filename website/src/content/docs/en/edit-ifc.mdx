@@ -27,6 +27,8 @@ Elements are named by their `#id` (a number or `"#51"`) or by their GlobalId.
 | `set_property` | `element`, `pset`, `name` and `value`, or `properties` \{name: value\} | Updates a single value, adds it to the element's set, or creates the set. A set shared with other elements is copied first, so they keep their values. `null` removes a property, and an empty set is removed. |
 | `set_quantity` | `element`, `qto`, `name` and `value` (`kind`: length, area, volume, count, weight, time), or `quantities` | The same for quantity sets (`IfcElementQuantity`). Without a kind, the existing quantity's kind is kept, or it is guessed from the name (`…Area` → area). |
 | `set_material` | `element` or `elements`, `material`, `category`? | Gives elements or types a material, in place of the one they had: a name (added when the file has no material of that name), the id of a material or layer set, or `null` to take it off, so that an element has the one of its type again. Other elements keep theirs. Colours in the geometry do not change. |
+| `set_map_position` | `crs`, `east`, `north`, `height`?, `rotation`? | Says where the model is on the map, in place of what the file said: the coordinate reference system (`EPSG:25832`), its origin in metres, and the angle in degrees from east to its x axis, counter-clockwise. No coordinate of the model changes. |
+| `remove_unused` | | Removes shapes, profiles, placements and styles that nothing uses, such as those of deleted elements. Objects, types, materials and properties stay. |
 | `delete_element` (`delete`) | `id` or `ids` | Deletes elements and what belongs only to them: their openings and the doors and windows filling them, their parts, added features and ports, their placement and shape, and property sets no one else uses. Every relationship that named them is updated, and removed when it becomes empty. What a deleted storey or building holds moves up to its parent. When only the project is left above it, elements stay in no place (a project cannot contain any), and the answer lists them in `without_place`. |
 | `wall`, `slab`, `space`, `column`, `beam`, `box`, `element`, `pset`, … | As in [Create IFC files](create-ifc.html), with `storey` naming an existing storey | Adds new elements. Coordinates are relative to the storey's placement, so they line up with the existing model whatever its site coordinates are. The existing owner history, geometry context, storeys, materials and types are reused. |
 | `get`, `status` | `ids` | Reads entities as they are now (with your changes), and counts what has changed. |
@@ -71,6 +73,32 @@ IFCCOLUMN	New column
 ```
 
 Leave out `-o` to change the file in place. An existing output file is replaced only with `--overwrite`, and `-` reads the operations from stdin.
+
+## Place on the map, and a smaller file {#map}
+
+The surveyor sends the coordinates of the corner that was drawn at zero. `set_map_position` writes them as an `IfcMapConversion` (IFC2X3: as the property sets that buildingSMART proposed), and `ifcnext info --point` then tells where any other point of the model is on the map. `remove_unused` after a delete takes out what was only used by the deleted elements:
+
+```json source="crates/ifcnext-edit/examples/map.json"
+{
+  "ops": [
+    {"op": "delete_element", "id": 245},
+    {"op": "remove_unused"},
+    {"op": "set_map_position", "crs": "EPSG:25832", "east": 691000.5, "north": 5334000.25, "height": 512, "rotation": 30}
+  ]
+}
+```
+
+```sh verify
+$ ifcnext create crates/ifcnext-write/examples/apartment.json -o plot.ifc --overwrite
+wrote plot.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 403 entities
+$ ifcnext edit plot.ifc crates/ifcnext-edit/examples/map.json -o plot2.ifc
+wrote plot2.ifc: 3 operation(s); 1 entities changed, 3 added, 46 deleted; 360 entities, … bytes
+$ ifcnext info plot2.ifc --point 6,4,0
+…
+map position  east 691000.500 m, north 5334000.250 m, height 512.000 m, turned by 30.0000° in EPSG:25832 (IFCMAPCONVERSION #406)
+  6,4,0  east 691003.696 m, north 5334006.714 m, height 512.000 m
+…
+```
 
 ## From code
 

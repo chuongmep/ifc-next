@@ -32,6 +32,7 @@ mod attr;
 mod edits;
 mod indexes;
 pub mod json;
+mod map;
 mod overlay;
 mod property;
 pub mod raw;
@@ -39,8 +40,11 @@ mod referrers;
 mod save;
 mod session;
 mod statements;
+mod unused;
 
+pub use map::Place;
 pub use save::{Change, Saved};
+pub use unused::Unused;
 
 use ifcnext::{FxMap, Model, OpenOptions};
 use ifcnext_write::json::Session;

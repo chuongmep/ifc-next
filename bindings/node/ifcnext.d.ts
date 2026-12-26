@@ -963,6 +963,8 @@ export type EditOp =
   | { op: "set_property"; element: number | string; pset: string; name?: string; value?: unknown; properties?: Record<string, unknown> }
   | { op: "set_quantity"; element: number | string; qto: string; name?: string; value?: number | null; kind?: QuantityKind; quantities?: Record<string, unknown> }
   | { op: "set_material"; element?: number | string; elements?: (number | string)[]; material?: string | number | null; category?: string; remove?: boolean }
+  | { op: "set_map_position"; crs: string; east: number; north: number; height?: number; rotation?: number }
+  | { op: "remove_unused" }
   | { op: "delete_element"; id?: number | string; ids?: (number | string)[] };
 
 /** Kind of an IFC quantity. */
@@ -998,6 +1000,11 @@ export declare class Model extends Handle {
   constructor(path: string);
   /** Schema, entity count, file size and the number of entities of each IFC type. */
   info(): ModelInfo;
+  /**
+   * `[east, north, height]` of each point `[x, y, z]` of the model, in metres; throws when the file does not say where
+   * it is on the map.
+   */
+  toMap(points: Point3[]): Point3[];
   /** Counts elements; answered from the index when there are no filters. */
   count(q?: Query): number;
   /** Raw entities by STEP id; a missing id gives null. */
@@ -1117,6 +1124,13 @@ export declare class Editor extends Building {
    * none of that name), the id of a material or layer set, or null to take it off.
    */
   setMaterial(elements: number | string | (number | string)[], material: string | number | null, category?: string): MaterialResult;
+  /**
+   * Says where the model is on the map, in place of what the file said: the origin in metres, and the angle from
+   * east to the model's x axis, counter-clockwise, in degrees. No coordinate of the model changes.
+   */
+  setMapPosition(crs: string, place: { east: number; north: number; height?: number; rotation?: number }): { ids: number[]; crs: string };
+  /** Removes shapes, profiles, placements and styles that nothing uses, such as those of deleted elements. */
+  removeUnused(): { removed: number; types: Record<string, number> };
   /** Deletes elements with their openings, fillings and parts. */
   delete(ids: number | string | (number | string)[]): DeleteResult;
   /** Raw entities by STEP id, edits included; a missing id gives null. */

@@ -213,11 +213,8 @@ its case fails with `FIXED`, so that it gets updated.
 | [057](cases/057_type_of_another_class.py) | `validate` against the schema does not report such pairs. The case compares the names. |
 | [058](cases/058_quantities_against_shape.py) | There is no ready made check that compares quantities with the geometry. The case does it in ten lines. |
 | [077](cases/077_product_library.py) | The shape of a type without an occurrence is not converted. A warning says so. |
-| [079](cases/079_map_coordinates.py) | No option applies the map conversion. The case does the calculation itself. |
 | [080](cases/080_heavy_elements.py) | No command lists triangles per element or per class. The case counts them. |
-| [094](cases/094_one_storey_as_ifc.py) | The shapes of deleted elements stay in the file, so it does not get as small as it could. |
 | [099](cases/099_merge_two_files.py) | There is no merge. The models can be read, clashed and exported side by side. |
-| [100](cases/100_georeference_a_model.py) | Neither the writer nor the editor has an operation for the map conversion. The case adds the two lines as text. |
 
 <!-- end of limits -->
 

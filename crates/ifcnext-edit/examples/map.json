@@ -1,0 +1,7 @@
+{
+  "ops": [
+    {"op": "delete_element", "id": 245},
+    {"op": "remove_unused"},
+    {"op": "set_map_position", "crs": "EPSG:25832", "east": 691000.5, "north": 5334000.25, "height": 512, "rotation": 30}
+  ]
+}

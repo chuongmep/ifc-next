@@ -15,6 +15,10 @@ when the minor version goes up, and each one is listed here.
   quantities, or from the shape of elements that state none.
 - Editing: `set_material` gives elements or types a material by name, or a layer set by id, in place of the one they had
   (`Editor.set_material()` in Python, `setMaterial()` in Node, `ifcnext edit` and MCP).
+- Editing: `set_map_position` says where the model is on the map (`IfcMapConversion`, in IFC2X3 the property sets of the
+  site), and `remove_unused` takes out shapes, profiles, placements and styles that nothing uses, such as those of
+  deleted elements.
+- `info` puts points of the model on the map: `points` (`--point X,Y,Z`, `Model.to_map()` in Python, `toMap()` in Node).
 - `sample/use-cases`: 22 more cases, on quantity takeoff, units and materials, 122 in all.
 - `info` tells where the model is on the map (`map_position`): the coordinate reference system, east, north and height of its
   origin in metres, and the angle from east to its x axis.

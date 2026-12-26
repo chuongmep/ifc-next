@@ -2,7 +2,7 @@
 title: "CLI 参考"
 description: "ifcnext 命令行完整参考：全局选项、所有命令、参数、输出结构和示例。"
 updated: "2026-12-13"
-source: "bda0a9af02cf"
+source: "53197871a001"
 ---
 
 <p class="lead">这是 `ifcnext` 命令的完整参考。要从程序本身获取相同信息，可运行 `ifcnext --help`、`ifcnext <command> --help`，或用 `ifcnext describe` 获取 JSON。</p>
@@ -78,10 +78,10 @@ $ curl -fsSL https://ifcnext.org/install.sh | sh
 ## info
 
 ```sh
-ifcnext info FILE [--top N]
+ifcnext info FILE [--top N] [--point X,Y,Z ...]
 ```
 
-打印文件头（描述、名称、时间戳、作者、组织、应用程序）、schema、长度和角度单位、实体数、索引状态、打开耗时以及最常见的实体类型。`--top N` 设置列出的类型数量（默认 20，`0` = 全部）。如果文件给出了地图位置，`map_position` 会给出坐标参考系、模型原点的位置（米）以及正东方向到模型 x 轴的角度（逆时针）。
+打印文件头（描述、名称、时间戳、作者、组织、应用程序）、schema、长度和角度单位、实体数、索引状态、打开耗时以及最常见的实体类型。`--top N` 设置列出的类型数量（默认 20，`0` = 全部）。如果文件给出了地图位置，`map_position` 会给出坐标参考系、模型原点的位置（米）以及正东方向到模型 x 轴的角度（逆时针）。 `--point X,Y,Z`（可重复）给出模型中一点（米）在地图上的位置。
 
 ```sh verify
 $ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3

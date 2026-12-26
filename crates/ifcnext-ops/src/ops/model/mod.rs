@@ -51,7 +51,7 @@ pub enum OpKind {
 /// Every model operation. A `const`, so that the browser module can pick its
 /// rows at compile time and link nothing of the others.
 pub const MODEL_OPS: &[ModelOp] = &[
-    ModelOp { name: "info", kind: Reply(|o, req| Ok(Out::json(info(&o.model, req)))), server_handles: false, in_browser: true },
+    ModelOp { name: "info", kind: Reply(|o, req| info(&o.model, req).map(Out::json)), server_handles: false, in_browser: true },
     ModelOp { name: "get", kind: Reply(|o, req| get(&o.model, req).map(Out::raw)), server_handles: false, in_browser: true },
     ModelOp { name: "count", kind: Reply(|o, req| count(&o.model, req).map(Out::json)), server_handles: false, in_browser: true },
     ModelOp { name: "group", kind: Reply(|o, req| group(&o.model, req).map(Out::json)), server_handles: false, in_browser: true },

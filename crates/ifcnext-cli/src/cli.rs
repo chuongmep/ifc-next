@@ -152,7 +152,7 @@ pub enum ProjectsCmd {
 #[derive(Subcommand)]
 pub enum Cmd {
     /// Show what is in a file: schema, units, elements
-    #[command(after_help = "Examples:\n  ifcnext info house.ifc")]
+    #[command(after_help = "Examples:\n  ifcnext info house.ifc\n  ifcnext info house.ifc --point 12.5,8,0")]
     Info {
         /// The IFC file
         ///
@@ -163,6 +163,9 @@ pub enum Cmd {
         /// Show the N most common types (0: all)
         #[arg(long, default_value_t = 20, value_name = "N")]
         top: usize,
+        /// Find a point of the model on the map, in metres
+        #[arg(long = "point", value_name = "X,Y,Z", allow_hyphen_values = true)]
+        points: Vec<String>,
     },
     /// Check a file for errors, or against your own rules
     ///

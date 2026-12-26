@@ -326,7 +326,7 @@ impl Doc {
     /// the `info` operation for the whole model, `left_out` the types missing.
     pub fn light(&self) -> Vec<u8> {
         let m = &self.obj.model;
-        let json = json!({"info": ifcnext_ops::ops::model::info(m, &json!({})), "left_out": m.geometry_types()}).to_string().into_bytes();
+        let json = json!({"info": ifcnext_ops::ops::model::info(m, &json!({})).unwrap_or_default(), "left_out": m.geometry_types()}).to_string().into_bytes();
         let ifc = m.without_geometry();
         let mut buf = Vec::with_capacity(4 + json.len() + ifc.len());
         buf.extend_from_slice(&(json.len() as u32).to_le_bytes());
