@@ -498,6 +498,10 @@ Values and conventions:
   need be, as an `IfcPropertyBoundedValue` (a part that is not given stays, `null` takes it away).
   A property keeps its kind: an enumerated one stays enumerated, a list stays a list. A value that
   does not fit the kind (one number for a bounded or table value) is refused.
+- **Units of values.** A number is written as given: in the property's or quantity's own `Unit` if it
+  has one, else in the project's unit. Queries and tables show a value with a unit of its own in the
+  project's unit, so when the two units differ, `warnings` (of `status`, and `saved` of `edit`) says in
+  which one the value was written.
 - **Atomic operations.** An operation that fails changes nothing: `set_attribute`
   with several `attributes`, `set_property` with several `properties` (values are
   checked first, so a bad `{"type"}` creates no empty set), a `box` whose property

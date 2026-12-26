@@ -18,6 +18,8 @@ when the minor version goes up, and each one is listed here.
   no result.
 - `info` and the conversion to 3D formats warn when a unit has a prefix that no version of IFC has (`.MILI.`), and when a
   file has a second `IfcProject` with other units than the first. The JSON of `info` has the text in `warnings`.
+- Editing a value that has a unit of its own warns when that is not the unit of the project: the new value is written in
+  its own unit, while queries and exported tables show it in the one of the project.
 - The docs show how to connect ChatGPT and VS Code to the MCP server, next to Claude.
 - The 426 public IDS files of buildingSMART are in `testdata/buildingsmart` and run as tests: the conformance suite
   (334 pairs of an IDS and a model), the examples and the files of the audit tool.

@@ -946,3 +946,40 @@ fn a_value_is_changed_in_the_set_it_is_read_from() {
         assert_eq!(dangling(&Model::from_bytes(t.into_bytes()).unwrap()), Vec::<String>::new());
     }
 }
+
+/// A value with a unit of its own is written in that unit, and shown in the
+/// project's by queries: the editor says so, once, and only when they differ.
+#[test]
+fn an_edit_in_a_unit_of_its_own_is_told() {
+    const MORE: &str = "\
+#60=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+#61=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#62=IFCPROPERTYSINGLEVALUE('gap',$,IFCLENGTHMEASURE(30.),#60);
+#63=IFCPROPERTYSINGLEVALUE('same',$,IFCLENGTHMEASURE(30.),#61);
+#64=IFCPROPERTYSINGLEVALUE('none',$,IFCLENGTHMEASURE(30.),$);
+#65=IFCPROPERTYLISTVALUE('list',$,(IFCLENGTHMEASURE(30.)),#60);
+#66=IFCPROPERTYBOUNDEDVALUE('bounds',$,IFCLENGTHMEASURE(30.),$,#60,$);
+#67=IFCPROPERTYSET('1aiFkWFuXTUBRCLPUq1M3r',#5,'P',$,(#62,#63,#64,#65,#66));
+#68=IFCQUANTITYLENGTH('Length',$,#60,30.,$);
+#69=IFCELEMENTQUANTITY('1biFkWFuXTUBRCLPUq1M3r',#5,'Q',$,$,(#68));
+#70=IFCWALL('1ciFkWFuXTUBRCLPUq1M3r',#5,$,$,$,$,$,$,$);
+#71=IFCRELDEFINESBYPROPERTIES('1diFkWFuXTUBRCLPUq1M3r',#5,$,$,(#70),#67);
+#72=IFCRELDEFINESBYPROPERTIES('1eiFkWFuXTUBRCLPUq1M3r',#5,$,$,(#70),#69);
+";
+    let told = |properties: Json| {
+        let mut ed = base_with(MORE);
+        for _ in 0..2 {
+            ed.call("set_property", &json!({"element": 70, "pset": "P", "properties": properties}), &[]).unwrap();
+        }
+        ed.warnings().to_vec()
+    };
+    assert_eq!(told(json!({"gap": 31})), ["P.gap has a unit of its own: the value was written in mm, while queries and tables show it in the project's unit"]);
+    assert_eq!(told(json!({"same": 31, "none": 31, "new": 31, "gap": null})), Vec::<String>::new());
+    assert_eq!(told(json!({"list": {"type": "IfcLengthMeasure", "value": [1, 2]}, "bounds": {"upper": 31}})).len(), 2);
+    assert_eq!(told(json!({"gap": "about 31"})), Vec::<String>::new(), "a text has no unit");
+
+    let mut ed = base_with(MORE);
+    ed.call("set_quantity", &json!({"element": 70, "qto": "Q", "name": "Length", "value": 31}), &[]).unwrap();
+    assert_eq!(ed.warnings().len(), 1, "{:?}", ed.warnings());
+    assert!(statement(&text(&mut ed), 68).contains("#60,31."), "still in its own unit");
+}
