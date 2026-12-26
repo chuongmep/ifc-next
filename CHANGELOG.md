@@ -21,6 +21,7 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
+- IDS files with an `xs:annotation` in a restriction are read. Before, the whole file was refused.
 - The text of the buttons on the home page of the docs is centred, and the lines and the terminal below them
   no longer touch what is above.
 - The top bar of the docs shows the current version; `packaging/version.py` now keeps it up to date.

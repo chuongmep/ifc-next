@@ -117,6 +117,15 @@ fn property_facet() {
     assert_eq!(names(&r), ["D1", "D2", "D3", "D4"]);
 }
 
+/// The IDS schema allows notes in a restriction, on it and on its values.
+#[test]
+fn annotations_in_a_restriction() {
+    let note = "<xs:annotation><xs:documentation>why</xs:documentation></xs:annotation>";
+    let value = format!(r#"<value><xs:restriction base="xs:string">{note}<xs:enumeration value="T1">{note}</xs:enumeration></xs:restriction></value>"#);
+    let tag = |value: &str| counts(&rule(DOOR, &format!("<attribute><name><simpleValue>Tag</simpleValue></name>{value}</attribute>")));
+    assert_eq!(tag(&value), tag(&value.replace(note, "")));
+}
+
 #[test]
 fn applicability_filters() {
     // only doors with a Pset_DoorCommon: D1

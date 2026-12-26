@@ -442,7 +442,8 @@ fn values(n: Node) -> Result<Val, String> {
             "length" => out.lengths.push(("==", v)),
             "minLength" => out.lengths.push((">=", v)),
             "maxLength" => out.lengths.push(("<=", v)),
-            "totalDigits" | "fractionDigits" | "whiteSpace" => {}
+            // a note for people, and facets IDS leaves out
+            "annotation" | "totalDigits" | "fractionDigits" | "whiteSpace" => {}
             other => return Err(format!("xs:{other} in a restriction is not supported")),
         }
     }
