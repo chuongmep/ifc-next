@@ -107,6 +107,27 @@ impl Kernel<'_> {
         }
     }
 
+    /// The style of item `id`. A boolean or CSG solid without one has that of the
+    /// solid it starts from, its first operand.
+    pub(super) fn look_of(&self, mut id: u64) -> Option<&Look> {
+        if self.styles.is_empty() {
+            return None;
+        }
+        // as deep as solids are built: a solid may name itself
+        for _ in 0..=128 {
+            if let Some(look) = self.styles.get(&id) {
+                return Some(look);
+            }
+            let (ty, a) = self.type_and_args(id).ok()?;
+            id = match ty {
+                "IFCBOOLEANRESULT" | "IFCBOOLEANCLIPPINGRESULT" => a.opt_reference(1)?,
+                "IFCCSGSOLID" => a.opt_reference(0)?,
+                _ => return None,
+            };
+        }
+        None
+    }
+
     pub(super) fn read_styles(&mut self) {
         let m = self.model;
         let styled: Vec<(u64, (Rgba, Finish))> = m

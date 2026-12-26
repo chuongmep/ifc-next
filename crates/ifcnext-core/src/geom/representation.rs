@@ -295,7 +295,7 @@ impl Kernel<'_> {
             bail!("mapped item nesting too deep");
         }
         let (ty, a) = self.type_and_args(id)?;
-        let look = self.styles.get(&id).or(look);
+        let look = self.look_of(id).or(look);
         if ty == "IFCMAPPEDITEM" {
             let (_, ma) = self.type_and_args(a.reference(0)?)?;
             let origin = self.placement(ma.at(0))?;
