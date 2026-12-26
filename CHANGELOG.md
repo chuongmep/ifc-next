@@ -56,6 +56,8 @@ when the minor version goes up, and each one is listed here.
   others are. When only the header was in capitals, `edit` wrote the new entities into the header and the file could not
   be opened again. White space or a comment before the last `;` no longer makes `validate` call a file cut off, and
   `--log-file` with a named pipe does not wait for ever.
+- `convert(x, 'kg')` in a rule goes by the definition of the project's unit in the file, not by its name: a `TON` of 907 kg was
+  taken for 1000 kg, and a unit with a name of its own (`US_FT`, or `Mg` for the megagram) was an error.
 - A face with several outer bounds is drawn as separate pieces. Before, it got a wrong shape and pieces were missing.
 - A sweep along an `IfcCompositeCurve` follows `StartParam` and `EndParam`. Before, the whole curve was swept.
 - Cuts near the end of long sections with round corners leave no spikes and no open edges behind.
@@ -63,6 +65,11 @@ when the minor version goes up, and each one is listed here.
 - A text with `\S\'` (the sign §) no longer hides the statements after it.
 - A header entry that ends with a path in single backslashes (`'C:\S\');`) no longer makes the file unreadable, and a crafted
   string of many `\S\'` is read in no time (1.5 MB took 8 seconds).
+- Values whose unit cannot be converted to the project's keep their own: 5 USD in a project with EUR stood as 5 EUR in the
+  `unit` column of exported tables. `props` lists them in `own_units`, and queries, sums and exports warn when the values of
+  one property are in several such units. Names of context dependent units (`pieces`) are read.
+- The unit of a property is found when its first value in the file is blank. Before, the column had no unit. A text
+  among numbers no longer gets their unit.
 - Files with a form feed or a vertical tab between statements are read, and header keywords in lower case are understood.
 - An enumerated value (`IfcPropertyEnumeratedValue`) is read in the unit of its `IfcPropertyEnumeration`, in queries, exports,
   IDS checks and the warning of `edit`. Before, 1 m counted as 1 mm in a millimetre project. A table value, whose two

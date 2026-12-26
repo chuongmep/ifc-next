@@ -177,6 +177,9 @@ pub(crate) struct Dataset<'m> {
     unit_fields: Vec<String>,
     /// Unit of each `Pset.Property` field that has one: found when a format first asks.
     units: OnceLock<FxMap<String, String>>,
+    /// The property sets of each object, when a value may be in a unit that cannot be
+    /// converted to the one of its field.
+    sets_apart: Option<(Units, FxMap<u64, Vec<u64>>)>,
     source: Option<String>,
     /// The columns of `elements` were chosen (`select`).
     selected: bool,
@@ -293,6 +296,8 @@ impl<'m> Dataset<'m> {
 
         let property_columns = scan.property_columns();
         let unit_fields: Vec<String> = if props { property_columns.iter().map(Column::field).chain(selected_props.iter().cloned()).collect() } else { Vec::new() };
+        let units = Units::of(m);
+        let sets_apart = (props && tables.contains(&Table::Properties) && meta::has_units_apart(m, &units)).then(|| (units, meta::pset_index(m)));
         let mut elements: Vec<Column> = match &select {
             Some(fields) => fields.iter().filter(|f| props || builtin(f).is_some()).map(|f| scan.selected_column(f)).collect(),
             None => FIELDS.iter().map(|f| Column::new(f, builtin_type(f))).collect(),
@@ -310,7 +315,7 @@ impl<'m> Dataset<'m> {
                 property_columns.entry(set.clone()).or_default().insert(name.clone(), i);
             }
         }
-        Ok(Dataset { m, query, props, elements, property_columns, unit_fields, units: OnceLock::new(), source: o.source.clone(), selected: select.is_some() })
+        Ok(Dataset { m, query, props, elements, property_columns, unit_fields, units: OnceLock::new(), sets_apart, source: o.source.clone(), selected: select.is_some() })
     }
 
     /// The model.
@@ -434,6 +439,8 @@ impl<'m> Dataset<'m> {
             return;
         }
         let units = self.units();
+        // values that cannot be converted to the unit of their field: each in its own
+        let own = self.sets_apart.as_ref().map(|(units, sets)| meta::given_units(self.m, sets, units, r.id));
         for (set, name, v) in &r.props {
             let number = match v {
                 FieldValue::Num(n) if n.is_finite() => Cell::Real(*n),
@@ -441,7 +448,13 @@ impl<'m> Dataset<'m> {
                 _ => Cell::Null,
             };
             let value = if *v == FieldValue::Null { Cell::Null } else { Cell::Text(v.to_text()) };
-            let unit = units.get(&format!("{set}.{name}")).map_or(Cell::Null, |u| Cell::Text(u.clone()));
+            let unit = match (&own, v) {
+                // a text has none, whatever the others are in
+                (_, FieldValue::Null | FieldValue::Str(_) | FieldValue::Bool(_)) => None,
+                (Some(own), _) => own.iter().find(|u| u.0 == *set && u.1 == *name).map(|u| &u.2),
+                (None, _) => units.get(&format!("{set}.{name}")),
+            };
+            let unit = unit.map_or(Cell::Null, |u| Cell::Text(u.clone()));
             f(&[Cell::Int(r.id as i64), Cell::Text(set.clone()), Cell::Text(name.clone()), value, number, unit]);
         }
     }

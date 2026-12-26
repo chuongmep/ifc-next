@@ -7,7 +7,7 @@ mod spatial_report;
 mod stream_open;
 mod zipped;
 
-pub use name_hints::{name_hints, similar};
+pub use name_hints::{mixed_unit_warnings, name_hints, similar};
 pub use open::{is_packed_file, max_bytes, open, open_model, read_model, read_model_max};
 pub use query::{count, element_query, elements_array, entity_json, fields, get, group, incomplete_warning, info, props, tree, units, ObjectProps, PROPS_DEFAULT_LIMIT, PROPS_MAX};
 pub use stream_open::{open_stream, StreamModelObj};

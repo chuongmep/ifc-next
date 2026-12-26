@@ -1,6 +1,6 @@
 //! Read-only queries over a model: entities, elements, totals and properties.
 
-use super::name_hints::name_hints;
+use super::name_hints::{mixed_unit_warnings, name_hints};
 use super::spatial_report::{host_warnings, spatial_report, storey_name_warnings, NO_PATH};
 use crate::args::str_list;
 use crate::{ErrorCode, OpError, OpResult};
@@ -291,6 +291,10 @@ pub fn group(m: &Model, req: &Json) -> OpResult<Json> {
     let no_sum = sums.iter().enumerate().filter(|(i, _)| groups.iter().all(|g| g.2[*i] == 0.0)).map(|(_, k)| k);
     let unfound: Vec<String> = no_key.chain(no_sum).cloned().collect();
     add_name_hints(m, &q, &unfound, !groups.is_empty(), &mut warnings);
+    let mixed = mixed_unit_warnings(m, Some(&sums));
+    if !mixed.is_empty() {
+        warnings.get_or_insert_with(Vec::new).extend(mixed);
+    }
     if let Some(w) = incomplete_warning(m) {
         warnings.get_or_insert_with(Vec::new).insert(0, w);
     }
@@ -339,6 +343,27 @@ mod tests {
 
     /// `props` gives values as the file has them, `units` the unit that `elements` gives
     /// them in: a value with a unit of its own has it next to it.
+    /// 5 EUR and 5 USD were 10, without a word, and both EUR in the exported table.
+    #[test]
+    fn different_currencies_are_warned_about_and_not_mislabelled() {
+        let m = Model::from_bytes(b"ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n#1=IFCPROJECT('0000000000000000000001',$,'p',$,$,$,$,$,#2);\n\
+            #2=IFCUNITASSIGNMENT((#3));\n#3=IFCMONETARYUNIT('EUR');\n#4=IFCMONETARYUNIT('USD');\n\
+            #10=IFCWALL('0000000000000000000010',$,'A',$,$,$,$,$,$);\n#11=IFCPROPERTYSINGLEVALUE('Cost',$,IFCMONETARYMEASURE(5.),$);\n#12=IFCPROPERTYSET('0000000000000000000012',$,'P',$,(#11));\n\
+            #13=IFCRELDEFINESBYPROPERTIES('0000000000000000000013',$,$,$,(#10),#12);\n\
+            #20=IFCWALL('0000000000000000000020',$,'B',$,$,$,$,$,$);\n#21=IFCPROPERTYSINGLEVALUE('Cost',$,IFCMONETARYMEASURE(5.),#4);\n#22=IFCPROPERTYSET('0000000000000000000022',$,'P',$,(#21));\n\
+            #23=IFCRELDEFINESBYPROPERTIES('0000000000000000000023',$,$,$,(#20),#22);\nENDSEC;\nEND-ISO-10303-21;\n".to_vec()).unwrap();
+        let mixed = |v: &Json| v["warnings"].to_string().matches("P.Cost are in EUR and USD").count();
+        let groups = group(&m, &json!({"types": ["IfcWall"], "by": ["type"], "sum": ["P.Cost"]})).unwrap();
+        assert_eq!((mixed(&groups), groups["rows"][0]["sums"][0].as_f64()), (1, Some(10.0)));
+        assert_eq!(mixed(&count(&m, &json!({"where": ["P.Cost>1"]})).unwrap()), 1);
+        assert_eq!(mixed(&count(&m, &json!({"types": ["IfcWall"]})).unwrap()), 0);
+        let options = crate::ops::convert::options(&json!({"format": "ndjson", "tables": ["properties"]})).unwrap();
+        let (table, _) = ifcnext_convert::convert_bytes(&m, &options).unwrap();
+        let table = String::from_utf8(table).unwrap();
+        let units: Vec<Json> = table.lines().map(|l| serde_json::from_str::<Json>(l).unwrap()["unit"].clone()).collect();
+        assert_eq!(units, ["EUR", "USD"], "{table}");
+    }
+
     #[test]
     fn props_name_the_units_that_are_not_the_ones_of_the_project() {
         let m = Model::from_bytes(

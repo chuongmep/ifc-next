@@ -15,7 +15,8 @@ const SAMPLE_TYPES: usize = 60;
 /// are further ones the caller found without a value (a sum of 0, a column of
 /// nulls). `found`: whether anything matched; a filter on a property is only looked
 /// into when nothing did, or when a missing property passes it (`!SET.NAME?`,
-/// `!=`), since that may read every object.
+/// `!=`), since that may read every object. Also the selected and filtered
+/// properties whose values cannot be compared (see [`mixed_unit_warnings`]).
 pub fn name_hints(m: &Model, q: &Query, fields: &[String], found: bool) -> Vec<String> {
     let mut out = Vec::new();
     let mut objects: Option<Vec<String>> = None;
@@ -47,7 +48,16 @@ pub fn name_hints(m: &Model, q: &Query, fields: &[String], found: bool) -> Vec<S
             out.push(format!("none of the {total} objects of these types has {f}.{}", did_you_mean(&similar_property(f, known))));
         }
     }
+    let read: Vec<String> = q.select.iter().flatten().chain(q.filters.iter().map(|f| &f.field)).cloned().collect();
+    out.extend(mixed_unit_warnings(m, Some(&read)));
     out
+}
+
+/// The properties of `fields` (all: `None`) that are in several units which cannot be
+/// converted to one, as warnings: 5 EUR and 5 USD are not 10 of anything.
+pub fn mixed_unit_warnings(m: &Model, fields: Option<&[String]>) -> Vec<String> {
+    let mixed = ifcnext::meta::mixed_units(m, &ifcnext::units::Units::of(m), fields);
+    mixed.into_iter().map(|(field, units)| format!("the values of {field} are in {}, which cannot be converted: they are given, compared and added up as they are", units.join(" and "))).collect()
 }
 
 /// What to say about a type or glob that selects nothing in a model with the

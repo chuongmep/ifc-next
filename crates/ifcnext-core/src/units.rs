@@ -146,12 +146,18 @@ impl Units {
         Some((si_scale(m, own)?, scale, symbol))
     }
 
-    /// The symbol of the unit a record gives a value in: see [`Units::shown`].
+    /// The symbol of the unit a record gives a value in: see [`Units::shown`], or the
+    /// value's own when it cannot be converted (dollars in a project with euros).
     pub(crate) fn resolve_shown(&self, m: &Model, u: &UnitOf) -> Option<String> {
         match u {
             UnitOf::Explicit(own) => self.shown(m, *own).map(|(_, _, symbol)| symbol).or_else(|| unit_symbol(m, *own)),
             u => self.resolve(m, u),
         }
+    }
+
+    /// Whether values in the unit entity `own` stay in it, and it is not the one of the project.
+    pub(crate) fn stays_apart(&self, m: &Model, own: u64) -> bool {
+        self.shown(m, own).is_none() && named_unit(m, own).is_some_and(|(unit_type, symbol)| unit_type == USERDEFINED || self.symbol(&unit_type) != Some(symbol.as_str()))
     }
 
     /// Every unit type of the project with its symbol.
@@ -303,6 +309,8 @@ fn named_unit_depth(m: &Model, id: u64, depth: usize) -> Option<(String, String)
             Some((t, conversion_name(&name)))
         }
         "IFCDERIVEDUNIT" => derived_unit(m, &a, depth, false),
+        // `pieces`: only a name
+        "IFCCONTEXTDEPENDENTUNIT" => Some((enum_of(&a, 1)?, attr::text(&a, 2)?)),
         "IFCMONETARYUNIT" => {
             let s = attr::text(&a, 0).or_else(|| a.first()?.as_enum().map(str::to_string))?;
             Some(("MONETARYUNIT".into(), s))
