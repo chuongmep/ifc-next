@@ -103,12 +103,15 @@ impl<'m> RecordBuilder<'m> {
                 map.extend(rel_pairs(m, rel));
             }
         }
-        // an object has the classification of its type when it has none itself
-        if need.types || need.classification {
+        // an object has the classification and the material of its type when it has none itself
+        if need.types || need.classification || need.material {
             ix.types.extend(rel_pairs(m, attr::DEFINES_BY_TYPE));
         }
         if need.material {
-            ix.material.extend(rel_pairs(m, attr::ASSOCIATES_MATERIAL));
+            // the first one, as in rules and IDS files, when a file gives an object several
+            for (object, material) in rel_pairs(m, attr::ASSOCIATES_MATERIAL) {
+                ix.material.entry(object).or_insert(material);
+            }
         }
         if need.classification {
             for (object, class) in rel_pairs(m, attr::ASSOCIATES_CLASSIFICATION) {
@@ -175,6 +178,11 @@ impl<'m> RecordBuilder<'m> {
         (container, None)
     }
 
+    /// The material definition of an object, or that of its type.
+    pub(super) fn material_of(&self, id: u64) -> Option<u64> {
+        self.material.get(&id).or_else(|| self.material.get(self.types.get(&id)?)).copied()
+    }
+
     /// The classification codes of an object, or those of its type, each once.
     fn class_codes(&self, id: u64) -> Vec<String> {
         let own = self.classes.get(&id).or_else(|| self.classes.get(self.types.get(&id)?));
@@ -234,7 +242,7 @@ impl<'m> RecordBuilder<'m> {
             fields.push(("type_name", self.types.get(&id).and_then(|&t| self.name_of(t)).map(FieldValue::Str).unwrap_or(FieldValue::Null)));
         }
         if self.need.material {
-            let names = self.material.get(&id).map(|&mt| crate::common::material_names(self.m, mt)).unwrap_or_default();
+            let names = self.material_of(id).map(|mt| crate::common::material_names(self.m, mt)).unwrap_or_default();
             fields.push(("material", if names.is_empty() { FieldValue::Null } else { FieldValue::Str(names.join(" / ")) }));
         }
         if self.need.classification {
@@ -372,6 +380,26 @@ mod tests {
         assert!(j.contains(r#""props":{"Pset_WallCommon":{"IsExternal":true,"FireRating":"EI30"},"Qto_WallBaseQuantities":{"Width":200,"NetVolume":2.5}}"#), "{j}");
         let j = r.to_json(Some(&["id".into(), "storey".into(), "Pset_WallCommon.FireRating".into(), "nope".into()]));
         assert_eq!(j, r#"{"id":10,"storey":"Level 1","Pset_WallCommon.FireRating":"EI30","nope":null}"#);
+    }
+
+    #[test]
+    fn material_of_the_type_when_the_element_has_none() {
+        let m = model();
+        let ix = RecordBuilder::new(&m, NeededFields { material: true, ..Default::default() });
+        let material = |id| ix.record(&m.get(id).unwrap()).get("material").cloned();
+        assert_eq!(material(10), Some(FieldValue::Str("Concrete / Plaster".into())), "its own, not that of its type");
+        assert_eq!(material(11), Some(FieldValue::Str("Steel".into())), "from its type");
+        assert_eq!(material(12), Some(FieldValue::Null), "no type, no material");
+    }
+
+    #[test]
+    fn first_of_several_material_associations() {
+        let data = "#1=IFCWALL('0aS3BCk291UvhgP2a6eflL',$,'W',$,$,$,$,$,$);\n#2=IFCMATERIAL('Brick',$,$);\n#3=IFCMATERIAL('Wool',$,$);\n\
+#4=IFCRELASSOCIATESMATERIAL('1aS3BCk291UvhgP2a6eflL',$,$,$,(#1),#2);\n#5=IFCRELASSOCIATESMATERIAL('2aS3BCk291UvhgP2a6eflL',$,$,$,(#1),#3);\n";
+        let f = format!("ISO-10303-21;\nHEADER;FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n{data}ENDSEC;\nEND-ISO-10303-21;\n");
+        let m = Model::from_bytes(f.into_bytes()).unwrap();
+        let ix = RecordBuilder::new(&m, NeededFields { material: true, ..Default::default() });
+        assert_eq!(ix.record(&m.get(1).unwrap()).get("material"), Some(&FieldValue::Str("Brick".into())), "as rules and IDS files read it");
     }
 
     #[test]

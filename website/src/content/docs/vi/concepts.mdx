@@ -2,7 +2,7 @@
 title: "Khái niệm cốt lõi"
 description: "Entity, đối tượng, bản ghi phần tử, chỉ mục và các định dạng output trong ifcnext."
 updated: "2026-12-08"
-source: "15dd925466af"
+source: "769435d82940"
 ---
 
 <p class="lead">Năm ý tưởng giải thích cách ifcnext hoạt động: entity, đối tượng, bản ghi phần tử, chỉ mục và output cho máy. Khi đã nắm được chúng, mọi lệnh và lời gọi API đều theo cùng một logic.</p>
@@ -40,7 +40,7 @@ Một **product** là đối tượng có hình học. Nó có GlobalId, một `
 | `container` | Tên của container không gian gần nhất | `IfcRelContainedInSpatialStructure` |
 | `storey` | Tên của tầng chứa đối tượng | quan hệ chứa, rồi đi ngược lên qua `IfcRelAggregates` / `IfcRelNests` |
 | `type_name` | Tên của đối tượng type (ví dụ "Basic Wall: 200mm") | `IfcRelDefinesByType` |
-| `material` | Tên vật liệu, qua các layer set, profile set và constituent set | `IfcRelAssociatesMaterial` |
+| `material` | Tên vật liệu, qua các layer set, profile set và constituent set, hoặc của type khi phần tử không có | `IfcRelAssociatesMaterial` |
 | `classification` | Các mã phân loại của phần tử, hoặc của type khi phần tử không có mã nào (`Ss_25_10 / 21.10`); `classification=CODE` tìm được từng mã | `IfcRelAssociatesClassification` |
 | `props` | Mọi bộ thuộc tính và bộ khối lượng dưới dạng một đối tượng lồng nhau | `IfcRelDefinesByProperties`, thuộc tính của type |
 | `Pset.Prop` | Một thuộc tính hoặc khối lượng bất kỳ, ví dụ `Pset_WallCommon.FireRating` | giống `props`; nếu không khớp chính xác thì tên được so khớp không phân biệt hoa thường |
