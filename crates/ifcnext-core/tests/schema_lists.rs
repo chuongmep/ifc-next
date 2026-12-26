@@ -12,7 +12,7 @@ fn spatial_elements_and_openings_are_complete() {
         for ty in t.names().filter(|ty| t.is_concrete(ty)) {
             let spatial = t.is_a(ty, "IFCSPATIALELEMENT") || t.is_a(ty, "IFCSPATIALSTRUCTUREELEMENT");
             assert_eq!(is_spatial(ty), spatial, "{ty}");
-            assert!(!is_opening(ty) || t.is_a(ty, "IFCFEATUREELEMENTSUBTRACTION"), "{ty}");
+            assert_eq!(is_opening(ty), t.is_a(ty, "IFCFEATUREELEMENTSUBTRACTION"), "{ty}");
         }
     }
 }
