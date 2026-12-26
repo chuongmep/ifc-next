@@ -70,6 +70,10 @@ fn tests_of(a: &ClashArgs) -> Result<Vec<Test>, Fail> {
         t["b"] = side(&a.b, &a.b_where);
     }
     if let Some(x) = a.tolerance {
+        // JSON has no NaN or infinity: they would become the default
+        if !x.is_finite() {
+            return Err(Fail::input(format!("tolerance must be a number of metres >= 0, got {x}")));
+        }
         t["tolerance"] = json!(x);
     }
     if let Some(x) = a.limit {

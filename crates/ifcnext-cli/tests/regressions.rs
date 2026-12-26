@@ -21,6 +21,18 @@ fn tmp_root(name: &str) -> PathBuf {
     dir
 }
 
+/// IFClite issue 4244: `-t nan` and `-t inf` were replaced by the default, in silence.
+#[test]
+fn a_clash_tolerance_is_a_number() {
+    let run = |t: &str| common::ifcnext().args(["clash".as_ref(), data("clash.ifc").as_os_str(), "-k".as_ref(), "clearance".as_ref(), "-t".as_ref(), t.as_ref()]).output().unwrap();
+    for t in ["nan", "inf", "1e999", "infinity"] {
+        let o = run(t);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(o.status.code() == Some(2) && err.contains("tolerance must be a number of metres"), "{t}: {err}");
+    }
+    assert_eq!(run("0.05").status.code(), Some(0));
+}
+
 fn start(root: &Path, extra: &[&str]) -> Server {
     let mut args: Vec<&str> = Vec::new();
     // global options (-j, --no-index) go before the subcommand
