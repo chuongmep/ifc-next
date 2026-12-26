@@ -25,6 +25,15 @@ when the minor version goes up, and each one is listed here.
 - A record of a material shows its name. Before, `name` was the category and `guid` the name of an `IfcMaterial`. The
   properties of materials (density, strength, ...) can be read: by `props` with the id of the material, by
   `elements`, and in rules, as `[Materials].[Pset_MaterialCommon.MassDensity]`. Before, only IDS files found them.
+- Pipes and round columns cut at an angle keep their whole shape. Before, a cylindrical face with slanted ends was cut
+  straight through, and up to half of the volume was missing, without a warning.
+- An element cut or joined by a boolean has the colour of the solid it starts from, when the boolean has none of its own.
+- Each shell of a surface model is drawn in its own colour.
+- A comment without an end is an error that names its line. Before, all that follows it was missing without a word, and
+  `validate` found no problem.
+- Emoji and other characters past U+FFFF are written as `\X4\`. Other programs lost them in the form used before.
+- Elements of only lines or points no longer count as failed. They are still not drawn, and `convert` still names them.
+- 102 tests from the issues of web-ifc.
 
 ## [0.9.0] - 2026-12-26
 
