@@ -610,6 +610,26 @@ test("console commands: find, count, group, select, props on a model", async () 
   m.close();
 });
 
+test("units: a field with values in euros and in dollars has none", () => {
+  const m = ifc.open(new TextEncoder().encode(`ISO-10303-21;
+HEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;
+DATA;
+#1=IFCPROJECT('0000000000000000000001',$,'P',$,$,$,$,$,#2);
+#2=IFCUNITASSIGNMENT((#3));
+#3=IFCMONETARYUNIT('EUR');
+#4=IFCMONETARYUNIT('USD');
+#5=IFCPROPERTYSET('0000000000000000000005',$,'S',$,(#6,#7));
+#6=IFCPROPERTYSINGLEVALUE('Price',$,IFCMONETARYMEASURE(5.),$);
+#7=IFCPROPERTYSINGLEVALUE('Tax',$,IFCMONETARYMEASURE(1.),$);
+#8=IFCPROPERTYSET('0000000000000000000008',$,'S',$,(#9));
+#9=IFCPROPERTYSINGLEVALUE('Price',$,IFCMONETARYMEASURE(5.),#4);
+ENDSEC;
+END-ISO-10303-21;
+`));
+  assert.deepEqual(m.units(["S.Price", "s.price", "S.Tax"]).fields, { "S.Price": null, "s.price": null, "S.Tax": "EUR" });
+  m.close();
+});
+
 test("formatValue: a bounded value shows its range and its set point", async () => {
   const { formatValue } = await import("./viewer/core/dom.js");
   const show = (v, unit) => formatValue(v, { unit, plain: true });

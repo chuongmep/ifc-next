@@ -114,3 +114,56 @@ fn a_value_and_its_unit_agree_everywhere() {
         }
     }
 }
+
+/// Walls with one value of `P.V` each, in a project with millimetres and euros.
+fn walls(values: &[&str]) -> Model {
+    let mut data = String::from(
+        "#1=IFCPROJECT('0000000000000000000001',$,'p',$,$,$,$,$,#2);\n#2=IFCUNITASSIGNMENT((#3,#4));\n#3=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n#4=IFCMONETARYUNIT('EUR');\n\
+         #5=IFCMONETARYUNIT('USD');\n#6=IFCCONTEXTDEPENDENTUNIT(#7,.USERDEFINED.,'pieces');\n#7=IFCDIMENSIONALEXPONENTS(0,0,0,0,0,0,0);\n#8=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);\n",
+    );
+    for (i, value) in values.iter().enumerate() {
+        let (w, p, s, r) = (100 + i, 200 + i, 300 + i, 400 + i);
+        data += &format!(
+            "#{w}=IFCWALL('{w:022}',$,'W{i}',$,$,$,$,$,$);\n#{p}=IFCPROPERTYSINGLEVALUE('V',$,{value});\n#{s}=IFCPROPERTYSET('{s:022}',$,'P',$,(#{p}));\n#{r}=IFCRELDEFINESBYPROPERTIES('{r:022}',$,$,$,(#{w}),#{s});\n"
+        );
+    }
+    Model::from_bytes(format!("ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n{data}ENDSEC;\nEND-ISO-10303-21;\n").into_bytes()).unwrap()
+}
+
+/// The unit of a field was that of its first value, also when that was blank: none.
+#[test]
+fn a_blank_first_value_does_not_hide_the_unit() {
+    let field = ["P.V".to_string()];
+    for blank in ["$,$", "IFCLABEL(''),$", "IFCTEXT(' '),$"] {
+        let m = walls(&[blank, "IFCLENGTHMEASURE(300.),$"]);
+        assert_eq!(field_units(&m, &Units::of(&m), &field), [("P.V".to_string(), "mm".to_string())], "{blank}");
+    }
+    let m = walls(&["$,$", "$,$"]);
+    assert_eq!(field_units(&m, &Units::of(&m), &field), []);
+}
+
+/// 5 USD stood in the tables as 5 EUR: what cannot be converted keeps its own unit.
+#[test]
+fn values_that_cannot_be_converted_are_told_apart() {
+    use ifcnext_core::meta::{given_units, mixed_units, own_units_json, pset_index};
+    let cost = |unit: &str| format!("IFCMONETARYMEASURE(5.),{unit}");
+    let cases = [
+        // values, unit of the field, unit of each, those that are not the project's
+        (vec![cost("$"), cost("#5"), cost("#4")], "EUR", ["EUR", "USD", "EUR"], vec![1], vec!["EUR", "USD"]),
+        (vec![cost("#5"), cost("$"), cost("$")], "USD", ["USD", "EUR", "EUR"], vec![0], vec!["EUR", "USD"]),
+        (vec!["IFCCOUNTMEASURE(7),#6".into(), "$,#6".into(), "IFCCOUNTMEASURE(8),#6".into()], "pieces", ["pieces"; 3], vec![0, 1, 2], vec![]),
+        (vec!["IFCLENGTHMEASURE(1.),$".into(), "IFCLENGTHMEASURE(1.),#8".into(), "IFCLENGTHMEASURE(1.),#3".into()], "mm", ["mm"; 3], vec![1], vec![]),
+    ];
+    for (values, field, each, own, mixed) in cases {
+        let m = walls(&values.iter().map(String::as_str).collect::<Vec<_>>());
+        let (units, sets) = (Units::of(&m), pset_index(&m));
+        assert_eq!(field_units(&m, &units, &["P.V".to_string()]), [("P.V".to_string(), field.to_string())], "{values:?}");
+        let given: Vec<String> = (100..103).map(|w| given_units(&m, &sets, &units, w).remove(0).2).collect();
+        assert_eq!(given, each, "{values:?}");
+        let listed: Vec<usize> = (0..3).filter(|w| own_units_json(&m, &sets, &units, 100 + *w as u64) != "{}").collect();
+        assert_eq!(listed, own, "{values:?}");
+        let want: Vec<(String, Vec<String>)> = if mixed.is_empty() { vec![] } else { vec![("P.V".into(), mixed.iter().map(|u| u.to_string()).collect())] };
+        assert_eq!((mixed_units(&m, &units, None), mixed_units(&m, &units, Some(&["p.v".into()]))), (want.clone(), want), "{values:?}");
+        assert_eq!(mixed_units(&m, &units, Some(&["P.W".into(), "name".into()])), []);
+    }
+}

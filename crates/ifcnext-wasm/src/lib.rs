@@ -342,13 +342,18 @@ impl Doc {
     }
 
     /// `{"fields": [..]}` → `{"project": {"LENGTHUNIT": "mm", ..}, "fields": {"Pset.Prop": "mm", ..}}`:
-    /// the project's units, and the unit of each `Pset.Property` field that has one.
+    /// the project's units, and the unit of each `Pset.Property` field that has one
+    /// (null when its values are in several that cannot be converted, such as currencies).
     pub fn units(&mut self, req: &Json) -> Result<String, OpError> {
         let m = &self.obj.model;
         let units = self.units.get_or_insert_with(|| ifcnext::units::Units::of(m));
         let fields = str_list(req, "fields")?.unwrap_or_default();
         let project: serde_json::Map<String, Json> = units.all().map(|(k, v)| (k.to_string(), json!(v))).collect();
-        let by_field: serde_json::Map<String, Json> = meta::field_units(m, units, &fields).into_iter().map(|(k, v)| (k, json!(v))).collect();
+        let mut by_field: serde_json::Map<String, Json> = meta::field_units(m, units, &fields).into_iter().map(|(k, v)| (k, json!(v))).collect();
+        // values in EUR and USD have no unit in common: null, not the first one's
+        for (mixed, _) in meta::mixed_units(m, units, Some(&fields)) {
+            by_field.iter_mut().filter(|(f, _)| f.eq_ignore_ascii_case(&mixed)).for_each(|(_, unit)| *unit = Json::Null);
+        }
         Ok(json!({"project": project, "fields": by_field}).to_string())
     }
     /// The one-reply operations of the C ABI and HTTP API: `info`, `count`,
