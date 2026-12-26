@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 pub(super) const MAGIC: &[u8; 8] = b"IFCNFACT";
 /// Raise it when the layout, or what a record holds, changes.
-pub(super) const VERSION: u64 = 4;
+pub(super) const VERSION: u64 = 5;
 pub(super) const WORDS: usize = 14;
 const HEAD: usize = MAGIC.len() + WORDS * 8;
 /// Built-in fields with a column (all but `id`).
