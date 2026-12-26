@@ -1193,14 +1193,16 @@ impl Kernel<'_> {
             if self.face_ring(f, &mut idx).is_some() {
                 ring.clear();
                 ring.extend(idx.iter().filter_map(|&i| at(i)));
-                tess::triangulate_indexed_face(&m.pos, &ring, &mut m.tri);
+                if !super::region::indexed_face(&ring, self.eps, &mut m) {
+                    tess::triangulate_indexed_face(&m.pos, &ring, &mut m.tri);
+                }
                 continue;
             }
             let (_, fa) = self.type_and_args(f)?;
             let points = |v: &Value| -> Vec<V3> { ints(v).into_iter().filter_map(|i| at(i).map(|k| m.pos[k as usize])).collect() };
             let holes: Vec<Vec<V3>> = fa.at(1).as_list().unwrap_or(&[]).iter().map(points).collect();
             let outer = points(fa.at(0));
-            tess::triangulate_face(&outer, &holes, &mut m);
+            super::region::face(&outer, &holes, self.eps, &mut m);
         }
         if let Some(v) = face_of {
             let last = a.at(2).as_refs().len().saturating_sub(1);
@@ -1466,12 +1468,12 @@ impl Kernel<'_> {
             return Ok(());
         }
         if loops.iter().filter(|l| l.1).count() > 1 {
-            face_parts(loops).iter().for_each(|(outer, holes)| tess::triangulate_face(outer, holes, out));
+            face_parts(loops).iter().for_each(|(outer, holes)| super::region::face(outer, holes, self.eps, out));
             return Ok(());
         }
         let outer = loops.swap_remove(outer_loop(&loops)).0;
         let holes: Vec<Vec<V3>> = loops.into_iter().map(|l| l.0).collect();
-        tess::triangulate_face(&outer, &holes, out);
+        super::region::face(&outer, &holes, self.eps, out);
         Ok(())
     }
 

@@ -633,3 +633,69 @@ fn many_openings_are_cut_together() {
     assert!((wall.volume() - want).abs() < 2e-3 * want, "{} for {want}", wall.volume());
     assert!(wall.is_closed());
 }
+
+/// The area of the triangles of `m`, whichever way they face.
+fn covered(m: &Mesh) -> f64 {
+    m.tri.iter().map(|t| t.map(|i| m.pos[i as usize])).map(|[a, b, c]| (b - a).cross(c - a).len() / 2.0).sum()
+}
+
+#[test]
+fn faces_whose_holes_overlap_are_covered_once() {
+    let square = |x: f64, y: f64, s: f64| vec![[x, y], [x + s, y], [x + s, y + s], [x, y + s]];
+    let plate = || square(0.0, 0.0, 10.0);
+    // outline, holes, area that is left
+    let cases = [
+        (plate(), vec![square(2.0, 2.0, 2.0)], 96.0),
+        // side by side, corner to corner, on the edge, the same twice, one in the other
+        (plate(), vec![square(2.0, 2.0, 2.0), square(4.0, 2.0, 2.0)], 92.0),
+        (plate(), vec![square(2.0, 2.0, 2.0), square(4.0, 4.0, 2.0)], 92.0),
+        (plate(), vec![square(0.0, 2.0, 2.0)], 96.0),
+        (plate(), vec![square(2.0, 2.0, 2.0), square(2.0, 2.0, 2.0)], 96.0),
+        (plate(), vec![square(2.0, 2.0, 4.0), square(3.0, 3.0, 1.0)], 84.0),
+        // over each other, over the edge, over a corner
+        (plate(), vec![square(2.0, 2.0, 2.0), square(3.0, 3.0, 2.0)], 93.0),
+        (plate(), vec![square(-1.0, 2.0, 2.0)], 98.0),
+        (plate(), vec![square(9.0, 9.0, 2.0), square(1.0, 1.0, 2.0)], 95.0),
+        // right across: two parts
+        (plate(), vec![vec![[-1.0, 4.0], [11.0, 4.0], [11.0, 6.0], [-1.0, 6.0]]], 80.0),
+        // a bow tie, with and without a hole, and one with parts of different size
+        (vec![[0.0, 0.0], [10.0, 10.0], [10.0, 0.0], [0.0, 10.0]], vec![], 50.0),
+        (vec![[0.0, 0.0], [10.0, 10.0], [10.0, 0.0], [0.0, 10.0]], vec![square(8.0, 4.0, 1.0)], 49.0),
+        (vec![[0.0, 0.0], [8.0, 8.0], [8.0, 0.0], [2.0, 6.0], [0.0, 6.0]], vec![], 30.0),
+        // an outline that comes to the hole in it over a bridge
+        (vec![[0.0, 0.0], [5.0, 0.0], [5.0, 3.0], [5.0, 5.0], [7.0, 5.0], [7.0, 3.0], [5.0, 3.0], [5.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]], vec![square(1.0, 6.0, 2.0)], 92.0),
+    ];
+    for (nth, (outline, holes, want)) in cases.iter().enumerate() {
+        // on a slope, so that the plane is none of the axes'
+        let point = |[x, y]: [f64; 2]| format!("({:?},{y:?},{:?})", 0.6 * x, 0.8 * x);
+        let mut data = String::new();
+        let mut bounds = vec![];
+        for (i, ring) in std::iter::once(outline).chain(holes).enumerate() {
+            let n = 200 + 100 * i;
+            let refs: Vec<String> = (0..ring.len()).map(|k| format!("#{}", n + k)).collect();
+            ring.iter().enumerate().for_each(|(k, p)| data += &format!("#{}=IFCCARTESIANPOINT({});\n", n + k, point(*p)));
+            data += &format!("#{}=IFCPOLYLOOP(({}));\n", n + 50, refs.join(","));
+            data += &format!("#{}={}(#{},.T.);\n", n + 51, if i == 0 { "IFCFACEOUTERBOUND" } else { "IFCFACEBOUND" }, n + 50);
+            bounds.push(format!("#{}", n + 51));
+        }
+        data += &format!("#900=IFCFACE(({}));\n#901=IFCOPENSHELL((#900));\n#902=IFCSHELLBASEDSURFACEMODEL((#901));\n", bounds.join(","));
+        // the same as a face set, whose faces are read another way
+        let list: Vec<String> = std::iter::once(outline).chain(holes).flatten().map(|p| point(*p)).collect();
+        let mut next = 1;
+        let mut index = |r: &Vec<[f64; 2]>| {
+            let ids: Vec<String> = (next..next + r.len()).map(|i| i.to_string()).collect();
+            next += r.len();
+            format!("({})", ids.join(","))
+        };
+        let outer = index(outline);
+        let inner: Vec<String> = holes.iter().map(index).collect();
+        data += &format!("#910=IFCCARTESIANPOINTLIST3D(({}));\n#912=IFCPOLYGONALFACESET(#910,.F.,(#911),$);\n", list.join(","));
+        data += &if inner.is_empty() { format!("#911=IFCINDEXEDPOLYGONALFACE({outer});\n") } else { format!("#911=IFCINDEXEDPOLYGONALFACEWITHVOIDS({outer},({}));\n", inner.join(",")) };
+        let m = model(&(data + &proxy(100, 902) + &proxy(110, 912)));
+        let k = Kernel::new(&m, Settings::default());
+        for id in [100, 110] {
+            let got = covered(&mesh(&k, &k.shapes().0, id));
+            assert!((got - want).abs() < 1e-6, "case {nth}, #{id}: {got} for {want}");
+        }
+    }
+}
