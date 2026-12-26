@@ -1086,9 +1086,16 @@ fn shortened_wall() -> String {
 
 /// The style is that of the solid which is cut, not of the boolean.
 #[test]
-#[ignore = "known bug: the colour of the first operand of a boolean is lost"]
 fn issue_73_colour_of_the_first_operand() {
-    close(painted(&model(&(shortened_wall() + &style(100, 71, RED))), 60, RED), 19.6, 1e-6, "red");
+    let red = shortened_wall() + &style(100, 71, RED);
+    close(painted(&model(&red), 60, RED), 19.6, 1e-6, "red");
+    // under two booleans and a CSG solid
+    let deeper = red.replace("#70=", "#75=") + "#70=IFCCSGSOLID(#76);\n#76=IFCBOOLEANRESULT(.DIFFERENCE.,#75,#72);\n";
+    close(painted(&model(&deeper), 60, RED), 19.6, 1e-6, "red, deeper");
+    // a style of the boolean itself wins, and one of what is cut away does not count
+    let both = red.clone() + &style(110, 70, BLUE);
+    close(painted(&model(&both), 60, BLUE), 19.6, 1e-6, "blue");
+    assert_eq!(painted(&model(&(shortened_wall() + &style(100, 72, RED))), 60, RED), 0.0);
 }
 
 /// Three layers, one of them red, and a window through all.
