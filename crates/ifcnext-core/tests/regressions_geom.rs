@@ -218,6 +218,44 @@ fn swept_disk_start_end_params() {
     assert!(lo.x > -0.1 && lo.y > -0.1 && hi.x < 10.5 + 1e-6 && hi.y < 10.5 + 1e-6, "{lo:?} {hi:?}");
 }
 
+/// StartParam / EndParam of a sweep along a composite curve count the
+/// parameters of its segments one after the other: 1 for the line, then the
+/// angle of the arc.
+#[test]
+fn a_part_of_a_composite_curve_is_swept() {
+    let curve = "#151=IFCCARTESIANPOINT((5.,-4.,0.));
+#152=IFCCARTESIANPOINT((5.,0.,0.));
+#153=IFCPOLYLINE((#151,#152));
+#154=IFCCIRCLE(#21,5.);
+#155=IFCTRIMMEDCURVE(#154,(IFCPARAMETERVALUE(0.)),(IFCPARAMETERVALUE(1.5707963267949)),.T.,.PARAMETER.);
+#156=IFCCOMPOSITECURVESEGMENT(.CONTINUOUS.,.T.,#153);
+#157=IFCCOMPOSITECURVESEGMENT(.CONTINUOUS.,.T.,#155);
+#158=IFCCOMPOSITECURVE((#156,#157),.F.);
+";
+    let length = |params: &str, curve: &str| {
+        let m = model(&(proxy(100, 110) + curve + &format!("#110=IFCSWEPTDISKSOLID(#158,0.1,$,{params});\n")));
+        let (k, s) = shapes(&m);
+        let mesh = mesh(&k, &s, 100);
+        assert!(mesh.is_closed(), "{params}");
+        mesh.volume() / (PI * 0.01)
+    };
+    let quarter = 2.5 * PI;
+    // a disk is a polygon, a little smaller
+    let near = |got: f64, want: f64| assert!(got < want && got > want * 0.97, "{got} want {want}");
+    near(length("0.,1.7853981633974", curve), 4.0 + quarter / 2.0);
+    near(length("0.5,1.7853981633974", curve), 2.0 + quarter / 2.0);
+    near(length("1.7853981633974,$", curve), quarter / 2.0);
+    // the whole curve: all of it, beyond it, and as some exporters write it
+    for all in ["$,$", "0.,2.5707963267949", "0.,99.", "0.,1.", "5.,3."] {
+        near(length(all, curve), 4.0 + quarter);
+    }
+    // a segment used against its direction, and a line measured by its vector
+    let back = curve.replace("(#151,#152)", "(#152,#151)").replace(".T.,#153", ".F.,#153");
+    near(length("0.25,1.7853981633974", &back), 3.0 + quarter / 2.0);
+    let line = curve.replace("#153=IFCPOLYLINE((#151,#152));", "#170=IFCDIRECTION((0.,1.,0.));\n#171=IFCVECTOR(#170,1.);\n#172=IFCLINE(#151,#171);\n#153=IFCTRIMMEDCURVE(#172,(IFCPARAMETERVALUE(0.)),(IFCPARAMETERVALUE(4.)),.T.,.PARAMETER.);");
+    near(length("1.,4.7853981633974", &line), 3.0 + quarter / 2.0);
+}
+
 /// A trimmed circle with a huge parameter (-1e20) looped forever in
 /// Conic::arc stepping by 2π.
 #[test]

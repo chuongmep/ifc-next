@@ -662,6 +662,71 @@ impl Kernel<'_> {
         Ok(())
     }
 
+    /// The stretch, by distance, of composite curve `id` from its parameter
+    /// `start` to `end`, whose segments follow each other with the parameters
+    /// of their own curves. `None`: the whole curve, or one of its segments has
+    /// parameters that are not supported.
+    pub(crate) fn composite_stretch(&self, id: u64, start: Option<f64>, end: Option<f64>) -> Result<Option<(f64, f64)>> {
+        let (ty, a) = self.type_and_args(id)?;
+        // 0 to 1 is how some exporters write a whole curve, whatever its parameters
+        if ty != "IFCCOMPOSITECURVE" || (start.is_none() && end.is_none()) || (start.unwrap_or(0.0) == 0.0 && end == Some(1.0)) {
+            return Ok(None);
+        }
+        // (parameter, distance) where a piece ends
+        let mut knots = vec![(0.0, 0.0)];
+        let (mut t, mut d) = (0.0, 0.0);
+        let mut last: Option<V3> = None;
+        for s in a.at(0).as_refs() {
+            let (_, segment) = self.type_and_args(s)?;
+            let Some(mut pieces) = self.parametrised(segment.reference(2)?)? else { return Ok(None) };
+            if segment.at(1).as_bool() == Some(false) {
+                pieces = pieces.iter().rev().map(|(width, p)| (*width, p.reversed())).collect();
+            }
+            for (width, p) in pieces {
+                // segments that do not follow each other are put in order where the curve is drawn whole
+                if last.is_some_and(|l| (p.along(0.0).0 - l).len() > self.eps * 100.0) {
+                    return Ok(None);
+                }
+                last = Some(p.along(p.len()).0);
+                (t, d) = (t + width, d + if p.len() > super::tol::COINCIDENT { p.len() } else { 0.0 });
+                knots.push((t, d));
+            }
+        }
+        let near = t * 1e-6;
+        let (from, to) = (start.unwrap_or(0.0).max(0.0), end.unwrap_or(t).min(t));
+        if (from <= near && to >= t - near) || to - from <= near || !(to - from).is_finite() {
+            return Ok(None);
+        }
+        Ok(Some((super::curve::interpolate(&knots, from), super::curve::interpolate(&knots, to))))
+    }
+
+    /// The pieces of curve `id`, each with how much the parameter grows along
+    /// it (evenly); `None` when that is not known.
+    fn parametrised(&self, id: u64) -> Result<Option<Vec<(f64, Piece)>>> {
+        let (ty, a) = self.type_and_args(id)?;
+        let basis = if ty == "IFCTRIMMEDCURVE" { a.reference(0)? } else { id };
+        let (basis_type, basis_args) = self.type_and_args(basis)?;
+        // length of one unit of the parameter
+        let unit = match (ty, basis_type) {
+            ("IFCPOLYLINE" | "IFCINDEXEDPOLYCURVE", _) => None,
+            (_, "IFCCIRCLE") => {
+                let trims = [1, 2].into_iter().flat_map(|i| a.at(i).as_list().unwrap_or(&[]).iter().filter_map(Value::as_f64));
+                Some(self.conic(basis)?.rx * if ty == "IFCTRIMMEDCURVE" { self.angle_factor(trims) } else { self.angle_unit })
+            }
+            ("IFCTRIMMEDCURVE", "IFCLINE") => {
+                let (_, vector) = self.type_and_args(basis_args.reference(1)?)?;
+                Some(vector.opt_number(1).unwrap_or(1.0).abs())
+            }
+            _ => return Ok(None),
+        };
+        if unit.is_some_and(|u| !(u > 0.0 && u.is_finite())) {
+            return Ok(None);
+        }
+        let mut pieces = vec![];
+        self.route_pieces(id, 0, &mut pieces)?;
+        Ok(Some(pieces.into_iter().map(|p| (unit.map_or(1.0, |u| p.len() / u), p)).collect()))
+    }
+
     /// IfcCurveSegments `ids` in their plane; `vertical`: that of distance and height.
     fn spans(&self, ids: &[u64], vertical: bool) -> Result<Vec<Span>> {
         let mut out: Vec<Span> = vec![];
