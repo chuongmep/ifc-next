@@ -13,6 +13,9 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 pub fn run(cx: &Ctx, file: &Path, output: Option<PathBuf>) -> CommandResult {
+    if let Some(p) = &output {
+        super::not_the_input(file, p)?;
+    }
     let t = Instant::now();
     let path = match (&output, Cache::for_indexes()) {
         (Some(o), _) => o.clone(),

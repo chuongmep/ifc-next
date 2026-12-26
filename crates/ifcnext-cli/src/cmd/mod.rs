@@ -55,6 +55,29 @@ impl Ctx {
     }
 }
 
+/// Refuse an `output` that is the `input` itself: creating it would destroy
+/// the model that is being read.
+pub fn not_the_input(input: &Path, output: &Path) -> Result<(), Fail> {
+    if same_file(input, output) {
+        return Err(Fail::input(format!("{} is the input: write the output to another file", output.display())));
+    }
+    Ok(())
+}
+
+/// Whether two paths name one existing file (after links and `..`; on Unix
+/// also two hard links to it).
+fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    if let (Ok(x), Ok(y)) = (std::fs::metadata(a), std::fs::metadata(b)) {
+        use std::os::unix::fs::MetadataExt;
+        return (x.dev(), x.ino()) == (y.dev(), y.ino());
+    }
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => false,
+    }
+}
+
 /// Exit code 1 when nothing was found.
 pub fn found(n: usize) -> ExitCode {
     if n > 0 {
