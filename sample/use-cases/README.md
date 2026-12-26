@@ -11,7 +11,7 @@ python cases/013_elements_per_storey.py mine.ifc     # the same on your own file
 python run_all.py                                    # all cases
 ```
 
-You need Python 3.9 or newer and ifcnext 0.9.0 or newer, nothing else. Files are written to `out/`. To use a build of this repository instead
+You need Python 3.9 or newer and ifcnext 0.9.0 or newer, nothing else. Cases that use `materials()` or `set_material` (106, 110, 114 to 122) need the version after 0.9.0. Files are written to `out/`. To use a build of this repository instead
 of the package, set `IFCNEXT_LIB` to the library (`target/debug/libifcnext.so`, `ifcnext.dll` or `libifcnext.dylib`).
 
 The text of every case is the same: what is needed, who asked, and the code. The need is in our own words. Read the linked page for the
