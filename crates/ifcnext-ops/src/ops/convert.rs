@@ -59,6 +59,10 @@ pub fn model_warnings(m: &Model, req: &Json, report: &Report) -> OpResult<Vec<St
     let empty = report.tables.iter().any(|t| t.name == "elements" && t.rows == 0) || report.geometry.as_ref().is_some_and(|g| g.products == 0);
     let mut warnings: Vec<String> = super::model::incomplete_warning(m).into_iter().collect();
     warnings.extend(super::model::name_hints(m, &q, q.select.as_deref().unwrap_or_default(), !empty));
+    let properties = req.get("properties").and_then(Json::as_bool) != Some(false);
+    if q.select.is_none() && properties && !report.tables.is_empty() {
+        warnings.extend(super::model::mixed_unit_warnings(m, None));
+    }
     Ok(warnings)
 }
 

@@ -48,6 +48,24 @@ impl<'a> PropValue<'a> {
             PropValue::Table { defining, defined } => format!("{{\"defining\":{},\"defined\":{}}}", or_null(defining), or_null(defined)),
         }
     }
+    /// Whether there is no value: nothing, or a blank text.
+    pub(crate) fn is_blank(&self) -> bool {
+        fn blank(v: &Value) -> bool {
+            match v {
+                Value::Null | Value::Derived => true,
+                Value::Typed(_, inner) => blank(inner),
+                Value::List(items) => items.iter().all(blank),
+                v => v.as_str().is_some_and(|s| s.trim().is_empty()),
+            }
+        }
+        let blank_or_none = |v: &Option<Value>| v.as_ref().is_none_or(blank);
+        match self {
+            PropValue::One(v) => blank(v),
+            PropValue::Bounded { upper, lower, set_point } => [upper, lower, set_point].into_iter().all(blank_or_none),
+            PropValue::Table { defining, defined } => [defining, defined].into_iter().all(blank_or_none),
+        }
+    }
+
     /// The value with every number in it changed by `f`.
     pub(crate) fn map_numbers(self, f: &impl Fn(f64) -> f64) -> PropValue<'a> {
         fn map<'a>(v: Value<'a>, f: &impl Fn(f64) -> f64) -> Value<'a> {
