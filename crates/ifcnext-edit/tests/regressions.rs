@@ -986,3 +986,21 @@ fn an_edit_in_a_unit_of_its_own_is_told() {
     assert_eq!(ed.warnings().len(), 1, "{:?}", ed.warnings());
     assert!(statement(&text(&mut ed), 68).contains("#60,31."), "still in its own unit");
 }
+
+/// Files whose section keywords are not in capitals are read, so they can be edited:
+/// the new entities go to the end of the data, not of the header.
+#[test]
+fn keywords_in_lower_case_can_be_edited() {
+    let data = BASE.find("ENDSEC;").unwrap() + 7;
+    let low = |s: &str| s.replace("ISO-10303-21", "iso-10303-21").replace("END-iso", "end-iso").replace("HEADER;", "header;").replace("ENDSEC;", "endsec;").replace("DATA;", "data;");
+    for file in [low(BASE), format!("{}{}", &BASE[..data], low(&BASE[data..]))] {
+        let mut ed = Editor::from_bytes("low.ifc", file.clone().into_bytes()).unwrap();
+        let before = Model::from_bytes(file.clone().into_bytes()).unwrap();
+        let door = before.by_type("IFCDOOR").chain(before.by_type("IFCWALL")).next().unwrap().id();
+        ed.call("set_property", &json!({"element": door, "pset": "New", "name": "X", "value": "new value"}), &[]).unwrap();
+        let out = text(&mut ed);
+        let after = Model::from_bytes(out.clone().into_bytes()).unwrap_or_else(|e| panic!("{}: {out}", e.0));
+        assert_eq!((after.len(), after.is_complete()), (before.len() + 3, true), "{out}");
+        assert!(out.trim_end().ends_with("endsec;\nend-iso-10303-21;"), "{out}");
+    }
+}

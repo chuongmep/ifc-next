@@ -606,6 +606,13 @@ fn an_output_never_replaces_the_input() {
         assert_eq!(o.status.code(), Some(2), "{}", String::from_utf8_lossy(&o.stderr));
         assert!(std::fs::read(&model).unwrap() == before, "{} changed the model", out.display());
     }
+    // a model that begins in lower case is one too; a device is not
+    let low = dir.join("low.ifc");
+    std::fs::write(&low, String::from_utf8(before.clone()).unwrap().replace("ISO-10303-21", "iso-10303-21")).unwrap();
+    let log_to = |p: &std::path::Path| common::ifcnext().args(["--log-file".as_ref(), p.as_os_str(), "info".as_ref(), model.as_os_str()]).output().unwrap().status.code();
+    assert_eq!(log_to(&low), Some(2));
+    #[cfg(unix)]
+    assert_eq!(log_to("/dev/null".as_ref()), Some(0));
     // another file, also one that is there, is written as before
     let other = dir.join("props.json");
     for _ in 0..2 {
