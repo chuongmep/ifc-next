@@ -2,7 +2,7 @@
 title: "查询构件"
 description: "用 ifcnext elements 对 IFC 对象进行筛选、选择字段、分组、求和与计数。"
 updated: "2026-12-08"
-source: "e03775134c61"
+source: "a9123a1b49ba"
 ---
 
 <p class="lead">`ifcnext elements`（别名 `select`）是一个针对 IFC 模型中对象的小型查询引擎。 你可以选择类型、按任意字段或属性筛选、挑选输出字段，再进行分组、求和或计数。每个查询就是一条命令， 输出可以直接送入电子表格、数据库或 AI 智能体。</p>
@@ -58,7 +58,7 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/mep_ifc2x3.ifc -t If
 | `FIELD!=VALUE` | 不等于 | `storey!=Level 1` |
 | `classification=CODE` | 等于其中一个分类编码 | `classification=Ss_25*` |
 | `FIELD~TEXT` | 包含（不区分大小写） | `material~concrete` |
-| `FIELD>N`、`>=`、`<`、`<=` | 大小比较：两侧都是数字时按数值比较，否则按文本比较 | `Qto_WallBaseQuantities.Length>=3000` |
+| `FIELD>N`、`>=`、`<`、`<=` | 大小比较。与数字比较时，只有数值才会匹配（空白或其他文本不匹配）；否则按文本顺序比较 | `Qto_WallBaseQuantities.Length>=3000` |
 | `FIELD?` | 字段存在（有值） | `Pset_DoorCommon.FireRating?` |
 | `!FIELD?` | 字段缺失 | `!Pset_DoorCommon.FireRating?` |
 
@@ -252,7 +252,9 @@ foreach (var row in m.Group(by: ["storey", "type"], types: ["IfcWall", "IfcSlab"
 
 ## 值与单位 {#units}
 
-查询返回的数字**与文件中存储的完全一致**。墙的长度是 `4000`，因为该模型的长度单位是毫米； 同一面墙若来自以米为单位的模型，则显示 `4`。这是安全的默认行为（不会替你四舍五入或换算）， 但这意味着在比较、累加或展示来自不同模型的数字之前，你必须先知道单位。
+查询返回的数字**与文件中存储的一致**，采用项目的单位。墙的长度是 `4000`，因为该模型的长度单位是毫米； 同一面墙若来自以米为单位的模型，则显示 `4`。这是安全的默认行为（不会替你四舍五入或换算）， 但这意味着在比较、累加或展示来自不同模型的数字之前，你必须先知道单位。
+
+某个属性可以声明自己的单位，例如在使用 m² 的项目中以 mm² 表示的面积。它的值会换算成项目的单位，这样同一字段的值才能比较和累加。`props` 仍按文件原样显示。
 
 ### 不带单位：原始数字 {#without-units-the-raw-numbers}
 
@@ -268,7 +270,7 @@ Wall 'A',4000
 
 ### 是什么单位？问模型 {#which-unit-ask-the-model}
 
-在命令行中，`info` 会显示项目的长度单位（`length unit 0.001 m`：毫米）。 在代码中，`units(fields)` 给出你所询问的每个字段的单位：优先采用属性本身声明的单位，其次是项目中该类度量的单位。 文本、布尔值和计数没有单位，不会列出：
+在命令行中，`info` 会显示项目的长度单位（`length unit 0.001 m`：毫米）。 在代码中，`units(fields)` 给出你所询问的每个字段的单位：即返回值所用的单位，也就是项目中该类度量的单位。 文本、布尔值和计数没有单位，不会列出：
 
 <Tabs>
 <Tab label="Python">

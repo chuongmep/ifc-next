@@ -21,6 +21,18 @@ fn tmp_root(name: &str) -> PathBuf {
     dir
 }
 
+/// IFClite issue 4244: `-t nan` and `-t inf` were replaced by the default, in silence.
+#[test]
+fn a_clash_tolerance_is_a_number() {
+    let run = |t: &str| common::ifcnext().args(["clash".as_ref(), data("clash.ifc").as_os_str(), "-k".as_ref(), "clearance".as_ref(), "-t".as_ref(), t.as_ref()]).output().unwrap();
+    for t in ["nan", "inf", "1e999", "infinity"] {
+        let o = run(t);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(o.status.code() == Some(2) && err.contains("tolerance must be a number of metres"), "{t}: {err}");
+    }
+    assert_eq!(run("0.05").status.code(), Some(0));
+}
+
 fn start(root: &Path, extra: &[&str]) -> Server {
     let mut args: Vec<&str> = Vec::new();
     // global options (-j, --no-index) go before the subcommand
@@ -565,5 +577,48 @@ fn mcp_stdio_survives_a_line_that_is_not_utf8() {
     assert_eq!(replies.len(), 2, "{replies:?}");
     assert_eq!((&replies[0]["error"]["code"], &replies[1]["id"]), (&json!(-32700), &json!(2)));
     assert!(out.status.success());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// IFClite issue 13652: `props in.ifc -o in.ifc` emptied the model it was
+/// reading. `index -o` deleted it and `--log-file` wrote lines into it.
+#[test]
+fn an_output_never_replaces_the_input() {
+    let dir = tmp_root("own_input");
+    let model = dir.join("in.ifc");
+    std::fs::copy(data("wall_opening.ifc"), &model).unwrap();
+    let before = std::fs::read(&model).unwrap();
+    let outputs = vec![model.clone(), dir.join(".").join("in.ifc")];
+    #[cfg(unix)]
+    let outputs = {
+        std::os::unix::fs::symlink(&model, dir.join("soft.ifc")).unwrap();
+        std::fs::hard_link(&model, dir.join("hard.ifc")).unwrap();
+        [outputs, vec![dir.join("soft.ifc"), dir.join("hard.ifc")]].concat()
+    };
+    for out in &outputs {
+        for command in ["props", "index"] {
+            let o = common::ifcnext().args([command.as_ref(), model.as_os_str(), "-o".as_ref(), out.as_os_str()]).output().unwrap();
+            let err = String::from_utf8_lossy(&o.stderr);
+            assert_eq!(o.status.code(), Some(2), "{command} -o {}: {err}", out.display());
+            assert!(err.contains("is the input"), "{command}: {err}");
+        }
+        let o = common::ifcnext().args(["--log-file".as_ref(), out.as_os_str(), "info".as_ref(), model.as_os_str()]).output().unwrap();
+        assert_eq!(o.status.code(), Some(2), "{}", String::from_utf8_lossy(&o.stderr));
+        assert!(std::fs::read(&model).unwrap() == before, "{} changed the model", out.display());
+    }
+    // a model that begins in lower case is one too; a device is not
+    let low = dir.join("low.ifc");
+    std::fs::write(&low, String::from_utf8(before.clone()).unwrap().replace("ISO-10303-21", "iso-10303-21")).unwrap();
+    let log_to = |p: &std::path::Path| common::ifcnext().args(["--log-file".as_ref(), p.as_os_str(), "info".as_ref(), model.as_os_str()]).output().unwrap().status.code();
+    assert_eq!(log_to(&low), Some(2));
+    #[cfg(unix)]
+    assert_eq!(log_to("/dev/null".as_ref()), Some(0));
+    // another file, also one that is there, is written as before
+    let other = dir.join("props.json");
+    for _ in 0..2 {
+        let o = common::ifcnext().args(["props".as_ref(), model.as_os_str(), "-o".as_ref(), other.as_os_str()]).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        serde_json::from_slice::<Value>(&std::fs::read(&other).unwrap()).unwrap();
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

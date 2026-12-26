@@ -4,7 +4,7 @@ use super::record::{Record, FieldValue, CODE_SEPARATOR, FIELDS};
 use crate::attr::{self, RelSpec};
 use crate::pset::PropValue;
 use crate::types::is_spatial;
-use crate::units::{UnitOf, Units};
+use crate::units::{SiScale, UnitOf, Units};
 use crate::{Entity, FxMap, Model, Value};
 use rayon::prelude::*;
 
@@ -64,7 +64,13 @@ pub struct RecordBuilder<'m> {
     classes: FxMap<u64, Vec<u64>>,
     /// Values with a unit of their own are given in these.
     project_units: Option<Units>,
+    /// The unit entities that are not the project's, each with that of the
+    /// project (see [`RecordBuilder::comparable`]).
+    other_units: FxMap<u64, (SiScale, SiScale)>,
 }
+
+/// The entity types a property may name as its unit.
+const UNIT_TYPES: [&str; 4] = ["IFCSIUNIT", "IFCCONVERSIONBASEDUNIT", "IFCCONVERSIONBASEDUNITWITHOFFSET", "IFCDERIVEDUNIT"];
 
 /// `(child, parent)` pairs of every relationship of type `rel.ty`.
 pub(super) fn rel_pairs(m: &Model, rel: RelSpec) -> Vec<(u64, u64)> {
@@ -87,7 +93,7 @@ const MAX_SPATIAL_DEPTH: usize = 64;
 impl<'m> RecordBuilder<'m> {
     /// Build the indices that `need` asks for.
     pub fn new(m: &'m Model, need: NeededFields) -> RecordBuilder<'m> {
-        let mut ix = RecordBuilder { m, need, psets: FxMap::default(), parent: FxMap::default(), contained: FxMap::default(), types: FxMap::default(), material: FxMap::default(), classes: FxMap::default(), project_units: None };
+        let mut ix = RecordBuilder { m, need, psets: FxMap::default(), parent: FxMap::default(), contained: FxMap::default(), types: FxMap::default(), material: FxMap::default(), classes: FxMap::default(), project_units: None, other_units: FxMap::default() };
         if need.props {
             ix.psets = crate::meta::pset_index(m);
         }
@@ -119,8 +125,30 @@ impl<'m> RecordBuilder<'m> {
         self
     }
 
+    /// As [`RecordBuilder::in_project_units`], for records that people see, filter
+    /// and add up: the values of one field are then all in the unit that
+    /// [`crate::meta::field_units`] gives for it. A value already in the
+    /// project's unit stays as the file has it.
+    pub fn comparable(mut self) -> RecordBuilder<'m> {
+        if self.need.props {
+            let units = Units::of(self.m);
+            for own in UNIT_TYPES.iter().flat_map(|t| self.m.by_type(t)).map(|e| e.id()) {
+                if let Some((from, to, _)) = units.shown(self.m, own).filter(|(from, to, _)| from != to) {
+                    self.other_units.insert(own, (from, to));
+                }
+            }
+        }
+        self
+    }
+
     /// `v` in the project's unit when it has another of its own.
     fn in_project_unit<'a>(&self, v: PropValue<'a>, unit: UnitOf) -> PropValue<'a> {
+        if let UnitOf::Explicit(own) = unit {
+            if let Some(&(from, to)) = self.other_units.get(&own) {
+                // 3 ft are 0.9144 m, not 0.9144000000000001
+                return v.map_numbers(&|x| format!("{:.14e}", from.convert(x, to)).parse().unwrap_or(x));
+            }
+        }
         let (Some(units), UnitOf::Explicit(own)) = (&self.project_units, unit) else { return v };
         v.map_numbers(&|x| units.in_project_unit(self.m, own, x).unwrap_or(x))
     }

@@ -50,6 +50,22 @@ fn validate() {
     assert!(s.contains("3 problem(s)"), "{s}");
 }
 
+/// IFClite issue 5532: a file cut off after a whole statement had no problem.
+#[test]
+fn a_cut_off_file_is_a_problem() {
+    let whole = std::fs::read_to_string(data("wall_opening.ifc")).unwrap();
+    let cut = tmp("cut_off.ifc");
+    std::fs::write(&cut, &whole[..whole.rfind("\n#").unwrap()]).unwrap();
+    let cut = cut.to_str().unwrap();
+    let o = run(&["validate", cut]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stdout(&o).starts_with("the file does not end with END-ISO-10303-21;"), "{}", stdout(&o));
+    let o = run(&["validate", cut, "--rule", "IfcProject: exists([Name])"]);
+    assert!(String::from_utf8_lossy(&o.stderr).contains("may be cut off"));
+    let o = run(&["convert", cut, tmp("cut_off.csv").to_str().unwrap()]);
+    assert!(o.status.success() && String::from_utf8_lossy(&o.stderr).contains("may be cut off"), "{}", String::from_utf8_lossy(&o.stderr));
+}
+
 #[test]
 fn validate_rules() {
     let f = data("wall_opening.ifc");
@@ -433,6 +449,20 @@ fn a_changed_file_is_never_read_as_the_old_one() {
         set_time(&model);
         assert_eq!((count("AAAA"), count("BBBB")), if k % 2 == 0 { (1, 0) } else { (0, 1) }, "round {k}");
     }
+}
+
+#[test]
+fn an_unknown_unit_prefix_is_said() {
+    let text = std::fs::read_to_string(data("wall_opening.ifc")).unwrap();
+    let f = tmp("mili.ifc");
+    assert!(text.contains(".MILLI."));
+    std::fs::write(&f, text.replace(".MILLI.", ".MILI.")).unwrap();
+    let f = f.to_str().unwrap();
+    for args in [vec!["info", f], vec!["convert", f, tmp("mili.glb").to_str().unwrap()]] {
+        let o = run(&args);
+        assert!(o.status.success() && String::from_utf8_lossy(&o.stderr).contains("the unit prefix .MILI. is unknown"), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    }
+    assert!(json(&run(&["-f", "json", "info", f]))["warnings"][0].as_str().unwrap().contains(".MILI."));
 }
 
 #[test]

@@ -21,12 +21,12 @@ updated: "2026-12-11"
 <dependency>
   <groupId>io.github.chuongmep</groupId>
   <artifactId>ifcnext</artifactId>
-  <version>0.8.0</version>
+  <version>0.9.0</version>
 </dependency>
 ```
 
 ```kotlin
-implementation("io.github.chuongmep:ifcnext:0.8.0")   // Gradle
+implementation("io.github.chuongmep:ifcnext:0.9.0")   // Gradle
 ```
 
 One jar with the native library for Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64, extracted to a temporary file on first use. Java 22+ (the Foreign Function & Memory API); run with `--enable-native-access=ALL-UNNAMED`.
@@ -36,8 +36,8 @@ One jar with the native library for Windows x64 and ARM64, Linux x64 and ARM64 (
 **Not on Maven Central yet** Until it is, download the files from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) (every release attaches them) and install them like this:
 
 ```sh
-mvn install:install-file -Dfile=ifcnext-0.8.0.jar -DpomFile=ifcnext-0.8.0.pom
-# Gradle without Maven: implementation(files("libs/ifcnext-0.8.0.jar"))
+mvn install:install-file -Dfile=ifcnext-0.9.0.jar -DpomFile=ifcnext-0.9.0.pom
+# Gradle without Maven: implementation(files("libs/ifcnext-0.9.0.jar"))
 ```
 
 </Callout>
@@ -89,16 +89,16 @@ public class Example {
 <Tab label="Windows (PowerShell)">
 
 ```powershell
-javac -cp ifcnext-0.8.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.8.0.jar;." Example C:\models\model.ifc
+javac -cp ifcnext-0.9.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.9.0.jar;." Example C:\models\model.ifc
 ```
 
 </Tab>
 <Tab label="Linux / macOS">
 
 ```sh
-javac -cp ifcnext-0.8.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.8.0.jar:. Example ./model.ifc
+javac -cp ifcnext-0.9.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.9.0.jar:. Example ./model.ifc
 ```
 
 </Tab>
@@ -131,7 +131,7 @@ Operations without a typed helper go through the generic call with the operation
 
 ### Property values, with and without units {#units}
 
-Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select `props` for every property set of an element, or one field as `Pset.Property`. To show a number with its unit, ask `m.units(fields)`: it gives the unit of each field that has one (the unit named on the property, else the project's unit for that kind of value). Text, booleans and counts have no unit. Without fields it gives only the project's units.
+Property and quantity values come back as plain values: numbers in the units of the project, text and booleans. Select `props` for every property set of an element, or one field as `Pset.Property`. To show a number with its unit, ask `m.units(fields)`: it gives the unit of each field that has one (the project's unit for that kind of value: a value with a unit of its own is converted to it). Text, booleans and counts have no unit. Without fields it gives only the project's units.
 
 ```java
 List<String> fields = List.of("Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating");
@@ -158,7 +158,7 @@ Wall 'A' Pset_WallCommon.FireRating = REI60
 length unit: mm
 ```
 
-Values are not converted: a length in a model in millimetres is in millimetres. See [Values and units](querying.html#units) for how filters compare values.
+A length in a model in millimetres is in millimetres. See [Values and units](querying.html#units) for how filters compare values.
 
 ## 4. Spatial tree {#tree}
 

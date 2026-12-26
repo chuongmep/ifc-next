@@ -95,6 +95,13 @@ pub fn unit(name: &str) -> Option<(Dim, f64)> {
     find(&c).or_else(|| if c.len() > 2 { c.strip_suffix('s').and_then(find) } else { None })
 }
 
+/// The name `symbol` of a unit of the file, when it says the same as `factor`, the SI units
+/// in one as the file defines it: then the name is more exact (files write a degree as
+/// 0.01745). A `TON` of 907 kg is not the tonne of that name, and `Mg` is no name known here.
+pub fn by_name(symbol: &str, kind: Dim, factor: f64) -> bool {
+    unit(symbol).is_some_and(|(dim, named)| dim == kind && (named / factor - 1.0).abs() < 1e-3)
+}
+
 /// Convert `v` from unit `from` to unit `to`.
 pub fn convert(v: f64, from: &str, to: &str) -> Result<f64, String> {
     let (df, f) = unit(from).ok_or_else(|| format!("unknown unit {from:?}"))?;

@@ -398,6 +398,8 @@ fn ids_reads_a_property_in_its_own_unit() {
     assert_eq!(check("IFCPROPERTYLISTVALUE('P',$,(IFCLENGTHMEASURE(1.),IFCLENGTHMEASURE(3.)),#20)"), pass);
     assert_eq!(check("IFCPROPERTYBOUNDEDVALUE('P',$,IFCLENGTHMEASURE(3.),IFCLENGTHMEASURE(1.),#20,$)"), pass);
     assert_eq!(check("IFCPROPERTYTABLEVALUE('P',$,(IFCREAL(1.)),(IFCLENGTHMEASURE(3.)),$,$,#20,$)"), pass);
+    // the unit of an enumerated value is that of its enumeration
+    assert_eq!(check("IFCPROPERTYENUMERATEDVALUE('P',$,(IFCLENGTHMEASURE(3.)),#900);\n#900=IFCPROPERTYENUMERATION('Lengths',(IFCLENGTHMEASURE(1.),IFCLENGTHMEASURE(3.)),#20)"), pass);
     let (passed, errors, message) = check("IFCPROPERTYSINGLEVALUE('P',$,IFCLENGTHMEASURE(3000.),#20)");
     assert_eq!((passed, errors, message.as_str()), (0, 0, "Set.P (IFCLENGTHMEASURE) must be '3' (is 3000 m)"), "3 km is not 3 m");
     let (passed, errors, message) = check("IFCPROPERTYSINGLEVALUE('P',$,IFCLENGTHMEASURE(3.),#25)");
@@ -414,4 +416,37 @@ fn the_set_point_of_a_bounded_value_is_read() {
     assert_eq!(value(&bounded("IFCREAL(3.),IFCREAL(1.),$,$"), "[Set.Range]"), list(&[Some(1.0), Some(3.0)]));
     // IFC2X3: no such attribute
     assert_eq!(value(&bounded("IFCREAL(3.),IFCREAL(1.),$"), "[Set.Range]"), list(&[Some(1.0), Some(3.0)]));
+}
+
+/// `convert(x, 'kg')` went by the name of the project's unit: a US ton of 907 kg counted as
+/// 1000 kg, and a unit with a name of its own (`US_FT`, `Mg`) was an error.
+#[test]
+fn convert_goes_by_the_definition_of_the_unit() {
+    let model = |unit: &str| {
+        let text = format!(
+            "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n#1=IFCPROJECT('0000000000000000000001',$,'p',$,$,$,$,$,#2);\n#2=IFCUNITASSIGNMENT((#9));\n\
+             #3=IFCSIUNIT(*,.MASSUNIT.,.KILO.,.GRAM.);\n#4=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);\n#5=IFCSIUNIT(*,.PLANEANGLEUNIT.,$,.RADIAN.);\n{unit}\n\
+             #10=IFCDOOR('0000000000000000000010',$,'D',$,$,$,$,$,$,$,$,$,$);\nENDSEC;\nEND-ISO-10303-21;\n"
+        );
+        Model::from_bytes(text.into_bytes()).unwrap()
+    };
+    let based = |kind: &str, name: &str, value: &str, base: u32| format!("#8=IFCMEASUREWITHUNIT({value},#{base});\n#9=IFCCONVERSIONBASEDUNIT($,.{kind}.,'{name}',#8);");
+    let cases = [
+        (based("MASSUNIT", "TON", "IFCMASSMEASURE(907.18474)", 3), "convert(2, 'kg')", 1814.36948),
+        (based("MASSUNIT", "TON", "IFCMASSMEASURE(1000.)", 3), "convert(2, 'kg')", 2000.0),
+        ("#9=IFCSIUNIT(*,.MASSUNIT.,.MEGA.,.GRAM.);".into(), "convert(2, 'kg')", 2000.0),
+        (based("LENGTHUNIT", "US_FT", "IFCLENGTHMEASURE(0.3048)", 4), "convert(10, 'm')", 3.048),
+        // the name has more digits than the file
+        (based("PLANEANGLEUNIT", "DEGREE", "IFCPLANEANGLEMEASURE(0.01745)", 5), "convert(180, 'rad')", std::f64::consts::PI),
+        // no unit in the project: SI
+        (based("LENGTHUNIT", "US_FT", "IFCLENGTHMEASURE(0.3048)", 4), "convert(2, 'g')", 2000.0),
+        // both units given: the project's does not matter
+        (based("MASSUNIT", "TON", "IFCMASSMEASURE(907.18474)", 3), "convert(2, 't', 'kg')", 2000.0),
+    ];
+    for (unit, formula, want) in cases {
+        match value(&model(&unit), formula) {
+            Ok(V::Num(x)) => assert!((x / want - 1.0).abs() < 1e-12, "{formula} with {unit}: {x}, not {want}"),
+            other => panic!("{formula} with {unit}: {other:?}"),
+        }
+    }
 }

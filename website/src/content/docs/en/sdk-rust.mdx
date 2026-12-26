@@ -14,7 +14,7 @@ updated: "2026-12-11"
 cargo add ifcnext
 ```
 
-One crate with no native dependencies: nothing else to install. It holds the reader, queries and geometry at its root, and `ifcnext::write` (new files), `ifcnext::edit` (existing files), `ifcnext::clash` (clash detection), `ifcnext::convert` (other formats) and `ifcnext::validate` (data checks) as modules, each a feature that is on by default. Only the reader: `ifcnext = { version = "0.8", default-features = false }`. Each part is also published on its own (`ifcnext-core`, `ifcnext-write`, `ifcnext-edit`, `ifcnext-clash`, `ifcnext-convert`, `ifcnext-validate`), and the command line with `cargo install ifcnext-cli`.
+One crate with no native dependencies: nothing else to install. It holds the reader, queries and geometry at its root, and `ifcnext::write` (new files), `ifcnext::edit` (existing files), `ifcnext::clash` (clash detection), `ifcnext::convert` (other formats) and `ifcnext::validate` (data checks) as modules, each a feature that is on by default. Only the reader: `ifcnext = { version = "0.9", default-features = false }`. Each part is also published on its own (`ifcnext-core`, `ifcnext-write`, `ifcnext-edit`, `ifcnext-clash`, `ifcnext-convert`, `ifcnext-validate`), and the command line with `cargo install ifcnext-cli`.
 
 Requirements: Rust 1.88+.
 
@@ -113,7 +113,7 @@ Operations without a typed helper go through the generic call with the operation
 
 ### Property values, with and without units {#units}
 
-Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select `props` for every property set of an element, or one field as `Pset.Property`. To show a number with its unit, ask `ifcnext::meta::field_units(&m, &units, &fields)`: it gives the unit of each field that has one (the unit named on the property, else the project's unit for that kind of value). Text, booleans and counts have no unit. `ifcnext::units::Units::of(&m)` gives the project's units.
+Property and quantity values come back as plain values: numbers in the units of the project, text and booleans. Select `props` for every property set of an element, or one field as `Pset.Property`. To show a number with its unit, ask `ifcnext::meta::field_units(&m, &units, &fields)`: it gives the unit of each field that has one (the project's unit for that kind of value: a value with a unit of its own is converted to it). Text, booleans and counts have no unit. `ifcnext::units::Units::of(&m)` gives the project's units.
 
 ```rust
 use ifcnext::query::{Query, FieldValue};
@@ -149,7 +149,7 @@ Wall 'A' Pset_WallCommon.FireRating = REI60
 length unit: mm
 ```
 
-Values are not converted: a length in a model in millimetres is in millimetres. See [Values and units](querying.html#units) for how filters compare values.
+A length in a model in millimetres is in millimetres. See [Values and units](querying.html#units) for how filters compare values.
 
 ## 4. Spatial tree {#tree}
 

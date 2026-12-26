@@ -29,6 +29,7 @@ Extra keyword arguments not listed there are still sent as request fields at run
 """
 from __future__ import annotations
 
+import collections
 import ctypes as C
 import json
 import os
@@ -1237,7 +1238,7 @@ class Handle:
         """Like `stream`, but yields (record, binary payload) pairs."""
         s, j = C.c_void_p(), _Bytes()
         p, n = _in(data)
-        req = _req(op, args)
+        req = _req(op, {"batch": _BATCH, **args})
         h = self._live()
         ptr = h.acquire()
         try:
@@ -1280,6 +1281,10 @@ class Handle:
             pass
 
 
+# records the library hands over in one call: a call costs more than a record
+_BATCH = 512
+
+
 class _Records:
     """Iterator over a stream; closes it when exhausted, on error, or when dropped.
 
@@ -1288,34 +1293,49 @@ class _Records:
 
     def __init__(self, s: C.c_void_p):
         self._s = _Native(s, _lib.ifcnext_stream_close, "stream")
+        self._closed = False
+        self._ready: collections.deque[Any] = collections.deque()  # read, not handed out yet
 
     def __iter__(self):
         return self
 
     def __next__(self) -> tuple[Any, bytes]:
-        try:
-            ptr = self._s.acquire()
-        except Error:
-            raise StopIteration from None  # closed: the iteration is over
-        j, b = _Bytes(), _Bytes()
-        try:
-            st = _lib.ifcnext_next(ptr, C.byref(j), C.byref(b))
-        finally:
-            self._s.release()
-        js, bin_ = _take(j), _take(b)
-        if st == END:
-            self.close()
-            raise StopIteration
-        try:
-            return _check(st, js), bin_
-        except Error:
-            self.close()
-            raise
+        while not self._closed:
+            try:
+                return self._ready.popleft(), b""
+            except IndexError:
+                pass
+            try:
+                ptr = self._s.acquire()
+            except Error:
+                raise StopIteration from None  # closed: the iteration is over
+            j, b = _Bytes(), _Bytes()
+            try:
+                st = _lib.ifcnext_next(ptr, C.byref(j), C.byref(b))
+            finally:
+                self._s.release()
+            js, bin_ = _take(j), _take(b)
+            # the end and an error close the stream only: another thread may still
+            # be adding the records it has read
+            if st == END:
+                self._s.close()
+                raise StopIteration
+            try:
+                doc = _check(st, js)
+            except Error:
+                self._s.close()
+                raise
+            if not isinstance(doc, list):
+                return doc, bin_
+            self._ready.extend(doc)
+        raise StopIteration
 
     def close(self) -> None:
+        self._closed = True
         s = getattr(self, "_s", None)
         if s is not None:
             s.close()
+            self._ready.clear()
 
     def __del__(self):
         # also runs at interpreter exit, when the library may be gone
@@ -1482,8 +1502,8 @@ class Model(Handle):
 
         Args:
             fields: "Pset.Property" names, as for `elements(select=...)`. The unit is the
-                one named on the property, else the project's unit of the value's kind
-                (a length in the project's length unit, ...).
+                project's for the value's kind (a length in the project's length unit, ...):
+                `elements` converts values with a unit of their own to it.
 
         Returns:
             A `UnitsResult` dict: project (unit type to symbol), fields (field to symbol).

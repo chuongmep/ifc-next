@@ -171,11 +171,11 @@ The wall is 4000 long. 4000 what? That is the next step.
 
 ## 5. Find out the units {#units}
 
-IFC files store plain numbers. The unit is declared once for the whole project (millimetres here, often metres or feet), and sometimes on a single property. ifcnext returns the numbers **exactly as stored**, so that nothing is rounded or converted behind your back, and tells you the unit separately:
+IFC files store plain numbers. The unit is declared once for the whole project (millimetres here, often metres or feet), and sometimes on a single property. ifcnext returns the numbers in the project's unit and tells you the unit separately:
 
 | Data | Unit |
 |---|---|
-| Properties and quantities (`Qto_WallBaseQuantities.Length`, areas, volumes) | As stored: the project's unit, or the unit named on the property. Ask `units()`. |
+| Properties and quantities (`Qto_WallBaseQuantities.Length`, areas, volumes) | The project's unit: ask `units()`. A value with a unit of its own is converted to it. `ifcnext props` shows it as stored, with its unit in `own_units`. |
 | Geometry from `convert` (GLB, OBJ, STL) and clash results | Always metres, whatever the file uses |
 | Files you write or edit | The unit you choose when you create the file (`units="mm"`), default metres |
 

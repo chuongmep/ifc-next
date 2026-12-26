@@ -1,6 +1,7 @@
 //! Non-geometric data: spatial decomposition tree and property sets.
 
 use rayon::prelude::*;
+use crate::units::UnitOf;
 use crate::{attr, FxMap, FxSet, Model, Value};
 
 use std::fmt::Write;
@@ -199,7 +200,60 @@ pub fn properties_json(m: &Model, index: &FxMap<u64, Vec<u64>>, id: u64) -> Stri
 /// the values: `{"Qto_WallBaseQuantities":{"Length":"mm"}, ..}`; only values
 /// with a unit are listed.
 pub fn property_units_json(m: &Model, index: &FxMap<u64, Vec<u64>>, units: &crate::units::Units, id: u64) -> String {
-    let sets = crate::pset::merged_with_units(m, &crate::pset::sets_of(m, index, id), |_, u| units.resolve(m, &u));
+    units_json(m, index, id, |u| units.resolve(m, u))
+}
+
+/// As [`property_units_json`], only the values that [`properties_json`] gives in
+/// another unit than [`field_units`] names: those with a unit of their own that is
+/// not the one of the project, also when it cannot be converted to it (another
+/// currency, `pieces`). `{}` for most products.
+pub fn own_units_json(m: &Model, index: &FxMap<u64, Vec<u64>>, units: &crate::units::Units, id: u64) -> String {
+    let apart = |u: &UnitOf| matches!(u, UnitOf::Explicit(own) if units.stays_apart(m, *own));
+    units_json(m, index, id, |u| units.resolve(m, u).filter(|unit| apart(u) || units.resolve_shown(m, u).as_ref() != Some(unit)))
+}
+
+/// The unit that a record gives each property value of a product in, as `(set, property,
+/// unit)`: the project's, or its own when it cannot be converted to that.
+pub fn given_units(m: &Model, index: &FxMap<u64, Vec<u64>>, units: &crate::units::Units, id: u64) -> Vec<(String, String, String)> {
+    let sets = crate::pset::merged_with_units(m, &crate::pset::sets_of(m, index, id), |_, u| units.resolve_shown(m, &u));
+    sets.into_iter().flat_map(|(set, props)| props.into_iter().filter_map(move |(prop, unit)| Some((set.clone(), prop, unit?)))).collect()
+}
+
+/// Whether a property may have a value in a unit that cannot be converted to the
+/// project's: a currency (there is no rate), a unit that is only a name.
+pub fn has_units_apart(m: &Model, units: &crate::units::Units) -> bool {
+    ["IFCMONETARYUNIT", "IFCCONTEXTDEPENDENTUNIT", "IFCCONVERSIONBASEDUNIT", "IFCCONVERSIONBASEDUNITWITHOFFSET", "IFCDERIVEDUNIT"].iter().flat_map(|t| m.by_type(t)).any(|e| units.stays_apart(m, e.id()))
+}
+
+/// The `Pset.Property` fields whose values are in several units because these cannot be
+/// converted to one, with the units: `("Pset_Cost.Price", ["EUR", "USD"])`. Of all
+/// fields, or of `only` (ignoring case).
+pub fn mixed_units(m: &Model, units: &crate::units::Units, only: Option<&[String]>) -> Vec<(String, Vec<String>)> {
+    if only.is_some_and(|fields| fields.iter().all(|f| !f.contains('.'))) || !has_units_apart(m, units) {
+        return vec![];
+    }
+    let wanted: Option<Vec<String>> = only.map(|fields| fields.iter().map(|f| f.to_ascii_lowercase()).collect());
+    let sets: Vec<u64> = ["IFCELEMENTQUANTITY", "IFCPROPERTYSET"].into_iter().flat_map(|t| m.by_type(t)).map(|e| e.id()).collect();
+    let in_set = |&id: &u64| -> Vec<(String, String)> {
+        let Some(view) = crate::pset::read_pset(m, id) else { return vec![] };
+        let set = view.name;
+        let fields = view.props.iter().filter(|(_, value, _)| !value.is_blank()).filter_map(|(prop, _, unit)| {
+            let field = format!("{set}.{prop}");
+            let asked = wanted.as_ref().is_none_or(|w| w.contains(&field.to_ascii_lowercase()));
+            asked.then(|| Some((field, units.resolve_shown(m, unit)?))).flatten()
+        });
+        fields.collect()
+    };
+    let mut found: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> = Default::default();
+    for (field, unit) in sets.par_iter().map(in_set).collect::<Vec<_>>().into_iter().flatten() {
+        found.entry(field).or_default().insert(unit);
+    }
+    found.into_iter().filter(|(_, units)| units.len() > 1).map(|(field, units)| (field, units.into_iter().collect())).collect()
+}
+
+/// `{"Pset": {"Prop": unit}}` of the values that `unit` has one for.
+fn units_json(m: &Model, index: &FxMap<u64, Vec<u64>>, id: u64, unit: impl Fn(&crate::units::UnitOf) -> Option<String>) -> String {
+    let sets = crate::pset::merged_with_units(m, &crate::pset::sets_of(m, index, id), |_, u| unit(&u));
     let body: Vec<String> = sets
         .iter()
         .filter_map(|(n, p)| {
@@ -210,8 +264,9 @@ pub fn property_units_json(m: &Model, index: &FxMap<u64, Vec<u64>>, units: &crat
     format!("{{{}}}", body.join(","))
 }
 
-/// The unit of each `Pset.Property` field, from the first property set in the
-/// file that has it (exact names first, then ignoring case): `{"Qto_WallBaseQuantities.Length": "mm"}`.
+/// The unit that records give each `Pset.Property` field in (a value with a unit
+/// of its own is converted to the project's), from the first property set in the
+/// file that has it with a value (exact names first, then ignoring case): `{"Qto_WallBaseQuantities.Length": "mm"}`.
 /// Fields without a unit, or not found, are left out.
 pub fn field_units(m: &Model, units: &crate::units::Units, fields: &[String]) -> Vec<(String, String)> {
     /// Sets read at a time: what is found in them need not be looked for in the next.
@@ -234,7 +289,7 @@ pub fn field_units(m: &Model, units: &crate::units::Units, fields: &[String]) ->
             let units_in = |&id: &u64| -> Vec<(usize, Option<String>)> {
                 let Some(view) = crate::pset::read_pset(m, id) else { return vec![] };
                 let Some(wanted) = of_set.get(&view.name.to_ascii_lowercase()) else { return vec![] };
-                let unit = |prop: &str| view.props.iter().find(|x| x.0 == prop).or_else(|| view.props.iter().find(|x| x.0.eq_ignore_ascii_case(prop))).map(|x| units.resolve(m, &x.2));
+                let unit = |prop: &str| view.props.iter().find(|x| x.0 == prop).or_else(|| view.props.iter().find(|x| x.0.eq_ignore_ascii_case(prop))).filter(|x| !x.1.is_blank()).map(|x| units.resolve_shown(m, &x.2));
                 wanted.iter().filter(|w| found[w.0].is_none()).filter_map(|&(i, prop)| Some((i, unit(prop)?))).collect()
             };
             let hits: Vec<Vec<(usize, Option<String>)>> = sets.par_iter().map(units_in).collect();

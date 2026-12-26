@@ -610,6 +610,26 @@ test("console commands: find, count, group, select, props on a model", async () 
   m.close();
 });
 
+test("units: a field with values in euros and in dollars has none", () => {
+  const m = ifc.open(new TextEncoder().encode(`ISO-10303-21;
+HEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;
+DATA;
+#1=IFCPROJECT('0000000000000000000001',$,'P',$,$,$,$,$,#2);
+#2=IFCUNITASSIGNMENT((#3));
+#3=IFCMONETARYUNIT('EUR');
+#4=IFCMONETARYUNIT('USD');
+#5=IFCPROPERTYSET('0000000000000000000005',$,'S',$,(#6,#7));
+#6=IFCPROPERTYSINGLEVALUE('Price',$,IFCMONETARYMEASURE(5.),$);
+#7=IFCPROPERTYSINGLEVALUE('Tax',$,IFCMONETARYMEASURE(1.),$);
+#8=IFCPROPERTYSET('0000000000000000000008',$,'S',$,(#9));
+#9=IFCPROPERTYSINGLEVALUE('Price',$,IFCMONETARYMEASURE(5.),#4);
+ENDSEC;
+END-ISO-10303-21;
+`));
+  assert.deepEqual(m.units(["S.Price", "s.price", "S.Tax"]).fields, { "S.Price": null, "s.price": null, "S.Tax": "EUR" });
+  m.close();
+});
+
 test("formatValue: a bounded value shows its range and its set point", async () => {
   const { formatValue } = await import("./viewer/core/dom.js");
   const show = (v, unit) => formatValue(v, { unit, plain: true });
@@ -617,6 +637,44 @@ test("formatValue: a bounded value shows its range and its set point", async () 
   assert.equal(show({ upper: 3, lower: 1, set_point: 2 }, "m"), "1 – 3 (2) m");
   assert.equal(show({ upper: null, lower: null, set_point: 2 }, "m"), "2 m");
   assert.equal(show({ upper: null, lower: null }, "m"), "");
+});
+
+test("formatValue: a small number is not shown as 0, and copies are not rounded", async () => {
+  const { formatValue } = await import("./viewer/core/dom.js");
+  const show = (v, o) => formatValue(v, { locale: "en", ...o });
+  assert.deepEqual([0.0004, 0.00012345, -0.05678, 0.12345, 1234.56789, 0].map((v) => show(v)), ["0.0004", "0.000123", "-0.0568", "0.123", "1,234.568", "0"]);
+  assert.equal(show(0.0004, { unit: "m³/s" }), "0.0004 m³/s");
+  // the table's CSV and what is copied: the value as it is
+  assert.deepEqual([0.0004, 1234.56789, 0.1 + 0.2, 1e-9, 12345678901234567890].map((v) => show(v, { plain: true })), ["0.0004", "1234.56789", "0.3", "1e-9", "12345678901234567000"]);
+  assert.equal(show(1234.56789, { plain: true, digits: 1 }), "1234.6");
+});
+
+test("several models in different units: no sum, each value with the unit of its model", async () => {
+  const { ModelData } = await import("./viewer/core/models.js");
+  const model = (prefix, length) => ifc.open(new TextEncoder().encode(`ISO-10303-21;
+HEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;
+DATA;
+#1=IFCPROJECT('1aS3BCk291UvhgP2a6eflL',$,'P',$,$,$,$,$,#2);
+#2=IFCUNITASSIGNMENT((#3));
+#3=IFCSIUNIT(*,.LENGTHUNIT.,${prefix},.METRE.);
+#4=IFCWALL('2aS3BCk291UvhgP2a6eflL',$,'W',$,$,$,$,$,$);
+#5=IFCPROPERTYSET('3aS3BCk291UvhgP2a6eflL',$,'S',$,(#6,#7));
+#6=IFCPROPERTYSINGLEVALUE('Len',$,IFCLENGTHMEASURE(${length}),$);
+#7=IFCPROPERTYSINGLEVALUE('N',$,IFCINTEGER(2),$);
+#8=IFCRELDEFINESBYPROPERTIES('4aS3BCk291UvhgP2a6eflL',$,$,$,(#4),#5);
+ENDSEC;
+END-ISO-10303-21;
+`));
+  const mm = model(".MILLI.", "5000."), m = model("$", "5."), same = model("$", "7.");
+  const open = (...engines) => new ModelData({ engine: engines[0], models: engines.map((engine, index) => ({ index, name: `${index}`, engine, ready: true })) });
+  const q = { by: ["type"], types: ["IfcWall"], sum: ["S.Len", "S.N"] };
+  assert.deepEqual((await open(mm, m).group(q)).rows[0].sums, [null, 4]);
+  const summed = await open(m, same).group(q);
+  assert.deepEqual([summed.rows[0].sums, summed.sum], [[12, 4], ["S.Len", "S.N"]]);
+  const u = await open(mm, m).units(["S.Len"]);
+  assert.equal(u.fields["S.Len"], null);
+  assert.deepEqual(u.models.map((x) => [x.model, x.fields["S.Len"]]), [[0, "mm"], [1, "m"]]);
+  for (const x of [mm, m, same]) x.close();
 });
 
 test("several models: a model's tiles moved to the first one's origin, renamed, ids offset", async () => {

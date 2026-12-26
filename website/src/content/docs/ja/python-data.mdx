@@ -2,7 +2,7 @@
 title: "Python でのデータ分析"
 description: "IFC モデルを pandas や Polars の DataFrame に変換：数量拾い、単位、データ品質チェック、複数モデル、Excel、DuckDB、グラフ。"
 updated: "2026-12-13"
-source: "d42f2c161d00"
+source: "40f0b1e98f6e"
 ---
 
 <p class="lead">ifcnext はすべての要素をフラットなレコードとして返します。1 要素につき 1 行、1 フィールドまたはプロパティにつき 1 列です。 これはまさに DataFrame が求める形なので、モデルは 1 行で表になり、そこから先の数量拾い、チェック、Excel レポート、グラフは 普通の pandas や Polars のコードで書けます。</p>
@@ -48,7 +48,7 @@ print(df[["id", "type", "name", "storey", "Qto_WallBaseQuantities.Length"]])
 
 ## 2. 単位：生の数値か換算値か {#units}
 
-数値はファイルに保存されているとおり、ファイルの単位（ここではミリメートル）で届きます。1 つのモデルを扱うときは生のままにし、 合計、比較、レポートをするときは換算した列を追加します（[クエリ：値と単位](querying.html#units)を参照）。
+数値はプロジェクトの単位（ここではミリメートル）で届きます。1 つのモデルを扱うときはそのままにし、 合計、比較、レポートをするときは換算した列を追加します（[クエリ：値と単位](querying.html#units)を参照）。
 
 ```python
 LEN = "Qto_WallBaseQuantities.Length"

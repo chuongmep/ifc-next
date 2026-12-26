@@ -1,5 +1,5 @@
-//! `ifcnext validate`: rules (see `ifcnext-validate`), the IFC schema, or syntax, duplicate
-//! ids, dangling references and GlobalIds.
+//! `ifcnext validate`: rules (see `ifcnext-validate`), the IFC schema, or syntax, a
+//! file that is cut off, duplicate ids, dangling references and GlobalIds.
 
 use super::Ctx;
 use crate::cli::{Format, ValidateArgs};
@@ -7,6 +7,7 @@ use crate::error::{CommandResult, Fail};
 use crate::output::Out;
 use ifcnext::{FxHasher, FxSet, Model, Value};
 use ifcnext_write::schema::tables;
+use ifcnext_ops::ops::model::incomplete_warning;
 use rayon::prelude::*;
 use serde_json::json;
 use ifcnext_validate::{evaluate, is_global_id, Formula, Options, Report, RuleSet, Severity, V};
@@ -73,7 +74,7 @@ fn repeated_ids(m: &Model, mut used: Vec<(u64, u64)>) -> Vec<(u64, String)> {
     problems
 }
 
-/// Syntax, duplicate ids, dangling references and GlobalIds.
+/// Syntax, a file that is cut off, duplicate ids, dangling references and GlobalIds.
 fn syntax(cx: &Ctx, file: &Path, max: usize) -> CommandResult {
     let (m, _) = cx.load(file)?;
     let schema = tables::of(&m.schema());
@@ -95,7 +96,9 @@ fn syntax(cx: &Ctx, file: &Path, max: usize) -> CommandResult {
         .reduce(Found::default, Found::join);
     problems.extend(repeated_ids(&m, global_ids));
     problems.par_sort_by_key(|p| p.0);
-    let mut all: Vec<String> = m.duplicates.iter().map(|d| format!("duplicate id #{d}")).collect();
+    // first: what is missing at the end explains many of the others
+    let mut all: Vec<String> = incomplete_warning(&m).into_iter().collect();
+    all.extend(m.duplicates.iter().map(|d| format!("duplicate id #{d}")));
     all.extend(problems.into_iter().map(|p| p.1));
     let n = all.len();
     let mut out = Out::new(cx.fmt);
@@ -146,12 +149,15 @@ fn lint(cx: &Ctx, a: &ValidateArgs) -> CommandResult {
     for p in &a.rules {
         let set = rule_file(p)?;
         match cx.fmt {
-            Format::Json => docs.push(json!({"source": p.display().to_string(), "name": set.name, "rules": set.rules.iter().map(|r| json!({"id": r.id, "name": r.name, "severity": r.severity.name(), "types": r.types, "check": r.check.src})).collect::<Vec<_>>()})),
+            Format::Json => docs.push(json!({"source": p.display().to_string(), "name": set.name, "rules": set.rules.iter().map(|r| json!({"id": r.id, "name": r.name, "severity": r.severity.name(), "types": r.types, "check": r.check.src, "hints": r.hints})).collect::<Vec<_>>()})),
             _ => {
                 out.line(&format!("{}: {} rule(s), no mistakes ({})", p.display(), set.rules.len(), if set.name.is_empty() { "unnamed" } else { &set.name }))?;
                 for r in &set.rules {
                     let types = if r.types.is_empty() { "every element".to_string() } else { r.types.join(", ") };
                     out.line(&format!("  {:<8} {:<7} {}  [{}]", r.id, r.severity.name(), r.name, types))?;
+                    for h in &r.hints {
+                        out.line(&format!("           note: {h}"))?;
+                    }
                 }
             }
         }
@@ -187,6 +193,9 @@ pub fn run(cx: &Ctx, a: ValidateArgs) -> CommandResult {
         min_severity: a.severity.as_deref().and_then(Severity::parse),
     };
     let (m, _) = cx.load(file)?;
+    if let Some(w) = incomplete_warning(&m) {
+        eprintln!("warning: {w}");
+    }
     let mut reports = vec![];
     if a.schema {
         reports.push(SourceReport { source: "--schema".into(), report: ifcnext_validate::check_schema(&m, &o).map_err(Fail::input)? });

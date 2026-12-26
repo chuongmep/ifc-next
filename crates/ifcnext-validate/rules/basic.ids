@@ -20,7 +20,7 @@
         <entity><name><simpleValue>IFCDOOR</simpleValue></name></entity>
       </applicability>
       <requirements>
-        <partOf relation="IFCRELCONTAINEDINSPATIALSTRUCTURE" cardinality="required"><entity><name><simpleValue>IFCBUILDINGSTOREY</simpleValue></name></entity></partOf>
+        <partOf cardinality="required"><entity><name><simpleValue>IFCBUILDINGSTOREY</simpleValue></name></entity></partOf>
       </requirements>
     </specification>
     <specification name="Doors have a Mark" ifcVersion="IFC2X3 IFC4" identifier="IDS-03">

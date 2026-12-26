@@ -32,7 +32,12 @@ pub fn is_spatial(upper: &str) -> bool {
 /// Openings: volumes taken out of an element, which IFC attaches to it with
 /// IfcRelVoidsElement.
 pub fn is_opening(upper: &str) -> bool {
-    matches!(upper, "IFCOPENINGELEMENT" | "IFCOPENINGSTANDARDCASE" | "IFCVOIDINGFEATURE")
+    matches!(
+        upper,
+        "IFCOPENINGELEMENT" | "IFCOPENINGSTANDARDCASE" | "IFCVOIDINGFEATURE" | "IFCEARTHWORKSCUT"
+            // IFC2X3 only
+            | "IFCCHAMFEREDGEFEATURE" | "IFCROUNDEDEDGEFEATURE"
+    )
 }
 
 /// Whether a product of this type is a physical thing: not spatial structure,

@@ -64,6 +64,50 @@ mod tests {
     use super::*;
     use crate::query::tests::model;
 
+    /// IFClite issue 11469: a quantity in mm² was added to others in m².
+    #[test]
+    fn values_with_a_unit_of_their_own_are_added_in_the_project_unit() {
+        let build = |assigned: &str| {
+            let walls: String = [("$", "10."), ("$", "5."), ("#4", "5."), ("#5", "5000000.")]
+                .iter()
+                .enumerate()
+                .map(|(i, (unit, area))| {
+                    let (w, a, q, r, l, p, s) = (100 + i, 200 + i, 300 + i, 400 + i, 500 + i, 600 + i, 700 + i);
+                    let length = ["IFCLENGTHMEASURE(1000.),$", "IFCLENGTHMEASURE(1.5),#6", "IFCLENGTHMEASURE(2.),#7", "IFCINTEGER(9007199254740993),$"][i];
+                    format!(
+                        "#{w}=IFCWALL('{w:022}',$,'W{i}',$,$,$,$,$,$);\n#{a}=IFCQUANTITYAREA('Area',$,{unit},{area},$);\n#{q}=IFCELEMENTQUANTITY('{q:022}',$,'Q',$,$,(#{a}));\n\
+                         #{r}=IFCRELDEFINESBYPROPERTIES('{r:022}',$,$,$,(#{w}),#{q});\n#{l}=IFCPROPERTYSINGLEVALUE('Len',$,{length});\n#{p}=IFCPROPERTYSET('{p:022}',$,'P',$,(#{l}));\n\
+                         #{s}=IFCRELDEFINESBYPROPERTIES('{s:022}',$,$,$,(#{w}),#{p});\n"
+                    )
+                })
+                .collect();
+            let text = format!(
+                "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n#1=IFCPROJECT('{:022}',$,'p',$,$,$,$,$,#2);\n#2=IFCUNITASSIGNMENT(({assigned}));\n\
+                 #3=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n#4=IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.);\n#5=IFCSIUNIT(*,.AREAUNIT.,.MILLI.,.SQUARE_METRE.);\n\
+                 #6=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);\n#7=IFCCONVERSIONBASEDUNIT($,.LENGTHUNIT.,'FOOT',#8);\n#8=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE(304.8),#3);\n{walls}ENDSEC;\nEND-ISO-10303-21;\n",
+                1
+            );
+            Model::from_bytes(text.into_bytes()).unwrap()
+        };
+        let area = ["Q.Area".to_string()];
+        let long = Query { types: vec!["IfcWall".into()], filters: vec![crate::query::Filter::parse("P.Len>=1000").unwrap()], ..Query::default() };
+        // an area without a unit is in m² too when the project does not say
+        for assigned in ["#3,#4", "#3"] {
+            let m = build(assigned);
+            let rows = group(&m, &Query { types: vec!["IfcWall".into()], ..Query::default() }, &["type".into()], &area).unwrap();
+            assert_eq!(rows, [(vec!["IFCWALL".to_string()], 4, vec![25.0])], "{assigned}");
+            assert_eq!(long.count(&m).unwrap(), 3, "1000 mm, 1.5 m and a long integer, not 2 ft");
+            let mut lengths = vec![];
+            Query { types: vec!["IfcWall".into()], ..Query::default() }.run(&m, |r| { lengths.push(r.get("P.Len").unwrap().to_text()); true }).unwrap();
+            assert_eq!(lengths, ["1000", "1500", "609.6", "9007199254740993"]);
+        }
+        // the units are said as the values are given
+        let units = crate::units::Units::of(&build("#3"));
+        assert_eq!(units.resolve_shown(&build("#3"), &crate::units::UnitOf::Explicit(5)).as_deref(), Some("m²"));
+        let units = crate::units::Units::of(&build("#5,#6"));
+        assert_eq!(units.resolve_shown(&build("#5,#6"), &crate::units::UnitOf::Explicit(4)).as_deref(), Some("mm²"));
+    }
+
     #[test]
     fn grouping() {
         let m = model();

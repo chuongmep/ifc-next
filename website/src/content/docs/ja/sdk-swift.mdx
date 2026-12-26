@@ -3,7 +3,7 @@ title: "Swift SDK ガイド"
 badge: "ドラフト"
 description: "Swift から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
 updated: "2026-12-11"
-source: "7c84e64c150c"
+source: "a995562e5f3e"
 ---
 
 <p class="lead">Swift から ifcnext を使います。エラーはスローされ、レコードはループで回せるシーケンスとして届きます。</p>
@@ -18,7 +18,7 @@ source: "7c84e64c150c"
 
 ## 1. インストール {#1-install}
 
-SwiftPM はリポジトリのサブフォルダーにあるパッケージを取り込めないため、リリースのソースをダウンロードし （`git clone --depth 1 --branch v0.8.0 https://github.com/chuongmep/ifc-next`、または [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) のソースアーカイブ）、`Package.swift` に `bindings/swift` をローカル依存として追加します。
+SwiftPM はリポジトリのサブフォルダーにあるパッケージを取り込めないため、リリースのソースをダウンロードし （`git clone --depth 1 --branch v0.9.0 https://github.com/chuongmep/ifc-next`、または [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) のソースアーカイブ）、`Package.swift` に `bindings/swift` をローカル依存として追加します。
 
 ```swift
 .package(path: "../ifc-next/bindings/swift"),
@@ -78,7 +78,7 @@ do {
 <Tab label="Windows (PowerShell)">
 
 ```powershell
-# ifcnext-c-0.8.0-win-x64.zip unzipped to C:\ifcnext-c
+# ifcnext-c-0.9.0-win-x64.zip unzipped to C:\ifcnext-c
 $env:PATH = "C:\ifcnext-c\lib;$env:PATH"
 swift run -Xlinker -LC:\ifcnext-c\lib Example C:\models\model.ifc
 ```
@@ -87,7 +87,7 @@ swift run -Xlinker -LC:\ifcnext-c\lib Example C:\models\model.ifc
 <Tab label="Linux / macOS">
 
 ```sh
-# ifcnext-c-0.8.0-<platform>.zip unzipped to ~/ifcnext-c
+# ifcnext-c-0.9.0-<platform>.zip unzipped to ~/ifcnext-c
 export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
 swift run -Xlinker -L$HOME/ifcnext-c/lib Example ./model.ifc
 ```
@@ -123,7 +123,7 @@ error: bad_request
 
 ### プロパティ値：単位あり・単位なし {#units}
 
-プロパティと数量（quantity）の値はそのまま返ります：数値はファイル自身の単位、ほかにテキストと真偽値です。 `props` を選ぶと要素のすべてのプロパティセットを、`Pset.Property` で 1 つのフィールドを取得できます。数値を 単位付きで表示するには `try m.units(fields)` を使います：単位を持つ各フィールドの単位を返します（プロパティに指定された単位、なければ その種類の値に対するプロジェクトの単位）。テキスト、真偽値、個数には単位がありません。フィールドを渡さないとプロジェクトの単位だけを返します。
+プロパティと数量（quantity）の値はそのまま返ります：数値はプロジェクトの単位、ほかにテキストと真偽値です。 `props` を選ぶと要素のすべてのプロパティセットを、`Pset.Property` で 1 つのフィールドを取得できます。数値を 単位付きで表示するには `try m.units(fields)` を使います：単位を持つ各フィールドの単位を返します（その種類の値に対するプロジェクトの単位。独自の単位を持つ値はこの単位に換算されます）。テキスト、真偽値、個数には単位がありません。フィールドを渡さないとプロジェクトの単位だけを返します。
 
 ```swift
 let fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
@@ -151,7 +151,7 @@ Wall 'A' Pset_WallCommon.FireRating = REI60
 length unit: mm
 ```
 
-値は換算されません：ミリメートル単位のモデルでは長さはミリメートルのままです。フィルターが値をどう比較するかは [値と単位](querying.html#units)を参照してください。
+ミリメートル単位のモデルでは長さはミリメートルです。フィルターが値をどう比較するかは [値と単位](querying.html#units)を参照してください。
 
 ## 4. 空間ツリー {#tree}
 

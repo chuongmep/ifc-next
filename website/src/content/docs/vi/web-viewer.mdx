@@ -3,7 +3,7 @@ title: "Trình xem web & UI framework"
 badge: "mới"
 description: "Trình xem IFC dựng sẵn cho trình duyệt, chạy trên ifcnext WebAssembly: thanh công cụ, panel, menu ngữ cảnh, khối điều hướng, thuộc tính, mặt cắt, cài đặt, giao diện tải cho hình học dạng stream, theme, ngôn ngữ và hệ thống extension."
 updated: "2026-12-26"
-source: "370ce391c62c"
+source: "8c348676295a"
 ---
 
 <p class="lead">`ifcnext-viewer.js` là một trình xem IFC hoàn chỉnh cho trình duyệt chỉ với một lệnh gọi: khung nhìn 3D với xoay, kéo và thu phóng, thanh công cụ, các panel nổi, menu ngữ cảnh, khối điều hướng, cây cấu trúc mô hình, loại phần tử, thuộc tính, mặt cắt, hộp cắt, cài đặt và giao diện tải hiển thị hình học ngay khi nó được stream về. Mọi phần đều thay được: màu sắc và kích thước là CSS token, văn bản là các bảng bạn có thể dịch, và tính năng là các extension bạn có thể gỡ bỏ, cấu hình hoặc tự viết.</p>
@@ -69,7 +69,7 @@ Hoặc trong một trang HTML thuần, không cần bước build, từ CDN:
 
 <script type="importmap">
 { "imports": {
-  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.8.0/ifcnext-viewer.js",
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.9.0/ifcnext-viewer.js",
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
 } }
 </script>
@@ -84,7 +84,7 @@ Hoặc trong một trang HTML thuần, không cần bước build, từ CDN:
 <p id="embed">Hoặc chỉ với một thẻ `<script>` thông thường, giống jQuery: không cần import map, không cần `type="module"`. `ifcnext-embed.js` nạp trình xem từ chính nơi nó nằm và three.js từ jsDelivr, rồi mở mọi phần tử có `data-ifcnext`; `IfcNext.create(container, options)` nhận các tùy chọn của `Viewer.create` cùng `src` là mô hình cần mở, và trả về một promise của trình xem:</p>
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.8"></script>
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.9"></script>
 
 <!-- opened on its own -->
 <div data-ifcnext="models/house.ifc" style="height: 480px"></div>
@@ -365,7 +365,7 @@ viewer.on("model-added", ({ model }) => console.log("added", model.name));
 
 Mỗi mô hình có engine riêng (worker riêng và bản IFC riêng), và tất cả được vẽ trong một cảnh: bấm chọn, chọn theo khung, ẩn, cô lập, làm mờ phần còn lại, mặt cắt và hộp cắt đều chạy trên nhiều mô hình như trên một mô hình. STEP id của mô hình thêm vào được dời trong viewer để không bao giờ trùng: id của mô hình đầu giữ nguyên, id của mô hình thứ *n* là `n * 2**32 + id`. `viewer.localId(product)` cho id trong file gốc của nó, `viewer.modelOf(product)` cho mô hình của nó.
 
-`viewer.data` hỏi mọi mô hình cùng lúc, với các lệnh của engine: `elements`, `group`, `tree`, `info`, `units`, `properties`. Mỗi bản ghi có `model` (tên mô hình) và id của viewer; các con số đếm được cộng lại; cây cấu trúc có mỗi mô hình một gốc; đơn vị của một trường chỉ được đưa ra khi mọi mô hình giống nhau (`null` khi khác nhau; `models` liệt kê đơn vị của từng mô hình). Khi chỉ mở một mô hình, nó trả lời y như engine. Cây, bảng dữ liệu, panel thuộc tính và lệnh console đều dùng nó.
+`viewer.data` hỏi mọi mô hình cùng lúc, với các lệnh của engine: `elements`, `group`, `tree`, `info`, `units`, `properties`. Mỗi bản ghi có `model` (tên mô hình) và id của viewer; các con số đếm được cộng lại; cây cấu trúc có mỗi mô hình một gốc; đơn vị của một trường chỉ được đưa ra khi mọi mô hình giống nhau (`null` khi khác nhau; `models` liệt kê đơn vị của từng mô hình), và tổng cũng vậy. Khi đó mỗi dòng của bảng dữ liệu hiện đơn vị của mô hình chứa nó. Bộ lọc như `Set.Length>5` so sánh theo đơn vị của từng mô hình. Khi chỉ mở một mô hình, nó trả lời y như engine. Cây, bảng dữ liệu, panel thuộc tính và lệnh console đều dùng nó.
 
 ```js
 const walls = await viewer.data.elements({ types: ["IfcWall"], select: ["id", "name", "model"] });
@@ -912,7 +912,7 @@ const external = await q.find("IfcWall", "Pset_WallCommon.IsExternal=true");
 | `setLocale(locale)`, `t(key, vars)` | [Ngôn ngữ](#languages) |
 | `setGhost(on)`, `ghost` | Làm xám các phần tử khác khi có phần chọn (tùy chọn `ghost`) |
 | `setShowUnits(on)`, `showUnits` | Đơn vị cạnh giá trị, hoặc chỉ số trần (tùy chọn `units`) |
-| `formatValue(value, {unit, digits, plain})` | Một giá trị thuộc tính như trình xem hiển thị: số được làm tròn (3 chữ số thập phân) và phân nhóm theo ngôn ngữ (`plain`: không phân nhóm), boolean thành Có / Không, thêm đơn vị khi bật hiển thị đơn vị. Dành cho panel của riêng bạn. |
+| `formatValue(value, {unit, digits, plain})` | Một giá trị thuộc tính như trình xem hiển thị: số được làm tròn (3 chữ số thập phân, nhiều hơn với số nhỏ hơn 0,1) và phân nhóm theo ngôn ngữ (`plain`, dùng khi sao chép và xuất: không làm cả hai, trừ khi có `digits`), boolean thành Có / Không, thêm đơn vị khi bật hiển thị đơn vị. Dành cho panel của riêng bạn. |
 | `addCommand(id, fn)`, `run(id, …args)`, `commands` | [Lệnh](#commands) |
 | `toolbar`, `panels`, `contextMenu` | Các thành phần UI (`panels` là một `Map` theo id) |
 | `loadExtension(id \| class, options)`, `unloadExtension(id)`, `getExtension(id)` | [Extension](#extensions) |

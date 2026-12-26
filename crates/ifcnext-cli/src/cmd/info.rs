@@ -53,6 +53,9 @@ pub fn run(cx: &Ctx, file: &Path, top: usize) -> CommandResult {
         if !m.duplicates.is_empty() {
             w.line(&format!("duplicates    {}", m.duplicates.len()))?;
         }
+        for warning in ifcnext::units::unit_warnings(&m) {
+            eprintln!("warning: {warning}");
+        }
     }
     out.w.flush()?;
     Ok(ExitCode::SUCCESS)

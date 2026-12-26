@@ -169,11 +169,12 @@ impl Editor {
         let Some(ua) = self.args(project)?.get(PROJECT_UNITS).and_then(Value::as_ref) else { return Ok(LengthUnit::Metre) };
         for u in self.args(ua).map(|a| a.get(ASSIGNED_UNITS).map(Value::as_refs).unwrap_or_default()).unwrap_or_default() {
             let Ok(a) = self.args(u) else { continue };
-            if a.get(UNIT_TYPE).and_then(Value::as_enum) != Some("LENGTHUNIT") {
+            let name = |i: usize| a.get(i).and_then(Value::as_enum).map(str::to_ascii_uppercase);
+            if name(UNIT_TYPE).as_deref() != Some("LENGTHUNIT") {
                 continue;
             }
             return match self.type_of(u) {
-                Some("IFCSIUNIT") => match a.get(SI_PREFIX).and_then(Value::as_enum) {
+                Some("IFCSIUNIT") => match name(SI_PREFIX).as_deref() {
                     None => Ok(LengthUnit::Metre),
                     Some("MILLI") => Ok(LengthUnit::Millimetre),
                     Some("CENTI") => Ok(LengthUnit::Centimetre),

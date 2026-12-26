@@ -3,7 +3,7 @@ title: "PHP SDK 指南"
 badge: "草稿"
 description: "在 PHP 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "bf4019131110"
+source: "d1f43512b96b"
 ---
 
 <p class="lead">在 PHP 8.1+ 中使用 ifcnext：支持命名参数，记录由生成器产出，错误以异常抛出。</p>
@@ -18,12 +18,12 @@ source: "bf4019131110"
 
 ## 1. 安装 {#1-install}
 
-[GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 上的 `ifcnext-php-0.8.0.zip` 是一个 Composer 包，内含适用于 Windows x64 和 ARM64、Linux x64 和 ARM64（glibc 2.17+）、macOS x64 和 ARM64 的原生库。把它放进一个文件夹，并让 Composer 指向该文件夹：
+[GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 上的 `ifcnext-php-0.9.0.zip` 是一个 Composer 包，内含适用于 Windows x64 和 ARM64、Linux x64 和 ARM64（glibc 2.17+）、macOS x64 和 ARM64 的原生库。把它放进一个文件夹，并让 Composer 指向该文件夹：
 
 ```json
 {
   "repositories": [{ "type": "artifact", "url": "packages/" }],
-  "require": { "ifcnext/ifcnext": "0.8.0" }
+  "require": { "ifcnext/ifcnext": "0.9.0" }
 }
 ```
 
@@ -124,7 +124,7 @@ error: bad_request
 
 ### 属性值：带单位与不带单位 {#units}
 
-属性（property）和工程量（quantity）的值按原样返回：数字采用文件自身的单位，另有文本和布尔值。选择 `props` 可获得构件的所有属性集，也可以用 `Pset.Property` 选择单个字段。要把数字和 单位一起显示，调用 `$m->units($fields)`：它返回每个有单位的字段的单位（优先使用属性上声明的单位，否则使用项目中 该类数值的单位）。文本、布尔值和计数没有单位。不传字段时只返回项目的单位。
+属性（property）和工程量（quantity）的值按原样返回：数字采用项目的单位，另有文本和布尔值。选择 `props` 可获得构件的所有属性集，也可以用 `Pset.Property` 选择单个字段。要把数字和 单位一起显示，调用 `$m->units($fields)`：它返回每个有单位的字段的单位（项目中该类数值的单位；自带单位的值会换算为该单位）。文本、布尔值和计数没有单位。不传字段时只返回项目的单位。
 
 ```php
 $fields = ['Qto_WallBaseQuantities.Length', 'Pset_WallCommon.FireRating'];
@@ -149,7 +149,7 @@ Wall 'A' Pset_WallCommon.FireRating = REI60
 length unit: mm
 ```
 
-数值不会被换算：以毫米为单位的模型中，长度仍是毫米。过滤器如何比较数值，见 [数值与单位](querying.html#units)。
+以毫米为单位的模型中，长度就是毫米。过滤器如何比较数值，见 [数值与单位](querying.html#units)。
 
 ## 4. 空间树 {#tree}
 

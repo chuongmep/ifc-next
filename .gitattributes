@@ -26,3 +26,8 @@
 *.jar binary
 *.gem binary
 *.glb binary
+*.gz binary
+
+# files of buildingSMART, kept byte for byte as published
+testdata/buildingsmart/** -text
+sample/use-cases/models/buildingsmart/** -text

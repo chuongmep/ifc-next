@@ -2,7 +2,7 @@
 title: "CLI 参考"
 description: "ifcnext 命令行完整参考：全局选项、所有命令、参数、输出结构和示例。"
 updated: "2026-12-13"
-source: "d7430ae06bf0"
+source: "89b52b10e702"
 ---
 
 <p class="lead">这是 `ifcnext` 命令的完整参考。要从程序本身获取相同信息，可运行 `ifcnext --help`、`ifcnext <command> --help`，或用 `ifcnext describe` 获取 JSON。</p>
@@ -136,7 +136,7 @@ $ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
 ifcnext validate FILE [--max N]
 ```
 
-解码每个实体，报告语法错误、重复 id、对不存在 id 的引用，以及缺失、无效或重复的 GlobalId。最多列出 `--max` 个问题（默认 1000）。只要存在问题就以退出码 **1** 退出。无论文件多大，内存占用都很小（35.8 GB 文件仅 88 MB，另加每个 GlobalId 16 字节）。
+解码每个实体，报告语法错误、重复 id、对不存在 id 的引用，以及缺失、无效或重复的 GlobalId。不以 `END-ISO-10303-21;` 结尾的文件可能被截断（仍在复制、写入或下载），也算作一个问题。最多列出 `--max` 个问题（默认 1000）。只要存在问题就以退出码 **1** 退出。无论文件多大，内存占用都很小（35.8 GB 文件仅 88 MB，另加每个 GlobalId 16 字节）。
 
 ```sh verify
 $ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
@@ -234,7 +234,7 @@ IFCPROJECT #1 "Demo École"
 ifcnext props FILE [--id N]... [-o, --output PATH]
 ```
 
-导出所有对象（或仅指定 id 的对象）的属性集和工程量集，可输出为 JSON 数组（`-f text` 和 `-f json`）、每行一个对象（`-f ndjson`），或 CSV 行 `id,type,guid,name,properties`，其中属性作为一个 JSON 单元格（`-f csv`）。不存在的 id 会在 stderr 上报告并跳过；什么都没找到时退出码为 1。使用 `-o` 时，结果写入文件。
+导出所有对象（或仅指定 id 的对象）的属性集和工程量集，可输出为 JSON 数组（`-f text` 和 `-f json`）、每行一个对象（`-f ndjson`），或 CSV 行 `id,type,guid,name,properties`，其中属性作为一个 JSON 单元格（`-f csv`）。值与文件中的一致；自带单位且与项目单位不同的值，会连同单位列在 `own_units` 中。不存在的 id 会在 stderr 上报告并跳过；什么都没找到时退出码为 1。使用 `-o` 时，结果写入文件。
 
 ```sh verify
 $ ifcnext props crates/ifcnext-core/tests/data/wall_opening.ifc --id 100

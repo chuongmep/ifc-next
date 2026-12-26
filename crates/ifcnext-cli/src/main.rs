@@ -47,6 +47,9 @@ mod write;
 /// `ifcnext doctor` either way.
 fn setup_logging(cli: &Cli) -> Result<(), Fail> {
     use log::LevelFilter;
+    if let Some(p) = cli.log_file.as_deref().filter(|p| is_model(p)) {
+        return Err(Fail::input(format!("--log-file {} is a model: write the log to another file", p.display())));
+    }
     ifcnext_ops::log::set_host("cli");
     ifcnext_ops::log::init();
     let named = cli.log_level.as_deref().and_then(ifcnext_ops::log::parse_level);
@@ -64,6 +67,21 @@ fn setup_logging(cli: &Cli) -> Result<(), Fail> {
     let stderr = by_v.is_some() || (named.is_some_and(|l| l != LevelFilter::Off) && cli.log_file.is_none());
     let c = ifcnext_ops::log::Config { level, stderr, file: cli.log_file.clone() };
     ifcnext_ops::log::configure(c).map_err(|e| Fail::io(format!("--log-file {}: {e}", cli.log_file.as_deref().unwrap_or(std::path::Path::new("")).display()), &e))
+}
+
+/// Whether `p` is an IFC file or a packed one (gzip, zip), by how it begins:
+/// lines of a log at its end would damage it.
+fn is_model(p: &std::path::Path) -> bool {
+    use std::io::Read;
+    // a pipe or a device is none, and reading one could wait for ever
+    if !std::fs::metadata(p).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
+    let mut head = Vec::new();
+    let read = std::fs::File::open(p).and_then(|f| f.take(64).read_to_end(&mut head));
+    let head = head.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&head).trim_ascii_start();
+    let begins = |m: &&[u8]| head.get(..m.len()).is_some_and(|h| h.eq_ignore_ascii_case(m));
+    read.is_ok() && [&b"ISO-10303-21"[..], b"PK\x03\x04", b"\x1f\x8b"].iter().any(begins)
 }
 
 fn main() -> ExitCode {

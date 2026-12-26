@@ -1,6 +1,6 @@
 //! Openings: reads which products they void and cuts them out of the parts.
 
-use super::csg::snap_to_faces;
+use super::csg::{overlaps, Planes};
 use super::{boolean, boxcut, tol, trim, ArgsExt, Kernel, BooleanOp, Part};
 use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
@@ -227,15 +227,19 @@ fn closed_pieces(op: u64, m: Mesh, weld_eps: f64, warnings: &mut Vec<String>) ->
 }
 
 /// Whether cutter `c` changes part `m`: some triangle of the part enters
-/// the cutter's box (shrunk by 1 % and `eps`, so that faces lying on its
-/// sides, as those of a hole already cut, do not count), or, with no
-/// triangle in it, the box lies wholly inside the part (a closed solid).
+/// the cutter's box (shrunk a little, so that faces lying on its sides, as
+/// those of a hole already cut, do not count), or, with no triangle in it,
+/// the cutter lies wholly inside the part (a closed solid).
 /// An open surface with no triangle in the box has nothing to trim there.
 fn cut_needed(c: &boxcut::Cutter, m: &Mesh, closed: bool, eps: f64) -> bool {
     let (Some((lo, hi)), Some((part_lo, part_hi))) = (c.bbox, m.bbox()) else { return false };
     let (ext, part) = (hi - lo, part_hi - part_lo);
-    // less for a thin part: 1 % of a deep opening would hide a thin layer at its edge
-    let border = |cutter: f64, part: f64| (cutter * 0.01).min(part * 0.25) + eps;
+    // The faces of a round hole already cut may be other ones than those of its
+    // cutter, up to 1 % beside them. Less for a thin part: 1 % of a deep
+    // opening would hide a thin layer at its edge. The sides of a box have one
+    // place: more than 1 mm beside them is a strip to cut off.
+    let most = if c.is_box { tol::crack(eps) } else { f64::MAX };
+    let border = |cutter: f64, part: f64| (cutter * 0.01).min(part * 0.25).min(most) + eps;
     let pad = v3(border(ext.x, part.x), border(ext.y, part.y), border(ext.z, part.z));
     let (blo, bhi) = (lo + pad, hi - pad);
     if blo.x >= bhi.x || blo.y >= bhi.y || blo.z >= bhi.z {
@@ -267,8 +271,30 @@ fn cut_needed(c: &boxcut::Cutter, m: &Mesh, closed: bool, eps: f64) -> bool {
             return true;
         }
     }
-    // no face in the box: it is wholly inside the solid or wholly outside
-    closed && inside(m, centre + v3(ext.x * 0.0137, ext.y * 0.0071, ext.z * 0.0193))
+    if !closed {
+        return false;
+    }
+    // no face in the cutter: it is wholly inside the solid or wholly outside
+    let within = if c.is_box { Some(centre + v3(ext.x * 0.0137, ext.y * 0.0071, ext.z * 0.0193)) } else { point_within(&c.mesh) };
+    within.is_some_and(|p| inside(m, p))
+}
+
+/// A point inside the closed mesh `m`, which its middle need not be (an L):
+/// halfway from its largest face to the one behind it.
+fn point_within(m: &Mesh) -> Option<V3> {
+    let corners = |t: &[u32; 3]| t.map(|i| m.pos[i as usize]);
+    let from = m.tri.iter().max_by(|a, b| m.tri_normal(a).len().total_cmp(&m.tri_normal(b).len()))?;
+    let n = m.tri_normal(from).normalized()?;
+    let [a, b, c] = corners(from);
+    // not on a line of symmetry, where the edges of the other side are
+    let p = a * 0.31 + b * 0.32 + c * 0.37;
+    let (lo, hi) = m.bbox()?;
+    let depth = (hi - lo).len() * 2.0;
+    let behind = m.tri.iter().filter(|&t| t != from).filter_map(|t| {
+        let [q, r, s] = corners(t);
+        segment_hit(p, p - n * depth, q, r, s).filter(|&at| at > 1e-9)
+    });
+    behind.min_by(f64::total_cmp).map(|at| p - n * (depth * at * 0.5))
 }
 
 /// Whether triangle `t` meets the closed mesh `k`: an edge of one crosses
@@ -363,32 +389,40 @@ fn triangle_meets_box(c: V3, h: V3, t: [V3; 3]) -> bool {
     true
 }
 
-/// Whether the segment `s0`-`s1` crosses triangle `p q r` (Möller–Trumbore).
+/// Whether the segment `s0`-`s1` crosses triangle `p q r`.
 fn segment_hits_triangle(s0: V3, s1: V3, p: V3, q: V3, r: V3) -> bool {
+    segment_hit(s0, s1, p, q, r).is_some()
+}
+
+/// Where the segment `s0`-`s1` crosses triangle `p q r`: 0 at `s0`, 1 at `s1`
+/// (Möller–Trumbore).
+fn segment_hit(s0: V3, s1: V3, p: V3, q: V3, r: V3) -> Option<f64> {
     let d = s1 - s0;
     let (e1, e2) = (q - p, r - p);
     let h = d.cross(e2);
     let det = e1.dot(h);
     if det.abs() < 1e-14 {
-        return false; // parallel
+        return None; // parallel
     }
     let f = 1.0 / det;
     let s = s0 - p;
     let u = f * s.dot(h);
     if !(0.0..=1.0).contains(&u) {
-        return false;
+        return None;
     }
     let qv = s.cross(e1);
     let v = f * d.dot(qv);
     if v < 0.0 || u + v > 1.0 {
-        return false;
+        return None;
     }
     let t = f * e2.dot(qv);
-    (0.0..=1.0).contains(&t)
+    (0.0..=1.0).contains(&t).then_some(t)
 }
 
 /// Subtract the (non-empty) `cutters` of a product from one of its parts:
-/// exactly with [`boxcut`] when it applies, else one BSP boolean each.
+/// exactly with [`boxcut`] when it applies, else with one boolean for all that
+/// are apart from each other. One boolean each goes through all faces of a wall
+/// with many windows again for every window.
 fn subtract_cutters(w: &mut WorkPart, cutters: &[boxcut::Cutter], weld_eps: f64) {
     // welded once up front (in subtract_openings): welding boolean output
     // again would collapse slivers and reopen the mesh.
@@ -408,19 +442,41 @@ fn subtract_cutters(w: &mut WorkPart, cutters: &[boxcut::Cutter], weld_eps: f64)
             boxcut::Cut::Fallback => {}
         }
     }
-    for c in cutters {
-        let res = if solid {
-            let mut cutter = Mesh::clone(&c.mesh);
-            snap_to_faces(&mut cutter, mesh, tol::snap(weld_eps));
-            boolean(mesh, &cutter, BooleanOp::Difference)
-        } else {
-            trim(mesh, &c.mesh)
-        };
+    for group in apart(cutters, tol::crack(weld_eps)) {
+        let mut all = Mesh::default();
+        // each on its own: what one of them may move by depends on its size
+        let planes = if solid { Planes::of(mesh, tol::snap(weld_eps)) } else { None };
+        for c in group {
+            match &planes {
+                Some(planes) => {
+                    let mut cutter = Mesh::clone(&c.mesh);
+                    planes.snap(&mut cutter);
+                    all.append(&cutter);
+                }
+                None => all.append(&c.mesh),
+            }
+        }
+        let res = if solid { boolean(mesh, &all, BooleanOp::Difference) } else { trim(mesh, &all) };
         if res != *mesh {
             *mesh = res;
             w.cut = true;
         }
     }
+}
+
+/// `cutters` in groups in which no two come nearer than `gap` to each other, so
+/// that each group is one body. In the order given, but for that.
+fn apart(cutters: &[boxcut::Cutter], gap: f64) -> Vec<Vec<&boxcut::Cutter>> {
+    let mut groups: Vec<Vec<&boxcut::Cutter>> = Vec::new();
+    for c in cutters {
+        let Some(b) = c.bbox else { continue };
+        let free = |g: &&mut Vec<&boxcut::Cutter>| g.iter().all(|o| o.bbox.is_some_and(|o| !overlaps(o, b, gap)));
+        match groups.iter_mut().find(free) {
+            Some(g) => g.push(c),
+            None => groups.push(vec![c]),
+        }
+    }
+    groups
 }
 
 #[cfg(test)]
@@ -521,5 +577,48 @@ mod voided_tests {
         let layer = Mesh::cuboid(v3(0.0, 0.595, 0.0), v3(4.0, 0.6, 3.0));
         let hole = Mesh::cuboid(v3(1.0, 0.0, 1.0), v3(2.0, 0.6, 2.0));
         assert!(cut_needed(&boxcut::Cutter::new(hole, 1e-5), &layer, true, 1e-5));
+    }
+
+    /// A stud whose opening takes a strip off its side, thinner than 1 % of
+    /// the opening is wide: it was left as it was.
+    #[test]
+    fn a_wide_opening_takes_a_thin_strip() {
+        let eps = 0.01;
+        let stud = Mesh::cuboid(v3(0., -60., 0.), v3(111., 60., 2220.));
+        let strip = |x: f64| boxcut::Cutter::new(Mesh::cuboid(v3(-3005., -1829.5, -15.), v3(x, 1218.5, 2200.)), eps);
+        assert!(cut_needed(&strip(15.), &stud, true, eps));
+        assert!(!cut_needed(&strip(0.5), &stud, true, eps));
+        let mut w = WorkPart::new(Part { mesh: stud, ..Part::default() }, Some(true));
+        subtract_cutters(&mut w, &[strip(15.)], eps);
+        assert!((w.part.mesh.volume() - (111. * 120. * 2220. - 15. * 120. * 2200.)).abs() < 1.0);
+    }
+
+    /// An opening as thick as its L-shaped slab, whose box has its middle in
+    /// the notch of the slab.
+    #[test]
+    fn an_opening_whose_middle_is_beside_the_slab() {
+        // an L of two boxes' outlines, 0.5 thick
+        let l = |x: f64, y: f64, w: f64, a: f64| {
+            let p = [[x, y], [x + a, y], [x + a, y + w], [x + w, y + w], [x + w, y + a], [x, y + a]];
+            let mut m = Mesh::default();
+            m.pos.extend([0.0, 0.5].iter().flat_map(|&z| p.iter().map(move |q| v3(q[0], q[1], z))));
+            m.tri.extend((0..6u32).flat_map(|i| [[i, (i + 1) % 6, (i + 1) % 6 + 6], [i, (i + 1) % 6 + 6, i + 6]]));
+            for [a, b, c] in [[0u32, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 5]] {
+                m.tri.extend([[a, c, b], [a + 6, b + 6, c + 6]]);
+            }
+            m
+        };
+        let (slab, hole) = (l(0., 0., 4., 20.), l(1., 1., 2., 18.));
+        assert!((slab.volume() - 0.5 * (4. * 20. + 4. * 16.)).abs() < 1e-9);
+        let c = boxcut::Cutter::new(hole, 1e-5);
+        assert!(!c.is_box && cut_needed(&c, &slab, true, 1e-5));
+        // the point tried is in the opening: in the slab, not in what is left of it
+        let p = point_within(&c.mesh).unwrap();
+        let cut = boolean(&slab, &c.mesh, BooleanOp::Difference);
+        assert!((cut.volume() - (slab.volume() - c.mesh.volume())).abs() < 1e-9);
+        assert!(inside(&c.mesh, p) && inside(&slab, p) && !inside(&cut, p));
+        // an opening beside the slab is not cut
+        let beside = boxcut::Cutter::new(l(30., 0., 2., 18.), 1e-5);
+        assert!(!cut_needed(&beside, &slab, true, 1e-5));
     }
 }

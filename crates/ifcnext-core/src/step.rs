@@ -306,9 +306,12 @@ pub fn decode_string(raw: &[u8]) -> Cow<'_, str> {
 
 // ---------------------------------------------------------------- arguments
 
+/// White space between tokens. Vertical tabs and form feeds are outside the
+/// alphabet of the standard, but some exporters put page breaks in; other
+/// control bytes stay an error (a block of zeros is a damaged file).
 #[inline]
-fn is_ws(c: u8) -> bool {
-    matches!(c, b' ' | b'\t' | b'\r' | b'\n')
+pub(crate) fn is_ws(c: u8) -> bool {
+    c == b' ' || matches!(c, b'\t'..=b'\r')
 }
 #[inline]
 fn is_kw(c: u8) -> bool {
@@ -596,16 +599,9 @@ impl<'a> Parser<'a> {
                 Ok(Value::Ref(v))
             }
             b'\'' => {
-                let mut j = start + 1;
-                loop {
-                    let r = j + memchr(b'\'', &s[j..]).ok_or(start)?;
-                    if s.get(r + 1) == Some(&b'\'') {
-                        j = r + 2;
-                    } else {
-                        self.i = r + 1;
-                        return Ok(Value::Str(&s[start + 1..r]));
-                    }
-                }
+                let r = string_end(s, start + 1, s.len()).ok_or(start)?;
+                self.i = r + 1;
+                Ok(Value::Str(&s[start + 1..r]))
             }
             b'"' => {
                 let r = start + 1 + memchr(b'"', &s[start + 1..]).ok_or(start)?;
@@ -718,7 +714,6 @@ pub(crate) struct StatementStart {
 
 /// Skip whitespace and `/* */` comments in `buf[i..end]`: the offset of the
 /// next token, or `Err` with the offset of a comment still open at `end`.
-#[inline]
 fn skip_ws_or_open_comment(buf: &[u8], mut i: usize, end: usize) -> std::result::Result<usize, usize> {
     loop {
         while i < end && is_ws(buf[i]) {
@@ -738,8 +733,94 @@ fn skip_ws_or_open_comment(buf: &[u8], mut i: usize, end: usize) -> std::result:
 /// Skip whitespace and comments in `buf[i..end]` (`end` if a comment is
 /// still open there).
 #[inline]
-fn skip_ws(buf: &[u8], i: usize, end: usize) -> usize {
+pub(crate) fn skip_ws(buf: &[u8], i: usize, end: usize) -> usize {
+    // most tokens follow the last one at once
+    if i < end && buf[i] > b' ' && buf[i] != b'/' {
+        return i;
+    }
     skip_ws_or_open_comment(buf, i, end).unwrap_or(end)
+}
+
+/// Position of the `'` closing the string whose text starts at `from` (after
+/// its opening quote); `None` when it is not closed before `end`.
+///
+/// `''` is an apostrophe in the text, and so is the one of `\S\'` (the
+/// character 39 + 128, `§` in ISO 8859-1): the standard has it written once,
+/// some exporters double it. `\S\''` is then either that or a string ending in
+/// `\S\'`: what follows tells.
+#[inline]
+pub fn string_end(s: &[u8], from: usize, end: usize) -> Option<usize> {
+    let s = &s[..end];
+    let mut q = from;
+    loop {
+        let r = q + memchr(b'\'', s.get(q..)?)?;
+        let doubled = s.get(r + 1) == Some(&b'\'');
+        if r >= from + 3 && s[r - 3..r] == *b"\\S\\" && opens_escape(&s[from..r - 2]) {
+            match (doubled, value_ends(s, r + 1 + usize::from(doubled))) {
+                (true, true) => return Some(r + 1),
+                // `'C:\S\'`: not an escape, a path whose backslashes are not doubled
+                (false, true) => return Some(r),
+                (_, false) => q = r + 1 + usize::from(doubled),
+            }
+        } else if doubled {
+            q = r + 2;
+        } else {
+            return Some(r);
+        }
+    }
+}
+
+/// Whether the backslash that ends `text` begins an escape: it is not the
+/// second of a `\\`, nor the one closing `\X0\`, `\N\` or `\PA\`.
+#[cold]
+fn opens_escape(text: &[u8]) -> bool {
+    let before = text.iter().rposition(|&c| c != b'\\').map_or(0, |p| p + 1);
+    let run = text.len() - before;
+    let head = &text[..before];
+    let closes_one = head.ends_with(b"\\X0") || head.ends_with(b"\\N") || (head.len() >= 3 && head[before - 3..before - 1] == *b"\\P");
+    (run - usize::from(closes_one)) % 2 == 1
+}
+
+/// Whether the text at `i` can follow a value that just ended: `)` or a comma
+/// and the start of another value, up to the end of the statement and the next one.
+/// Told from the next [`LOOK_AHEAD`] bytes: no if they do not tell.
+#[cold]
+fn value_ends(s: &[u8], mut i: usize) -> bool {
+    // a string of nothing but `\S\'` and open comments asks this at every one
+    const LOOK_AHEAD: usize = 1 << 10;
+    let cut = s.len() - i > LOOK_AHEAD;
+    let s = if cut { &s[..i + LOOK_AHEAD] } else { s };
+    let mut closed = false;
+    loop {
+        i = skip_ws(s, i, s.len());
+        match s.get(i) {
+            Some(b')') => closed = true,
+            Some(b',') => {
+                let next = skip_ws(s, i + 1, s.len());
+                return match s.get(next) {
+                    Some(b'$' | b'*' | b'\'' | b'"' | b'#' | b'(' | b'.') => true,
+                    // `, 5` may well be text; a writer puts no space there
+                    Some(c) => next == i + 1 && (c.is_ascii_digit() || matches!(c, b'-' | b'+') || s[next..].starts_with(b"IFC")),
+                    None => false,
+                };
+            }
+            Some(b';') if closed => return statement_starts(&s[skip_ws(s, i + 1, s.len())..], cut),
+            Some(_) => return false,
+            None => return !cut,
+        }
+        i += 1;
+    }
+}
+
+/// Whether `s`, what follows a `;`, is empty (and not `cut`), an entity, or a keyword:
+/// `ENDSEC;`, or an entry of the header such as `FILE_SCHEMA(`.
+fn statement_starts(s: &[u8], cut: bool) -> bool {
+    let word = s.iter().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'!')).count();
+    match s.first() {
+        None => !cut,
+        Some(b'#') => true,
+        _ => word > 0 && matches!(s.get(skip_ws(s, word, s.len())), Some(b'(' | b';')),
+    }
 }
 
 /// Position of the `;` closing the statement that starts at `i`, honouring
@@ -750,18 +831,7 @@ pub(crate) fn stmt_end(buf: &[u8], mut i: usize, end: usize) -> Option<usize> {
         let p = i + memchr3(b'\'', b';', b'/', &buf[i..end])?;
         match buf[p] {
             b';' => return Some(p),
-            b'\'' => {
-                let mut q = p + 1;
-                loop {
-                    let r = q + memchr(b'\'', &buf[q..end])?;
-                    if r + 1 < end && buf[r + 1] == b'\'' {
-                        q = r + 2;
-                    } else {
-                        i = r + 1;
-                        break;
-                    }
-                }
-            }
+            b'\'' => i = string_end(buf, p + 1, end)? + 1,
             _ => {
                 if p + 1 < end && buf[p + 1] == b'*' {
                     i = p + 2 + memmem::find(&buf[p + 2..end], b"*/")? + 2;
@@ -891,10 +961,10 @@ fn scan_impl(buf: &[u8], mut i: usize, end: usize, part: bool, mut f: impl FnMut
             let a1 = stmt_end(buf, h.args, end).ok_or_else(|| err_at(buf, i, "unterminated entity"))?;
             f(StatementStart { id: h.id, start: i, ty: h.ty });
             i = a1 + 1;
-        } else if buf[i..end].starts_with(b"ENDSEC") {
+        } else if is_word(&buf[..end], i, b"ENDSEC") {
             let e = stmt_end(buf, i, end).ok_or_else(|| err_at(buf, i, "unterminated ENDSEC"))?;
             let n = skip_ws_checked(buf, e + 1, end, part)?;
-            if buf[n..end].starts_with(b"DATA") {
+            if is_word(&buf[..end], n, b"DATA") {
                 i = stmt_end(buf, n, end).ok_or_else(|| err_at(buf, n, "unterminated DATA"))? + 1;
             } else {
                 return Ok(i);
@@ -960,6 +1030,13 @@ fn string_list(v: Option<&Value>) -> Vec<String> {
     }
 }
 
+/// Whether `word`, a keyword of the file's structure, is at `buf[i]`, in any
+/// case: the standard has them in capitals, some exporters do not.
+#[inline]
+fn is_word(buf: &[u8], i: usize, word: &[u8]) -> bool {
+    buf.get(i..i + word.len()).is_some_and(|b| b.eq_ignore_ascii_case(word))
+}
+
 /// Parse the header; returns it with the offset where DATA content starts.
 ///
 /// A leading UTF-8 byte order mark is skipped; offsets stay relative to the
@@ -970,12 +1047,12 @@ pub(crate) fn parse_header(buf: &[u8]) -> Result<(Header, usize)> {
     if buf.starts_with(b"PK\x03\x04") || buf.starts_with(b"\x1f\x8b") {
         bail!("this file is packed (zip or gzip): unpack it to an .ifc file first");
     }
-    if !buf[i..].starts_with(b"ISO-10303-21") {
+    if !is_word(buf, i, b"ISO-10303-21") {
         bail!("not a STEP file: missing ISO-10303-21 signature");
     }
     i = stmt_end(buf, i, buf.len()).ok_or_else(|| err_at(buf, i, "bad signature"))? + 1;
     i = skip_ws(buf, i, buf.len());
-    if !buf[i..].starts_with(b"HEADER") {
+    if !is_word(buf, i, b"HEADER") {
         bail!("missing HEADER section");
     }
     i = stmt_end(buf, i, buf.len()).ok_or_else(|| err_at(buf, i, "bad HEADER"))? + 1;
@@ -986,7 +1063,7 @@ pub(crate) fn parse_header(buf: &[u8]) -> Result<(Header, usize)> {
             bail!("unterminated HEADER section");
         }
         let e = stmt_end(buf, i, buf.len()).ok_or_else(|| err_at(buf, i, "unterminated header entry"))?;
-        if buf[i..].starts_with(b"ENDSEC") {
+        if is_word(buf, i, b"ENDSEC") {
             i = e + 1;
             break;
         }
@@ -994,10 +1071,10 @@ pub(crate) fn parse_header(buf: &[u8]) -> Result<(Header, usize)> {
         while k < e && is_kw(buf[k]) {
             k += 1;
         }
-        let name = &buf[i..k];
+        let name = buf[i..k].to_ascii_uppercase();
         let a0 = skip_ws(buf, k, e);
         let args = parse_args(&buf[a0..e]).map_err(|er| err_at(buf, i, &er.0))?;
-        match name {
+        match name.as_slice() {
             b"FILE_DESCRIPTION" => {
                 h.description = string_list(args.first());
                 h.implementation_level = attr::text(&args, 1).unwrap_or_default();
@@ -1017,7 +1094,7 @@ pub(crate) fn parse_header(buf: &[u8]) -> Result<(Header, usize)> {
         i = e + 1;
     }
     i = skip_ws(buf, i, buf.len());
-    if !buf[i..].starts_with(b"DATA") {
+    if !is_word(buf, i, b"DATA") {
         bail!("missing DATA section (line {})", line_of(buf, i));
     }
     let d = stmt_end(buf, i, buf.len()).ok_or_else(|| err_at(buf, i, "bad DATA"))? + 1;
@@ -1059,6 +1136,60 @@ mod tests {
         assert_eq!(a[6].as_str().unwrap(), "x");
         assert_eq!(a[7], Value::Binary(b"0FF"));
         assert_eq!(a[8], Value::Real(1.0));
+    }
+
+    /// IFClite issue 7540: the apostrophe of `\S\'` is the character `§`, not
+    /// the end of the string.
+    #[test]
+    fn an_apostrophe_after_s_is_text() {
+        let cases: [(&str, &[&str]); 12] = [
+            (r"('\S\' 5 of the code','b')", &["§ 5 of the code", "b"]),
+            (r"('see \S\'','b')", &["see §", "b"]),
+            (r"('see (\S\')','b')", &["see (§)", "b"]),
+            (r"('\S\', next','b')", &["§, next", "b"]),
+            // written doubled by some exporters
+            (r"('\S\'' 5','b')", &["§ 5", "b"]),
+            (r"('\S\''','b')", &["§", "b"]),
+            (r"('\S\'\S\'','b')", &["§§", "b"]),
+            (r"('\X2\00E4\X0\\S\' 5','b')", &["ä§ 5", "b"]),
+            (r"('\PA\\S\' 5','b')", &["§ 5", "b"]),
+            // `\\` is a backslash: the quote after `\S\\` ends the string
+            (r"('C:\\S\\','b')", &[r"C:\S\", "b"]),
+            (r"('a\\S\','b')", &[r"a\S\", "b"]),
+            (r"('it''s','b')", &["it's", "b"]),
+        ];
+        for (args, want) in cases {
+            let got = parse_args(args.as_bytes()).unwrap_or_else(|e| panic!("{args}: {e}"));
+            assert_eq!(got.iter().map(|v| v.as_str().unwrap()).collect::<Vec<_>>(), want, "{args}");
+            let line = format!("#1=IFCWALL{args};\n#2=IFCWALL($);");
+            let end = line.find(";\n").unwrap();
+            assert_eq!(stmt_end(line.as_bytes(), 0, line.len()), Some(end), "{line}");
+        }
+        // the last value of the last entity, and a path with single backslashes
+        for (text, want) in [(r"#1=IFCWALL('\S\''); ENDSEC;", 18), (r"#1=IFCWALL('C:\S\');", 19), (r"#1=IFCWALL(('\S\''),$);", 22)] {
+            assert_eq!(stmt_end(text.as_bytes(), 0, text.len()), Some(want), "{text}");
+        }
+        // the last value of a header entry, and of a section that ends in lower case
+        for (text, want) in [
+            (r"FILE_NAME('C:\S\');FILE_SCHEMA(('IFC4'));", 18),
+            ("FILE_NAME('C:\\S\\');\n/* x */ file_schema (('IFC4'));", 18),
+            (r"FILE_NAME('C:\S\');!X('a');", 18),
+            (r"#1=IFCWALL('C:\S\');endsec;", 19),
+            (r"#1=IFCWALL('see (\S\'); then 5','b');", 36),
+        ] {
+            assert_eq!(stmt_end(text.as_bytes(), 0, text.len()), Some(want), "{text}");
+        }
+        assert_eq!(string_end(b"'open", 1, 5), None);
+        assert_eq!(string_end(b"'", 1, 1), None);
+    }
+
+    /// Looking at what follows each `\S\'` must not read the rest of the string every time.
+    #[test]
+    fn a_long_string_of_escapes_is_read_in_one_go() {
+        let text = format!("'{}*/x')", r"\S\'/*".repeat(200_000));
+        let t = std::time::Instant::now();
+        assert_eq!(string_end(text.as_bytes(), 1, text.len()), Some(text.len() - 2));
+        assert!(t.elapsed().as_secs_f64() < 2.0, "{:?}", t.elapsed());
     }
 
     #[test]
@@ -1112,6 +1243,20 @@ mod tests {
         assert!(e.0.contains("too large"), "{}", e.0);
     }
 
+    /// IFClite issue 3733: a form feed or a vertical tab between two tokens
+    /// is white space; a zero byte is not.
+    #[test]
+    fn page_breaks_are_white_space() {
+        let src = b"#1=\x0cIFCA(\x0b1 ,\x0c2\x0c)\x0c;\x0c\x0b\n#2=IFCB();";
+        let mut out = vec![];
+        scan(src, 0, src.len(), &mut out).unwrap();
+        assert_eq!(out.iter().map(|s| &src[s.ty.0..s.ty.1]).collect::<Vec<_>>(), [b"IFCA", b"IFCB"]);
+        let (a0, a1) = args_at(src, 0).unwrap();
+        assert_eq!(parse_args(&src[a0..a1]).unwrap(), [Value::Int(1), Value::Int(2)]);
+        assert!(scan(b"#1=A();\0\0#2=B();", 0, 16, &mut vec![]).is_err());
+        assert!(parse_args(b"(1,\0 2)").is_err());
+    }
+
     #[test]
     fn open_comment_at_chunk_end() {
         let src = b"#1=A(); /* ;\n#2=B(); */ #3=C();";
@@ -1162,6 +1307,19 @@ mod tests {
         let m = crate::Model::from_bytes(src.as_bytes().to_vec()).unwrap();
         assert!(m.args(1).is_err());
         assert_eq!(m.args(3).unwrap(), [Value::Int(3)]);
+    }
+
+    /// IFClite issue 4661: `file_schema(('ifc4'))` was read as no schema at all.
+    #[test]
+    fn keywords_of_the_header_in_any_case() {
+        let src = "ISO-10303-21;HEADER;FILE_DESCRIPTION(('v'),'2;1');FILE_NAME('n','t',('a'),('o'),'p','s','z');FILE_SCHEMA(('IFC4'));ENDSEC;DATA;#1=IFCWALL();ENDSEC;DATA;#2=IFCWALL();ENDSEC;END-ISO-10303-21;";
+        for text in [src.to_string(), src.to_lowercase()] {
+            let m = crate::Model::from_bytes(text.clone().into_bytes()).unwrap();
+            assert_eq!(m.schema(), "IFC4", "{text}");
+            let h = &m.header;
+            assert_eq!((h.name.as_str(), h.preprocessor_version.as_str(), h.implementation_level.as_str()), ("n", "p", "2;1"), "{text}");
+            assert_eq!((m.len(), m.by_type("IfcWall").len(), m.is_complete()), (2, 2, true), "{text}");
+        }
     }
 
     #[test]

@@ -2,7 +2,7 @@
 title: "Kiểm tra: kiểm tra dữ liệu bằng quy tắc"
 description: "Kiểm tra dữ liệu mô hình IFC theo quy tắc bằng ifcnext: công thức trên thuộc tính, property và quan hệ, biểu thức chính quy, hàm tổng hợp, mức độ nghiêm trọng và thông báo, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt."
 updated: "2026-12-24"
-source: "d1790571edab"
+source: "c04459c79691"
 ---
 
 <p class="lead">`ifcnext validate` kiểm tra dữ liệu của một mô hình theo các **quy tắc**. Một quy tắc là một công thức trên thuộc tính, property và quan hệ của một phần tử, có thể dùng biểu thức chính quy; engine chạy cả bộ quy tắc trong một lượt song song và liệt kê, cho từng quy tắc, các phần tử không đạt cùng các giá trị nó đã đọc. Cùng các quy tắc này chạy trong mọi SDK, qua HTTP, cho AI agent qua MCP, và trong trình duyệt.</p>
@@ -389,9 +389,9 @@ ifcnext validate model.ifc --rules crates/ifcnext-validate/rules/basic.ids
 | property | Bộ thuộc tính của phần tử, của type (của phần tử được ưu tiên), của vật liệu, predefined property set và quantity. Mọi property khớp tên đều phải đạt; `dataType` phải khớp kiểu của giá trị. |
 | classification | Hệ thống (`IfcClassification` gốc) và mã của từng tham chiếu; tham chiếu của phần tử thay cho của type trong cùng hệ thống. Tham chiếu của vật liệu cũng được tính. |
 | material | Tên và danh mục của vật liệu, lớp, profile và thành phần, cùng tên của các bộ |
-| partOf | Tập hợp, chứa trong (cả qua tổng thể mà phần tử thuộc về), nhóm và hệ thống, lỗ mở và phần lấp, lồng nhau; cha gián tiếp cũng tính |
+| partOf | Tập hợp, chứa trong, nhóm và hệ thống, lỗ mở và phần lấp, lồng nhau; cha gián tiếp cũng tính. Khi có `relation` thì chỉ đi theo đúng quan hệ đó: ghế nằm trong một phòng chỉ được tính là thuộc tầng khi bỏ trống `relation` |
 
-Giá trị là một giá trị đơn hoặc một ràng buộc: liệt kê, mẫu (khớp toàn bộ giá trị, như XSD định nghĩa), cận và độ dài. Giá trị trong IDS theo đơn vị SI (mét, mét vuông, radian, ...): giá trị của mô hình được đổi đơn vị trước, và số được so sánh trong sai số 10<sup>-6</sup> tương đối cộng 10<sup>-6</sup>. Cardinality `required`, `optional` và `prohibited` dùng được trên mọi facet. Lỗi trong file (tên lớp viết thường hoặc sai chính tả, mẫu không phải biểu thức chính quy, cận không phải số) được báo kèm specification và gợi ý, trước khi đọc mô hình.
+Giá trị là một giá trị đơn hoặc một ràng buộc: liệt kê, mẫu (khớp toàn bộ giá trị, như XSD định nghĩa; trên văn bản, hoặc trên `true` và `false`), cận (trên số, ngày, giờ và khoảng thời gian) và độ dài. Giá trị trong IDS theo đơn vị SI (mét, mét vuông, radian, ...): giá trị của mô hình được đổi đơn vị trước, và số được so sánh trong sai số 10<sup>-6</sup> tương đối cộng 10<sup>-6</sup>. Cardinality `required`, `optional` và `prohibited` dùng được trên mọi facet. Lỗi trong file (tên lớp viết thường hoặc sai chính tả, mẫu không phải biểu thức chính quy, cận không phải số hay ngày) được báo kèm specification và gợi ý, trước khi đọc mô hình. Lỗi không làm dừng việc kiểm tra thì thành ghi chú của quy tắc (`hints` trong JSON) và không đổi kết quả: `ifcVersion` lạ, lớp, predefined type hay thuộc tính chuẩn mà không phiên bản nào được nêu có, `partOf` không phần tử nào đạt được, thuộc tính XML mà IDS 1.0 không có. Để xem mà không cần mô hình, chạy `ifcnext validate --rules file.ids`.
 
 ## Tên theo kiểu bảng tính {#spreadsheet-names}
 

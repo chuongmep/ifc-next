@@ -323,6 +323,42 @@ fn free_form_faces_follow_their_surface_up_to_the_edge() {
     assert!(lean.acos().to_degrees() < 8.0, "turned by {} degrees from the surface", lean.acos().to_degrees());
 }
 
+/// IFClite issue 9945: separate pieces of a plane written as one face, each with an
+/// outer bound of its own. All but the first were taken as its holes, and the
+/// triangles between them covered twice the area.
+#[test]
+fn a_face_in_several_pieces() {
+    let area = |bounds: &[(&str, &[[f64; 2]])]| {
+        let mut data = product("IFCPLATE", 100, 110) + "#110=IFCFACEBASEDSURFACEMODEL((#111));\n#111=IFCCONNECTEDFACESET((#112));\n";
+        let ids: Vec<String> = (0..bounds.len()).map(|i| format!("#{}", 200 + 20 * i)).collect();
+        data += &format!("#112=IFCFACE(({}));\n", ids.join(","));
+        for (i, (kind, ring)) in bounds.iter().enumerate() {
+            let id = 200 + 20 * i;
+            let points: Vec<String> = (0..ring.len()).map(|k| format!("#{}", id + 2 + k)).collect();
+            data += &format!("#{id}={kind}(#{},.T.);\n#{}=IFCPOLYLOOP(({}));\n", id + 1, id + 1, points.join(","));
+            for (k, p) in ring.iter().enumerate() {
+                data += &format!("#{}=IFCCARTESIANPOINT(({:?},{:?},0.));\n", id + 2 + k, p[0], p[1]);
+            }
+        }
+        let s = built(&model(&data), Settings::default());
+        (s[0].world_mesh(1.0).area(), extent(&s, 100)[3])
+    };
+    let square = |x: f64, y: f64, a: f64| [[x, y], [x + a, y], [x + a, y + a], [x, y + a]];
+    let turned = |s: [[f64; 2]; 4]| [s[3], s[2], s[1], s[0]];
+    const OUTER: &str = "IFCFACEOUTERBOUND";
+    const INNER: &str = "IFCFACEBOUND";
+    let close = |got: (f64, f64), want: (f64, f64)| assert!((got.0 - want.0).abs() < 1e-9 && (got.1 - want.1).abs() < 1e-9, "got {got:?}, want {want:?}");
+    let triangle = |x: f64| [[x, 0.0], [x + 2.0, 0.0], [x, 2.0]];
+    close(area(&[(OUTER, &triangle(0.)), (OUTER, &triangle(4.)), (OUTER, &triangle(8.))]), (6.0, 10.0));
+    // each piece with its own hole, the holes first
+    close(area(&[(INNER, &square(5., 1., 1.)), (INNER, &square(1., 1., 2.)), (OUTER, &square(0., 0., 4.)), (OUTER, &square(4.5, 0., 3.))]), (16.0 - 4.0 + 9.0 - 1.0, 7.5));
+    // every bound marked as an outer one: the inner ones are still holes, with an island in one
+    close(area(&[(OUTER, &square(0., 0., 9.)), (OUTER, &turned(square(1., 1., 2.)))]), (81.0 - 4.0, 9.0));
+    close(area(&[(OUTER, &turned(square(1., 1., 5.))), (OUTER, &square(0., 0., 9.)), (OUTER, &square(2., 2., 1.))]), (81.0 - 25.0 + 1.0, 9.0));
+    // one outer bound, as before
+    close(area(&[(INNER, &square(1., 1., 2.)), (OUTER, &square(0., 0., 4.))]), (12.0, 4.0));
+}
+
 /// The edges of a curved face decide which side of it is kept, also where
 /// nothing but a point or a loop round the surface bounds it.
 #[test]
@@ -483,6 +519,57 @@ fn bspline_edges_stay_within_the_chord_tolerance() {
 }
 
 // ---- alignment curves, sectioned solids and the other shapes of infrastructure models ----
+
+/// Smallest and largest distance from the z axis, and height, of product `id`.
+fn reach(shapes: &[Shape], id: u64) -> [f64; 4] {
+    let m = shape(shapes, id).world_mesh(1.0);
+    let r: Vec<f64> = m.pos.iter().map(|p| p.x.hypot(p.y)).collect();
+    let z: Vec<f64> = m.pos.iter().map(|p| p.z).collect();
+    [r.iter().copied().fold(f64::MAX, f64::min), r.iter().copied().fold(0.0, f64::max), z.iter().copied().fold(f64::MAX, f64::min), z.iter().copied().fold(f64::MIN, f64::max)]
+}
+
+/// web-ifc issue 2338: a profile swept along a curve on a curved surface has its
+/// x axis along the normal of the surface, which was read for planes only. A
+/// slab edge of Revit came out on the other side of its curve, and above it.
+#[test]
+fn a_profile_follows_the_normal_of_a_curved_surface() {
+    let common = "#40=IFCCARTESIANPOINT((0.,0.));
+#41=IFCAXIS2PLACEMENT2D(#40,$);
+#42=IFCCIRCLE(#41,10.);
+#43=IFCTRIMMEDCURVE(#42,(IFCPARAMETERVALUE(0.)),(IFCPARAMETERVALUE(0.5)),.T.,.PARAMETER.);
+#44=IFCTRIMMEDCURVE(#42,(IFCPARAMETERVALUE(0.5)),(IFCPARAMETERVALUE(0.)),.F.,.PARAMETER.);
+#45=IFCARBITRARYOPENPROFILEDEF(.CURVE.,$,#43);
+#46=IFCARBITRARYOPENPROFILEDEF(.CURVE.,$,#44);
+#47=IFCDIRECTION((0.,0.,-1.));
+#48=IFCCARTESIANPOINT((0.,0.,5.));
+#49=IFCAXIS2PLACEMENT3D(#48,$,$);
+#50=IFCSURFACEOFLINEAREXTRUSION(#45,#49,#47,1.);
+#51=IFCSURFACEOFLINEAREXTRUSION(#46,#49,#47,1.);
+#52=IFCCYLINDRICALSURFACE(#21,10.);
+#53=IFCRECTANGULARTRIMMEDSURFACE(#52,0.,-1.,1.,1.,.T.,.T.);
+#54=IFCPLANE(#21);
+#60=IFCCARTESIANPOINTLIST2D(((0.,0.),(0.2,0.),(0.2,-1.),(0.,-1.),(0.,0.)),$);
+#61=IFCINDEXEDPOLYCURVE(#60,$,$);
+#62=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#61);
+#70=IFCSURFACECURVESWEPTAREASOLID(#62,$,#43,$,$,#50);
+#71=IFCSURFACECURVESWEPTAREASOLID(#62,$,#43,$,$,#51);
+#72=IFCSURFACECURVESWEPTAREASOLID(#62,$,#43,$,$,#53);
+#73=IFCSURFACECURVESWEPTAREASOLID(#62,$,#43,$,$,#54);
+";
+    let data = common.to_string() + &(0..4).map(|i| product("IFCSLAB", 100 + 10 * i, 70 + i)).collect::<String>();
+    let s = built(&model(&data), Settings { segments: 200, ..Settings::default() });
+    // the surface goes down from the curve: its normal points to the axis
+    all_near(reach(&s, 100), [9.8, 10.0, -1.0, 0.0], 1e-3);
+    // the curve of the surface the other way round, or a cylinder: away from it
+    all_near(reach(&s, 110), [10.0, 10.2, 0.0, 1.0], 1e-3);
+    all_near(reach(&s, 120), [10.0, 10.2, 0.0, 1.0], 1e-3);
+    // a plane, as before: x is up
+    all_near(reach(&s, 130), [9.0, 10.0, 0.0, 0.2], 1e-3);
+    // the solids are whole: area times the way of its centre
+    near(volume(&s, 100), 0.2 * 0.5 * 9.9, 1e-3);
+    near(volume(&s, 110), 0.2 * 0.5 * 10.1, 1e-3);
+    assert!(s.iter().all(|s| s.warnings.is_empty()));
+}
 
 fn shape(shapes: &[Shape], id: u64) -> &Shape {
     shapes.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("no shape for #{id}"))
@@ -720,6 +807,42 @@ fn sectioned_surfaces_match_their_tags() {
     }
 }
 
+/// A corner of one cross section is on a straight line of the next: a point that is
+/// not needed there still belongs to the corner.
+#[test]
+fn a_corner_that_flattens_out_keeps_its_place() {
+    let gable = "((0.,0.),(2.,0.),(2.,1.),(1.,1.5),(0.,1.))";
+    let flat = "((0.,0.),(2.,0.),(2.,1.),(1.,1.),(0.,1.))";
+    // six points each, one of them on a line, but not the same one
+    let above = "((0.,0.),(1.,0.),(2.,0.),(2.,1.),(1.,1.5),(0.,1.))";
+    let below = "((0.,0.),(1.,-0.5),(2.,0.),(2.,1.),(1.,1.),(0.,1.))";
+    // the same as `flat`, the other way round
+    let (gable_back, flat_back) = ("((0.,1.),(1.,1.5),(2.,1.),(2.,0.),(0.,0.))", "((0.,1.),(1.,1.),(2.,1.),(2.,0.),(0.,0.))");
+    for (a, b, area) in [(gable, flat, 2.25), (flat, gable, 2.25), (above, below, 2.5), (gable_back, flat_back, 2.25), (flat, flat, 2.0)] {
+        let profile = |id: u64, points: &str| {
+            format!("#{id}=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#{});\n#{}=IFCINDEXEDPOLYCURVE(#{},$,$);\n#{}=IFCCARTESIANPOINTLIST2D({points},$);\n", id + 1, id + 1, id + 2, id + 2)
+        };
+        let m = model(
+            &(product("IFCPAVEMENT", 1000, 1010)
+                + &product("IFCBEAM", 1100, 1110)
+                + &profile(600, a)
+                + &profile(610, b)
+                + "#1010=IFCSECTIONEDSOLIDHORIZONTAL(#500,(#600,#610),(#510,#520));
+#1110=IFCEXTRUDEDAREASOLIDTAPERED(#600,$,#23,10.,#610);
+#500=IFCPOLYLINE((#22,#501));
+#501=IFCCARTESIANPOINT((10.,0.,0.));
+#510=IFCAXIS2PLACEMENTLINEAR(#511,$,$);
+#511=IFCPOINTBYDISTANCEEXPRESSION(IFCLENGTHMEASURE(0.),$,$,$,#500);
+#520=IFCAXIS2PLACEMENTLINEAR(#521,$,$);
+#521=IFCPOINTBYDISTANCEEXPRESSION(IFCLENGTHMEASURE(10.),$,$,$,#500);
+"),
+        );
+        let s = built(&m, Settings::default());
+        near(volume(&s, 1000), 10.0 * area, 1e-9);
+        near(volume(&s, 1100), 10.0 * area, 1e-9);
+    }
+}
+
 /// Sections that cannot be joined are an error, not a wrong solid.
 #[test]
 fn cross_sections_that_do_not_fit_are_an_error() {
@@ -739,6 +862,51 @@ fn cross_sections_that_do_not_fit_are_an_error() {
     let (shapes, errors) = Kernel::new(&m, Settings::default()).shapes();
     assert!(shapes.is_empty());
     assert!(errors.len() == 1 && format!("{errors:?}").contains("do not have the same points"), "{errors:?}");
+}
+
+/// The face of an IfcStructuralSurfaceMember is drawn, the edge of a curve member is
+/// not, and a product with a body shows that instead of its topology.
+#[test]
+fn faces_of_an_analysis_model_are_drawn() {
+    let m = model(
+        "#1000=IFCSTRUCTURALSURFACEMEMBER('0000000000000000001000',$,'s',$,$,#31,#1001,.SHELL.,0.2);
+#1001=IFCPRODUCTDEFINITIONSHAPE($,$,(#1002));
+#1002=IFCTOPOLOGYREPRESENTATION($,'Reference','Face',(#1003));
+#1003=IFCFACESURFACE((#1004),#1005,.T.);
+#1004=IFCFACEBOUND(#1007,.T.);
+#1005=IFCPLANE(#1006);
+#1006=IFCAXIS2PLACEMENT3D(#1021,$,$);
+#1007=IFCEDGELOOP((#1011,#1012,#1013,#1014));
+#1011=IFCORIENTEDEDGE(*,*,#1015,.T.);
+#1012=IFCORIENTEDEDGE(*,*,#1016,.T.);
+#1013=IFCORIENTEDEDGE(*,*,#1017,.F.);
+#1014=IFCORIENTEDEDGE(*,*,#1018,.T.);
+#1015=IFCEDGE(#1031,#1032);
+#1016=IFCEDGE(#1032,#1033);
+#1017=IFCEDGE(#1034,#1033);
+#1018=IFCEDGE(#1034,#1031);
+#1021=IFCCARTESIANPOINT((0.,0.,0.));
+#1022=IFCCARTESIANPOINT((4.,0.,0.));
+#1023=IFCCARTESIANPOINT((4.,3.,0.));
+#1024=IFCCARTESIANPOINT((0.,3.,0.));
+#1031=IFCVERTEXPOINT(#1021);
+#1032=IFCVERTEXPOINT(#1022);
+#1033=IFCVERTEXPOINT(#1023);
+#1034=IFCVERTEXPOINT(#1024);
+#1100=IFCSTRUCTURALCURVEMEMBER('0000000000000000001100',$,'c',$,$,#31,#1101,.RIGID_JOINED_MEMBER.,$);
+#1101=IFCPRODUCTDEFINITIONSHAPE($,$,(#1102));
+#1102=IFCTOPOLOGYREPRESENTATION($,'Reference','Edge',(#1015));
+#1200=IFCSLAB('0000000000000000001200',$,'b',$,$,#31,#1201,$,$);
+#1201=IFCPRODUCTDEFINITIONSHAPE($,$,(#1002,#1202));
+#1202=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#1203));
+#1203=IFCEXTRUDEDAREASOLID(#1204,$,#23,0.2);
+#1204=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,4.,3.);
+",
+    );
+    let s = built(&m, Settings::default());
+    assert_eq!(s.iter().map(|s| s.id).collect::<Vec<_>>(), [1000, 1200]);
+    near(shape(&s, 1000).world_mesh(1.0).area(), 12.0, 1e-9);
+    near(volume(&s, 1200), 2.4, 1e-9);
 }
 
 /// IFC2X3 crane rails: straight lines between the widths and depths, the top corners rounded.

@@ -13,7 +13,7 @@ Without a bundler, one classic script tag is enough, like jQuery (`ifcnext-embed
 viewer and three.js, then opens every element with `data-ifcnext`):
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.8"></script>
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.9"></script>
 <div data-ifcnext="model.ifc" style="height: 480px"></div>
 <script>
   // or: IfcNext.create("#app", { src: "model.ifc" }).then((viewer) => { ... });
@@ -381,7 +381,8 @@ prepare 1.0 s, first tile 0.1 s, all tiles 4.3 s; 2.1 GB of WebAssembly memory.
 One thread: a 56 MB model streams in 1.9 s, 20 threads 0.7 s.
 
 On a 5.4 MB model with 8,000 elements and 604,000 triangles, `meshes()` takes
-about 20 ms to open and 350 ms for geometry, on one thread.
+about 20 ms to open and 350 ms for geometry, on one thread. The threaded module
+builds the shapes on all its threads, as streaming does.
 
 ## Notes
 

@@ -2,7 +2,7 @@
 title: "Hướng dẫn C++ SDK"
 description: "Dùng ifcnext từ C++: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "e85504a67059"
+source: "95fc3e6045fc"
 ---
 
 <p class="lead">Dùng ifcnext từ C++ chỉ với một header: mô hình tự đóng, bản ghi được duyệt bằng vòng range-for và lỗi là exception.</p>
@@ -11,7 +11,7 @@ source: "e85504a67059"
 
 ## 1. Cài đặt {#1-install}
 
-Dùng cùng gói nén với C: `ifcnext-c-0.8.0-<platform>.zip` từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) có chứa `include/ifcnext.hpp`, một wrapper C++17 chỉ gồm header.
+Dùng cùng gói nén với C: `ifcnext-c-0.9.0-<platform>.zip` từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) có chứa `include/ifcnext.hpp`, một wrapper C++17 chỉ gồm header.
 
 <Tabs>
 <Tab label="Windows (PowerShell)">
@@ -126,7 +126,7 @@ Các operation chưa có hàm hỗ trợ riêng được gọi qua lời gọi c
 
 ### Giá trị thuộc tính, có và không có đơn vị {#units}
 
-Giá trị của property và quantity trả về dạng thô: số theo đơn vị của chính file, chữ và true/false. Chọn `props` để lấy mọi property set của một phần tử, hoặc một trường dạng `Pset.Property`. Muốn hiện số kèm đơn vị, gọi `m.units(fields)`: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị ghi trên property, nếu không có thì là đơn vị của dự án cho loại giá trị đó). Chữ, true/false và số đếm không có đơn vị. Gọi không kèm trường thì chỉ nhận đơn vị của dự án.
+Giá trị của property và quantity trả về dạng thô: số theo đơn vị của dự án, chữ và true/false. Chọn `props` để lấy mọi property set của một phần tử, hoặc một trường dạng `Pset.Property`. Muốn hiện số kèm đơn vị, gọi `m.units(fields)`: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị của dự án cho loại giá trị đó: giá trị có đơn vị riêng được quy đổi sang đơn vị này). Chữ, true/false và số đếm không có đơn vị. Gọi không kèm trường thì chỉ nhận đơn vị của dự án.
 
 ```cpp
 std::vector<std::string> fields = {"Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"};
@@ -153,7 +153,7 @@ Wall 'A' Pset_WallCommon.FireRating = REI60
 length unit: mm
 ```
 
-Giá trị không được quy đổi: chiều dài trong mô hình tính bằng milimét thì vẫn là milimét. Xem [Giá trị và đơn vị](querying.html#units) để biết bộ lọc so sánh giá trị thế nào.
+Chiều dài trong mô hình tính bằng milimét là milimét. Xem [Giá trị và đơn vị](querying.html#units) để biết bộ lọc so sánh giá trị thế nào.
 
 ## 4. Cây không gian {#tree}
 

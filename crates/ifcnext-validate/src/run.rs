@@ -525,7 +525,7 @@ fn element_rule_report(cx: &Ctx, p: &Prepared, tally: Tally) -> RuleReport {
             }
         }
     }
-    report.hints = hints(cx, p.rule, tally.scope, &report.fields_without_value);
+    report.hints.extend(hints(cx, p.rule, tally.scope, &report.fields_without_value));
     report.status = if tally.scope == 0 {
         Status::Empty
     } else if tally.applicable == 0 {

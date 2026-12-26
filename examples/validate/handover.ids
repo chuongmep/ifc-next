@@ -13,7 +13,7 @@
         <entity><name><xs:restriction base="xs:string"><xs:enumeration value="IFCWALL"/><xs:enumeration value="IFCDOOR"/><xs:enumeration value="IFCWINDOW"/><xs:enumeration value="IFCSLAB"/></xs:restriction></name></entity>
       </applicability>
       <requirements>
-        <partOf relation="IFCRELCONTAINEDINSPATIALSTRUCTURE" cardinality="required"><entity><name><simpleValue>IFCBUILDINGSTOREY</simpleValue></name></entity></partOf>
+        <partOf cardinality="required"><entity><name><simpleValue>IFCBUILDINGSTOREY</simpleValue></name></entity></partOf>
       </requirements>
     </specification>
     <specification name="Doors have a fire rating" ifcVersion="IFC2X3 IFC4" identifier="HO-02">

@@ -33,7 +33,7 @@ use style::Look;
 use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
 use crate::tess::Sampling;
-use crate::{attr, bail, FxMap, Model, Result, Value};
+use crate::{attr, bail, FxMap, FxSet, Model, Result, Value};
 use opening::WorkPart;
 use placement::Placements;
 use rayon::prelude::*;
@@ -59,7 +59,8 @@ pub struct Settings {
     pub openings: bool,
     /// Only these entity types (upper or mixed case). Empty = all products.
     pub include: Vec<String>,
-    /// Skip these entity types. `IfcOpeningElement` also stands for its subtype `IfcOpeningStandardCase`.
+    /// Skip these entity types. `IfcOpeningElement` also stands for its subtype `IfcOpeningStandardCase`,
+    /// and for the cuts and voiding features that are taken out of an element.
     pub exclude: Vec<String>,
     /// Weld vertices and drop degenerate triangles.
     pub weld: bool,
@@ -176,7 +177,7 @@ impl Shape {
 }
 
 fn si_prefix(p: Option<&str>) -> f64 {
-    match p.unwrap_or("") {
+    match p.unwrap_or("").to_ascii_uppercase().as_str() {
         "EXA" => 1e18,
         "PETA" => 1e15,
         "TERA" => 1e12,
@@ -428,10 +429,10 @@ impl<'m> Kernel<'m> {
 
     fn unit_factor(&self, id: u64, depth: usize) -> Option<(String, f64)> {
         let (ty, a) = self.type_and_args(id).ok()?;
-        let kind = a.at(1).as_enum()?.to_string();
+        let kind = crate::units::enum_of(&a, 1)?;
         match ty {
             "IFCSIUNIT" => Some((kind, si_prefix(a.at(2).as_enum()))),
-            "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET" if depth < 4 => {
+            "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET" if depth < crate::units::MAX_UNIT_CHAIN => {
                 let (_, m) = self.type_and_args(a.opt_reference(3)?).ok()?;
                 let v = m.at(0).as_f64()?;
                 let base = m.opt_reference(1).and_then(|u| self.unit_factor(u, depth + 1)).map(|x| x.1).unwrap_or(1.0);
@@ -469,6 +470,10 @@ impl<'m> Kernel<'m> {
         let (inc, exc) = (up(&self.settings.include), up(&self.settings.exclude));
         // IfcOpeningStandardCase (IFC4) is an opening like any other
         let left_out = |name: &str| exc.iter().any(|t| t == name || (t == "IFCOPENINGELEMENT" && name == "IFCOPENINGSTANDARDCASE"));
+        // an IfcEarthworksCut or IfcVoidingFeature is a hole where it is taken out
+        // of an element; one on its own (a pit to dig) is the only thing to see
+        let holes_left_out = exc.iter().any(|t| t == "IFCOPENINGELEMENT");
+        let mut holes: Option<FxSet<u64>> = None;
         let mut out = Vec::new();
         for (name, _) in self.model.type_counts() {
             if (!inc.is_empty() && !inc.iter().any(|t| t == name)) || (left_out(name) && !inc.iter().any(|t| t == name)) {
@@ -486,7 +491,10 @@ impl<'m> Kernel<'m> {
             if !rooted(&a) && !attr::looks_like_object(&a) {
                 continue;
             }
-            out.par_extend(ents[first..].par_iter().filter(|e| e.args().is_ok_and(|a| shaped(&a))).map(|e| e.id()));
+            let holes = (holes_left_out && crate::types::is_opening(name) && !inc.iter().any(|t| t == name))
+                .then(|| &*holes.get_or_insert_with(|| self.openings.values().flatten().copied().collect()));
+            let is_hole = |id: u64| holes.is_some_and(|h| h.contains(&id));
+            out.par_extend(ents[first..].par_iter().filter(|e| !is_hole(e.id()) && e.args().is_ok_and(|a| shaped(&a))).map(|e| e.id()));
         }
         out.sort_unstable();
         out

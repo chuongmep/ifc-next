@@ -132,10 +132,12 @@ fn matched(a: &[P2], b: &[P2], tags: Option<(&[String], &[String])>) -> (Vec<P2>
 
 impl Kernel<'_> {
     /// Directrix `id` by the distance along it, from `start` to `end`, if it
-    /// is a curve or they are measures of that kind.
+    /// is a curve or they are measures of that kind, or if they are parameters
+    /// that leave out a part of a composite curve.
     pub(crate) fn measured_directrix(&self, id: u64, start: &Value, end: &Value) -> Result<Option<(Arc<Route>, f64, f64)>> {
         if !(self.is_alignment(id) || is_length(start) || is_length(end)) {
-            return Ok(None);
+            let stretch = self.composite_stretch(id, start.as_f64(), end.as_f64())?;
+            return stretch.map(|(a, b)| Ok((self.route(id)?, a, b))).transpose();
         }
         let r = self.route(id)?;
         let (lo, hi) = r.ends();
@@ -217,7 +219,7 @@ impl Kernel<'_> {
 
     /// The profiles `ids`, all with the same rings.
     fn matching_profiles(&self, ids: &[u64], cx: &mut ItemContext) -> Result<Vec<Vec<Profile>>> {
-        let read = |cx: &mut ItemContext| ids.iter().map(|p| self.profile(*p, cx)).collect::<Result<Vec<_>>>();
+        let read = |cx: &mut ItemContext| self.profiles_to_join(ids, cx);
         let odd = |all: &[Vec<Profile>]| all.windows(2).position(|w| !same_rings(&w[0], &w[1]));
         let mut all = read(cx)?;
         if odd(&all).is_some() {

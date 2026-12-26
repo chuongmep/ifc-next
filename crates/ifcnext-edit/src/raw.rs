@@ -6,19 +6,8 @@ use crate::{Error, Result};
 use std::ops::Range;
 
 /// End (exclusive) of the quoted string starting at `s[i] == '\''`.
-fn string_end(s: &[u8], mut i: usize) -> usize {
-    i += 1;
-    while i < s.len() {
-        if s[i] == b'\'' {
-            if s.get(i + 1) == Some(&b'\'') {
-                i += 2;
-                continue;
-            }
-            return i + 1;
-        }
-        i += 1;
-    }
-    s.len()
+fn string_end(s: &[u8], i: usize) -> usize {
+    ifcnext::string_end(s, i + 1, s.len()).map_or(s.len(), |quote| quote + 1)
 }
 
 /// End (exclusive) of the string, binary or comment starting at `s[i]`, or
@@ -36,9 +25,14 @@ fn token_end(s: &[u8], i: usize) -> usize {
     i + 1
 }
 
+/// White space as the reader takes it (`is_ascii_whitespace` has no vertical tab).
+fn is_ws(c: u8) -> bool {
+    c == b' ' || matches!(c, b'\t'..=b'\r')
+}
+
 /// Whether whitespace or a comment starts at `s[i]`.
 fn is_blank(s: &[u8], i: usize) -> bool {
-    s[i].is_ascii_whitespace() || s[i..].starts_with(b"/*")
+    is_ws(s[i]) || s[i..].starts_with(b"/*")
 }
 
 /// The byte range of every top-level item of a parenthesised list, without
@@ -103,10 +97,10 @@ pub fn split_owned_n(list: &[u8], min_len: usize) -> Result<Vec<Vec<u8>>> {
     Ok(items.into_iter().map(<[u8]>::to_vec).collect())
 }
 
-/// `s` without leading and trailing ASCII whitespace.
+/// `s` without leading and trailing white space.
 pub fn trim(s: &[u8]) -> &[u8] {
-    let a = s.iter().position(|c| !c.is_ascii_whitespace()).unwrap_or(s.len());
-    let b = s.iter().rposition(|c| !c.is_ascii_whitespace()).map(|p| p + 1).unwrap_or(a);
+    let a = s.iter().position(|&c| !is_ws(c)).unwrap_or(s.len());
+    let b = s.iter().rposition(|&c| !is_ws(c)).map(|p| p + 1).unwrap_or(a);
     &s[a..b.max(a)]
 }
 
@@ -196,7 +190,7 @@ pub fn statements(s: &[u8]) -> Result<Vec<(u64, String, String)>> {
     let mut i = 0;
     let bad = |i: usize| Error::refused(format!("malformed statement at byte {i}: {}", String::from_utf8_lossy(&s[i..s.len().min(i + 80)])));
     loop {
-        while i < s.len() && s[i].is_ascii_whitespace() {
+        while i < s.len() && is_ws(s[i]) {
             i += 1;
         }
         if i >= s.len() {
@@ -234,8 +228,14 @@ mod tests {
         let v: Vec<&str> = v.iter().map(|x| std::str::from_utf8(x).unwrap()).collect();
         assert_eq!(v, ["'a,b'", "#1", "(#2,#3)", "IFCLABEL('x)')", "$", "'it''s'"]);
         assert!(split(b"()").unwrap().is_empty());
+        assert_eq!(split(br"('\S\' 5','\S\'',$)").unwrap(), [&br"'\S\' 5'"[..], br"'\S\''", b"$"], "an apostrophe after \\S\\ is text");
         assert_eq!(set_arg(b"('g',#5,'Old',$)", 2, "'New'").unwrap(), "('g',#5,'New',$)");
         assert!(set_arg(b"('g')", 3, "$").is_err());
+    }
+
+    #[test]
+    fn page_breaks_are_not_part_of_arguments() {
+        assert_eq!(split(b"(\x0b#1\x0b,\x0c#2)").unwrap(), [b"#1", b"#2"]);
     }
 
     #[test]

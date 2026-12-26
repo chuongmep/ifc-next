@@ -154,7 +154,7 @@ const PKG = {
 <p>One crate with no native dependencies: nothing else to install. It holds the reader, queries and geometry at its
 root, and ${c("ifcnext::write")} (new files), ${c("ifcnext::edit")} (existing files), ${c("ifcnext::clash")}
 (clash detection), ${c("ifcnext::convert")} (other formats) and ${c("ifcnext::validate")} (data checks) as modules, each a feature that is on by default. Only the reader:
-${c('ifcnext = { version = "0.8", default-features = false }')}. Each part is also published on its own
+${c('ifcnext = { version = "0.9", default-features = false }')}. Each part is also published on its own
 (${c("ifcnext-core")}, ${c("ifcnext-write")}, ${c("ifcnext-edit")}, ${c("ifcnext-clash")}, ${c("ifcnext-convert")}, ${c("ifcnext-validate")}), and the command
 line with ${c("cargo install ifcnext-cli")}.</p>`,
   },
@@ -852,14 +852,14 @@ const unitsSection = (l) => {
     : "Without fields it gives only the project's units.";
   return `
 <h3 id="units">Property values, with and without units</h3>
-<p>Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select
+<p>Property and quantity values come back as plain values: numbers in the units of the project, text and booleans. Select
 ${c("props")} for every property set of an element, or one field as ${c("Pset.Property")}. To show a number with its
-unit, ask ${c(call)}: it gives the unit of each field that has one (the unit named on the property, else the project's
-unit for that kind of value). Text, booleans and counts have no unit. ${project}</p>
+unit, ask ${c(call)}: it gives the unit of each field that has one (the project's unit for
+that kind of value: a value with a unit of its own is converted to it). Text, booleans and counts have no unit. ${project}</p>
 ${code(l.hl, read(dir + file))}
 <p>For the sample model it prints:</p>
 <pre><code>${esc(read(out))}</code></pre>
-<p>Values are not converted: a length in a model in millimetres is in millimetres. See
+<p>A length in a model in millimetres is in millimetres. See
 <a href="querying.html#units">Values and units</a> for how filters compare values.</p>`;
 };
 

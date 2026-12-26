@@ -141,7 +141,7 @@ fn write(m: &Model, origin: &Origin, f: std::fs::File) -> Result<()> {
     let mut ids: Vec<u64> = object_types(m).iter().flat_map(|t| m.by_type(t).map(|e| e.id())).collect();
     ids.par_sort_unstable();
     let parts: Vec<Part> = {
-        let ix = RecordBuilder::new(m, NeededFields::all());
+        let ix = RecordBuilder::new(m, NeededFields::all()).comparable();
         ids.par_chunks(STRETCH).map(|ids| part(m, &ix, ids)).collect()
     };
     if parts.iter().map(|p| p.counts.len()).sum::<usize>() != ids.len() || ids.len() > u32::MAX as usize {

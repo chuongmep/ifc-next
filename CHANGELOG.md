@@ -8,20 +8,128 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-26
+
 ### Added
 
+- Mistakes in an IDS file that do not stop the check are told as notes (`note:` in the text, `hints` in JSON), in
+  the report and by `ifcnext validate --rules file.ids` alone: an unknown or missing `ifcVersion`, a class,
+  predefined type or standard property that none of its versions has, a wrong `dataType` for a standard
+  property, a `partOf` no element can meet, an optional facet with nothing to check, XML that is not read
+  (`minOccurs` on a facet, from before IDS 1.0), a `dataType` that is a choice of types (`IFCVALUE`). They change
+  no result.
+- `info` and the conversion to 3D formats warn when a unit has a prefix that no version of IFC has (`.MILI.`), and when a
+  file has a second `IfcProject` with other units than the first. The JSON of `info` has the text in `warnings`.
 - The docs show how to connect ChatGPT and VS Code to the MCP server, next to Claude.
+- `ifcnext props` and the operation `props` name the unit of a value that has one of its own (`own_units`), when it is not the
+  one of the project: they give values as the file has them, while `units` names the unit that `elements` uses. The docs
+  of all languages say which of the two a value is in.
+- The 426 public IDS files of buildingSMART are in `testdata/buildingsmart` and run as tests: the conformance suite
+  (334 pairs of an IDS and a model), the examples and the files of the audit tool.
+- `sample/use-cases`: 100 questions that people asked in forums and GitHub issues, each answered with a short Python script that
+  checks its own answer. CI runs them. The README lists what ifcnext cannot do yet.
 
 ### Changed
 
+- Values with a unit of their own are given in the unit of the project in filters, groups, sums and exported tables, so
+  the values of one field can be compared and added up: 5000000 mm² count as 5 m². A length of 3 ft in a metre
+  project is exported as 0.9144 m. `ifcnext props` still shows the value as the file has it.
+- `edit` takes the new value of a property or quantity in the unit of the project, the one queries give it in, also when it
+  has a unit of its own: the number is converted to that unit, and a warning says what was written. What was read can be
+  written back: 3000 in a millimetre project is written as 3 where the unit is the metre. Before, it was written as 3000 m.
+- Faster `convert`, on public models with 4 threads: walls with many round or slanted openings are cut in one go (an
+  institute building in 33 instead of 74 ms, a university building in 0.46 instead of 0.85 s), a small file with very
+  large ids takes 7 instead of 65 ms and 13 instead of 133 MB, and files with many flat faces 6 to 11 % less time.
+- Python: `elements()` and `entities()` are about 15 times faster on many elements (120,000 in 0.14 instead of 2.2 s). They ask
+  for records in batches: the new field `batch` of the streams of the C ABI, which other bindings can use as well.
+- Browser: `meshes()` uses all threads of the threaded module, as `streamNext()` does.
+- `validate` counts a file without its last line (`END-ISO-10303-21;`) as a problem and ends with exit code 1, and
+  `convert`, `validate --rules` and `validate --schema` warn about it: it may be cut off.
+- In an IDS pattern `^` and `$` are ordinary characters, as XML Schema defines them. A note tells to leave them out.
 - 3D views in the docs no longer catch the mouse wheel: it scrolls the page, and zooms with Ctrl (⌘ on a Mac) held.
 - The home page of the docs has no 3D view any more; it stays in "Open a model in your browser".
+- Rust, breaking: `RuleSet` of `ifcnext-validate` has the field `hints`; `name_warnings` of `ifcnext-ops` is now
+  `model_warnings`, and `ObjectProps::new` takes the units of the model and has the field `own_units`.
 
 ### Fixed
 
+- `ifcnext props` and `ifcnext index` refuse to write their output over the model they read, also through a link. Before,
+  the model was lost. A `--log-file` that is a model is refused too.
+- `edit` changes the property that queries show. A value that takes the place of one of the element's type keeps its measure
+  and unit (`IfcLengthMeasure`; before, it became a plain integer), `Mix: Depth` changes `Depth` in the complex property
+  `Mix`, names are found in any case, and of two properties of one name the one that is read is changed. Before, a second
+  property was added, or the change had no effect. A name that is read from a quantity, a property or an attribute is
+  refused by the operation for another of them, with the one to use.
+- `edit` warns when a removed property is still there because it comes from the element's type, and a value of another kind
+  (an area in place of a length) no longer keeps the unit of the old one.
+- The profile of an `IfcSurfaceCurveSweptAreaSolid` is turned with the normal of its reference surface when that is
+  curved. Before, it came out on the wrong side of the curve.
+- Sections along a curve and tapered extrusions keep a corner that lies on a straight line in the next section. Before,
+  `IfcSectionedSolidHorizontal` failed there ("do not have the same points"), and the taper was left out.
+- Openings that meet or overlap in a wall cut out exactly their volume. Before, a cut that ended in the plane where two
+  others met could take too much or leave a part of the wall behind.
+- A file with keywords in lower case (`endsec;`) can be edited, uploaded to the server and is refused as a `--log-file`, as
+  others are. When only the header was in capitals, `edit` wrote the new entities into the header and the file could not
+  be opened again. White space or a comment before the last `;` no longer makes `validate` call a file cut off, and
+  `--log-file` with a named pipe does not wait for ever.
+- `convert(x, 'kg')` in a rule goes by the definition of the project's unit in the file, not by its name: a `TON` of 907 kg was
+  taken for 1000 kg, and a unit with a name of its own (`US_FT`, or `Mg` for the megagram) was an error.
+- A face with several outer bounds is drawn as separate pieces. Before, it got a wrong shape and pieces were missing.
+- The faces of an analysis model (`IfcStructuralSurfaceMember`, a face without a body) are drawn. Before, they were left out
+  without a message.
+- A cut whose cutter has a face narrower than 0.05 mm beside an edge of the element no longer tears the element. Since
+  0.8.0, such elements came out with most of their volume missing (two steel beams of a public office model).
+- A sweep along an `IfcCompositeCurve` follows `StartParam` and `EndParam`. Before, the whole curve was swept.
+- Cuts near the end of long sections with round corners leave no spikes and no open edges behind.
+- An `IfcEarthworksCut` that is taken out of an element is a hole like an opening: it is not drawn, and never a clash.
+- `edit` and `create` refuse a value given as an object without `value`, or with something they do not know. Before,
+  `{"valeu": 3}` removed the property, as did a table value written back as it was read, and `{"value": 3, "unit": "m"}` was
+  written as 3 in the project's unit. An integer of more than 64 bits is no longer cut to the largest one.
+- A cut with a body whose boundary crosses itself, as some exporters write it, no longer pulls the element out of shape. Since
+  0.8.0, a curved wall with such a half space came out twice as long and inside out.
+- A text with `\S\'` (the sign §) no longer hides the statements after it.
+- A header entry that ends with a path in single backslashes (`'C:\S\');`) no longer makes the file unreadable, and a crafted
+  string of many `\S\'` is read in no time (1.5 MB took 8 seconds).
+- Values whose unit cannot be converted to the project's keep their own: 5 USD in a project with EUR stood as 5 EUR in the
+  `unit` column of exported tables. `props` lists them in `own_units`, and queries, sums and exports warn when the values of
+  one property are in several such units. Names of context dependent units (`pieces`) are read.
+- The unit of a property is found when its first value in the file is blank. Before, the column had no unit. A text
+  among numbers no longer gets their unit.
+- Files with a form feed or a vertical tab between statements are read, and header keywords in lower case are understood.
+- Openings that take off a strip thinner than 1 % of their own width are cut, and so are openings of an L or another shape
+  whose middle lies outside the element. Before, they were taken for openings that are cut already.
+- An enumerated value (`IfcPropertyEnumeratedValue`) is read in the unit of its `IfcPropertyEnumeration`, in queries, exports,
+  IDS checks and the warning of `edit`. Before, 1 m counted as 1 mm in a millimetre project. A table value, whose two
+  columns have a unit each, is no longer given the one of its first column.
+- Unit prefixes and unit types in lower case (`.milli.`) are read. Before, such a model was a thousand times too large.
+- A value whose own unit is a derived one (m³/h) is converted to the SI unit (m³/s) when the project names no unit of that
+  kind, like other units: a flow of 1 m³/s and one of 3600 m³/h add up to 2, not 3601. Two `.USERDEFINED.` units are only
+  converted into each other when they are made of the same kinds of units: 500 g/m³ is no longer shown as 0.5 kg/m².
+- Conversion units defined through more than four others have the right size.
+- A blank value no longer matches `<`, `<=`, `>` or `>=` with a number.
+- IDS patterns with a class subtraction (`[a-z-[aeiou]]`) or a Unicode block (`\p{IsBasicLatin}`) work.
+- Editing a property or quantity of an element with two sets of the same name changes the value that is read. Removing
+  it removes it from both.
+- `ifcnext clash` refuses a tolerance of `nan` or `inf`. Before, the default was used in silence.
+- IDS files with many attribute facets that name no class are read about 50 times faster (0.02 s for 86 KB).
+- An IDS pattern on a boolean (`true|false`) is matched against `true` and `false`. Before, the whole file was
+  refused.
+- IDS bounds on dates, dates with a time, times and durations (`xs:date`, `xs:dateTime`, `xs:time`,
+  `xs:duration`) are checked, in the order XSD defines. Before, the whole file was refused.
+  Bounds of another kind than the value (`xs:date` for an `IfcDateTime`) are refused with the kind it needs, as
+  every element would fail.
+- An IDS `partOf` with the relation `IFCRELCONTAINEDINSPATIALSTRUCTURE` follows containment only, as IDS 1.0
+  defines it. Before, it also climbed aggregation, so furniture contained in a space passed as contained in the
+  storey, and a curtain wall panel as contained in the storey of its wall. Leave the relation out to accept both.
+  The sample rule files `basic.ids` and `handover.ids` leave it out: a door in a frame or a curtain wall is on the
+  storey of that whole.
+- IDS files with an `xs:annotation` in a restriction are read. Before, the whole file was refused.
 - The text of the buttons on the home page of the docs is centred, and the lines and the terminal below them
   no longer touch what is above.
 - The top bar of the docs shows the current version; `packaging/version.py` now keeps it up to date.
+- Web viewer: a small number is no longer shown as 0 (0.0004 m³/s), and what is copied or exported as CSV is not rounded to
+  three decimals. With several models open, each row of the data table shows the unit of its own model, a sum over models in
+  millimetres and metres is `null` instead of a wrong number, and a column added while the rows are read is no longer empty.
 
 ## [0.8.0] - 2026-12-25
 

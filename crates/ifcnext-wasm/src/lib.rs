@@ -48,6 +48,7 @@ use ifcnext::{FxMap, Model};
 use ifcnext_ops::args::str_list;
 use ifcnext_ops::ops::model::{elements_array, ModelObj, OpKind, MODEL_OPS};
 use ifcnext_ops::{ErrorCode, OpError, Out};
+use rayon::prelude::*;
 use serde_json::{json, Value as Json};
 
 /// Open a model from the bytes of an `.ifc` file (STEP).
@@ -82,9 +83,11 @@ pub fn meshes(m: &Model, opts: &Json) -> Result<Vec<u8>, OpError> {
     let k = Kernel::new(m, settings);
     let mut shapes = Vec::new();
     let mut errors = Vec::new();
-    for id in k.products() {
-        match k.shape(id) {
-            Ok(Some(s)) => shapes.push(drawn(s)),
+    // on all threads of a threaded build; in the order of the ids either way
+    let built: Vec<_> = k.products().into_par_iter().map(|id| (id, k.shape(id).map(|s| s.map(drawn)))).collect();
+    for (id, shape) in built {
+        match shape {
+            Ok(Some(s)) => shapes.push(s),
             Ok(None) => {}
             Err(e) => errors.push(json!({"id": id, "error": e.to_string()})),
         }
@@ -342,13 +345,18 @@ impl Doc {
     }
 
     /// `{"fields": [..]}` → `{"project": {"LENGTHUNIT": "mm", ..}, "fields": {"Pset.Prop": "mm", ..}}`:
-    /// the project's units, and the unit of each `Pset.Property` field that has one.
+    /// the project's units, and the unit of each `Pset.Property` field that has one
+    /// (null when its values are in several that cannot be converted, such as currencies).
     pub fn units(&mut self, req: &Json) -> Result<String, OpError> {
         let m = &self.obj.model;
         let units = self.units.get_or_insert_with(|| ifcnext::units::Units::of(m));
         let fields = str_list(req, "fields")?.unwrap_or_default();
         let project: serde_json::Map<String, Json> = units.all().map(|(k, v)| (k.to_string(), json!(v))).collect();
-        let by_field: serde_json::Map<String, Json> = meta::field_units(m, units, &fields).into_iter().map(|(k, v)| (k, json!(v))).collect();
+        let mut by_field: serde_json::Map<String, Json> = meta::field_units(m, units, &fields).into_iter().map(|(k, v)| (k, json!(v))).collect();
+        // values in EUR and USD have no unit in common: null, not the first one's
+        for (mixed, _) in meta::mixed_units(m, units, Some(&fields)) {
+            by_field.iter_mut().filter(|(f, _)| f.eq_ignore_ascii_case(&mixed)).for_each(|(_, unit)| *unit = Json::Null);
+        }
         Ok(json!({"project": project, "fields": by_field}).to_string())
     }
     /// The one-reply operations of the C ABI and HTTP API: `info`, `count`,

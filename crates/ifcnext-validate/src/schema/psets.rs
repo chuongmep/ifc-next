@@ -72,7 +72,7 @@ impl Templates {
     }
 
     /// Whether the schema defines names that start as `name` does: IFC2X3 has no `Qto_` sets.
-    fn reserves(&self, name: &str) -> bool {
+    pub(crate) fn reserves(&self, name: &str) -> bool {
         let prefix = ["Pset_", "Qto_"].into_iter().find(|p| name.get(..p.len()).is_some_and(|start| start.eq_ignore_ascii_case(p)));
         prefix.is_some_and(|p| self.sets.keys().any(|set| set.starts_with(p)))
     }
@@ -100,9 +100,11 @@ pub(super) struct Misuse {
 }
 
 /// The closest of `names`, for "did you mean".
-fn near<'a>(name: &str, names: impl Iterator<Item = &'a str>) -> String {
+pub(crate) fn near<'a>(name: &str, names: impl Iterator<Item = &'a str>) -> String {
     let lower = name.to_ascii_lowercase();
-    match names.map(|n| (distance(&lower, &n.to_ascii_lowercase()), n)).min() {
+    let len = name.chars().count();
+    // a name more than 2 longer or shorter is more than 2 away
+    match names.filter(|n| n.chars().count().abs_diff(len) <= 2).map(|n| (distance(&lower, &n.to_ascii_lowercase()), n)).min() {
         Some((d, n)) if d <= 2 && d < name.len() => format!(" (did you mean {n:?}?)"),
         _ => String::new(),
     }
@@ -182,7 +184,7 @@ impl Template {
     /// Whether the set may be on a `class`: one it is for, or the type object
     /// (`IfcWallType` of `IfcWall`) or the occurrence of one. Where the schema has
     /// no such counterpart (`IfcActuatorType` in IFC2X3) nothing is known.
-    fn is_for(&self, tables: &Tables, class: &str) -> bool {
+    pub(crate) fn is_for(&self, tables: &Tables, class: &str) -> bool {
         let is_type = tables.is_a(class, "IFCTYPEOBJECT");
         self.classes.is_empty()
             || self.classes.iter().any(|c| {

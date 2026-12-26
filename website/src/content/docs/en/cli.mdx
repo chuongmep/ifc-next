@@ -135,7 +135,7 @@ $ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
 ifcnext validate FILE [--max N]
 ```
 
-Decodes every entity and reports syntax errors, duplicate ids and references to ids that do not exist, and GlobalIds that are missing, not valid or used twice. Lists up to `--max` problems (default 1000). Exits with code **1** if there is any problem. Memory use is small at any file size (88 MB on 35.8 GB, plus 16 bytes for each GlobalId).
+Decodes every entity and reports syntax errors, duplicate ids and references to ids that do not exist, and GlobalIds that are missing, not valid or used twice. A file that does not end with `END-ISO-10303-21;` may be cut off (still being copied, written or downloaded) and counts as a problem too. Lists up to `--max` problems (default 1000). Exits with code **1** if there is any problem. Memory use is small at any file size (88 MB on 35.8 GB, plus 16 bytes for each GlobalId).
 
 ```sh verify
 $ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
@@ -233,7 +233,7 @@ IFCPROJECT #1 "Demo École"
 ifcnext props FILE [--id N]... [-o, --output PATH]
 ```
 
-Exports the property and quantity sets of all objects, or only of the given ids, as a JSON array (`-f text` and `-f json`), one object per line (`-f ndjson`) or CSV rows `id,type,guid,name,properties` with the properties as a JSON cell (`-f csv`). An id that does not exist is reported on stderr and skipped; when nothing is found the exit code is 1. With `-o`, the result is written to a file.
+Exports the property and quantity sets of all objects, or only of the given ids, as a JSON array (`-f text` and `-f json`), one object per line (`-f ndjson`) or CSV rows `id,type,guid,name,properties` with the properties as a JSON cell (`-f csv`). Values are as the file has them; those that have a unit of their own, other than the one of the project, are listed with it in `own_units`. An id that does not exist is reported on stderr and skipped; when nothing is found the exit code is 1. With `-o`, the result is written to a file.
 
 ```sh verify
 $ ifcnext props crates/ifcnext-core/tests/data/wall_opening.ifc --id 100

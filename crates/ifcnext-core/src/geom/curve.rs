@@ -484,7 +484,7 @@ fn segment_indices(segment: &Value) -> Vec<i64> {
 
 /// The line pieces between consecutive points.
 /// The second number of the pairs `table` at `t`, even between two of them.
-fn interpolate(table: &[(f64, f64)], t: f64) -> f64 {
+pub(super) fn interpolate(table: &[(f64, f64)], t: f64) -> f64 {
     let i = table.partition_point(|p| p.0 <= t).clamp(1, table.len().max(2) - 1);
     match (table.get(i - 1), table.get(i)) {
         (Some(a), Some(b)) if b.0 > a.0 => a.1 + (b.1 - a.1) * ((t - a.0) / (b.0 - a.0)).clamp(0.0, 1.0),
@@ -884,7 +884,8 @@ impl Kernel<'_> {
     /// Discretised directrix of a sweep (IfcSweptDiskSolid,
     /// IfcFixedReferenceSweptAreaSolid, ...) limited to its optional
     /// `StartParam` / `EndParam`. The parameters are applied to circles and
-    /// ellipses, where they are angles exactly as in IfcTrimmedCurve; other
+    /// ellipses, where they are angles exactly as in IfcTrimmedCurve (a part of
+    /// a composite curve is found by [`Kernel::composite_stretch`]); other
     /// curve types are swept whole. A full conic comes back closed (first
     /// point repeated at the end).
     pub(crate) fn directrix(&self, id: u64, start: Option<f64>, end: Option<f64>, cx: &mut ItemContext) -> Result<Vec<V3>> {

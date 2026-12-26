@@ -218,6 +218,44 @@ fn swept_disk_start_end_params() {
     assert!(lo.x > -0.1 && lo.y > -0.1 && hi.x < 10.5 + 1e-6 && hi.y < 10.5 + 1e-6, "{lo:?} {hi:?}");
 }
 
+/// StartParam / EndParam of a sweep along a composite curve count the
+/// parameters of its segments one after the other: 1 for the line, then the
+/// angle of the arc.
+#[test]
+fn a_part_of_a_composite_curve_is_swept() {
+    let curve = "#151=IFCCARTESIANPOINT((5.,-4.,0.));
+#152=IFCCARTESIANPOINT((5.,0.,0.));
+#153=IFCPOLYLINE((#151,#152));
+#154=IFCCIRCLE(#21,5.);
+#155=IFCTRIMMEDCURVE(#154,(IFCPARAMETERVALUE(0.)),(IFCPARAMETERVALUE(1.5707963267949)),.T.,.PARAMETER.);
+#156=IFCCOMPOSITECURVESEGMENT(.CONTINUOUS.,.T.,#153);
+#157=IFCCOMPOSITECURVESEGMENT(.CONTINUOUS.,.T.,#155);
+#158=IFCCOMPOSITECURVE((#156,#157),.F.);
+";
+    let length = |params: &str, curve: &str| {
+        let m = model(&(proxy(100, 110) + curve + &format!("#110=IFCSWEPTDISKSOLID(#158,0.1,$,{params});\n")));
+        let (k, s) = shapes(&m);
+        let mesh = mesh(&k, &s, 100);
+        assert!(mesh.is_closed(), "{params}");
+        mesh.volume() / (PI * 0.01)
+    };
+    let quarter = 2.5 * PI;
+    // a disk is a polygon, a little smaller
+    let near = |got: f64, want: f64| assert!(got < want && got > want * 0.97, "{got} want {want}");
+    near(length("0.,1.7853981633974", curve), 4.0 + quarter / 2.0);
+    near(length("0.5,1.7853981633974", curve), 2.0 + quarter / 2.0);
+    near(length("1.7853981633974,$", curve), quarter / 2.0);
+    // the whole curve: all of it, beyond it, and as some exporters write it
+    for all in ["$,$", "0.,2.5707963267949", "0.,99.", "0.,1.", "5.,3."] {
+        near(length(all, curve), 4.0 + quarter);
+    }
+    // a segment used against its direction, and a line measured by its vector
+    let back = curve.replace("(#151,#152)", "(#152,#151)").replace(".T.,#153", ".F.,#153");
+    near(length("0.25,1.7853981633974", &back), 3.0 + quarter / 2.0);
+    let line = curve.replace("#153=IFCPOLYLINE((#151,#152));", "#170=IFCDIRECTION((0.,1.,0.));\n#171=IFCVECTOR(#170,1.);\n#172=IFCLINE(#151,#171);\n#153=IFCTRIMMEDCURVE(#172,(IFCPARAMETERVALUE(0.)),(IFCPARAMETERVALUE(4.)),.T.,.PARAMETER.);");
+    near(length("1.,4.7853981633974", &line), 3.0 + quarter / 2.0);
+}
+
 /// A trimmed circle with a huge parameter (-1e20) looped forever in
 /// Conic::arc stepping by 2π.
 #[test]
@@ -452,6 +490,27 @@ fn a_body_in_the_plan_context_is_drawn_when_there_is_no_other() {
     assert!((mesh(&k, &s, 101).volume() - 8.0).abs() < 1e-9);
 }
 
+/// IFClite issue 3256: a cut taken out of an embankment was drawn as a solid
+/// in it. A cut that is taken out of nothing is still drawn.
+#[test]
+fn cuts_taken_out_of_an_element_are_not_drawn() {
+    let data = "#40=IFCBLOCK(#21,1.,1.,1.);
+#50=IFCSHAPEREPRESENTATION(#25,'Body','SolidModel',(#40));
+#60=IFCPRODUCTDEFINITIONSHAPE($,$,(#50));
+#100=IFCEARTHWORKSFILL('0000000000000000000100',$,'fill',$,$,#31,#60,$,$);
+#101=IFCEARTHWORKSCUT('0000000000000000000101',$,'cut out of it',$,$,#31,#60,$,$);
+#102=IFCEARTHWORKSCUT('0000000000000000000102',$,'a pit',$,$,#31,#60,$,$);
+#103=IFCVOIDINGFEATURE('0000000000000000000103',$,'notch',$,$,#31,#60,$,$);
+#110=IFCRELVOIDSELEMENT('0000000000000000000110',$,$,$,#100,#101);
+#111=IFCRELVOIDSELEMENT('0000000000000000000111',$,$,$,#100,#103);
+";
+    let m = model(data);
+    let products = |s: Settings| Kernel::new(&m, s).products();
+    assert_eq!(products(Settings::default()), [100, 102]);
+    assert_eq!(products(Settings { include: vec!["IfcEarthworksCut".into()], ..Settings::default() }), [101, 102]);
+    assert_eq!(products(Settings { exclude: vec![], ..Settings::default() }), [100, 101, 102, 103]);
+}
+
 /// Openings are left out by default, also those of the subtype IFC4 has for them.
 #[test]
 fn standard_case_openings_are_not_drawn() {
@@ -467,4 +526,110 @@ fn standard_case_openings_are_not_drawn() {
     assert_eq!(products(Settings::default()), [102]);
     assert_eq!(products(Settings { include: vec!["IfcOpeningStandardCase".into()], ..Settings::default() }), [101]);
     assert_eq!(products(Settings { exclude: vec![], ..Settings::default() }), [100, 101, 102]);
+}
+
+/// A long hollow section cut near its end (a Tekla column): the tips of the
+/// needles its rounded corners are made of stayed behind the cut.
+#[test]
+fn no_spikes_stay_behind_a_cut_of_a_long_section() {
+    for profile in ["IFCRECTANGLEHOLLOWPROFILEDEF(.AREA.,'SHS',#152,0.16,0.16,0.004,0.004,0.008)", "IFCROUNDEDRECTANGLEPROFILEDEF(.AREA.,'R',#152,0.16,0.16,0.008)"] {
+        let m = model(
+            &(proxy(100, 110)
+                + &format!("#150={profile};\n#151=IFCCARTESIANPOINT((0.,0.));\n#152=IFCAXIS2PLACEMENT2D(#151,$);\n")
+                + "#153=IFCEXTRUDEDAREASOLID(#150,#21,#23,9.8);
+#154=IFCCARTESIANPOINT((0.,0.,0.0205));
+#155=IFCAXIS2PLACEMENT3D(#154,#23,#24);
+#156=IFCPLANE(#155);
+#157=IFCHALFSPACESOLID(#156,.T.);
+#110=IFCBOOLEANRESULT(.DIFFERENCE.,#153,#157);
+"),
+        );
+        for segments in [24, 48, 64] {
+            let k = Kernel::new(&m, Settings { segments, ..Settings::default() });
+            let cut = mesh(&k, &k.shapes().0, 100);
+            assert!(cut.is_closed(), "{profile} {segments}");
+            let (lo, hi) = cut.bbox().unwrap();
+            assert!((lo.z - 0.0205).abs() < 1e-6 && (hi.z - 9.8).abs() < 1e-6, "{profile} {segments}: {} to {}", lo.z, hi.z);
+        }
+    }
+}
+
+/// A half space whose boundary crosses itself, as an exporter wrote it for a
+/// curved wall (ISSUE_129_N1540 of web-ifc): the boundary lies beside the
+/// wall, but the wall came out far too long and inside out.
+#[test]
+fn a_boundary_that_crosses_itself_leaves_the_wall_whole() {
+    let m = model(
+        &(proxy(100, 110)
+            + "#150=IFCCARTESIANPOINTLIST2D(((-5.2481,-4.9119),(-4.9054,-4.6994),(-4.5670,-4.4800),(-4.2331,-4.2539),(-3.9037,-4.0212),(-3.5791,-3.7819),(-3.2593,-3.5363),(-2.9444,-3.2843),(-2.6347,-3.0260),(-2.3301,-2.7616),(-2.0309,-2.4912),(-1.7372,-2.2149),(-1.4491,-1.9328),(-1.1666,-1.6449),(-0.8899,-1.3515),(-0.6192,-1.0526),(-0.3544,-0.7484),(-0.0958,-0.4390),(0.1565,-0.1244),(-0.1579,0.1228),(-0.4053,-0.1856),(-0.6588,-0.4889),(-0.9183,-0.7871),(-1.1837,-1.0800),(-1.4549,-1.3676),(-1.7317,-1.6498),(-2.0142,-1.9263),(-2.3021,-2.1972),(-2.5954,-2.4622),(-2.8939,-2.7213),(-3.1975,-2.9745),(-3.5061,-3.2215),(-3.8196,-3.4623),(-4.1378,-3.6968),(-4.4606,-3.9249),(-4.7879,-4.1465),(-5.1196,-4.3616),(-5.4555,-4.5699),(-5.2481,-4.9119)));
+#151=IFCINDEXEDPOLYCURVE(#150,$,$);
+#152=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#151);
+#153=IFCEXTRUDEDAREASOLID(#152,#21,#23,1.9);
+#154=IFCCARTESIANPOINT((-5.2493,-4.9127,1.9));
+#155=IFCDIRECTION((0.,0.,-1.));
+#156=IFCDIRECTION((0.,-1.,0.));
+#157=IFCAXIS2PLACEMENT3D(#154,#155,#156);
+#158=IFCPLANE(#157);
+#159=IFCCARTESIANPOINTLIST2D(((0.0000,0.0000),(-0.1431,0.0000),(11.5379,-7.2820),(11.3448,-7.5856),(11.1462,-7.8856),(10.9422,-8.1819),(10.7329,-8.4745),(10.5183,-8.7633),(10.2984,-9.0481),(10.0734,-9.3288),(9.8434,-9.6054),(9.6083,-9.8778),(9.3684,-10.1459),(9.1236,-10.4096),(8.8741,-10.6688),(8.6199,-10.9234),(8.3611,-11.1733),(8.0978,-11.4185),(7.8302,-11.6589),(7.5581,-11.8944),(7.2819,-12.1249),(6.9711,-12.3742),(-1.4595,-1.6477),(-1.5350,-1.5520),(7.2191,-12.6880),(7.5337,-12.4356),(7.8432,-12.1770),(8.1475,-11.9122),(8.4465,-11.6414),(8.7399,-11.3646),(9.0278,-11.0821),(9.3100,-10.7939),(9.5863,-10.5001),(9.8568,-10.2008),(10.1212,-9.8962),(10.3795,-9.5864),(10.6315,-9.2715),(10.8773,-8.9516),(11.1165,-8.6269),(11.3493,-8.2975),(11.5754,-7.9634),(11.7948,-7.6250),(12.0074,-7.2822),(0.0000,0.0000)));
+#160=IFCINDEXEDPOLYCURVE(#159,$,$);
+#161=IFCPOLYGONALBOUNDEDHALFSPACE(#158,.T.,#157,#160);
+#110=IFCBOOLEANCLIPPINGRESULT(.DIFFERENCE.,#153,#161);
+"),
+    );
+    let (k, s) = shapes(&m);
+    let wall = mesh(&k, &s, 100);
+    assert!((wall.volume() - 5.4620).abs() < 1e-3, "{}", wall.volume());
+    assert!(wall.is_closed());
+}
+
+/// Round holes in a wall, each overlapping the next, so that they cannot all be cut in
+/// one go. Each stays a hole, and where two overlap the wall is
+/// not cut twice.
+#[test]
+fn many_openings_are_cut_together() {
+    let mut data = proxy(100, 150)
+        + "#150=IFCBLOCK(#21,20.,0.3,3.);
+#151=IFCDIRECTION((0.,1.,0.));
+#152=IFCCARTESIANPOINT((0.,0.));
+#153=IFCAXIS2PLACEMENT2D(#152,$);
+#154=IFCCIRCLEPROFILEDEF(.AREA.,$,#153,0.3);
+";
+    // every 0.5 m, 0.6 m wide: each overlaps the next one
+    let at: Vec<f64> = (0..38).map(|i| 0.75 + 0.5 * f64::from(i)).collect();
+    for (i, x) in at.iter().enumerate() {
+        let n = 1000 + 10 * i;
+        data += &format!(
+            "#{n}=IFCCARTESIANPOINT(({x:?},-0.1,1.5));
+#{}=IFCAXIS2PLACEMENT3D(#{n},#151,#24);
+#{}=IFCEXTRUDEDAREASOLID(#154,#{},#23,0.5);
+#{}=IFCSHAPEREPRESENTATION(#25,'Body','SweptSolid',(#{}));
+#{}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{}));
+#{}=IFCOPENINGELEMENT('{:022}',$,$,$,$,#31,#{},$,$);
+#{}=IFCRELVOIDSELEMENT('{:022}',$,$,$,#100,#{});
+",
+            n + 1,
+            n + 2,
+            n + 1,
+            n + 3,
+            n + 2,
+            n + 4,
+            n + 3,
+            n + 5,
+            n + 5,
+            n + 4,
+            n + 6,
+            n + 6,
+            n + 5
+        );
+    }
+    let m = model(&data);
+    let k = Kernel::new(&m, Settings { segments: 48, ..Settings::default() });
+    let wall = mesh(&k, &k.shapes().0, 100);
+    // a chain of circles 0.5 m apart: their areas less the lenses two share
+    let (r, d): (f64, f64) = (0.3, 0.5);
+    let lens = 2.0 * r * r * (d / (2.0 * r)).acos() - d / 2.0 * (4.0 * r * r - d * d).sqrt();
+    let holes = 38.0 * PI * r * r - 37.0 * lens;
+    let want = 0.3 * (60.0 - holes);
+    assert!((wall.volume() - want).abs() < 2e-3 * want, "{} for {want}", wall.volume());
+    assert!(wall.is_closed());
 }

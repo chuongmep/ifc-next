@@ -101,6 +101,9 @@ fn property_facet() {
         rule(WALL, &format!(r#"<property cardinality="{card}" dataType="{ty}"><propertySet><simpleValue>Pset_WallCommon</simpleValue></propertySet><baseName><simpleValue>IsExternal</simpleValue></baseName>{value}</property>"#))
     };
     assert_eq!(names(&b("required", "IFCBOOLEAN", "<value><simpleValue>true</simpleValue></value>")), ["W2", "W3"]);
+    let pattern = |p: &str| format!(r#"<value><xs:restriction base="xs:boolean"><xs:pattern value="{p}"/></xs:restriction></value>"#);
+    assert_eq!(names(&b("optional", "IFCBOOLEAN", &pattern("true|false"))), Vec::<String>::new());
+    assert_eq!(names(&b("optional", "IFCBOOLEAN", &pattern("f.*"))), ["W1"]);
     assert_eq!(names(&b("required", "IFCLABEL", "")), ["W1", "W2", "W3"]);
     assert_eq!(names(&b("prohibited", "IFCBOOLEAN", "")), ["W1"]);
     assert_eq!(names(&p("Pset_WallCommon", "IsExternal", "prohibited", "")), Vec::<String>::new(), "no IsExternal label");
@@ -115,6 +118,71 @@ fn property_facet() {
     assert_eq!(names(&r), ["D2", "D3", "D4"]);
     let r = rule(DOOR, r#"<property dataType="IFCTHERMALTRANSMITTANCEMEASURE"><propertySet><simpleValue>Pset_DoorCommon</simpleValue></propertySet><baseName><simpleValue>ThermalTransmittance</simpleValue></baseName><value><xs:restriction base="xs:double"><xs:maxExclusive value="2"/></xs:restriction></value></property>"#);
     assert_eq!(names(&r), ["D1", "D2", "D3", "D4"]);
+}
+
+/// The IDS schema allows notes in a restriction, on it and on its values.
+#[test]
+fn annotations_in_a_restriction() {
+    let note = "<xs:annotation><xs:documentation>why</xs:documentation></xs:annotation>";
+    let value = format!(r#"<value><xs:restriction base="xs:string">{note}<xs:enumeration value="T1">{note}</xs:enumeration></xs:restriction></value>"#);
+    let tag = |value: &str| counts(&rule(DOOR, &format!("<attribute><name><simpleValue>Tag</simpleValue></name>{value}</attribute>")));
+    assert_eq!(tag(&value), tag(&value.replace(note, "")));
+}
+
+/// Bounds on what IFC holds as text: dates, times and durations.
+#[test]
+fn bounds_on_dates_times_and_durations() {
+    let data = "\
+#1=IFCBUILDINGELEMENTPROXY(@,$,'A',$,$,$,$,$,$);
+#2=IFCPROPERTYSET(@,$,'Handover',$,(#3,#4,#5,#6));
+#3=IFCPROPERTYSINGLEVALUE('Day',$,IFCDATE('2024-06-30'),$);
+#4=IFCPROPERTYSINGLEVALUE('At',$,IFCDATETIME('2024-06-30T18:00:00'),$);
+#5=IFCPROPERTYSINGLEVALUE('Opens',$,IFCTIME('07:30:00'),$);
+#6=IFCPROPERTYSINGLEVALUE('Warranty',$,IFCDURATION('P2Y'),$);
+#7=IFCRELDEFINESBYPROPERTIES(@,$,$,$,(#1),#2);
+";
+    let model = ifcnext::Model::from_bytes(common::step(data).into_bytes()).unwrap();
+    let set = |name: &str, ty: &str, base: &str, bound: &str| {
+        let value = format!(r#"<value><xs:restriction base="xs:{base}">{bound}</xs:restriction></value>"#);
+        let property = format!(r#"<property dataType="{ty}"><propertySet><simpleValue>Handover</simpleValue></propertySet><baseName><simpleValue>{name}</simpleValue></baseName>{value}</property>"#);
+        RuleSet::parse(&doc(&spec("<entity><name><simpleValue>IFCBUILDINGELEMENTPROXY</simpleValue></name></entity>", &property)))
+    };
+    let cases = [
+        ("Day", "IFCDATE", "date", r#"<xs:minInclusive value="2024-06-30"/>"#, true),
+        ("Day", "IFCDATE", "date", r#"<xs:minExclusive value="2024-06-30"/>"#, false),
+        ("Day", "IFCDATE", "date", r#"<xs:minInclusive value="2024-01-01"/><xs:maxExclusive value="2024-06-01"/>"#, false),
+        ("At", "IFCDATETIME", "dateTime", r#"<xs:maxInclusive value="2024-06-30T18:00:00"/>"#, true),
+        ("At", "IFCDATETIME", "dateTime", r#"<xs:maxInclusive value="2024-06-30T17:59:59"/>"#, false),
+        ("Opens", "IFCTIME", "time", r#"<xs:minInclusive value="07:00:00"/><xs:maxInclusive value="08:00:00"/>"#, true),
+        ("Opens", "IFCTIME", "time", r#"<xs:minInclusive value="08:00:00"/>"#, false),
+        ("Warranty", "IFCDURATION", "duration", r#"<xs:minInclusive value="P18M"/>"#, true),
+        ("Warranty", "IFCDURATION", "duration", r#"<xs:minInclusive value="P5Y"/>"#, false),
+    ];
+    for (name, ty, base, bound, passes) in cases {
+        let report = validate(&model, &set(name, ty, base, bound).unwrap(), &Options::default());
+        assert_eq!(report.ok(), passes, "{name} {bound}: {}", report.to_text(3));
+    }
+    for (name, ty, base, bound, why) in [
+        ("Day", "IFCDATE", "date", r#"<xs:minInclusive value="31.12.2024"/>"#, "is not a date (write 2024-12-31)"),
+        ("Day", "IFCREAL", "date", r#"<xs:minInclusive value="2024-12-31"/>"#, "not a range of xs:date"),
+        ("Day", "IFCREAL", "double", r#"<xs:minInclusive value="2024-12-31"/>"#, "is not a number"),
+        // no text is both: every element would fail
+        ("At", "IFCDATETIME", "date", r#"<xs:minInclusive value="2024-01-01"/>"#, "IFCDATETIME must be a date and time (write 2024-12-31T18:30:00), not a range of xs:date"),
+        ("Day", "IFCDATE", "dateTime", r#"<xs:minInclusive value="2024-01-01T00:00:00"/>"#, "IFCDATE must be a date (write 2024-12-31), not a range of xs:dateTime"),
+        ("Day", "IFCDATE", "integer", r#"<xs:minInclusive value="2024"/>"#, "not a range of xs:integer"),
+    ] {
+        let error = set(name, ty, base, bound).unwrap_err().to_string();
+        assert!(error.contains(why), "{error}");
+    }
+    // the same for attributes, with a class and without
+    for class in ["<entity><name><simpleValue>IFCWORKSCHEDULE</simpleValue></name></entity>", ""] {
+        let start = |base: &str, bound: &str| {
+            let value = format!(r#"<value><xs:restriction base="xs:{base}"><xs:minInclusive value="{bound}"/></xs:restriction></value>"#);
+            RuleSet::parse(&doc(&spec(class, &format!("<attribute><name><simpleValue>StartTime</simpleValue></name>{value}</attribute>"))))
+        };
+        assert!(start("dateTime", "2024-01-01T00:00:00").is_ok());
+        assert!(start("date", "2024-01-01").unwrap_err().to_string().contains("not a range of xs:date"));
+    }
 }
 
 #[test]
@@ -160,6 +228,39 @@ fn classification_material_part_of() {
     assert_eq!(names(&r), ["Duct2"]);
     let r = rule("<entity><name><simpleValue>IFCSPACE</simpleValue></name></entity>", r#"<partOf relation="IFCRELAGGREGATES"><entity><name><simpleValue>IFCBUILDINGSTOREY</simpleValue></name></entity></partOf>"#);
     assert_eq!(counts(&r), (1, 1, 0));
+}
+
+/// A relation given is the only one followed: a chair contained in a space is
+/// not contained in the storey the space is part of, and a panel not in the
+/// storey that contains its curtain wall.
+#[test]
+fn containment_follows_no_other_relation() {
+    let data = "\
+#1=IFCBUILDINGSTOREY('1aS3BCk291UvhgP2a6eflL',$,'L1',$,$,$,$,$,$,$);
+#2=IFCSPACE('2aS3BCk291UvhgP2a6eflL',$,'R1',$,$,$,$,$,$,$,$);
+#3=IFCFURNITURE('3aS3BCk291UvhgP2a6eflL',$,'chair',$,$,$,$,$,$);
+#4=IFCCURTAINWALL('4aS3BCk291UvhgP2a6eflL',$,'CW',$,$,$,$,$,$);
+#5=IFCPLATE('5aS3BCk291UvhgP2a6eflL',$,'panel',$,$,$,$,$,$);
+#6=IFCRELAGGREGATES('6aS3BCk291UvhgP2a6eflL',$,$,$,#1,(#2));
+#7=IFCRELAGGREGATES('7aS3BCk291UvhgP2a6eflL',$,$,$,#4,(#5));
+#8=IFCRELCONTAINEDINSPATIALSTRUCTURE('8aS3BCk291UvhgP2a6eflL',$,$,$,(#3),#2);
+#9=IFCRELCONTAINEDINSPATIALSTRUCTURE('9aS3BCk291UvhgP2a6eflL',$,$,$,(#4),#1);
+";
+    let model = ifcnext::Model::from_bytes(common::step(data).into_bytes()).unwrap();
+    let passes = |class: &str, relation: &str, whole: &str| {
+        let entity = |c: &str| format!("<entity><name><simpleValue>{c}</simpleValue></name></entity>");
+        let xml = doc(&spec(&entity(class), &format!("<partOf {relation}>{}</partOf>", entity(whole))));
+        let report = validate(&model, &RuleSet::parse(&xml).unwrap(), &Options::default());
+        assert_eq!(report.rules[0].applicable, 1);
+        report.rules[0].passed == 1
+    };
+    let contained = r#"relation="IFCRELCONTAINEDINSPATIALSTRUCTURE""#;
+    assert!(passes("IFCFURNITURE", contained, "IFCSPACE"));
+    assert!(passes("IFCCURTAINWALL", contained, "IFCBUILDINGSTOREY"));
+    for class in ["IFCFURNITURE", "IFCSPACE", "IFCPLATE"] {
+        assert!(!passes(class, contained, "IFCBUILDINGSTOREY"), "{class}");
+        assert!(passes(class, "", "IFCBUILDINGSTOREY"), "{class}: every relation");
+    }
 }
 
 #[test]
@@ -215,7 +316,8 @@ fn impossible_specifications_are_refused() {
         (attribute("ActingRole", ""), "no attribute ActingRole of IFCDOOR"),
         (attribute("ContainedInStructure", ""), "derived or inverse"),
         (attribute("OverallHeight", &is("2,1")), "write 4.2"),
-        (attribute("OverallHeight", pattern), "matches text only"),
+        (attribute("OverallHeight", pattern), "does not apply to numbers"),
+        (property("Set", "A", "IFCBOOLEAN", "x").replace("<value><simpleValue>x</simpleValue></value>", "<value><xs:restriction><xs:pattern value='TRUE|FALSE'/></xs:restriction></value>"), "neither true nor false"),
         (attribute("OwnerHistory", &is("me")), "cannot be checked"),
         ("<entity><name><simpleValue>IFCWALL</simpleValue></name></entity>".into(), "a subclass does not count"),
     ] {
@@ -225,6 +327,56 @@ fn impossible_specifications_are_refused() {
     let prohibited = spec(DOOR, "<material/>").replace(r#"maxOccurs="unbounded""#, r#"maxOccurs="0""#);
     let e = RuleSet::parse(&doc(&prohibited)).expect_err("a prohibited specification with requirements").to_string();
     assert!(e.contains("cannot have requirements"), "{e}");
+}
+
+/// Mistakes that do not stop the check are notes of the rule and of its
+/// report, and change no result.
+#[test]
+fn mistakes_that_do_not_stop_the_check_are_notes() {
+    let entity = |c: &str, more: &str| format!("<entity><name><simpleValue>{c}</simpleValue></name>{more}</entity>");
+    let property = |set: &str, name: &str, ty: &str| format!("<property {ty}><propertySet><simpleValue>{set}</simpleValue></propertySet><baseName><simpleValue>{name}</simpleValue></baseName></property>");
+    let predefined = "<predefinedType><simpleValue>solidwall</simpleValue></predefinedType>";
+    let hints = |xml: &str| RuleSet::parse(xml).unwrap().rules.remove(0).hints;
+    let cases = [
+        (entity("IFCWALL", ""), property("Pset_WallCommon", "FireRatting", ""), "Pset_WallCommon has no FireRatting (did you mean \"FireRating\"?) in IFC4"),
+        (entity("IFCWALL", ""), property("Pset_DoorCommon", "FireRating", ""), "Pset_DoorCommon is not for IFCWALL, but for IFCDOOR"),
+        (entity("IFCWALL", ""), property("Pset_Mine", "A", ""), "Pset_Mine is no standard set of IFC4: Pset_ and Qto_ are reserved for them"),
+        (entity("IFCWALL", ""), property("Pset_WallCommon", "IsExternal", r#"dataType="IFCLABEL""#), "Pset_WallCommon.IsExternal is an IFCBOOLEAN, not an IFCLABEL"),
+        (entity("IFCWALL", ""), property("Qto_WallBaseQuantities", "Height", r#"dataType="IFCAREAMEASURE""#), "Qto_WallBaseQuantities.Height is an IFCLENGTHMEASURE, not an IFCAREAMEASURE"),
+        (entity("IFCREINFORCINGBAR", ""), property("Pset_ReinforcingBarCommon", "BendingParameters", r#"dataType="IFCVALUE""#), "the dataType IFCVALUE is a choice of types: write the one the values have, such as IFCLABEL"),
+        (entity("IFCWALL", predefined), String::new(), "IFCWALL has no PredefinedType solidwall in IFC4 (did you mean SOLIDWALL?): only a user-defined type can match"),
+        (entity("IFCBRIDGE", ""), String::new(), "there is no class IFCBRIDGE in IFC4"),
+        (entity("IFCBUILDINGELEMENT", ""), String::new(), "IFCBUILDINGELEMENT is abstract: no element has this class, and a subclass does not count"),
+        (entity("IFCWALL", ""), format!(r#"<partOf relation="IFCRELASSIGNSTOGROUP">{}</partOf>"#, entity("IFCDOOR", "")), "nothing can be part of IFCDOOR through IFCRELASSIGNSTOGROUP"),
+        (
+            entity("IFCWALL", ""),
+            r#"<material><value><xs:restriction base="xs:string"><xs:pattern value="^C[0-9]+$"/></xs:restriction></value></material>"#.into(),
+            "the pattern ^C[0-9]+$ matches the characters ^ and $ themselves: a pattern of IDS always is for the whole value, so leave them out",
+        ),
+        (entity("IFCWALL", ""), r#"<material cardinality="optional"/>"#.into(), "the optional material has no value to check"),
+        (entity("IFCWALL", ""), r#"<material maxOccurs="0"/>"#.into(), "maxOccurs=\"0\" of <material> is not read: IDS 1.0 has cardinality=\"required\", \"optional\" or \"prohibited\""),
+    ];
+    for (applicability, requirement, note) in cases {
+        assert_eq!(hints(&doc(&spec(&applicability, &requirement))), [note]);
+    }
+
+    let xml = doc(&spec(WALL, &property("Pset_WallCommon", "FireRating", "")));
+    assert_eq!(hints(&xml), [""; 0]);
+    // one version of the file is enough
+    let bridge = doc(&spec(&entity("IFCBRIDGE", ""), ""));
+    assert_eq!(hints(&bridge.replace("\"IFC4\"", "\"IFC2X3 IFC4 IFC4X3_ADD2\"")), [""; 0]);
+    for (from, to, note) in [
+        ("ifcVersion=\"IFC4\"", "ifcVersion=\"IFC5\"", "ifcVersion \"IFC5\" is not IFC2X3, IFC4 or IFC4X3_ADD2"),
+        ("ifcVersion=\"IFC4\"", "", "ifcVersion is missing"),
+        ("minOccurs=\"0\"", "minOccurs=\"2\"", "minOccurs=\"2\" is read as \"1\""),
+    ] {
+        let xml = xml.replace(from, to);
+        let found = hints(&xml);
+        assert!(found.len() == 1 && found[0].starts_with(note), "{found:?}");
+        // the note is in the report, and the result is the same
+        let report = run(&xml);
+        assert_eq!((counts(&report.rules[0]), &report.rules[0].hints), ((3, 1, 2), &found));
+    }
 }
 
 #[test]

@@ -17,12 +17,12 @@ updated: "2026-12-11"
 
 ## 1. Install
 
-`ifcnext-php-0.8.0.zip` from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) is a Composer package with the native library for Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64. Put it in a folder and point Composer at it:
+`ifcnext-php-0.9.0.zip` from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) is a Composer package with the native library for Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64. Put it in a folder and point Composer at it:
 
 ```json
 {
   "repositories": [{ "type": "artifact", "url": "packages/" }],
-  "require": { "ifcnext/ifcnext": "0.8.0" }
+  "require": { "ifcnext/ifcnext": "0.9.0" }
 }
 ```
 
@@ -123,7 +123,7 @@ Operations without a typed helper go through the generic call with the operation
 
 ### Property values, with and without units {#units}
 
-Property and quantity values come back as plain values: numbers in the file's own units, text and booleans. Select `props` for every property set of an element, or one field as `Pset.Property`. To show a number with its unit, ask `$m->units($fields)`: it gives the unit of each field that has one (the unit named on the property, else the project's unit for that kind of value). Text, booleans and counts have no unit. Without fields it gives only the project's units.
+Property and quantity values come back as plain values: numbers in the units of the project, text and booleans. Select `props` for every property set of an element, or one field as `Pset.Property`. To show a number with its unit, ask `$m->units($fields)`: it gives the unit of each field that has one (the project's unit for that kind of value: a value with a unit of its own is converted to it). Text, booleans and counts have no unit. Without fields it gives only the project's units.
 
 ```php
 $fields = ['Qto_WallBaseQuantities.Length', 'Pset_WallCommon.FireRating'];
@@ -148,7 +148,7 @@ Wall 'A' Pset_WallCommon.FireRating = REI60
 length unit: mm
 ```
 
-Values are not converted: a length in a model in millimetres is in millimetres. See [Values and units](querying.html#units) for how filters compare values.
+A length in a model in millimetres is in millimetres. See [Values and units](querying.html#units) for how filters compare values.
 
 ## 4. Spatial tree {#tree}
 

@@ -158,7 +158,7 @@ impl PropValue {
             PropValue::Bool(b) => if *b { ".T." } else { ".F." }.into(),
             PropValue::Integer(i) if integer => i.to_string(),
             PropValue::Integer(i) => step::real(*i as f64),
-            PropValue::Real(r) if integer => format!("{}", r.round() as i64),
+            PropValue::Real(r) if integer => format!("{:.0}", r.round() + 0.0),
             PropValue::Real(r) => step::real(*r),
             PropValue::Typed(_, v) => v.raw(integer),
         }

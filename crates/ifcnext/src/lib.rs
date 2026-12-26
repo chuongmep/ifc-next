@@ -14,7 +14,7 @@
 //! | `convert` | `convert` | [`ifcnext-convert`](https://docs.rs/ifcnext-convert): CSV, Excel, SQLite, Parquet, DuckDB, XER, OBJ, STL, glTF, USD |
 //! | `validate` | `validate` | [`ifcnext-validate`](https://docs.rs/ifcnext-validate): data checks with rules and IDS |
 //!
-//! `ifcnext = { version = "0.8", default-features = false }` keeps only the reader.
+//! `ifcnext = { version = "0.9", default-features = false }` keeps only the reader.
 //!
 //! # Read and query
 //!
@@ -32,9 +32,9 @@
 //!
 //! # Properties, with and without units
 //!
-//! Select `"Pset.Property"` fields: each value is a [`query::FieldValue`] in the file's units.
-//! [`meta::field_units`] gives the unit of each field that has one (the unit named on the
-//! property, else the project's unit for that kind of value). The whole program is
+//! Select `"Pset.Property"` fields: each value is a [`query::FieldValue`] in the project's units.
+//! [`meta::field_units`] gives the unit of each field that has one (the project's unit for
+//! that kind of value: a value with a unit of its own is converted to it). The whole program is
 //! `examples/properties.rs`.
 //!
 //! ```no_run

@@ -57,7 +57,7 @@ Each `-w` adds one condition. A record must satisfy all of them (logical AND). Q
 | `FIELD!=VALUE` | Not equal | `storey!=Level 1` |
 | `classification=CODE` | Equal to one of the classification codes | `classification=Ss_25*` |
 | `FIELD~TEXT` | Contains (case-insensitive) | `material~concrete` |
-| `FIELD>N`, `>=`, `<`, `<=` | Ordered comparison: numeric when both sides are numbers, else text | `Qto_WallBaseQuantities.Length>=3000` |
+| `FIELD>N`, `>=`, `<`, `<=` | Ordered comparison. With a number, only values that are numbers can match (never a blank or other text); otherwise in text order | `Qto_WallBaseQuantities.Length>=3000` |
 | `FIELD?` | The field is present (has a value) | `Pset_DoorCommon.FireRating?` |
 | `!FIELD?` | The field is missing | `!Pset_DoorCommon.FireRating?` |
 
@@ -251,7 +251,9 @@ Each SDK page has the complete reference: [Python](sdk-python.html), [JavaScript
 
 ## Values and units {#units}
 
-A query returns numbers **exactly as they are stored in the file**. The wall's length is `4000` because this model's lengths are in millimetres; the same wall from a model in metres would say `4`. That is the safe default (nothing is rounded or converted for you), but it means you have to know the unit before you compare, add up or show numbers from different models.
+A query returns numbers **as they are stored in the file**, in the units of the project. The wall's length is `4000` because this model's lengths are in millimetres; the same wall from a model in metres would say `4`. That is the safe default (nothing is rounded or converted for you), but it means you have to know the unit before you compare, add up or show numbers from different models.
+
+One property may name a unit of its own, such as an area in mm² in a project that uses m². Its value is converted to the unit of the project, so that the values of one field can be compared and added up. `props` shows it as the file has it.
 
 ### Without units: the raw numbers
 
@@ -267,7 +269,7 @@ Filters compare the raw numbers too: `-w "Qto_WallBaseQuantities.Length>=3000"` 
 
 ### Which unit? Ask the model
 
-On the command line, `info` shows the project's length unit (`length unit 0.001 m`: millimetres). In code, `units(fields)` names the unit of every field you ask for, taking a unit declared on the property itself first, then the project's unit for that kind of measure. Text, true/false and counts have no unit and are left out:
+On the command line, `info` shows the project's length unit (`length unit 0.001 m`: millimetres). In code, `units(fields)` names the unit of every field you ask for, the one its values are returned in: the project's unit for that kind of measure. Text, true/false and counts have no unit and are left out:
 
 <Tabs>
 <Tab label="Python">
