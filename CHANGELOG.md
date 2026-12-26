@@ -18,8 +18,6 @@ when the minor version goes up, and each one is listed here.
   no result.
 - `info` and the conversion to 3D formats warn when a unit has a prefix that no version of IFC has (`.MILI.`), and when a
   file has a second `IfcProject` with other units than the first. The JSON of `info` has the text in `warnings`.
-- Editing a value that has a unit of its own warns when that is not the unit of the project: the new value is written in
-  its own unit, while queries and exported tables show it in the one of the project.
 - The docs show how to connect ChatGPT and VS Code to the MCP server, next to Claude.
 - The 426 public IDS files of buildingSMART are in `testdata/buildingsmart` and run as tests: the conformance suite
   (334 pairs of an IDS and a model), the examples and the files of the audit tool.
@@ -29,6 +27,9 @@ when the minor version goes up, and each one is listed here.
 - Values with a unit of their own are given in the unit of the project in filters, groups, sums and exported tables, so
   the values of one field can be compared and added up: 5000000 mm² count as 5 m². A length of 3 ft in a metre
   project is exported as 0.9144 m. `ifcnext props` still shows the value as the file has it.
+- `edit` takes the new value of a property or quantity in the unit of the project, the one queries give it in, also when it
+  has a unit of its own: the number is converted to that unit, and a warning says what was written. What was read can be
+  written back: 3000 in a millimetre project is written as 3 where the unit is the metre. Before, it was written as 3000 m.
 - `validate` counts a file without its last line (`END-ISO-10303-21;`) as a problem and ends with exit code 1, and
   `convert`, `validate --rules` and `validate --schema` warn about it: it may be cut off.
 - In an IDS pattern `^` and `$` are ordinary characters, as XML Schema defines them. A note tells to leave them out.
