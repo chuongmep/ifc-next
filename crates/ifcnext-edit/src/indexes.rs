@@ -11,7 +11,7 @@ use ifcnext_write::schema;
 use std::sync::Arc;
 
 /// Property-set-like entities and the argument that lists their members.
-const MEMBER_LISTS: &[(&str, usize)] = &[
+pub(crate) const MEMBER_LISTS: &[(&str, usize)] = &[
     (SetKind::Properties.entity(), SetKind::Properties.list_at()),
     (SetKind::Quantities.entity(), SetKind::Quantities.list_at()),
     ("IFCCOMPLEXPROPERTY", 3),
@@ -43,6 +43,9 @@ impl Editor {
     /// Add what the current version of `#id` contributes to the indexes built
     /// so far, or take it out.
     pub(crate) fn update_indexes(&mut self, id: u64, change: Change) {
+        if self.typed_by.is_some() && self.type_of(id) == Some("IFCRELDEFINESBYTYPE") {
+            self.typed_by = None;
+        }
         if self.defined_by.is_none() && self.members.is_none() && self.set_users.is_none() {
             return;
         }
@@ -94,6 +97,21 @@ impl Editor {
         // whatever was edited since, the first relationship of the file comes first
         rels.sort_unstable();
         rels
+    }
+
+    /// The type object of `obj`, by `IfcRelDefinesByType`.
+    pub(crate) fn type_object_of(&mut self, obj: u64) -> Option<u64> {
+        if self.typed_by.is_none() {
+            let mut map: FxMap<u64, u64> = FxMap::default();
+            for r in self.ids_of("IFCRELDEFINESBYTYPE") {
+                let Some((_, args)) = self.type_and_args(r) else { continue };
+                let (objects, types) = rel_objects_and_defs(args);
+                let Some(&ty) = types.first() else { continue };
+                map.extend(objects.into_iter().map(|object| (object, ty)));
+            }
+            self.typed_by = Some(map);
+        }
+        self.typed_by.as_ref()?.get(&obj).copied()
     }
 
     /// Type objects (rooted entities of a type class) after the edits.
