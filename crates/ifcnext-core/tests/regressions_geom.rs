@@ -490,6 +490,27 @@ fn a_body_in_the_plan_context_is_drawn_when_there_is_no_other() {
     assert!((mesh(&k, &s, 101).volume() - 8.0).abs() < 1e-9);
 }
 
+/// IFClite issue 3256: a cut taken out of an embankment was drawn as a solid
+/// in it. A cut that is taken out of nothing is still drawn.
+#[test]
+fn cuts_taken_out_of_an_element_are_not_drawn() {
+    let data = "#40=IFCBLOCK(#21,1.,1.,1.);
+#50=IFCSHAPEREPRESENTATION(#25,'Body','SolidModel',(#40));
+#60=IFCPRODUCTDEFINITIONSHAPE($,$,(#50));
+#100=IFCEARTHWORKSFILL('0000000000000000000100',$,'fill',$,$,#31,#60,$,$);
+#101=IFCEARTHWORKSCUT('0000000000000000000101',$,'cut out of it',$,$,#31,#60,$,$);
+#102=IFCEARTHWORKSCUT('0000000000000000000102',$,'a pit',$,$,#31,#60,$,$);
+#103=IFCVOIDINGFEATURE('0000000000000000000103',$,'notch',$,$,#31,#60,$,$);
+#110=IFCRELVOIDSELEMENT('0000000000000000000110',$,$,$,#100,#101);
+#111=IFCRELVOIDSELEMENT('0000000000000000000111',$,$,$,#100,#103);
+";
+    let m = model(data);
+    let products = |s: Settings| Kernel::new(&m, s).products();
+    assert_eq!(products(Settings::default()), [100, 102]);
+    assert_eq!(products(Settings { include: vec!["IfcEarthworksCut".into()], ..Settings::default() }), [101, 102]);
+    assert_eq!(products(Settings { exclude: vec![], ..Settings::default() }), [100, 101, 102, 103]);
+}
+
 /// Openings are left out by default, also those of the subtype IFC4 has for them.
 #[test]
 fn standard_case_openings_are_not_drawn() {
