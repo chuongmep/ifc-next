@@ -2,7 +2,7 @@
 title: "変換：テーブル、スケジュール、3D"
 description: "ifcnext で IFC モデルを CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL、USD に変換する：CLI、SDK、HTTP、MCP、ブラウザーから。"
 updated: "2026-12-13"
-source: "227e68dc03ba"
+source: "b7028963d208"
 ---
 
 <p class="lead">`ifcnext convert` は IFC モデルを別の形式で書き出します：スプレッドシートやデータベース向けの**テーブル**、 **Primavera P6 スケジュール**、ビューアーやゲームエンジン向けの **3D** です。形式は出力の拡張子で決まります。 同じ変換は、すべての SDK、HTTP、MCP 経由の AI エージェント、ブラウザーでも使えます。</p>
@@ -126,7 +126,7 @@ TASKPRED: 0 rows, 11 columns
 
 ## 3D
 
-プロダクトは並列にメッシュ化されてファイルにストリーミングされるので、どんな大きさのモデルも限られたメモリで変換できます。 デフォルトは IfcOpenShell の `IfcConvert` と同じです：`IfcOpeningElement` と `IfcSpace` は省かれ、 開口は壁とスラブから差し引かれます。
+プロダクトは並列にメッシュ化されてファイルにストリーミングされるので、どんな大きさのモデルも限られたメモリで変換できます。 デフォルトは IfcOpenShell の `IfcConvert` に準じます：`IfcOpeningElement`、`IfcSpace` と `IfcSpatialZone` は省かれ、 開口は壁とスラブから差し引かれます。
 
 <Video name="convert-3d" />
 
@@ -158,7 +158,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
 | `-s C,…` | `select` | 組み込みの列（+ プロパティ） | `elements` の列とその順序 |
 | `--no-properties` | `properties` | `true` | プロパティと数量の値を含める |
 | `--activities` | `activities` | `tasks` | XER：モデルのタスク、または要素ごとに 1 アクティビティ |
-| `--exclude T,…` | `exclude` | `IfcOpeningElement,IfcSpace` | 3D：省くクラス |
+| `--exclude T,…` | `exclude` | `IfcOpeningElement,IfcSpace,IfcSpatialZone` | 3D：省くクラス |
 | `--no-openings` | `openings` | `true` | 3D：開口をホストから差し引く |
 | `--segments N` | `segments` | 24 | 3D：円 1 周あたりの最小分割数。半径が大きいほど細かく分割し、誤差を 1 mm 以内に保つ |
 | `--y-up` / `--z-up` | `y_up` | glTF と GLB は Y-up | 3D：上方向の軸 |

@@ -2,7 +2,7 @@
 title: "转换：表格、进度计划、3D"
 description: "用 ifcnext 将 IFC 模型转换为 CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL 和 USD，可通过命令行、SDK、HTTP、MCP 或浏览器完成。"
 updated: "2026-12-13"
-source: "227e68dc03ba"
+source: "b7028963d208"
 ---
 
 <p class="lead">`ifcnext convert` 把 IFC 模型写成另一种格式：用于电子表格和数据库的**表格**、 **Primavera P6 进度计划**，或用于查看器和游戏引擎的 **3D**。格式由输出文件的扩展名决定。 同样的转换在每个 SDK 中都可用，也可以通过 HTTP、通过 MCP 提供给 AI 智能体，或在浏览器中完成。</p>
@@ -126,7 +126,7 @@ TASKPRED: 0 rows, 11 columns
 
 ## 3D
 
-产品被并行生成网格并以流式写入文件，因此任意大小的模型转换时内存占用都有上限。 默认行为与 IfcOpenShell 的 `IfcConvert` 一致：不导出 `IfcOpeningElement` 和 `IfcSpace`， 并从墙和楼板中切出洞口。
+产品被并行生成网格并以流式写入文件，因此任意大小的模型转换时内存占用都有上限。 默认行为与 IfcOpenShell 的 `IfcConvert` 相近：不导出 `IfcOpeningElement`、`IfcSpace` 和 `IfcSpatialZone`， 并从墙和楼板中切出洞口。
 
 <Video name="convert-3d" />
 
@@ -158,7 +158,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
 | `-s C,…` | `select` | 内置列（+ 属性） | `elements` 的列，按顺序 |
 | `--no-properties` | `properties` | `true` | 包含属性值和工程量值 |
 | `--activities` | `activities` | `tasks` | XER：使用模型中的任务，或每个构件一个作业 |
-| `--exclude T,…` | `exclude` | `IfcOpeningElement,IfcSpace` | 3D：不导出的类 |
+| `--exclude T,…` | `exclude` | `IfcOpeningElement,IfcSpace,IfcSpatialZone` | 3D：不导出的类 |
 | `--no-openings` | `openings` | `true` | 3D：从宿主构件中切出洞口 |
 | `--segments N` | `segments` | 24 | 3D：每整圆的最少分段数；半径大时分段更多，误差保持在 1 mm 以内 |
 | `--y-up` / `--z-up` | `y_up` | glTF 和 GLB 为 Y 轴向上 | 3D：向上轴 |

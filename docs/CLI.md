@@ -117,7 +117,7 @@ ifcnext convert --formats
   `--activities elements` asks for one activity per element.
 - `.duckdb` needs the `duckdb` program (`--duckdb`, else `IFCNEXT_DUCKDB`, else the `PATH`). If it is
   missing, the exit code is 3.
-- 3D formats: `IfcOpeningElement` and `IfcSpace` are left out (`--exclude` replaces that list),
+- 3D formats: `IfcOpeningElement`, `IfcSpace` and `IfcSpatialZone` are left out (`--exclude` replaces that list),
   openings are cut (`--no-openings`), GLB and glTF are Y-up, OBJ, STL and USD Z-up, and coordinates
   are in metres. A GLB is split into `.partN.glb` files past `--glb-split-mb` (1536).
 - GLB and glTF: `--instances N` writes the geometry that at least N products share

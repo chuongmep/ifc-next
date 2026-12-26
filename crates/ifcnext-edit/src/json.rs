@@ -35,6 +35,7 @@ fn keys(op: &str) -> Option<&'static [&'static str]> {
         "set_attribute" => &["op", "id", "element", "attribute", "value", "attributes"],
         "set_property" => &["op", "id", "element", "pset", "name", "value", "properties"],
         "set_quantity" => &["op", "id", "element", "qto", "set", "name", "value", "kind", "type", "quantities"],
+        "set_material" => &["op", "id", "element", "elements", "material", "category", "remove"],
         "delete_element" | "delete" => &["op", "id", "element", "ids", "elements"],
         _ => return None,
     })

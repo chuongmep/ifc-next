@@ -2,7 +2,7 @@
 title: "故障排除"
 description: "刚开始使用 ifcnext 时最常见的问题，每个都附有解决方法。"
 updated: "2026-12-26"
-source: "d2dbef05a027"
+source: "18725dbb4bcb"
 ---
 
 <p class="lead">在标题中找到你的问题，然后按照解决方法操作。更多答案见 [常见问题](faq.html) 和 [错误与退出码](errors.html)。</p>
@@ -70,7 +70,7 @@ $ ifcnext index model.ifc
 查看 `ifcnext convert` 的汇总行。`failed` 是无法生成几何的构件数。
 
 - 加上 `-vv` 重新运行命令，查看是哪些构件以及原因。
-- `IfcSpace` 和 `IfcOpeningElement` 是有意排除的。加上 `--exclude ""` 也可以导出它们。
+- `IfcSpace`、`IfcOpeningElement` 和 `IfcSpatialZone` 是有意排除的。加上 `--exclude ""` 也可以导出它们。
 
 ## 模型离原点很远，或在查看器中抖动 {#far-away}
 

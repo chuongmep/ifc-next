@@ -77,7 +77,7 @@ impl Default for Settings {
             chord_tolerance: 0.001,
             openings: true,
             include: vec![],
-            exclude: vec!["IFCOPENINGELEMENT".into(), "IFCSPACE".into()],
+            exclude: vec!["IFCOPENINGELEMENT".into(), "IFCSPACE".into(), "IFCSPATIALZONE".into()],
             weld: true,
             min_uses_to_share: 0,
         }

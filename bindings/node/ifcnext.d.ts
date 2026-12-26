@@ -291,7 +291,7 @@ export interface ConvertOptions {
   activities?: "tasks" | "elements";
   /** DuckDB: the duckdb program (default `IFCNEXT_DUCKDB`, else `duckdb` on the PATH). */
   duckdb?: string;
-  /** Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace). */
+  /** Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace, IfcSpatialZone). */
   exclude?: string[];
   /** Geometry: subtract openings (default true). */
   openings?: boolean;
@@ -934,7 +934,7 @@ export interface WriterOptions {
   /** Timestamp (Unix seconds); fixes the output for reproducible files. */
   timestamp?: number;
   /** Seed for generated GlobalIds; the same seed gives the same ids. */
-  seed?: string;
+  seed?: string | number;
   /** Key for GlobalIds derived from element keys. */
   project_key?: string;
   /** Any other option. */

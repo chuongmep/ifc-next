@@ -2,7 +2,7 @@
 title: "Hình học & chuyển đổi"
 description: "Chuyển hình học IFC sang GLB, glTF, OBJ, STL và USD bằng ifcnext: tùy chọn, hệ tọa độ, phạm vi hỗ trợ và hiệu năng."
 updated: "2026-12-13"
-source: "b5b12d33b8c9"
+source: "27c7287489be"
 ---
 
 <p class="lead">`ifcnext convert` biến các product của mô hình IFC thành lưới (mesh) tam giác và ghi ra dạng **GLB** (glTF 2.0 nhị phân), **glTF**, **OBJ** (+ MTL), **STL** hoặc **USD**. (Lệnh này cũng ghi ra bảng và tiến độ: xem [Chuyển đổi](convert.html).) Lỗ mở được trừ đi và mọi mesh đều hướng ra ngoài. Kết quả được ghi dạng stream, nên kể cả mô hình rất lớn cũng chuyển đổi được với bộ nhớ có giới hạn.</p>
@@ -15,14 +15,14 @@ $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
 … bytes in model.glb | parse …
 ```
 
-Định dạng đầu ra được xác định theo phần mở rộng của file. Mặc định giống `IfcConvert` của IfcOpenShell: `IfcOpeningElement` và `IfcSpace` không được xuất, lỗ mở được trừ đi, và GLB dùng trục Y hướng lên.
+Định dạng đầu ra được xác định theo phần mở rộng của file. Mặc định theo `IfcConvert` của IfcOpenShell: `IfcOpeningElement`, `IfcSpace` và `IfcSpatialZone` không được xuất, lỗ mở được trừ đi, và GLB dùng trục Y hướng lên.
 
 ## Tùy chọn {#options}
 
 | Tùy chọn | Mặc định | Tác dụng |
 |---|---|---|
 | `-t T,…` (`--include`) | mọi product | Chỉ các kiểu entity hoặc glob này (lặp lại được, phân tách bằng dấu phẩy) |
-| `--exclude T,…` | `IfcOpeningElement,IfcSpace` | Bỏ qua các kiểu này. Khi đặt, nó thay thế danh sách mặc định. |
+| `--exclude T,…` | `IfcOpeningElement,IfcSpace,IfcSpatialZone` | Bỏ qua các kiểu này. Khi đặt, nó thay thế danh sách mặc định. |
 | `--no-openings` | tắt | Không trừ lỗ mở (nhanh hơn; tường vẫn đặc) |
 | `--segments N` | 24 | Số đoạn tối thiểu trên một vòng tròn đầy đủ. Bán kính lớn được chia nhiều hơn, để không dây cung nào cách cung quá 1 mm (tối đa 1024 đoạn cho một vòng tròn đầy đủ) |
 | `--y-up` / `--z-up` | Y hướng lên cho GLB và glTF, Z hướng lên cho OBJ, STL và USD | Trục hướng lên của đầu ra |
@@ -62,7 +62,7 @@ Hình học xuất ra luôn tính bằng **mét**, bất kể file IFC dùng đ�
 |---|---|
 | Đơn vị của tọa độ | Mét, ở mọi định dạng |
 | Trục hướng lên | Y hướng lên trong GLB và glTF (theo yêu cầu của glTF), Z hướng lên trong OBJ, STL và USD (như IFC). Đổi bằng `--y-up` / `--z-up`. |
-| Gốc tọa độ | Gốc tọa độ riêng của mô hình. Mô hình có tham chiếu địa lý có thể cách gốc hàng km, làm mất độ chính xác trong viewer: hãy thêm `--center`. |
+| Gốc tọa độ | Gốc tọa độ riêng của mô hình. Mô hình có tham chiếu địa lý có thể cách gốc hàng km, làm mất độ chính xác trong viewer: hãy thêm `--center`. OBJ là văn bản nên giữ chính xác đến micromet ở đó; các định dạng khác lưu số 32 bit. |
 | Mesh nào là phần tử nào | Tên node GLB và tên group OBJ là GlobalId của phần tử; extras của GLB còn chứa `id`, `type` và `name`, nên một cú click trong viewer dẫn ngược về thuộc tính của phần tử. |
 
 ## Từ một chương trình {#from-code}

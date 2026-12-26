@@ -100,7 +100,8 @@ pub fn units(m: &Model, req: &Json) -> OpResult<Json> {
 }
 
 /// `tree`: the spatial structure, one root per `IfcProject`: `[{id, type, name,
-/// guid, children}]` (aggregated, nested and contained objects, each once). The first
+/// guid, children}]` (aggregated, nested and contained objects, each once; an object that a place only refers
+/// to, as a fire zone, when it has no other place). The first
 /// root also has `"unplaced": [{id, type, name, guid}]` when elements are in no storey or
 /// other place, and so in none of the trees.
 pub fn tree(m: &Model) -> Json {

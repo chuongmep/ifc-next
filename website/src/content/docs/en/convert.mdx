@@ -125,7 +125,7 @@ TASKPRED: 0 rows, 11 columns
 
 ## 3D
 
-The products are meshed in parallel and streamed to the file, so models of any size convert in bounded memory. The defaults match IfcOpenShell's `IfcConvert`: `IfcOpeningElement` and `IfcSpace` are left out, and openings are cut from walls and slabs.
+The products are meshed in parallel and streamed to the file, so models of any size convert in bounded memory. The defaults follow IfcOpenShell's `IfcConvert`: `IfcOpeningElement`, `IfcSpace` and `IfcSpatialZone` are left out, and openings are cut from walls and slabs.
 
 <Video name="convert-3d" />
 
@@ -157,7 +157,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
 | `-s C,…` | `select` | built-in columns (+ properties) | The columns of `elements`, in order |
 | `--no-properties` | `properties` | `true` | Include property and quantity values |
 | `--activities` | `activities` | `tasks` | XER: the model's tasks, or one activity per element |
-| `--exclude T,…` | `exclude` | `IfcOpeningElement,IfcSpace` | 3D: classes to leave out |
+| `--exclude T,…` | `exclude` | `IfcOpeningElement,IfcSpace,IfcSpatialZone` | 3D: classes to leave out |
 | `--no-openings` | `openings` | `true` | 3D: cut openings from their hosts |
 | `--segments N` | `segments` | 24 | 3D: fewest segments per full circle; large radii get more, to stay within 1 mm |
 | `--y-up` / `--z-up` | `y_up` | Y-up for glTF and GLB | 3D: the up axis |

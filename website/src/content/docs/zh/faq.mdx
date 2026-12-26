@@ -2,7 +2,7 @@
 title: "常见问题与故障排除"
 description: "使用 ifcnext 时常见问题的解答。"
 updated: "2026-12-22"
-source: "7bf2676b0713"
+source: "144dc0de1a68"
 ---
 
 <p class="lead">对最常被问到的问题的简短解答。</p>
@@ -64,7 +64,7 @@ IFC2X3、IFC4 和 IFC4X3 的 STEP 文件（`.ifc`）。读取器不依赖 schema
 
 ### 我的 GLB 中缺少一些构件。 {#some-elements-are-missing-from-my-glb}
 
-查看摘要行：`failed` 统计的是几何无法构建的产品数。用 `-vv` 运行可以查看是哪些产品及原因。`IfcSpace` 和 `IfcOpeningElement` 默认被排除；用 `--exclude ""` 包含所有内容（`--include IfcSpace` 只导出空间）。只有轴线或平面轮廓表示的产品没有可导出的实体。
+查看摘要行：`failed` 统计的是几何无法构建的产品数。用 `-vv` 运行可以查看是哪些产品及原因。`IfcSpace`、`IfcOpeningElement` 和 `IfcSpatialZone` 默认被排除；用 `--exclude ""` 包含所有内容（`--include IfcSpace` 只导出空间）。只有轴线或平面轮廓表示的产品没有可导出的实体。
 
 ### 模型离原点很远，或在查看器中抖动。 {#the-model-is-far-from-the-origin-or-it-jitters-in-the-viewer}
 

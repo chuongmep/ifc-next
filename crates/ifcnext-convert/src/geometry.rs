@@ -417,7 +417,10 @@ pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, re
     sink.finish(out)?;
     stats.report.failed.sort_by_key(|f| f.0);
     report.warnings.extend(ifcnext::units::unit_warnings(m));
-    report.warnings.extend(far_warning(stats.reach, o.center));
+    // OBJ is text: its numbers keep the micrometre anywhere
+    if format != Format::Obj {
+        report.warnings.extend(far_warning(stats.reach, o.center));
+    }
     report.warnings.extend(left_out(m, &stats, o));
     report.geometry = Some(stats.report);
     Ok(())

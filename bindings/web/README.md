@@ -149,7 +149,7 @@ says where its geometry lies in those arrays.
 | Option | Default | Meaning |
 |---|---|---|
 | `types` | all products | Only these entity types, e.g. `["IfcWall", "IfcSlab"]` |
-| `exclude` | `["IfcOpeningElement", "IfcSpace"]` | Types to leave out; replaces the default list |
+| `exclude` | `["IfcOpeningElement", "IfcSpace", "IfcSpatialZone"]` | Types to leave out; replaces the default list |
 | `center` | `true` | Move the model's centre to the origin. Georeferenced models lose precision in float32 far from it; `offset` says what was subtracted |
 
 Failures are thrown as `IfcError` with a `code` (`ifc`, `bad_request`, `bad_handle`,

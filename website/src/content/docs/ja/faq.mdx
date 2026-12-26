@@ -2,7 +2,7 @@
 title: "FAQ とトラブルシューティング"
 description: "ifcnext を使うときによくある質問と問題への回答。"
 updated: "2026-12-22"
-source: "7bf2676b0713"
+source: "144dc0de1a68"
 ---
 
 <p class="lead">よく寄せられる質問への短い回答です。</p>
@@ -64,7 +64,7 @@ IFC2X3、IFC4、IFC4X3 の STEP ファイル（`.ifc`）です。リーダーは
 
 ### GLB に一部の要素がありません。 {#some-elements-are-missing-from-my-glb}
 
-概要の行を確認してください：`failed` はジオメトリを構築できなかったプロダクトの数です。`-vv` を付けて実行すると、どれがなぜ失敗したかがわかります。`IfcSpace` と `IfcOpeningElement` は既定で除外されます。すべてを含めるには `--exclude ""` を使います（`--include IfcSpace` は空間だけを書き出します）。軸やフットプリントの表現しか持たないプロダクトには、書き出す本体がありません。
+概要の行を確認してください：`failed` はジオメトリを構築できなかったプロダクトの数です。`-vv` を付けて実行すると、どれがなぜ失敗したかがわかります。`IfcSpace`、`IfcOpeningElement` と `IfcSpatialZone` は既定で除外されます。すべてを含めるには `--exclude ""` を使います（`--include IfcSpace` は空間だけを書き出します）。軸やフットプリントの表現しか持たないプロダクトには、書き出す本体がありません。
 
 ### モデルが原点から遠い、またはビューアーで揺れます。 {#the-model-is-far-from-the-origin-or-it-jitters-in-the-viewer}
 

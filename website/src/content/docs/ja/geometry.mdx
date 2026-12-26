@@ -2,7 +2,7 @@
 title: "ジオメトリと変換"
 description: "ifcnext で IFC ジオメトリを GLB、glTF、OBJ、STL、USD に変換する：オプション、座標系、対応範囲、性能。"
 updated: "2026-12-13"
-source: "b5b12d33b8c9"
+source: "27c7287489be"
 ---
 
 <p class="lead">`ifcnext convert` は IFC モデルのプロダクトを三角形メッシュに変換し、 **GLB**（バイナリ glTF 2.0）、**glTF**、**OBJ**（+ MTL）、**STL**、**USD** として書き出します（テーブルやスケジュールも 書き出せます：[変換](convert.html)を参照）。開口は差し引かれ、すべてのメッシュは 外向きに揃えられます。出力はストリーミングされるので、非常に大きなモデルでも限られたメモリで変換できます。</p>
@@ -15,14 +15,14 @@ $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
 … bytes in model.glb | parse …
 ```
 
-出力形式はファイルの拡張子で決まります。デフォルトは IfcOpenShell の `IfcConvert` と同じです： `IfcOpeningElement` と `IfcSpace` は書き出されず、開口は差し引かれ、GLB は Y-up です。
+出力形式はファイルの拡張子で決まります。デフォルトは IfcOpenShell の `IfcConvert` に準じます： `IfcOpeningElement`、`IfcSpace` と `IfcSpatialZone` は書き出されず、開口は差し引かれ、GLB は Y-up です。
 
 ## オプション {#options}
 
 | オプション | デフォルト | 効果 |
 |---|---|---|
 | `-t T,…`（`--include`） | すべてのプロダクト | 指定したエンティティ型またはグロブのみ（繰り返し指定可、カンマ区切り） |
-| `--exclude T,…` | `IfcOpeningElement,IfcSpace` | 指定した型をスキップ。指定するとデフォルトのリストが置き換わります。 |
+| `--exclude T,…` | `IfcOpeningElement,IfcSpace,IfcSpatialZone` | 指定した型をスキップ。指定するとデフォルトのリストが置き換わります。 |
 | `--no-openings` | オフ | 開口を差し引かない（高速。壁は中実のまま） |
 | `--segments N` | 24 | 円 1 周あたりの最小分割数。半径が大きいほど細かく分割し、弦と円弧の距離を 1 mm 以内に保つ（1 周あたり最大 1024） |
 | `--y-up` / `--z-up` | GLB と glTF は Y-up、OBJ、STL、USD は Z-up | 出力の上方向の軸 |
@@ -62,7 +62,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no
 |---|---|
 | 座標の単位 | すべての形式でメートル |
 | 上方向の軸 | GLB と glTF では Y-up（glTF の要件どおり）、OBJ、STL、USD では Z-up（IFC と同じ）。`--y-up` / `--z-up` で変更できます。 |
-| 原点 | モデル自身の原点。ジオリファレンス済みモデルは原点から数キロメートル離れていることがあり、ビューアーで精度が落ちます。その場合は `--center` を付けてください。 |
+| 原点 | モデル自身の原点。ジオリファレンス済みモデルは原点から数キロメートル離れていることがあり、ビューアーで精度が落ちます。その場合は `--center` を付けてください。OBJ はテキストなので、そこでもマイクロメートルまで保ちます。他の形式は 32 ビットの数値を保存します。 |
 | どのメッシュがどの要素か | GLB のノード名と OBJ のグループ名は要素の GlobalId です。GLB の extras には `id`、`type`、`name` も入っているので、ビューアーでクリックした要素のプロパティにたどり着けます。 |
 
 ## プログラムから使う {#from-code}

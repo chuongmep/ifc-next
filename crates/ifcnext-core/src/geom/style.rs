@@ -14,7 +14,7 @@ pub fn default_color(ty: &str) -> Rgba {
         "IFCWINDOW" | "IFCWINDOWSTANDARDCASE" => [0.75, 0.8, 0.75, 0.3],
         "IFCDOOR" | "IFCDOORSTANDARDCASE" => [0.55, 0.3, 0.15, 1.0],
         "IFCROOF" => [0.24, 0.08, 0.04, 1.0],
-        "IFCSPACE" => [0.6, 0.6, 0.6, 0.2],
+        "IFCSPACE" | "IFCSPATIALZONE" => [0.6, 0.6, 0.6, 0.2],
         "IFCOPENINGELEMENT" => [0.2, 0.2, 0.9, 0.3],
         "IFCBEAM" | "IFCCOLUMN" | "IFCMEMBER" | "IFCBEAMSTANDARDCASE" | "IFCCOLUMNSTANDARDCASE" | "IFCMEMBERSTANDARDCASE" => {
             [0.6, 0.6, 0.65, 1.0]

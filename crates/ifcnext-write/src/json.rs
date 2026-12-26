@@ -60,9 +60,19 @@ pub fn options(v: &Json) -> Result<Options> {
     if let Some(t) = v.get("timestamp").and_then(Json::as_i64) {
         o.timestamp = Some(t);
     }
-    o.seed = optional_string(v, "seed");
-    o.project_key = optional_string(v, "project_key");
+    o.seed = text_or_number(v, "seed")?;
+    o.project_key = text_or_number(v, "project_key")?;
     Ok(o)
+}
+
+/// Text argument `k`; a number counts as the text it is written as (`2026` is `"2026"`).
+fn text_or_number(v: &Json, k: &str) -> Result<Option<String>> {
+    match v.get(k) {
+        None | Some(Json::Null) => Ok(None),
+        Some(Json::String(s)) => Ok(Some(s.clone())),
+        Some(Json::Number(n)) => Ok(Some(n.to_string())),
+        Some(x) => err(format!("{k} must be text or a number, not {x}")),
+    }
 }
 
 /// `[r,g,b]`, `[r,g,b,a]` (0..1) or `"#RRGGBB"` / `"#RRGGBBAA"`.
