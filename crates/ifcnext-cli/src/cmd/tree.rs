@@ -24,5 +24,8 @@ pub fn run(cx: &Ctx, file: &Path) -> CommandResult {
         roots.len()
     };
     out.w.flush()?;
+    if let Some(w) = model_ops::unplaced_warning(&m) {
+        eprintln!("warning: {w}");
+    }
     Ok(found(roots))
 }

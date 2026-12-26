@@ -175,6 +175,7 @@ pub fn tools(writes: Writes) -> Json {
                     "limit": {"type": "integer", "minimum": 1},
                 }}},
                 "limit": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "description": format!("Clashes listed per test when a test sets no limit (default {CLASH_LIMIT}); all are counted")},
+                "coordinates": {"type": "string", "enum": ["map", "model"], "description": "How `models` are compared: by their places on the map when all have one in the same coordinate reference system (map, the default), or in their own coordinates (model). `warnings` in the answer tells which was done"},
             }, "required": ["tests"], "additionalProperties": false},
             "annotations": {"readOnlyHint": true, "openWorldHint": false},
         },

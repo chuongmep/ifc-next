@@ -16,6 +16,7 @@
 use crate::overlay::Operation;
 use crate::{Editor, Error, Result, Saved};
 use ifcnext_write::json::check_value_object;
+use ifcnext_write::names::unknown_keys;
 use ifcnext_write::{args, QuantityKind};
 use serde_json::{json, Value as Json};
 use std::path::Path;
@@ -26,6 +27,17 @@ pub const OPS: &[&str] = &["set_attribute", "set_property", "set_quantity", "del
 /// [`ifcnext_write::json::OPS`] but `status` and `finish` (a test keeps the
 /// two lists in step).
 pub const WRITER_OPS: &[&str] = &["storey", "material", "type", "mesh", "extrusion", "element", "opening", "pset", "wall", "slab", "space", "column", "beam", "box"];
+
+/// The keys an editor operation reads.
+fn keys(op: &str) -> Option<&'static [&'static str]> {
+    Some(match op {
+        "set_attribute" => &["op", "id", "element", "attribute", "value", "attributes"],
+        "set_property" => &["op", "id", "element", "pset", "name", "value", "properties"],
+        "set_quantity" => &["op", "id", "element", "qto", "set", "name", "value", "kind", "type", "quantities"],
+        "delete_element" | "delete" => &["op", "id", "element", "ids", "elements"],
+        _ => return None,
+    })
+}
 
 impl Editor {
     /// An object named by id or GlobalId.
@@ -66,6 +78,12 @@ impl Editor {
     }
 
     fn call_op(&mut self, op: &str, req: &Json, bin: &[u8]) -> Result<Json> {
+        // (the writer looks at the keys of its own operations)
+        if let (Some(known), Some(o)) = (keys(op), req.as_object()) {
+            for w in unknown_keys(op, o.keys().map(String::as_str), known) {
+                self.note(w);
+            }
+        }
         match op {
             "status" => Ok(self.op_status()),
             "get" => self.op_get(req),

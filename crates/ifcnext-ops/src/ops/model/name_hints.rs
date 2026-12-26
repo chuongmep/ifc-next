@@ -4,6 +4,8 @@
 
 use ifcnext::query::{object_types, wildcard, Filter, FilterOp, Query, FIELDS};
 use ifcnext::Model;
+pub use ifcnext_write::names::similar;
+use ifcnext_write::names::{did_you_mean, distance};
 use ifcnext_write::schema::tables;
 
 /// Objects of each type that are read for the property names of a suggestion.
@@ -113,44 +115,6 @@ fn similar_property(field: &str, known: &[String]) -> String {
         .collect();
     found.sort_unstable();
     found.iter().take(3).map(|x| x.1).collect::<Vec<_>>().join(", ")
-}
-
-fn did_you_mean(like: &str) -> String {
-    if like.is_empty() { String::new() } else { format!(" Did you mean {like}?") }
-}
-
-/// Up to three of `names` that `asked` (upper case) is probably meant to be, the closest first.
-pub fn similar<'a>(asked: &str, names: impl Iterator<Item = &'a str>) -> String {
-    let plain = asked.trim_start_matches("IFC").trim_matches('*');
-    let score = |name: &str| {
-        let name = name.to_ascii_uppercase();
-        let rest = name.trim_start_matches("IFC");
-        let d = distance(plain, rest);
-        // a slip or two, or a longer name that starts the same
-        if d <= 1 + plain.len() / 5 {
-            Some(d)
-        } else {
-            (plain.len() >= 3 && rest.starts_with(plain)).then_some(10 + rest.len())
-        }
-    };
-    let mut found: Vec<(usize, &str)> = names.filter_map(|n| Some((score(n)?, n))).collect();
-    found.sort_unstable();
-    found.iter().take(3).map(|x| x.1).collect::<Vec<_>>().join(", ")
-}
-
-/// How many letters to change, add or leave out to get from `a` to `b`.
-fn distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, x) in a.chars().enumerate() {
-        let mut corner = std::mem::replace(&mut row[0], i + 1);
-        for (j, y) in b.iter().enumerate() {
-            let changed = corner + (x != *y) as usize;
-            corner = row[j + 1];
-            row[j + 1] = changed.min(corner + 1).min(row[j] + 1);
-        }
-    }
-    row[b.len()]
 }
 
 #[cfg(test)]

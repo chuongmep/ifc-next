@@ -7,7 +7,7 @@ use crate::error::{CommandResult, Fail};
 use crate::output::Out;
 use ifcnext::{FxHasher, FxSet, Model, Value};
 use ifcnext_write::schema::tables;
-use ifcnext_ops::ops::model::incomplete_warning;
+use ifcnext_ops::ops::model::{incomplete_warning, unplaced_warning};
 use rayon::prelude::*;
 use serde_json::json;
 use ifcnext_validate::{evaluate, is_global_id, Formula, Options, Report, RuleSet, Severity, V};
@@ -100,6 +100,10 @@ fn syntax(cx: &Ctx, file: &Path, max: usize) -> CommandResult {
     let mut all: Vec<String> = incomplete_warning(&m).into_iter().collect();
     all.extend(m.duplicates.iter().map(|d| format!("duplicate id #{d}")));
     all.extend(problems.into_iter().map(|p| p.1));
+    // allowed, and so no problem of the file
+    if let Some(w) = unplaced_warning(&m) {
+        eprintln!("warning: {w}");
+    }
     let n = all.len();
     let mut out = Out::new(cx.fmt);
     match cx.fmt {
@@ -193,7 +197,7 @@ pub fn run(cx: &Ctx, a: ValidateArgs) -> CommandResult {
         min_severity: a.severity.as_deref().and_then(Severity::parse),
     };
     let (m, _) = cx.load(file)?;
-    if let Some(w) = incomplete_warning(&m) {
+    for w in ifcnext_ops::ops::validate::warnings(&m, a.schema) {
         eprintln!("warning: {w}");
     }
     let mut reports = vec![];
