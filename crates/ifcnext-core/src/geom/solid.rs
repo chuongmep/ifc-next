@@ -4,9 +4,9 @@
 use super::surface::{Net, Surface};
 use super::csg::snap_to_faces;
 use super::{boolean, repair, tol, v3_from, zero_based, ArgsExt, ItemContext, Kernel, BooleanOp, Profile, Welded, TRIANGLES_MAX};
-use crate::math::{frame, unwrap_angle, unwrap_angles, v3, wrap_pi, Transform, V3};
+use crate::math::{frame, v3, Transform, V3};
 use crate::mesh::Mesh;
-use crate::tess::{self, twice_signed_area, triangulate, Sampling, P2};
+use crate::tess::{self, triangulate, Sampling, P2};
 use crate::step::{Scan, Tok};
 use crate::{bail, FxMap, Result, Value};
 use std::f64::consts::{PI, TAU};
@@ -490,43 +490,6 @@ fn face_parts(loops: Vec<(Vec<V3>, bool)>) -> Vec<(Vec<V3>, Vec<Vec<V3>>)> {
 
 pub(super) fn ints(v: &Value) -> Vec<i64> {
     v.as_list().unwrap_or(&[]).iter().filter_map(|x| x.as_int()).collect()
-}
-
-/// One bounding loop of a cylindrical band, going once round the axis
-/// counter-clockwise (see [`Kernel::cylinder_band`]).
-struct BandRing {
-    pts: Vec<V3>,
-    /// Unwrapped angle of each point about the cylinder axis.
-    ang: Vec<f64>,
-    /// Mean height along the axis.
-    z: f64,
-}
-
-impl BandRing {
-    /// `r` in the cylinder frame (`inv` maps world to it), reversed if it runs
-    /// clockwise; `None` unless it goes exactly once round the axis.
-    fn new(inv: &Transform, r: &[V3]) -> Option<BandRing> {
-        let mut pts = r.to_vec();
-        let angles = |pts: &[V3]| {
-            unwrap_angles(pts.iter().map(|p| {
-                let l = inv.point(*p);
-                l.y.atan2(l.x)
-            }))
-        };
-        let mut ang = angles(&pts);
-        let (f, l) = (*ang.first()?, *ang.last()?);
-        // closing segment from the last point back to the first
-        let turn = l - f + unwrap_angle(f - l, 0.0);
-        if (turn.abs() - TAU).abs() > 1e-3 {
-            return None; // not a full turn round the axis
-        }
-        if turn < 0.0 {
-            pts.reverse();
-            ang = angles(&pts);
-        }
-        let z = pts.iter().map(|p| inv.point(*p).z).sum::<f64>() / pts.len() as f64;
-        Some(BandRing { pts, ang, z })
-    }
 }
 
 /// What a parameter of a surface measures.
@@ -1453,7 +1416,7 @@ impl Kernel<'_> {
         if let Some((s, sty)) = surface {
             let all: Vec<Vec<V3>> = loops.iter().map(|l| l.0.clone()).collect();
             loops.retain(|l| l.0.len() >= 3);
-            match self.curved_face(s, sty, &all, &loops, a.at(2).as_bool().unwrap_or(true), out, cx) {
+            match self.curved_face(s, &all, a.at(2).as_bool().unwrap_or(true), out, cx) {
                 Ok(()) => return Ok(()),
                 // one warning per item and type: a shell may have thousands of them
                 Err(e) => {
@@ -1477,112 +1440,15 @@ impl Kernel<'_> {
         Ok(())
     }
 
-    /// Triangulate a face on the curved surface `s` of type `ty`, bounded by
-    /// `all` its loops; `loops` are those of at least three points.
-    #[allow(clippy::too_many_arguments)]
-    fn curved_face(&self, s: u64, ty: &str, all: &[Vec<V3>], loops: &[(Vec<V3>, bool)], same_sense: bool, out: &mut Mesh, cx: &mut ItemContext) -> Result<()> {
-        if ty == "IFCCYLINDRICALSURFACE" && !loops.is_empty() {
-            let o = outer_loop(loops);
-            let outer = &loops[o].0;
-            let holes: Vec<Vec<V3>> = loops.iter().enumerate().filter(|(i, _)| *i != o).map(|(_, l)| l.0.clone()).collect();
-            if self.cylinder_face(s, outer, &holes, out).is_ok() {
-                return Ok(());
-            }
-            // a band between two full circles has no seam to unroll at
-            if holes.len() == 1 && self.cylinder_band(s, outer, &holes[0], same_sense, out).is_ok() {
-                return Ok(());
-            }
-        }
+    /// Triangulate a face on the curved surface `s`, bounded by `loops`.
+    fn curved_face(&self, s: u64, loops: &[Vec<V3>], same_sense: bool, out: &mut Mesh, cx: &mut ItemContext) -> Result<()> {
         let surface = self.surface(s, false, cx)?;
         cx.divided |= surface.as_ref().is_some_and(|f| f.is_net());
-        match surface.map(|mut f| f.face(all, same_sense, out)) {
+        match surface.map(|mut f| f.face(loops, same_sense, out)) {
             Some(Ok(())) => Ok(()),
             Some(Err(e)) => bail!("{e}"),
             None => bail!("the surface is not supported or degenerate"),
         }
-    }
-
-    /// Triangulate a cylindrical face bounded by two loops that each go once
-    /// round the axis (a hole or a shaft without a seam edge). The face
-    /// normal points away from the axis when `same_sense`, towards it if not.
-    fn cylinder_band(&self, surf: u64, r1: &[V3], r2: &[V3], same_sense: bool, out: &mut Mesh) -> Result<()> {
-        let (_, sa) = self.type_and_args(surf)?;
-        let pos = self.placement(sa.at(0))?;
-        let inv = pos.inverse().unwrap_or(Transform::IDENTITY);
-        let (Some(a), Some(b)) = (BandRing::new(&inv, r1), BandRing::new(&inv, r2)) else { bail!("cylinder band loops do not go round the axis") };
-        // lower ring first: then (a_i, a_i+1, b_j) faces away from the axis
-        let (lo, mut hi) = if a.z <= b.z { (a, b) } else { (b, a) };
-        // start the upper ring at the vertex nearest in angle to the lower start
-        let a0 = lo.ang[0];
-        let wrap = |t: f64| unwrap_angle(t - a0, 0.0);
-        let s = (0..hi.pts.len()).min_by(|&i, &j| wrap(hi.ang[i]).abs().total_cmp(&wrap(hi.ang[j]).abs())).unwrap_or(0);
-        hi.pts.rotate_left(s);
-        hi.ang.rotate_left(s);
-        // rotating moves the -2π jump of the old start into the sequence:
-        // unwrap again so the angles keep increasing
-        for k in 1..hi.ang.len() {
-            let pv = hi.ang[k - 1];
-            hi.ang[k] = pv + wrap_pi(hi.ang[k] - pv);
-        }
-        let base_hi = a0 + wrap(hi.ang[0]);
-        let shift = base_hi - hi.ang[0];
-        hi.ang.iter_mut().for_each(|t| *t += shift);
-        let (nl, nh) = (lo.pts.len(), hi.pts.len());
-        let b0 = out.pos.len() as u32;
-        out.pos.extend_from_slice(&lo.pts);
-        out.pos.extend_from_slice(&hi.pts);
-        let la = |i: usize| if i < nl { lo.ang[i] } else { lo.ang[0] + TAU };
-        let ha = |j: usize| if j < nh { hi.ang[j] } else { hi.ang[0] + TAU };
-        let li = |i: usize| b0 + (i % nl) as u32;
-        let hj = |j: usize| b0 + nl as u32 + (j % nh) as u32;
-        let (mut i, mut j) = (0, 0);
-        while i < nl || j < nh {
-            let t = if j >= nh || (i < nl && la(i + 1) <= ha(j + 1)) {
-                i += 1;
-                [li(i - 1), li(i), hj(j)]
-            } else {
-                j += 1;
-                [li(i), hj(j), hj(j - 1)]
-            };
-            out.tri.push(if same_sense { t } else { [t[0], t[2], t[1]] });
-        }
-        Ok(())
-    }
-
-    /// Triangulate a cylindrical face in (angle·r, z) parameter space.
-    fn cylinder_face(&self, surf: u64, outer: &[V3], holes: &[Vec<V3>], out: &mut Mesh) -> Result<()> {
-        let (_, sa) = self.type_and_args(surf)?;
-        let pos = self.placement(sa.at(0))?;
-        let r = sa.number(1)?;
-        let inv = pos.inverse().unwrap_or(Transform::IDENTITY);
-        let uv = |ring: &[V3]| -> Option<Vec<P2>> {
-            let mut prev: Option<f64> = None;
-            let mut res = Vec::with_capacity(ring.len());
-            for p in ring {
-                let l = inv.point(*p);
-                let th = l.y.atan2(l.x);
-                let th = prev.map_or(th, |pv| unwrap_angle(th, pv));
-                prev = Some(th);
-                res.push([th * r, l.z]);
-            }
-            // a ring that winds around the axis cannot be unrolled
-            let (f, e) = (res.first()?[0], res.last()?[0]);
-            ((f - e).abs() < PI * r).then_some(res)
-        };
-        let o2 = uv(outer).ok_or_else(|| crate::Error("cylinder seam".into()))?;
-        let h2: Vec<Vec<P2>> = holes.iter().map(|h| uv(h)).collect::<Option<_>>().ok_or_else(|| crate::Error("cylinder seam".into()))?;
-        let flip = twice_signed_area(&o2) < 0.0;
-        let mut tris = triangulate(&o2, &h2);
-        // ear clipping makes long fans; Delaunay keeps triangles local so
-        // that they follow the curved surface
-        let mut all = o2.clone();
-        h2.iter().filter(|h| h.len() >= 3).for_each(|h| all.extend_from_slice(h));
-        tess::delaunay_flip(&all, &mut tris);
-        let b = out.pos.len() as u32;
-        out.pos.extend_from_slice(outer);
-        holes.iter().filter(|h| h.len() >= 3).for_each(|h| out.pos.extend_from_slice(h));
-        out.tri.extend(tris.into_iter().map(|t| if flip { [t[0] + b, t[2] + b, t[1] + b] } else { [t[0] + b, t[1] + b, t[2] + b] }));
-        Ok(())
     }
 }
 

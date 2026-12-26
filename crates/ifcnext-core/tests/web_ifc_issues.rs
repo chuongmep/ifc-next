@@ -1063,7 +1063,6 @@ const MITRED_PIPE: &str = "#70=IFCADVANCEDBREP(#100);
 /// Seen in the file of issue 1695: its rails and bicycle stands lose up to half
 /// of their volume.
 #[test]
-#[ignore = "known bug: triangles of a cylindrical face cut through the pipe when its edges have different numbers of points"]
 fn issues_1254_1695_pipe_with_a_mitred_end() {
     let m = mesh(MITRED_PIPE);
     assert!(m.is_closed());
