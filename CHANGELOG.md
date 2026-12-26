@@ -56,9 +56,6 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
-- `material` is the material of the element's type when the element has none of its own, in records, filters, groups and
-  exported tables. Before, it was empty for these elements, while rules and IDS files did find it. When a file gives an
-  element several material associations, all of them now take the first.
 - `ifcnext props` and `ifcnext index` refuse to write their output over the model they read, also through a link. Before,
   the model was lost. A `--log-file` that is a model is refused too.
 - `edit` changes the property that queries show. A value that takes the place of one of the element's type keeps its measure
