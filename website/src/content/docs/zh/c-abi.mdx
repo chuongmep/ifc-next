@@ -2,7 +2,7 @@
 title: "C ABI 与操作"
 description: "ifcnext 冻结的 8 函数 C ABI，以及所有语言绑定共用的 JSON 操作协议。"
 updated: "2026-12-13"
-source: "02f5cdb1343c"
+source: "7941e8aa9fd3"
 ---
 
 <p class="lead">一个原生库只暴露 **8 个冻结的 C 函数**。每项功能都是通过这些函数发送的一个 JSON *操作*。 语言绑定只需封送字符串和缓冲区，因此只写一次，就能自动获得每一项新功能。</p>
@@ -104,7 +104,7 @@ void     ifcnext_free(ifcnext_bytes bytes);
 | model | `units` | call | `{"fields"?:["Pset.Prop",…]}` → `{"project":{"LENGTHUNIT":"mm",…},"fields":{"Pset.Prop":"mm",…}}`：项目的单位，以及每个带单位的属性字段的单位 |
 | model | `elements` | stream | `{"types"?,"where"?,"select"?,"limit"?}` → 构件记录（见[字段](concepts.html#element-records-objects-as-rows)） |
 | writer | `writer.new`、`writer.*` | new / call | 写入 IFC。见[导出 IFC](ifc-export.html) <span class="tag">beta</span> |
-| editor | `editor.open`、`set_attribute`、`set_property`、`set_quantity`、`delete_element`、writer 的各项操作、`save`；静态的 `edit` | new / call | 编辑现有文件。见[编辑 IFC 文件](edit-ifc.html) <span class="tag">新</span> |
+| editor | `editor.open`、`set_attribute`、`set_property`、`set_quantity`、`set_material`、`delete_element`、writer 的各项操作、`save`；静态的 `edit` | new / call | 编辑现有文件。见[编辑 IFC 文件](edit-ifc.html) <span class="tag">新</span> |
 
 `max_bytes` 是可接受的最大模型字节数：对 `.ifc.gz` 指解压后的数据，因此解压后达数 GB 的小文件在读入这么多字节时即被拒绝； 对普通文件则指文件大小。更大的模型以 `too_large` 失败。不提供、`null` 或 `0` 表示不限。 处理来自不可信来源的模型时请设置它。
 

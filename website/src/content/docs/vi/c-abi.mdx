@@ -2,7 +2,7 @@
 title: "C ABI & các thao tác"
 description: "C ABI cố định gồm 8 hàm của ifcnext và giao thức thao tác JSON mà mọi binding ngôn ngữ đều dùng."
 updated: "2026-12-13"
-source: "02f5cdb1343c"
+source: "7941e8aa9fd3"
 ---
 
 <p class="lead">Một thư viện native cung cấp **8 hàm C cố định**. Mọi tính năng là một *thao tác* JSON gửi qua các hàm đó. Binding của một ngôn ngữ chỉ cần marshal chuỗi và buffer, nên chỉ viết một lần và tự động có mọi tính năng mới.</p>
@@ -104,7 +104,7 @@ void     ifcnext_free(ifcnext_bytes bytes);
 | model | `units` | call | `{"fields"?:["Pset.Prop",…]}` → `{"project":{"LENGTHUNIT":"mm",…},"fields":{"Pset.Prop":"mm",…}}`: các đơn vị của project, và đơn vị của từng trường thuộc tính có đơn vị |
 | model | `elements` | stream | `{"types"?,"where"?,"select"?,"limit"?}` → các bản ghi phần tử (xem [các trường](concepts.html#element-records-objects-as-rows)) |
 | writer | `writer.new`, `writer.*` | new / call | Ghi IFC. Xem [Export IFC](ifc-export.html) <span class="tag">beta</span> |
-| editor | `editor.open`, `set_attribute`, `set_property`, `set_quantity`, `delete_element`, các thao tác của writer, `save`; thao tác tĩnh `edit` | new / call | Chỉnh sửa file có sẵn. Xem [Chỉnh sửa file IFC](edit-ifc.html) <span class="tag">mới</span> |
+| editor | `editor.open`, `set_attribute`, `set_property`, `set_quantity`, `set_material`, `delete_element`, các thao tác của writer, `save`; thao tác tĩnh `edit` | new / call | Chỉnh sửa file có sẵn. Xem [Chỉnh sửa file IFC](edit-ifc.html) <span class="tag">mới</span> |
 
 `max_bytes` là kích thước mô hình lớn nhất được chấp nhận, tính bằng byte: với `.ifc.gz` là dữ liệu sau giải nén, nên một file nhỏ giải nén ra hàng gigabyte sẽ bị từ chối ngay khi nhận đủ số byte đó; với file thường là kích thước file. Mô hình lớn hơn thất bại với `too_large`. Không có, `null` hoặc `0` nghĩa là không giới hạn. Hãy đặt nó cho mô hình từ nguồn không tin cậy.
 

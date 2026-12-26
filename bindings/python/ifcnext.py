@@ -557,6 +557,17 @@ class QtoResult(TypedDict):
     """True when the set was created by this call."""
 
 
+class MaterialResult(TypedDict):
+    """Reply of `Editor.set_material()`."""
+
+    elements: List[int]
+    """The elements."""
+    material: Optional[int]
+    """The material they have now (None when it was taken off)."""
+    created: bool
+    """True when the material was added to the file by this call."""
+
+
 class DeleteResult(TypedDict):
     """Reply of `Editor.delete()`."""
 
@@ -2135,6 +2146,26 @@ class Editor(_Building, Handle):
             A `QtoResult` dict: element, qto (the set id), created.
         """
         return self.call("set_quantity", element=element, qto=qto, quantities=quantities)
+
+    def set_material(
+        self, elements: Ref | Sequence[Ref], material: str | int | None, category: str | None = None
+    ) -> MaterialResult:
+        """Gives elements or types a material, in place of the one they had.
+
+        Args:
+            elements: One id / GlobalId or a list of them.
+            material: Name of a material (added when the file has none of that name), the id of a
+                material or layer set of the file, or None to take the material off: an element then has the one
+                of its type again.
+            category: Category of a new material, e.g. "concrete" (IFC4).
+
+        Returns:
+            A `MaterialResult` dict: elements, material, created.
+        """
+        ids = [elements] if isinstance(elements, (int, str)) else list(elements)
+        # `call` leaves None out: say it with `remove`
+        remove = True if material is None else None
+        return self.call("set_material", elements=ids, material=material, category=category, remove=remove)
 
     def delete(self, ids: Ref | Sequence[Ref]) -> DeleteResult:
         """Deletes elements (ids or GlobalIds) with their openings, fillings and parts, and cleans
