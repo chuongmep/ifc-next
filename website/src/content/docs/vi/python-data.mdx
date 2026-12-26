@@ -2,7 +2,7 @@
 title: "Phân tích dữ liệu bằng Python"
 description: "Biến mô hình IFC thành DataFrame pandas hoặc Polars: bóc khối lượng, đơn vị, kiểm tra chất lượng dữ liệu, nhiều mô hình, Excel, DuckDB và biểu đồ."
 updated: "2026-12-13"
-source: "d42f2c161d00"
+source: "40f0b1e98f6e"
 ---
 
 <p class="lead">ifcnext trả về mỗi phần tử dưới dạng một bản ghi phẳng: mỗi phần tử một hàng, mỗi trường hay thuộc tính một cột. Đó đúng là thứ DataFrame cần, nên một mô hình trở thành một bảng chỉ với một dòng code, và từ đó bóc khối lượng, kiểm tra, báo cáo Excel và biểu đồ chỉ còn là code pandas hoặc Polars thông thường.</p>
@@ -48,7 +48,7 @@ Cột giữ nguyên tên IFC. Thuộc tính mà phần tử không có sẽ đ�
 
 ## 2. Đơn vị: số thô hay đã quy đổi {#units}
 
-Số được trả về đúng như lưu trong file, theo đơn vị của file (ở đây là milimét). Giữ số thô khi làm việc trên một mô hình; thêm một cột đã quy đổi khi cần cộng dồn, so sánh hay báo cáo (xem [Truy vấn: giá trị và đơn vị](querying.html#units)):
+Số được trả về theo đơn vị của dự án (ở đây là milimét). Giữ nguyên khi làm việc trên một mô hình; thêm một cột đã quy đổi khi cần cộng dồn, so sánh hay báo cáo (xem [Truy vấn: giá trị và đơn vị](querying.html#units)):
 
 ```python
 LEN = "Qto_WallBaseQuantities.Length"

@@ -233,7 +233,7 @@ IFCPROJECT #1 "Demo École"
 ifcnext props FILE [--id N]... [-o, --output PATH]
 ```
 
-Exports the property and quantity sets of all objects, or only of the given ids, as a JSON array (`-f text` and `-f json`), one object per line (`-f ndjson`) or CSV rows `id,type,guid,name,properties` with the properties as a JSON cell (`-f csv`). An id that does not exist is reported on stderr and skipped; when nothing is found the exit code is 1. With `-o`, the result is written to a file.
+Exports the property and quantity sets of all objects, or only of the given ids, as a JSON array (`-f text` and `-f json`), one object per line (`-f ndjson`) or CSV rows `id,type,guid,name,properties` with the properties as a JSON cell (`-f csv`). Values are as the file has them; those that have a unit of their own, other than the one of the project, are listed with it in `own_units`. An id that does not exist is reported on stderr and skipped; when nothing is found the exit code is 1. With `-o`, the result is written to a file.
 
 ```sh verify
 $ ifcnext props crates/ifcnext-core/tests/data/wall_opening.ifc --id 100

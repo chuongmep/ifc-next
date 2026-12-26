@@ -25,8 +25,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         true
     })?;
 
-    // 2. The same values with their units: the unit named on the property,
-    //    else the project's unit for that kind of value (text and booleans have none)
+    // 2. The same values with their units: the project's unit for that
+    //    kind of value (text and booleans have none)
     let units = Units::of(&m);
     let unit: HashMap<String, String> = meta::field_units(&m, &units, &fields).into_iter().collect();
     walls.run(&m, |r| {

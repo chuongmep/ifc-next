@@ -199,7 +199,19 @@ pub fn properties_json(m: &Model, index: &FxMap<u64, Vec<u64>>, id: u64) -> Stri
 /// the values: `{"Qto_WallBaseQuantities":{"Length":"mm"}, ..}`; only values
 /// with a unit are listed.
 pub fn property_units_json(m: &Model, index: &FxMap<u64, Vec<u64>>, units: &crate::units::Units, id: u64) -> String {
-    let sets = crate::pset::merged_with_units(m, &crate::pset::sets_of(m, index, id), |_, u| units.resolve(m, &u));
+    units_json(m, index, id, |u| units.resolve(m, u))
+}
+
+/// As [`property_units_json`], only the values that [`properties_json`] gives in
+/// another unit than [`field_units`] names: those with a unit of their own that is
+/// not the one of the project. `{}` for most products.
+pub fn own_units_json(m: &Model, index: &FxMap<u64, Vec<u64>>, units: &crate::units::Units, id: u64) -> String {
+    units_json(m, index, id, |u| units.resolve(m, u).filter(|unit| units.resolve_shown(m, u).as_ref() != Some(unit)))
+}
+
+/// `{"Pset": {"Prop": unit}}` of the values that `unit` has one for.
+fn units_json(m: &Model, index: &FxMap<u64, Vec<u64>>, id: u64, unit: impl Fn(&crate::units::UnitOf) -> Option<String>) -> String {
+    let sets = crate::pset::merged_with_units(m, &crate::pset::sets_of(m, index, id), |_, u| unit(&u));
     let body: Vec<String> = sets
         .iter()
         .filter_map(|(n, p)| {

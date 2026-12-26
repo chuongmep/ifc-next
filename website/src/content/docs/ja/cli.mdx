@@ -2,7 +2,7 @@
 title: "CLI リファレンス"
 description: "ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。"
 updated: "2026-12-13"
-source: "650a6f8ccf67"
+source: "89b52b10e702"
 ---
 
 <p class="lead">`ifcnext` コマンドの完全なリファレンスです。同じ情報はバイナリからも得られます。 `ifcnext --help`、`ifcnext <command> --help`、JSON なら `ifcnext describe` を実行してください。</p>
@@ -234,7 +234,7 @@ IFCPROJECT #1 "Demo École"
 ifcnext props FILE [--id N]... [-o, --output PATH]
 ```
 
-すべてのオブジェクト、または指定した id のオブジェクトだけのプロパティセットと数量セットをエクスポートします。形式は JSON 配列（`-f text` と `-f json`）、1 行に 1 オブジェクト（`-f ndjson`）、またはプロパティを JSON のセルにした CSV の行 `id,type,guid,name,properties`（`-f csv`）です。存在しない id は stderr に報告されて スキップされます。何も見つからない場合の終了コードは 1 です。`-o` を指定すると、結果は ファイルに書き出されます。
+すべてのオブジェクト、または指定した id のオブジェクトだけのプロパティセットと数量セットをエクスポートします。形式は JSON 配列（`-f text` と `-f json`）、1 行に 1 オブジェクト（`-f ndjson`）、またはプロパティを JSON のセルにした CSV の行 `id,type,guid,name,properties`（`-f csv`）です。値はファイルのままです。プロジェクトと異なる独自の単位を持つ値は、その単位とともに `own_units` に示されます。存在しない id は stderr に報告されて スキップされます。何も見つからない場合の終了コードは 1 です。`-o` を指定すると、結果は ファイルに書き出されます。
 
 ```sh verify
 $ ifcnext props crates/ifcnext-core/tests/data/wall_opening.ifc --id 100

@@ -16,6 +16,7 @@ pub fn run(cx: &Ctx, file: &Path, ids: &[u64], output: Option<&Path>) -> Command
     }
     let (m, _) = cx.load(file)?;
     let idx = meta::pset_index(&m);
+    let units = ifcnext::units::Units::of(&m);
     let ids: Vec<u64> = if ids.is_empty() {
         let mut v: Vec<u64> = idx.keys().copied().collect();
         v.sort_unstable();
@@ -35,13 +36,14 @@ pub fn run(cx: &Ctx, file: &Path, ids: &[u64], output: Option<&Path>) -> Command
         Format::Ndjson => {}
         _ => write!(w, "[")?,
     }
-    let mut n = 0usize;
+    let (mut n, mut own_units) = (0usize, 0usize);
     for id in &ids {
         let Some(e) = m.get(*id) else {
             eprintln!("warning: no entity #{id}");
             continue;
         };
-        let mut object = ObjectProps::new(&m, &idx, &e, &e.args()?);
+        let mut object = ObjectProps::new(&m, &idx, &units, &e, &e.args()?);
+        own_units += usize::from(object.own_units != "{}");
         if cx.fmt == Format::Csv {
             let cells = [object.id.to_string(), object.type_name, object.guid.unwrap_or_default(), object.name.unwrap_or_default(), object.properties];
             writeln!(w, "{}", cells.iter().map(|c| csv_cell(c)).collect::<Vec<_>>().join(","))?;
@@ -61,5 +63,8 @@ pub fn run(cx: &Ctx, file: &Path, ids: &[u64], output: Option<&Path>) -> Command
         writeln!(w, "{}]", if n > 0 { "\n" } else { "" })?;
     }
     w.flush()?;
+    if cx.fmt == Format::Csv && own_units > 0 {
+        eprintln!("warning: {own_units} object(s) have values in a unit of their own, not the one of the project: -f json gives it as own_units");
+    }
     Ok(found(n))
 }
