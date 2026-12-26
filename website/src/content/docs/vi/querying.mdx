@@ -2,7 +2,7 @@
 title: "Truy vấn phần tử"
 description: "Lọc, chọn trường, nhóm, cộng tổng và đếm đối tượng IFC bằng ifcnext elements."
 updated: "2026-12-08"
-source: "e03775134c61"
+source: "235266d83ac4"
 ---
 
 <p class="lead">`ifcnext elements` (alias `select`) là một engine truy vấn nhỏ cho các đối tượng trong một mô hình IFC. Bạn chọn kiểu, lọc theo bất kỳ trường hay thuộc tính nào, chọn các trường đầu ra, rồi nhóm, cộng tổng hoặc đếm. Mỗi truy vấn là một dòng lệnh, và đầu ra có thể đưa vào bảng tính, cơ sở dữ liệu hoặc một AI agent.</p>
@@ -252,7 +252,9 @@ Trang của từng SDK có tài liệu tham chiếu đầy đủ: [Python](sdk-p
 
 ## Giá trị và đơn vị {#units}
 
-Truy vấn trả về số **đúng như được lưu trong file**. Chiều dài tường là `4000` vì chiều dài trong mô hình này tính bằng milimét; cùng bức tường đó trong một mô hình tính bằng mét sẽ là `4`. Đó là mặc định an toàn (không có gì bị làm tròn hay quy đổi hộ bạn), nhưng nghĩa là bạn phải biết đơn vị trước khi so sánh, cộng dồn hay hiển thị số liệu từ các mô hình khác nhau.
+Truy vấn trả về số **như được lưu trong file**, theo đơn vị của project. Chiều dài tường là `4000` vì chiều dài trong mô hình này tính bằng milimét; cùng bức tường đó trong một mô hình tính bằng mét sẽ là `4`. Đó là mặc định an toàn (không có gì bị làm tròn hay quy đổi hộ bạn), nhưng nghĩa là bạn phải biết đơn vị trước khi so sánh, cộng dồn hay hiển thị số liệu từ các mô hình khác nhau.
+
+Một thuộc tính có thể khai báo đơn vị riêng, ví dụ diện tích tính bằng mm² trong project dùng m². Giá trị đó được quy đổi về đơn vị của project để các giá trị của cùng một trường có thể so sánh và cộng dồn. Lệnh `props` vẫn hiển thị đúng như trong file.
 
 ### Không kèm đơn vị: số thô {#without-units-the-raw-numbers}
 
@@ -268,7 +270,7 @@ Bộ lọc cũng so sánh số thô: `-w "Qto_WallBaseQuantities.Length>=3000"` 
 
 ### Đơn vị nào? Hỏi mô hình {#which-unit-ask-the-model}
 
-Trên dòng lệnh, `info` hiển thị đơn vị chiều dài của project (`length unit 0.001 m`: milimét). Trong code, `units(fields)` cho biết đơn vị của mọi trường bạn hỏi, ưu tiên đơn vị khai báo trên chính thuộc tính, sau đó là đơn vị của project cho loại đại lượng đó. Văn bản, true/false và số đếm không có đơn vị nên bị bỏ qua:
+Trên dòng lệnh, `info` hiển thị đơn vị chiều dài của project (`length unit 0.001 m`: milimét). Trong code, `units(fields)` cho biết đơn vị của mọi trường bạn hỏi, tức là đơn vị mà giá trị được trả về: đơn vị của project cho loại đại lượng đó. Văn bản, true/false và số đếm không có đơn vị nên bị bỏ qua:
 
 <Tabs>
 <Tab label="Python">

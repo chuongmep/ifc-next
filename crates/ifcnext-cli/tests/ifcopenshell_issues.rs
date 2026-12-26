@@ -97,7 +97,8 @@ fn issues_9292_9278_2207_units_of_quantities() {
     let (code, _, err) = on("convert", &data("9292_units"), &[csv.to_str().unwrap(), "--tables", "properties"]);
     assert_eq!(code, 0, "{err}");
     let csv = std::fs::read_to_string(csv).unwrap();
-    for line in ["Qto_X,V,1000,1000,dm³", "Qto_X,A,1000,1000,cm²", "Qto_X,M,2,2,tonne", "Qto_X,L,3,3,ft", "PV,Speed,120,120,km/h"] {
+    // 1000 dm³, 1000 cm², 2 tonnes and 3 ft, in the units of the project like every other value
+    for line in ["Qto_X,V,1,1,m³", "Qto_X,A,0.1,0.1,m²", "Qto_X,M,2000,2000,kg", "Qto_X,L,0.9144,0.9144,m", "PV,Speed,120,120,km/h"] {
         assert!(csv.contains(line), "no {line} in\n{csv}");
     }
 }

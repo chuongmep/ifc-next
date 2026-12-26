@@ -143,7 +143,7 @@ impl ChosenElement {
 /// The products of a model that some test selects.
 fn choose_elements(model_name: &str, model: &Model, kernel: &Kernel, tests: &[Test], same_fields: &[String]) -> Vec<ChosenElement> {
     let fields: Vec<&str> = BASE_FIELDS.iter().copied().chain(tests.iter().flat_map(Test::fields)).chain(same_fields.iter().map(String::as_str)).collect();
-    let index = RecordBuilder::new(model, NeededFields::for_fields(Some(fields.iter().copied())));
+    let index = RecordBuilder::new(model, NeededFields::for_fields(Some(fields.iter().copied()))).comparable();
     // IFC2X3: the IFC4 classes occurrences stand for (IfcDuctSegment for an IfcFlowSegment typed so)
     let patterns: Vec<String> = tests.iter().flat_map(|t| t.a.types.iter().chain(t.b.iter().flat_map(|b| b.types.iter()))).cloned().collect();
     let stand_ins = StandIns::find(model, &patterns);
