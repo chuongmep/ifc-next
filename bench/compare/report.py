@@ -1,6 +1,9 @@
-"""Build bench/COMPARISON.md and docs/assets/benchmark.svg from the measured results.
+"""Build bench/COMPARISON.md and the charts of docs/assets/ from the measured results.
 
-    python bench/compare/report.py            # reads results.json (IfcOpenShell) and results-node.json (IFClite)
+    python bench/compare/report.py
+
+It reads results.json (IfcOpenShell) and results-node.json (IFClite), measured on Revit models, and
+results-public.json and results-node-public.json (IFClite, web-ifc), measured on public models.
 """
 from __future__ import annotations
 
@@ -12,6 +15,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 PY = json.loads((HERE / "results.json").read_text(encoding="utf-8"))
 NODE = json.loads((HERE / "results-node.json").read_text(encoding="utf-8"))
+PUBLIC_PY = json.loads((HERE / "results-public.json").read_text(encoding="utf-8"))
+PUBLIC_COMMIT = "`dev` at 964e657"
+PUBLIC_NODE = json.loads((HERE / "results-node-public.json").read_text(encoding="utf-8"))
 
 TASKS = {
     "open": "Open + parse",
@@ -84,12 +90,62 @@ def table(data, other, other_label, extra=(), child_geometry=False):
     return "\n".join(out)
 
 
+def difference(task, other, ours):
+    """What another library answers differently, or "" where the answers are the same."""
+    if verdict(task, other, ours) in ("yes", "yes (products)"):
+        return ""
+    if task == "geometry":
+        return f"{other['products']:,} products"
+    if task == "props":
+        return f"{other['properties']:,} properties"
+    if task == "query":
+        return f"{other['rows']:,} rows"
+    return "differs"
+
+
+def public_table():
+    """The four libraries side by side. The time of ifcnext is the slower one of Python and Node.js."""
+    py, nd = rows(PUBLIC_PY), rows(PUBLIC_NODE)
+    out = ["| Task | Model | IfcOpenShell | IFClite | web-ifc | ifcnext | ifcnext is |",
+           "|---|---|---:|---:|---:|---:|---:|"]
+    for (task, model), n in nd.items():
+        p = py[(task, model)]["results"]
+        n = n["results"]
+        ours = max(p["ifcnext"], n["ifcnext"], key=lambda v: v["seconds"])
+        cells, best = [], None
+        for v, reference in ((p["ifcopenshell"], p["ifcnext"]), (n["ifclite"], n["ifcnext"]), (n["webifc"], n["ifcnext"])):
+            d = difference(task, v["result"], reference["result"])
+            cells.append(secs(v["seconds"]) + (f"<br>{d}" if d else ""))
+            if v["seconds"] is not None:
+                best = min(best or v["seconds"], v["seconds"])
+        own = f"<br>{ours['result']['products']:,} products" if task == "geometry" else ""
+        if task == "props":
+            own = f"<br>{ours['result']['properties']:,} properties"
+        out.append(f"| {TASKS[task]} | {model} | {' | '.join(cells)} | {secs(ours['seconds'])}{own} | {speed(best, ours['seconds'])} |")
+    return "\n".join(out)
+
+
+def public_memory():
+    """Peak memory of the heaviest task, triangulation, where every library was measured in the same way."""
+    py, nd = rows(PUBLIC_PY), rows(PUBLIC_NODE)
+    out = ["| Triangulate every product | IfcOpenShell | IFClite | web-ifc | ifcnext |", "|---|---:|---:|---:|---:|"]
+    for (task, model), n in nd.items():
+        if task == "geometry":
+            p = py[(task, model)]["results"]
+            out.append(f"| {model} | {mem(p['ifcopenshell']['mem_mb'])} | {mem(n['results']['ifclite']['mem_mb'])} | "
+                       f"{mem(n['results']['webifc']['mem_mb'])} | {mem(p['ifcnext']['mem_mb'])} |")
+    return "\n".join(out)
+
+
 # ------------------------------------------------------------------ chart (static SVG for the README)
 
-def chart(model):
-    """Horizontal bars, log time axis, one group per task, three libraries."""
-    py, nd = rows(PY), rows(NODE)
-    libs = [("ifcnext", "#257de0", "#338ced"), ("IFClite", "#00b894", "#00a888"), ("IfcOpenShell", "#f47230", "#e76624")]
+IFCNEXT, IFCLITE = ("ifcnext", "#257de0", "#338ced"), ("IFClite", "#00b894", "#00a888")
+IFCOPENSHELL, WEBIFC = ("IfcOpenShell", "#f47230", "#e76624"), ("web-ifc", "#7c4dbd", "#9a6fe0")
+
+
+def chart(model, python, node, libs):
+    """Horizontal bars, log time axis, one group per task, one bar per library."""
+    py, nd = rows(python), rows(node)
     groups = []
     for task in ("open", "count", "props", "query", "geometry", "write"):
         key = (task, model) if task != "write" else (task, next(k[1] for k in py if k[0] == "write"))
@@ -97,20 +153,21 @@ def chart(model):
         if not p or not n:
             continue
         vals = {"ifcnext": n["results"]["ifcnext"]["seconds"], "IFClite": n["results"]["ifclite"]["seconds"],
-                "IfcOpenShell": p["results"]["ifcopenshell"]["seconds"]}
+                "IfcOpenShell": p["results"]["ifcopenshell"]["seconds"], "web-ifc": n["results"].get("webifc", {}).get("seconds")}
         groups.append((TASKS[task], vals))
     lo, hi = -3, 3  # 1 ms .. 1000 s
     W, left, right, top = 1000, 300, 150, 92
     bar, gap, ggap = 14, 4, 26
+    group = len(libs) * (bar + gap) - gap
     plot_w = W - left - right
-    H = top + len(groups) * (3 * bar + 2 * gap + ggap) + 56
+    H = top + len(groups) * (group + ggap) + 56
 
     def x(v):
         v = min(max(v, 10 ** lo), 10 ** hi)
         return left + (math.log10(v) - lo) / (hi - lo) * plot_w
 
     s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif">',
-         f"<title>Benchmark: ifcnext vs IFClite vs IfcOpenShell on {model} (median wall time, log scale, lower is better)</title>",
+         f"<title>Benchmark: {' vs '.join(name for name, _, _ in libs)} on {model} (median wall time, log scale, lower is better)</title>",
          "<style>.bg{fill:#ffffff}.t1{fill:#191919}.t2{fill:#666666}.grid{stroke:#e5e5e5}"
          + "".join(f".s{i}{{fill:{c}}}" for i, (_, c, _) in enumerate(libs))
          + "@media (prefers-color-scheme: dark){.bg{fill:#191919}.t1{fill:#efefef}.t2{fill:#9c9c9c}.grid{stroke:#333333}"
@@ -119,7 +176,7 @@ def chart(model):
          f'<text class="t1" x="28" y="40" font-size="20" font-weight="700">Same tasks, same file: {model}</text>',
          '<text class="t2" x="28" y="64" font-size="14">median wall time per task, log scale: shorter is faster. Each run is a fresh process.</text>']
     # legend (always present for >= 2 series)
-    lx = W - right - 300
+    lx = W - right - 300 if len(libs) == 3 else W - 460
     for i, (name, _, _) in enumerate(libs):
         s.append(f'<rect class="s{i}" x="{lx + i * 110}" y="30" width="12" height="12" rx="3"/><text class="t1" x="{lx + i * 110 + 18}" y="41" font-size="13">{name}</text>')
     # grid
@@ -131,7 +188,7 @@ def chart(model):
         s.append(f'<text class="t2" x="{xx:.1f}" y="{gy1 + 20}" font-size="12" text-anchor="middle">{lab}</text>')
     y = top
     for label, vals in groups:
-        s.append(f'<text class="t1" x="28" y="{y + 1.5 * bar + gap + 5}" font-size="14" font-weight="600">{label}</text>')
+        s.append(f'<text class="t1" x="28" y="{y + group / 2 + 5}" font-size="14" font-weight="600">{label}</text>')
         fastest = min(v for v in vals.values() if v)
         for i, (name, _, _) in enumerate(libs):
             v = vals[name]
@@ -143,7 +200,7 @@ def chart(model):
             s.append(f'<path class="s{i}" d="M{left},{yy} h{w - 4:.1f} a4,4 0 0 1 4,4 v{bar - 8} a4,4 0 0 1 -4,4 h-{w - 4:.1f} z"><title>{name}: {secs(v)}</title></path>')
             note = secs(v) + ("" if name == "ifcnext" else f"  ({ratio(v, vals['ifcnext'])})")
             s.append(f'<text class="t2" x="{left + w + 6:.1f}" y="{yy + bar - 3}" font-size="12">{note}</text>')
-        y += 3 * bar + 2 * gap + ggap
+        y += group + ggap
     s.append("</svg>")
     return "\n".join(s)
 
@@ -157,7 +214,7 @@ FEATURES = """| | IfcOpenShell | IFClite | ifcnext |
 | **Schemas** | IFC2X3, IFC4, IFC4X3 (+ any EXPRESS) | IFC2X3, IFC4, IFC4X3, IFC5 (IFCX) | IFC2X3, IFC4, IFC4X3 (schema-agnostic reader) |
 | **Files larger than RAM** | no (whole model in memory) | desktop / native path for 500 MB+ | **yes**: memory-mapped, saved index, tested on 35 GB |
 | **Query by type / storey / property** | yes (`ifcopenshell.util`, selectors) | yes (query builder, SQL via DuckDB) | yes (filters, group, sum) |
-| **Predefined property sets** (`IfcDoorPanelProperties`, ...) | yes | no (measured) | no (measured) |
+| **Predefined property sets** (`IfcDoorPanelProperties`, ...) | yes | yes (measured) | yes (measured) |
 | **Geometry** | OpenCASCADE / CGAL kernels | exact-arithmetic CSG | own kernel, BSP booleans, parallel |
 | **Geometry export** | OBJ, glTF, DAE, STEP, IGES, SVG, XML, HDF5 | glTF/GLB, OBJ, IFC, Parquet, IFCX, USD, 3dm, CityJSON, ... | GLB, OBJ, STL |
 | **2D drawings** | yes (SVG plans / sections) | yes (`@ifc-lite/drawing-2d`) | no (planned) |
@@ -172,17 +229,52 @@ FEATURES = """| | IfcOpenShell | IFClite | ifcnext |
 | **License** | LGPL-3.0 | MPL-2.0 | LGPL-3.0-or-later |"""
 
 
+def public_section():
+    pv, nv, m = PUBLIC_PY["versions"], PUBLIC_NODE["versions"], PUBLIC_PY["machine"]
+    return [
+        "## On public models, with web-ifc", "",
+        "The same tasks on five files that everybody can download, with [web-ifc](https://github.com/ThatOpen/engine_web-ifc)",
+        "as a fourth library: the C++ and WASM engine below the That Open viewers. This is another machine than",
+        "that of the tables below, and newer versions: compare the libraries within one table, not the tables.", "",
+        f"- **Machine:** cloud {m['os'].split()[0]}, {m['cores']} cores, {m['ram_gb']} GB RAM",
+        f"- **Versions:** ifcnext {pv['ifcnext']} ({PUBLIC_COMMIT}) · IfcOpenShell {pv['ifcopenshell']} (Python {m['python']}) · web-ifc {nv['web-ifc']} · "
+        f"IFClite `@ifc-lite/sdk` {nv['@ifc-lite/sdk']}, `@ifc-lite/geometry` {nv['@ifc-lite/geometry']}, `@ifc-lite/create` {nv['@ifc-lite/create']} (Node {nv['node']})",
+        f"- **Runs:** median of {PUBLIC_PY['repeat']}, each in a fresh process that parses the file; ifcnext may not save an index (IfcOpenShell geometry: 1 run)",
+        "- **Time of ifcnext:** the slower one of its Python and Node.js runs. **ifcnext is:** against the fastest of the other three", "",
+        "![benchmark on a public model](../docs/assets/benchmark-public.svg)", "",
+        public_table(), "",
+        "Where nothing is said, all answers are the same. Peak memory added by the task:", "",
+        public_memory(), "",
+        "- **web-ifc** runs on one thread in Node.js, and so does IFClite; ifcnext and IfcOpenShell use all cores for geometry.",
+        "  With one thread, `ifcnext convert` takes " + ", ".join(
+            f"{secs(r['results']['ifcnext 1 thread']['seconds'])} ({r['model']})" for r in PUBLIC_PY["runs"] if r["task"] == "geometry") + ".",
+        "- web-ifc is an engine without calls for property sets of many elements or for filters. `node_compare.mjs` walks the relations once",
+        "  with `GetLine`, which is much faster than `properties.getPropertySets` for each element.",
+        "- Products that differ: IfcOpenShell also counts 65 of schependomlaan.ifc for which it returns no triangle, and IFClite also",
+        "  meshes 10 element types of C20-Institute-Var-2.ifc (`IfcWallType`, `IfcDoorType`, ...). All other counts are equal.",
+        "- Compiling the WASM module of web-ifc and loading the packages is not timed.",
+        "", "To repeat it:", "",
+        "```sh",
+        "cd bench/compare && npm install --ignore-scripts && python fetch_models.py",
+        "python compare.py --plans-only --models models/*.ifc --out plans.json",
+        "python compare.py --models models/*.ifc --tasks open,count,props,query,geometry,write --repeat 5 --out results-public.json",
+        "node node_compare.mjs --plans plans.json --repeat 5 --out results-node-public.json",
+        "python report.py",
+        "```", ""]
+
+
 def main():
     pv, nv = PY["versions"], NODE["versions"]
     m = PY["machine"]
     models = PY.get("models", {})
     lines = [
-        "# ifcnext vs IfcOpenShell vs IFClite",
+        "# ifcnext vs IfcOpenShell vs IFClite vs web-ifc",
         "",
-        "Measured on one machine with the scripts in [`bench/compare/`](compare/), on real models.",
-        "Every number is the median of fresh-process runs, and a speed is only compared when both",
-        "libraries gave the same answer (last column). Regenerate with `python bench/compare/report.py`.",
+        "Measured with the scripts in [`bench/compare/`](compare/), on real models. Every number is the median of",
+        "fresh-process runs, and the answers are compared, not only the times. Regenerate with `python bench/compare/report.py`.",
         "",
+        *public_section(),
+        "## On Revit models, with IfcOpenShell and IFClite", "",
         f"- **Machine:** {m['os']}, {m['cpu']}, {m['cores']} cores / {m['threads']} threads, {m['ram_gb']} GB RAM, NVMe SSD",
         f"- **Versions:** ifcnext {pv['ifcnext']} · IfcOpenShell {pv['ifcopenshell']} (Python {m['python']}) · "
         f"IFClite `@ifc-lite/sdk` {nv['@ifc-lite/sdk']}, `@ifc-lite/geometry` {nv['@ifc-lite/geometry']}, `@ifc-lite/create` {nv['@ifc-lite/create']} (Node {nv['node']})",
@@ -209,10 +301,10 @@ def main():
     for name, v in models.items():
         lines.append(f"| {name} | {v['mb']} MB | {v['entities'] or '-':,} | {kinds.get(name, '')} |")
     lines += ["", revit_note, "", "![benchmark](../docs/assets/benchmark.svg)", "",
-              "## In Python: ifcnext vs IfcOpenShell", "",
+              "### In Python: ifcnext vs IfcOpenShell", "",
               "Both from Python (`ifcopenshell` and the `ifcnext` Python SDK), time · peak private memory added by the task.", "",
               table(PY, "ifcopenshell", "IfcOpenShell", extra=("ifcnext 1 thread", "ifcopenshell 1 thread")), "",
-              "## In Node.js: ifcnext vs IFClite", "",
+              "### In Node.js: ifcnext vs IFClite", "",
               "Both from Node.js (`@ifc-lite/sdk` headless + `@ifc-lite/geometry` + `@ifc-lite/create`, and the `ifcnext` Node SDK).", "",
               table(NODE, "ifclite", "IFClite", child_geometry=True), "",
               "## How each task is done", "",
@@ -249,12 +341,15 @@ def main():
               FEATURES, "",
               "In short: **IfcOpenShell** is the most complete toolkit (editing, validation, drawings, every schema);",
               "**IFClite** is the most complete for the web (viewer, browser-first SDK, many exports);",
+              "**web-ifc** is the lean engine of the That Open viewers in the browser;",
               "**ifcnext** focuses on speed, very large files and reaching every language and AI agent",
               "through one small C ABI; it edits attributes, properties and quantities, deletes and adds elements, and finds clashes, but does not validate IDS or draw plans.", ""]
     (ROOT / "bench" / "COMPARISON.md").write_text("\n".join(lines), encoding="utf-8")
     main_model = "RME_basic_sample_project.ifc" if "RME_basic_sample_project.ifc" in models else next(iter(models))
-    (ROOT / "docs" / "assets" / "benchmark.svg").write_text(chart(main_model), encoding="utf-8")
-    print("wrote bench/COMPARISON.md and docs/assets/benchmark.svg")
+    (ROOT / "docs" / "assets" / "benchmark.svg").write_text(chart(main_model, PY, NODE, [IFCNEXT, IFCLITE, IFCOPENSHELL]), encoding="utf-8")
+    (ROOT / "docs" / "assets" / "benchmark-public.svg").write_text(
+        chart("schependomlaan.ifc", PUBLIC_PY, PUBLIC_NODE, [IFCNEXT, WEBIFC, IFCLITE, IFCOPENSHELL]), encoding="utf-8")
+    print("wrote bench/COMPARISON.md, docs/assets/benchmark.svg and docs/assets/benchmark-public.svg")
 
 
 if __name__ == "__main__":

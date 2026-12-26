@@ -3,7 +3,7 @@ title: "Java SDK ガイド"
 badge: "ドラフト"
 description: "Java から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
 updated: "2026-12-11"
-source: "f40cc6f9e394"
+source: "5f31a56b69a2"
 ---
 
 <p class="lead">Java 22+ から ifcnext を使います。クラスは 1 つで、ネイティブ側でコンパイルするものはありません。結果は JSON テキストなので、使い慣れた JSON ライブラリで扱えます。</p>
@@ -22,12 +22,12 @@ source: "f40cc6f9e394"
 <dependency>
   <groupId>io.github.chuongmep</groupId>
   <artifactId>ifcnext</artifactId>
-  <version>0.8.0</version>
+  <version>0.9.0</version>
 </dependency>
 ```
 
 ```kotlin
-implementation("io.github.chuongmep:ifcnext:0.8.0")   // Gradle
+implementation("io.github.chuongmep:ifcnext:0.9.0")   // Gradle
 ```
 
 1 つの jar に Windows x64・ARM64、Linux x64・ARM64（glibc 2.17+）、macOS x64・ARM64 用のネイティブライブラリが入っており、初回使用時に一時ファイルへ展開されます。Java 22+（ Foreign Function & Memory API）が必要で、`--enable-native-access=ALL-UNNAMED` を付けて実行します。
@@ -37,8 +37,8 @@ implementation("io.github.chuongmep:ifcnext:0.8.0")   // Gradle
 **Maven Central にはまだありません** 公開されるまでは、[GitHub Releases](https://github.com/chuongmep/ifc-next/releases)（毎リリースに添付されています）からファイルをダウンロードし、次のようにインストールしてください。
 
 ```sh
-mvn install:install-file -Dfile=ifcnext-0.8.0.jar -DpomFile=ifcnext-0.8.0.pom
-# Gradle without Maven: implementation(files("libs/ifcnext-0.8.0.jar"))
+mvn install:install-file -Dfile=ifcnext-0.9.0.jar -DpomFile=ifcnext-0.9.0.pom
+# Gradle without Maven: implementation(files("libs/ifcnext-0.9.0.jar"))
 ```
 
 </Callout>
@@ -90,16 +90,16 @@ public class Example {
 <Tab label="Windows (PowerShell)">
 
 ```powershell
-javac -cp ifcnext-0.8.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.8.0.jar;." Example C:\models\model.ifc
+javac -cp ifcnext-0.9.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.9.0.jar;." Example C:\models\model.ifc
 ```
 
 </Tab>
 <Tab label="Linux / macOS">
 
 ```sh
-javac -cp ifcnext-0.8.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.8.0.jar:. Example ./model.ifc
+javac -cp ifcnext-0.9.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.9.0.jar:. Example ./model.ifc
 ```
 
 </Tab>

@@ -68,7 +68,7 @@ Or in a plain HTML page, from a CDN, with no build step:
 
 <script type="importmap">
 { "imports": {
-  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.8.0/ifcnext-viewer.js",
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.9.0/ifcnext-viewer.js",
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
 } }
 </script>
@@ -83,7 +83,7 @@ Or in a plain HTML page, from a CDN, with no build step:
 <p id="embed">Or with one classic `<script>` tag, like jQuery: no import map and no `type="module"`. `ifcnext-embed.js` loads the viewer from where it lives and three.js from jsDelivr, then opens every element that has `data-ifcnext`; `IfcNext.create(container, options)` takes the options of `Viewer.create` plus `src`, the model to open, and returns a promise of the viewer:</p>
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.8"></script>
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.9"></script>
 
 <!-- opened on its own -->
 <div data-ifcnext="models/house.ifc" style="height: 480px"></div>

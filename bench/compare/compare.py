@@ -26,6 +26,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -42,6 +43,11 @@ def _mem_mb() -> tuple[float, float]:
     mi = psutil.Process().memory_info()
     if sys.platform == "win32":
         return mi.private / 2**20, mi.peak_pagefile / 2**20
+    if sys.platform == "linux":
+        # not ru_maxrss: a child starts with that of the process that started it
+        for line in open("/proc/self/status", encoding="ascii", errors="replace"):
+            if line.startswith("VmHWM:"):
+                return mi.rss / 2**20, int(line.split()[1]) / 2**10
     import resource
 
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
@@ -195,28 +201,33 @@ def nx_query(path, p):
 
 def nx_geometry(path, p):
     """The CLI `convert` (geometry + writing a GLB); the Python SDK has no mesh op yet."""
+    import psutil  # loaded before the clock starts, see _mem_mb
+
     exe = os.environ.get("IFCNEXT_CLI", "ifcnext")
     with tempfile.TemporaryDirectory() as d:
         args = [exe, "-f", "json", "convert", path, os.path.join(d, "out.glb")]
         if p["threads"]:
             args[1:1] = ["-j", str(p["threads"])]
-        import psutil
-
         proc = psutil.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        peak = 0.0
-        while proc.poll() is None:
+        peak = [0.0]
+
+        def watch():
+            """Look at the memory of the child beside the wait for it, which this must not make longer."""
             try:
-                mi = proc.memory_info()
-                peak = max(peak, (mi.peak_pagefile if sys.platform == "win32" else mi.rss) / 2**20)
-            except psutil.Error:
+                while True:
+                    mi = proc.memory_info()
+                    peak[0] = max(peak[0], (mi.peak_pagefile if sys.platform == "win32" else mi.rss) / 2**20)
+                    time.sleep(0.005)
+            except psutil.Error:  # the child has ended
                 pass
-            time.sleep(0.005)
+
+        threading.Thread(target=watch, daemon=True).start()
         out, err = proc.communicate()
         if proc.returncode:
             raise RuntimeError(err)
     s = json.loads(out)
     s = s.get("geometry", s)  # the CLI puts the counts under "geometry" since the convert tables
-    return {"products": s["products"], "triangles": s["triangles"], "_child_mem_mb": round(peak, 1)}
+    return {"products": s["products"], "triangles": s["triangles"], "_child_mem_mb": round(peak[0], 1)}
 
 
 def nx_write(path, p):
@@ -266,9 +277,10 @@ TIMEOUT = 1800  # seconds per run; a slower run is reported as a timeout
 
 
 def run(lib, task, path, params, env=None):
+    # ifcnext must not profit from an index saved by an earlier run
     cmd = [sys.executable, "-X", "utf8", __file__, "--worker", lib, task, path or "-", json.dumps(params)]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, env={**os.environ, **(env or {})}, timeout=TIMEOUT)
+        r = subprocess.run(cmd, capture_output=True, text=True, env={**os.environ, "IFCNEXT_INDEX": "off", **(env or {})}, timeout=TIMEOUT)
     except subprocess.TimeoutExpired:
         return {"seconds": None, "mem_mb": None, "result": {"timeout_s": TIMEOUT}}
     if r.returncode != 0:
