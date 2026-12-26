@@ -16,17 +16,42 @@ when the minor version goes up, and each one is listed here.
   property, a `partOf` no element can meet, an optional facet with nothing to check, XML that is not read
   (`minOccurs` on a facet, from before IDS 1.0), a `dataType` that is a choice of types (`IFCVALUE`). They change
   no result.
+- `info` and the conversion to 3D formats warn when a unit has a prefix that no version of IFC has (`.MILI.`), and when a
+  file has a second `IfcProject` with other units than the first. The JSON of `info` has the text in `warnings`.
 - The docs show how to connect ChatGPT and VS Code to the MCP server, next to Claude.
 - The 426 public IDS files of buildingSMART are in `testdata/buildingsmart` and run as tests: the conformance suite
   (334 pairs of an IDS and a model), the examples and the files of the audit tool.
 
 ### Changed
 
+- Values with a unit of their own are given in the unit of the project in filters, groups, sums and exported tables, so
+  the values of one field can be compared and added up: 5000000 mm² count as 5 m². A length of 3 ft in a metre
+  project is exported as 0.9144 m. `ifcnext props` still shows the value as the file has it.
+- `validate` counts a file without its last line (`END-ISO-10303-21;`) as a problem and ends with exit code 1, and
+  `convert`, `validate --rules` and `validate --schema` warn about it: it may be cut off.
+- In an IDS pattern `^` and `$` are ordinary characters, as XML Schema defines them. A note tells to leave them out.
 - 3D views in the docs no longer catch the mouse wheel: it scrolls the page, and zooms with Ctrl (⌘ on a Mac) held.
 - The home page of the docs has no 3D view any more; it stays in "Open a model in your browser".
 
 ### Fixed
 
+- `ifcnext props` and `ifcnext index` refuse to write their output over the model they read, also through a link. Before,
+  the model was lost. A `--log-file` that is a model is refused too.
+- The profile of an `IfcSurfaceCurveSweptAreaSolid` is turned with the normal of its reference surface when that is
+  curved. Before, it came out on the wrong side of the curve.
+- A face with several outer bounds is drawn as separate pieces. Before, it got a wrong shape and pieces were missing.
+- A sweep along an `IfcCompositeCurve` follows `StartParam` and `EndParam`. Before, the whole curve was swept.
+- Cuts near the end of long sections with round corners leave no spikes and no open edges behind.
+- An `IfcEarthworksCut` that is taken out of an element is a hole like an opening: it is not drawn, and never a clash.
+- A text with `\S\'` (the sign §) no longer hides the statements after it.
+- Files with a form feed or a vertical tab between statements are read, and header keywords in lower case are understood.
+- Unit prefixes and unit types in lower case (`.milli.`) are read. Before, such a model was a thousand times too large.
+- Conversion units defined through more than four others have the right size.
+- A blank value no longer matches `<`, `<=`, `>` or `>=` with a number.
+- IDS patterns with a class subtraction (`[a-z-[aeiou]]`) or a Unicode block (`\p{IsBasicLatin}`) work.
+- Editing a property or quantity of an element with two sets of the same name changes the value that is read. Removing
+  it removes it from both.
+- `ifcnext clash` refuses a tolerance of `nan` or `inf`. Before, the default was used in silence.
 - IDS files with many attribute facets that name no class are read about 50 times faster (0.02 s for 86 KB).
 - An IDS pattern on a boolean (`true|false`) is matched against `true` and `false`. Before, the whole file was
   refused.
