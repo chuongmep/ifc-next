@@ -174,6 +174,13 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(u["fields"], {"Qto_WallBaseQuantities.Length": "mm"})
         self.assertEqual(self.m.units()["fields"], {})
 
+    def test_materials(self):
+        r = self.m.materials(types=["IfcWall"])
+        self.assertEqual(r["units"]["volume"], "m³")
+        self.assertEqual(len(r["elements"]), self.m.count(types=["IfcWall"]))
+        self.assertAlmostEqual(sum(t["volume"] for t in r["materials"]), sum(e["volume"] or 0 for e in r["elements"]))
+        self.assertNotIn("elements", self.m.materials(list=False))
+
     def test_readme_examples(self):
         # the page on pypi.org (bindings/python/README.md): every example runs, in order
         with open(os.path.join(HERE, "README.md"), encoding="utf-8") as f:

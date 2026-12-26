@@ -2,7 +2,7 @@
 title: "Python でのデータ分析"
 description: "IFC モデルを pandas や Polars の DataFrame に変換：数量拾い、単位、データ品質チェック、複数モデル、Excel、DuckDB、グラフ。"
 updated: "2026-12-13"
-source: "40f0b1e98f6e"
+source: "df81cc712673"
 ---
 
 <p class="lead">ifcnext はすべての要素をフラットなレコードとして返します。1 要素につき 1 行、1 フィールドまたはプロパティにつき 1 列です。 これはまさに DataFrame が求める形なので、モデルは 1 行で表になり、そこから先の数量拾い、チェック、Excel レポート、グラフは 普通の pandas や Polars のコードで書けます。</p>
@@ -109,6 +109,20 @@ with ifcnext.open("wall_opening.ifc") as m:
 takeoff = pd.DataFrame([[*r["keys"], r["count"], *r["sums"]] for r in g["rows"]],
                        columns=[*g["by"], "count", *g["sum"]])
 ```
+
+### 材料と層ごと {#materials}
+
+`m.materials()` は各要素の体積を構成材料に分けます：壁の層は厚さで、構成要素は割合で、または要素が層ごとに持つ数量で分けます。`NetVolume` のない要素は形状から測ります。プロジェクトの単位に関係なく、体積は m³、厚さは m、重量は kg です。重量にはファイル内の `MassDensity` が必要です。
+
+```python
+with ifcnext.open("wall_opening.ifc") as m:
+    r = m.materials(types=["IfcWall*", "IfcSlab"])
+
+materials = pd.DataFrame(r["materials"])     # material, category, density, elements, volume (m³), weight (kg), unknown
+layers = pd.json_normalize(r["elements"], "parts", ["guid", "storey"], record_prefix="part_")
+```
+
+`unknown` は、材料はあるがその量が分からない要素（材料のリストなど）の数です。その体積はどの合計にも入りません。
 
 ## 4. データ品質チェック {#quality}
 
