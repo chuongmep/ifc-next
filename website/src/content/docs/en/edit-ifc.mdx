@@ -33,6 +33,8 @@ Elements are named by their `#id` (a number or `"#51"`) or by their GlobalId.
 
 New entities are numbered after the highest id in the file. A failed operation returns an error and leaves the edit as it was before, and nothing is written to disk until you save.
 
+A number is written as you give it: in the value's own unit if it has one, else in the project's unit. Queries and exported tables show such a value in the project's unit, so `ifcnext edit` warns when the two units differ.
+
 ## Renovating the small flat
 
 Starting from the flat in [Create IFC files](create-ifc.html), this spec removes the partition (its bedroom door goes with it), renames the floor slab, gives the south wall a fire rating, changes a quantity and adds a column:

@@ -3,7 +3,7 @@ title: "Sửa file IFC"
 badge: "mới"
 description: "Thay đổi thuộc tính, property và khối lượng, xóa phần tử và thêm phần tử mới vào một file IFC có sẵn mà không cần nạp vào bộ nhớ, từ mọi ngôn ngữ, CLI hoặc AI agent (MCP)."
 updated: "2026-12-08"
-source: "b971c96495ba"
+source: "244f435e8481"
 ---
 
 <p class="lead">Mở một file IFC2X3, IFC4 hoặc IFC4X3 có sẵn, thay đổi giá trị thuộc tính, property và khối lượng, xóa phần tử, thêm tường, sàn hay cột mới vào các tầng của nó, rồi lưu lại, ghi đè tại chỗ hoặc ra một file mới. File không bao giờ bị nạp vào bộ nhớ: mọi entity bạn không động tới đều được chép nguyên từng byte từ bản gốc.</p>
@@ -33,6 +33,8 @@ Phần tử được chỉ định bằng `#id` (một số hoặc `"#51"`) ho�
 | `save` | `path`? | Ghi file. Không có đường dẫn thì thay thế bản gốc một cách nguyên tử (ghi một file tạm, sync rồi đổi tên) và bạn có thể tiếp tục sửa. |
 
 Entity mới được đánh số sau id lớn nhất trong file. Một thao tác thất bại sẽ trả về lỗi và giữ nguyên bản sửa như trước đó, và không có gì được ghi xuống đĩa cho tới khi bạn lưu.
+
+Số được ghi đúng như bạn đưa vào: theo đơn vị riêng của giá trị nếu có, nếu không thì theo đơn vị của project. Truy vấn và bảng xuất ra hiển thị giá trị đó theo đơn vị của project, nên `ifcnext edit` sẽ cảnh báo khi hai đơn vị khác nhau.
 
 ## Cải tạo căn hộ nhỏ {#renovating-the-small-flat}
 
