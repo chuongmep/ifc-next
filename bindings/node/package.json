@@ -1,6 +1,6 @@
 {
   "name": "@chuongmep/ifcnext",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Fast IFC (BIM) queries for Node.js and Bun: the native library is included, no compiler needed",
   "main": "ifcnext.js",
   "types": "ifcnext.d.ts",

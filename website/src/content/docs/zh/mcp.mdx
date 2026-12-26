@@ -3,7 +3,7 @@ title: "面向 AI 智能体的 MCP 服务器"
 badge: "新"
 description: "通过 ifcnext 的 Model Context Protocol 服务器（stdio 或 HTTP），让 Claude 和其他 AI 智能体读取 IFC 模型。"
 updated: "2026-12-26"
-source: "602260f25999"
+source: "7d18b6746202"
 ---
 
 <p class="lead">ifcnext 内置一个 [Model Context Protocol](https://modelcontextprotocol.io) 服务器。Claude 和其他 MCP 客户端可以直接列出、统计、分组和读取 IFC 模型中的构件。答案来自索引，因此智能体能在几毫秒内从 1 GB 的模型中得到精确的总数，而不是根据样本去猜。</p>
@@ -133,8 +133,8 @@ MCP 会话就是普通的 JSON-RPC，因此可以用 `printf` 驱动 stdio 服�
 
 ```sh verify
 $ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"wall_opening.ifc","types":["IfcWall"]}}}' | ifcnext mcp --root crates/ifcnext-core/tests/data
-ifcnext 0.8.0 MCP server on stdio, serving …
-{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.8.0"}}}
+ifcnext 0.9.0 MCP server on stdio, serving …
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.9.0"}}}
 {"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}
 ```
 

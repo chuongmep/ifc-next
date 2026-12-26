@@ -864,6 +864,51 @@ fn cross_sections_that_do_not_fit_are_an_error() {
     assert!(errors.len() == 1 && format!("{errors:?}").contains("do not have the same points"), "{errors:?}");
 }
 
+/// The face of an IfcStructuralSurfaceMember is drawn, the edge of a curve member is
+/// not, and a product with a body shows that instead of its topology.
+#[test]
+fn faces_of_an_analysis_model_are_drawn() {
+    let m = model(
+        "#1000=IFCSTRUCTURALSURFACEMEMBER('0000000000000000001000',$,'s',$,$,#31,#1001,.SHELL.,0.2);
+#1001=IFCPRODUCTDEFINITIONSHAPE($,$,(#1002));
+#1002=IFCTOPOLOGYREPRESENTATION($,'Reference','Face',(#1003));
+#1003=IFCFACESURFACE((#1004),#1005,.T.);
+#1004=IFCFACEBOUND(#1007,.T.);
+#1005=IFCPLANE(#1006);
+#1006=IFCAXIS2PLACEMENT3D(#1021,$,$);
+#1007=IFCEDGELOOP((#1011,#1012,#1013,#1014));
+#1011=IFCORIENTEDEDGE(*,*,#1015,.T.);
+#1012=IFCORIENTEDEDGE(*,*,#1016,.T.);
+#1013=IFCORIENTEDEDGE(*,*,#1017,.F.);
+#1014=IFCORIENTEDEDGE(*,*,#1018,.T.);
+#1015=IFCEDGE(#1031,#1032);
+#1016=IFCEDGE(#1032,#1033);
+#1017=IFCEDGE(#1034,#1033);
+#1018=IFCEDGE(#1034,#1031);
+#1021=IFCCARTESIANPOINT((0.,0.,0.));
+#1022=IFCCARTESIANPOINT((4.,0.,0.));
+#1023=IFCCARTESIANPOINT((4.,3.,0.));
+#1024=IFCCARTESIANPOINT((0.,3.,0.));
+#1031=IFCVERTEXPOINT(#1021);
+#1032=IFCVERTEXPOINT(#1022);
+#1033=IFCVERTEXPOINT(#1023);
+#1034=IFCVERTEXPOINT(#1024);
+#1100=IFCSTRUCTURALCURVEMEMBER('0000000000000000001100',$,'c',$,$,#31,#1101,.RIGID_JOINED_MEMBER.,$);
+#1101=IFCPRODUCTDEFINITIONSHAPE($,$,(#1102));
+#1102=IFCTOPOLOGYREPRESENTATION($,'Reference','Edge',(#1015));
+#1200=IFCSLAB('0000000000000000001200',$,'b',$,$,#31,#1201,$,$);
+#1201=IFCPRODUCTDEFINITIONSHAPE($,$,(#1002,#1202));
+#1202=IFCSHAPEREPRESENTATION($,'Body','SweptSolid',(#1203));
+#1203=IFCEXTRUDEDAREASOLID(#1204,$,#23,0.2);
+#1204=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,4.,3.);
+",
+    );
+    let s = built(&m, Settings::default());
+    assert_eq!(s.iter().map(|s| s.id).collect::<Vec<_>>(), [1000, 1200]);
+    near(shape(&s, 1000).world_mesh(1.0).area(), 12.0, 1e-9);
+    near(volume(&s, 1200), 2.4, 1e-9);
+}
+
 /// IFC2X3 crane rails: straight lines between the widths and depths, the top corners rounded.
 #[test]
 fn crane_rails_have_their_area() {

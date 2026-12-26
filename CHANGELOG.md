@@ -8,6 +8,8 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-26
+
 ### Added
 
 - Editing: `set_material` gives elements or types a material by name, or a layer set by id, in place of the one they had
@@ -51,6 +53,8 @@ when the minor version goes up, and each one is listed here.
 - In an IDS pattern `^` and `$` are ordinary characters, as XML Schema defines them. A note tells to leave them out.
 - 3D views in the docs no longer catch the mouse wheel: it scrolls the page, and zooms with Ctrl (⌘ on a Mac) held.
 - The home page of the docs has no 3D view any more; it stays in "Open a model in your browser".
+- Rust, breaking: `RuleSet` of `ifcnext-validate` has the field `hints`; `name_warnings` of `ifcnext-ops` is now
+  `model_warnings`, and `ObjectProps::new` takes the units of the model and has the field `own_units`.
 
 ### Fixed
 
@@ -79,6 +83,8 @@ when the minor version goes up, and each one is listed here.
 - `convert(x, 'kg')` in a rule goes by the definition of the project's unit in the file, not by its name: a `TON` of 907 kg was
   taken for 1000 kg, and a unit with a name of its own (`US_FT`, or `Mg` for the megagram) was an error.
 - A face with several outer bounds is drawn as separate pieces. Before, it got a wrong shape and pieces were missing.
+- The faces of an analysis model (`IfcStructuralSurfaceMember`, a face without a body) are drawn. Before, they were left out
+  without a message.
 - A cut whose cutter has a face narrower than 0.05 mm beside an edge of the element no longer tears the element. Since
   0.8.0, such elements came out with most of their volume missing (two steel beams of a public office model).
 - A sweep along an `IfcCompositeCurve` follows `StartParam` and `EndParam`. Before, the whole curve was swept.

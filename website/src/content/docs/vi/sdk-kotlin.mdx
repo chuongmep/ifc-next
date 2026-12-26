@@ -3,7 +3,7 @@ title: "Hướng dẫn Kotlin SDK"
 badge: "bản nháp"
 description: "Dùng ifcnext từ Kotlin: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "17dbadc50c4a"
+source: "05604c9edadd"
 ---
 
 <p class="lead">Dùng ifcnext từ Kotlin với tham số đặt tên, `use { }` để đóng mô hình và sequence cho các bản ghi.</p>
@@ -19,7 +19,7 @@ source: "17dbadc50c4a"
 ## 1. Cài đặt {#1-install}
 
 ```kotlin
-implementation("io.github.chuongmep:ifcnext-kotlin:0.8.0")   // pulls io.github.chuongmep:ifcnext
+implementation("io.github.chuongmep:ifcnext-kotlin:0.9.0")   // pulls io.github.chuongmep:ifcnext
 ```
 
 Các extension Kotlin trên package Java, vốn chứa thư viện native cho Windows x64 và ARM64, Linux x64 và ARM64 (glibc 2.17+), macOS x64 và ARM64. Cần Java 22+; chạy với `--enable-native-access=ALL-UNNAMED`.
@@ -29,7 +29,7 @@ Các extension Kotlin trên package Java, vốn chứa thư viện native cho Wi
 **Chưa có trên Maven Central** Trong lúc chờ, hãy tải các file từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) (release nào cũng đính kèm) và cài đặt như sau:
 
 ```kotlin
-implementation(files("libs/ifcnext-0.8.0.jar", "libs/ifcnext-kotlin-0.8.0.jar"))
+implementation(files("libs/ifcnext-0.9.0.jar", "libs/ifcnext-kotlin-0.9.0.jar"))
 ```
 
 </Callout>

@@ -159,8 +159,10 @@ impl Kernel<'_> {
         let mut surface = vec![];
         // bodies said to be of the plan: some programs name the wrong context
         let mut plan = vec![];
+        // the faces of an analysis model (IfcStructuralSurfaceMember)
+        let mut topology = vec![];
         for r in a.at(2).as_refs() {
-            let (_, ra) = self.type_and_args(r)?;
+            let (ty, ra) = self.type_and_args(r)?;
             let ident = ra.at(1).as_str().map(|s| s.to_ascii_lowercase());
             let rtype = ra.at(2).as_str().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
             let flat = matches!(rtype.as_str(), "curve2d" | "curve3d" | "curve" | "geometriccurveset" | "annotation2d" | "point" | "pointcloud" | "boundingbox");
@@ -174,6 +176,17 @@ impl Kernel<'_> {
                     }
                 }
             }
+            if ty == "IFCTOPOLOGYREPRESENTATION" {
+                match rtype.as_str() {
+                    "face" | "shell" => {
+                        topology.push(r);
+                        continue;
+                    }
+                    // these have no surface
+                    "vertex" | "edge" | "path" => continue,
+                    _ => {}
+                }
+            }
             match ident.as_deref() {
                 Some("body") => body.push(r),
                 Some("facetation") | Some("body-fallback") => facet.push(r),
@@ -183,7 +196,7 @@ impl Kernel<'_> {
                 _ => {}
             }
         }
-        Ok([body, facet, other, surface, plan].into_iter().find(|r| !r.is_empty()).unwrap_or_default())
+        Ok([body, facet, other, surface, plan, topology].into_iter().find(|r| !r.is_empty()).unwrap_or_default())
     }
 
     /// Parts of representation `rep`, taken from `budget`. An item that fails
