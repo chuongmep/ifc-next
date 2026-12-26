@@ -182,9 +182,8 @@ fn issues_273_406_440_494_636_2146_text_that_is_written() {
 }
 
 /// `\X2\` holds characters of 16 bits only: others need `\X4\`. IfcOpenShell
-/// reads a name with a surrogate pair as an empty text.
+/// leaves surrogate pairs out of the text it reads.
 #[test]
-#[ignore = "known bug: characters above FFFF are written as surrogate pairs in \\X2\\, which other programs cannot read"]
 fn issue_2146_emoji_that_is_written() {
     let after = with(&[("a", "$")]).edited(&set("new", json!("\u{1F600}"))).text();
     assert!(after.contains(r"IFCLABEL('\X4\0001F600\X0\')"), "{after}");

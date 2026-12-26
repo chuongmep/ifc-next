@@ -3,39 +3,41 @@
 use std::fmt::Write as _;
 
 /// A STEP string literal: `'...'` with `'` doubled, `\` doubled and
-/// non-ASCII characters as `\X2\hhhh\X0\` (UTF-16 code units).
+/// non-ASCII characters as `\X2\hhhh\X0\`, those past U+FFFF (emoji, rare
+/// Chinese characters) as `\X4\hhhhhhhh\X0\`: `\X2\` holds characters of the
+/// first plane only, and other programs do not read surrogate pairs there.
 pub fn string(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('\'');
-    let mut wide: Vec<u16> = Vec::new();
-    let flush = |out: &mut String, wide: &mut Vec<u16>| {
-        if !wide.is_empty() {
-            out.push_str("\\X2\\");
-            for u in wide.iter() {
-                let _ = write!(out, "{u:04X}");
-            }
-            out.push_str("\\X0\\");
-            wide.clear();
-        }
-    };
+    // the digits of the run being written, 0 outside of one
+    let mut digits = 0;
     for c in s.chars() {
-        if c.is_ascii() && !c.is_ascii_control() {
-            flush(&mut out, &mut wide);
-            match c {
-                '\'' => out.push_str("''"),
-                '\\' => out.push_str("\\\\"),
-                _ => out.push(c),
+        let want = if c.is_ascii() { 0 } else if c <= '\u{FFFF}' { 4 } else { 8 };
+        if want != digits {
+            if digits > 0 {
+                out.push_str("\\X0\\");
             }
-        } else if c.is_ascii_control() {
+            match want {
+                4 => out.push_str("\\X2\\"),
+                8 => out.push_str("\\X4\\"),
+                _ => {}
+            }
+            digits = want;
+        }
+        match c {
+            _ if want > 0 => {
+                let _ = write!(out, "{:0want$X}", c as u32);
+            }
+            '\'' => out.push_str("''"),
+            '\\' => out.push_str("\\\\"),
             // control characters are not allowed in STEP strings
-            flush(&mut out, &mut wide);
-            out.push(' ');
-        } else {
-            let mut buf = [0u16; 2];
-            wide.extend_from_slice(c.encode_utf16(&mut buf));
+            _ if c.is_ascii_control() => out.push(' '),
+            _ => out.push(c),
         }
     }
-    flush(&mut out, &mut wide);
+    if digits > 0 {
+        out.push_str("\\X0\\");
+    }
     out.push('\'');
     out
 }
@@ -132,7 +134,8 @@ mod tests {
         assert_eq!(string("Wall 'A'"), "'Wall ''A'''");
         assert_eq!(string("a\\b"), "'a\\\\b'");
         assert_eq!(string("École"), "'\\X2\\00C9\\X0\\cole'");
-        assert_eq!(string("😀x"), "'\\X2\\D83DDE00\\X0\\x'");
+        assert_eq!(string("😀x"), "'\\X4\\0001F600\\X0\\x'");
+        assert_eq!(string("é😀𠮷ñ"), "'\\X2\\00E9\\X0\\\\X4\\0001F60000020BB7\\X0\\\\X2\\00F1\\X0\\'");
         assert_eq!(string("a\nb"), "'a b'");
     }
 
