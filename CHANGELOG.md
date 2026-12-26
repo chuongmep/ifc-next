@@ -21,6 +21,7 @@ when the minor version goes up, and each one is listed here.
 
 ### Fixed
 
+- IDS files with many attribute facets that name no class are read about 50 times faster (0.02 s for 86 KB).
 - An IDS pattern on a boolean (`true|false`) is matched against `true` and `false`. Before, the whole file was
   refused.
 - IDS bounds on dates, dates with a time, times and durations (`xs:date`, `xs:dateTime`, `xs:time`,

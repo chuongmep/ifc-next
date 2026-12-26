@@ -6,7 +6,9 @@
 use super::check::{occurrence_2x3, EntitySpec, Facet};
 use super::entity_types;
 use super::value::{is_integer, is_number, ModelValue, Val};
-use ifcnext_write::schema::tables::{self, Attr, Found, Kind};
+use ifcnext_write::schema::tables::{self, Found, Kind, Tables};
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 /// What is wrong with a facet on elements of `classes` (the entity facet of
 /// the applicability; `None`: any class).
@@ -53,17 +55,16 @@ fn entity(wanted: &EntitySpec, classes: &EntitySpec) -> Result<(), String> {
 /// An attribute the classes do not have, or whose values cannot match.
 fn attribute(name: &Val, value: Option<&Val>, classes: Option<&EntitySpec>) -> Result<(), String> {
     let known = classes.map(|c| &c.name);
-    let mut found: Vec<Attr> = Vec::new();
-    let mut not_stored = false;
-    for schema in tables::all() {
-        let of_the_rule = |ty: &&str| known.is_none_or(|k| k.matches_name(ty) || entity_mapped(k, ty));
-        for ty in schema.names().filter(of_the_rule) {
-            found.extend(schema.attributes(ty).into_iter().map(|(_, a)| a).filter(|a| name.matches_name(a.name)));
-            not_stored |= name.simple().is_some_and(|n| matches!(schema.find(ty, n), Some(Found::NotStored)));
-        }
-    }
+    let found: Vec<Kind> = match known {
+        None => every_attribute().iter().filter(|(n, _)| name.matches_name(n)).flat_map(|(_, kinds)| kinds).copied().collect(),
+        Some(known) => of_classes(known).flat_map(|(schema, ty)| schema.attributes(ty)).filter(|(_, a)| name.matches_name(a.name)).map(|(_, a)| a.kind).collect(),
+    };
     let shown = super::say_names(name);
     if found.is_empty() {
+        let not_stored = name.simple().is_some_and(|n| match known {
+            None => tables::all().iter().any(|schema| schema.names().any(|ty| matches!(schema.find(ty, n), Some(Found::NotStored)))),
+            Some(known) => of_classes(known).any(|(schema, ty)| matches!(schema.find(ty, n), Some(Found::NotStored))),
+        });
         let of = known.map(|k| format!(" of {}", super::say_names(k))).unwrap_or_default();
         return Err(if not_stored {
             format!("the attribute {shown}{of} is derived or inverse: a file holds no value for it")
@@ -71,9 +72,33 @@ fn attribute(name: &Val, value: Option<&Val>, classes: Option<&EntitySpec>) -> R
             format!("there is no attribute {shown}{of}")
         });
     }
-    let mut kinds: Vec<Kind> = found.iter().map(|a| a.kind).collect();
+    let mut kinds = found;
     kinds.dedup();
     fits(value, &kinds, &format!("attribute {shown}"))
+}
+
+/// Every attribute name of the three schemas with each kind it has. Going
+/// through all classes takes some milliseconds, and an IDS may have hundreds
+/// of attribute facets without a class.
+fn every_attribute() -> &'static BTreeMap<&'static str, Vec<Kind>> {
+    static ALL: LazyLock<BTreeMap<&'static str, Vec<Kind>>> = LazyLock::new(|| {
+        let mut all: BTreeMap<_, Vec<Kind>> = BTreeMap::new();
+        for schema in tables::all() {
+            for (_, a) in schema.names().flat_map(|ty| schema.attributes(ty)) {
+                let kinds = all.entry(a.name).or_default();
+                if !kinds.contains(&a.kind) {
+                    kinds.push(a.kind);
+                }
+            }
+        }
+        all
+    });
+    &ALL
+}
+
+/// The classes `known` matches, in each schema.
+fn of_classes(known: &Val) -> impl Iterator<Item = (&'static Tables, &'static str)> + '_ {
+    tables::all().into_iter().flat_map(move |schema| schema.names().filter(move |ty| known.matches_name(ty) || entity_mapped(known, ty)).map(move |ty| (schema, ty)))
 }
 
 /// Whether `ty` stands for a class of the IFC2X3 mapping table that `name` gives.
