@@ -6,19 +6,8 @@ use crate::{Error, Result};
 use std::ops::Range;
 
 /// End (exclusive) of the quoted string starting at `s[i] == '\''`.
-fn string_end(s: &[u8], mut i: usize) -> usize {
-    i += 1;
-    while i < s.len() {
-        if s[i] == b'\'' {
-            if s.get(i + 1) == Some(&b'\'') {
-                i += 2;
-                continue;
-            }
-            return i + 1;
-        }
-        i += 1;
-    }
-    s.len()
+fn string_end(s: &[u8], i: usize) -> usize {
+    ifcnext::string_end(s, i + 1, s.len()).map_or(s.len(), |quote| quote + 1)
 }
 
 /// End (exclusive) of the string, binary or comment starting at `s[i]`, or
@@ -234,6 +223,7 @@ mod tests {
         let v: Vec<&str> = v.iter().map(|x| std::str::from_utf8(x).unwrap()).collect();
         assert_eq!(v, ["'a,b'", "#1", "(#2,#3)", "IFCLABEL('x)')", "$", "'it''s'"]);
         assert!(split(b"()").unwrap().is_empty());
+        assert_eq!(split(br"('\S\' 5','\S\'',$)").unwrap(), [&br"'\S\' 5'"[..], br"'\S\''", b"$"], "an apostrophe after \\S\\ is text");
         assert_eq!(set_arg(b"('g',#5,'Old',$)", 2, "'New'").unwrap(), "('g',#5,'New',$)");
         assert!(set_arg(b"('g')", 3, "$").is_err());
     }

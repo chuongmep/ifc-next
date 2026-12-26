@@ -17,7 +17,8 @@ const MAGIC: &[u8; 8] = b"IFCNXIDX";
 /// 2: header word 11 holds a [`fingerprint`] of the file contents.
 /// 3: sums of the header and of the rest, the path of the file, and what the
 /// file system says of it.
-const INDEX_VERSION: u64 = 3;
+/// 4: strings with `\S\'` end where they end, so no entity after them is lost.
+const INDEX_VERSION: u64 = 4;
 /// Words in the index file header after [`MAGIC`].
 const HEAD_WORDS: usize = 18;
 /// [`IndexHeader::kind`] of a [`Table::Dense`].

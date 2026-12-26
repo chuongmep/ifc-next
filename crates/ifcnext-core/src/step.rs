@@ -596,16 +596,9 @@ impl<'a> Parser<'a> {
                 Ok(Value::Ref(v))
             }
             b'\'' => {
-                let mut j = start + 1;
-                loop {
-                    let r = j + memchr(b'\'', &s[j..]).ok_or(start)?;
-                    if s.get(r + 1) == Some(&b'\'') {
-                        j = r + 2;
-                    } else {
-                        self.i = r + 1;
-                        return Ok(Value::Str(&s[start + 1..r]));
-                    }
-                }
+                let r = string_end(s, start + 1, s.len()).ok_or(start)?;
+                self.i = r + 1;
+                Ok(Value::Str(&s[start + 1..r]))
             }
             b'"' => {
                 let r = start + 1 + memchr(b'"', &s[start + 1..]).ok_or(start)?;
@@ -742,6 +735,72 @@ fn skip_ws(buf: &[u8], i: usize, end: usize) -> usize {
     skip_ws_or_open_comment(buf, i, end).unwrap_or(end)
 }
 
+/// Position of the `'` closing the string whose text starts at `from` (after
+/// its opening quote); `None` when it is not closed before `end`.
+///
+/// `''` is an apostrophe in the text, and so is the one of `\S\'` (the
+/// character 39 + 128, `§` in ISO 8859-1): the standard has it written once,
+/// some exporters double it. `\S\''` is then either that or a string ending in
+/// `\S\'`: what follows tells.
+#[inline]
+pub fn string_end(s: &[u8], from: usize, end: usize) -> Option<usize> {
+    let s = &s[..end];
+    let mut q = from;
+    loop {
+        let r = q + memchr(b'\'', s.get(q..)?)?;
+        let doubled = s.get(r + 1) == Some(&b'\'');
+        if r >= from + 3 && s[r - 3..r] == *b"\\S\\" && opens_escape(&s[from..r - 2]) {
+            match (doubled, value_ends(s, r + 1 + usize::from(doubled))) {
+                (true, true) => return Some(r + 1),
+                // `'C:\S\'`: not an escape, a path whose backslashes are not doubled
+                (false, true) => return Some(r),
+                (_, false) => q = r + 1 + usize::from(doubled),
+            }
+        } else if doubled {
+            q = r + 2;
+        } else {
+            return Some(r);
+        }
+    }
+}
+
+/// Whether the backslash that ends `text` begins an escape: it is not the
+/// second of a `\\`, nor the one closing `\X0\`, `\N\` or `\PA\`.
+#[cold]
+fn opens_escape(text: &[u8]) -> bool {
+    let before = text.iter().rposition(|&c| c != b'\\').map_or(0, |p| p + 1);
+    let run = text.len() - before;
+    let head = &text[..before];
+    let closes_one = head.ends_with(b"\\X0") || head.ends_with(b"\\N") || (head.len() >= 3 && head[before - 3..before - 1] == *b"\\P");
+    (run - usize::from(closes_one)) % 2 == 1
+}
+
+/// Whether the text at `i` can follow a value that just ended: `)` or a comma
+/// and the start of another value, up to the end of the statement.
+#[cold]
+fn value_ends(s: &[u8], mut i: usize) -> bool {
+    let mut closed = false;
+    loop {
+        i = skip_ws(s, i, s.len());
+        match s.get(i) {
+            Some(b')') => closed = true,
+            Some(b',') => {
+                let next = skip_ws(s, i + 1, s.len());
+                return match s.get(next) {
+                    Some(b'$' | b'*' | b'\'' | b'"' | b'#' | b'(' | b'.') => true,
+                    // `, 5` may well be text; a writer puts no space there
+                    Some(c) => next == i + 1 && (c.is_ascii_digit() || matches!(c, b'-' | b'+') || s[next..].starts_with(b"IFC")),
+                    None => false,
+                };
+            }
+            Some(b';') if closed => return matches!(s.get(skip_ws(s, i + 1, s.len())), None | Some(b'#' | b'E')),
+            Some(_) => return false,
+            None => return true,
+        }
+        i += 1;
+    }
+}
+
 /// Position of the `;` closing the statement that starts at `i`, honouring
 /// quoted strings (with `''` escapes) and comments.
 #[inline]
@@ -750,18 +809,7 @@ pub(crate) fn stmt_end(buf: &[u8], mut i: usize, end: usize) -> Option<usize> {
         let p = i + memchr3(b'\'', b';', b'/', &buf[i..end])?;
         match buf[p] {
             b';' => return Some(p),
-            b'\'' => {
-                let mut q = p + 1;
-                loop {
-                    let r = q + memchr(b'\'', &buf[q..end])?;
-                    if r + 1 < end && buf[r + 1] == b'\'' {
-                        q = r + 2;
-                    } else {
-                        i = r + 1;
-                        break;
-                    }
-                }
-            }
+            b'\'' => i = string_end(buf, p + 1, end)? + 1,
             _ => {
                 if p + 1 < end && buf[p + 1] == b'*' {
                     i = p + 2 + memmem::find(&buf[p + 2..end], b"*/")? + 2;
@@ -1059,6 +1107,41 @@ mod tests {
         assert_eq!(a[6].as_str().unwrap(), "x");
         assert_eq!(a[7], Value::Binary(b"0FF"));
         assert_eq!(a[8], Value::Real(1.0));
+    }
+
+    /// IFClite issue 7540: the apostrophe of `\S\'` is the character `§`, not
+    /// the end of the string.
+    #[test]
+    fn an_apostrophe_after_s_is_text() {
+        let cases: [(&str, &[&str]); 12] = [
+            (r"('\S\' 5 of the code','b')", &["§ 5 of the code", "b"]),
+            (r"('see \S\'','b')", &["see §", "b"]),
+            (r"('see (\S\')','b')", &["see (§)", "b"]),
+            (r"('\S\', next','b')", &["§, next", "b"]),
+            // written doubled by some exporters
+            (r"('\S\'' 5','b')", &["§ 5", "b"]),
+            (r"('\S\''','b')", &["§", "b"]),
+            (r"('\S\'\S\'','b')", &["§§", "b"]),
+            (r"('\X2\00E4\X0\\S\' 5','b')", &["ä§ 5", "b"]),
+            (r"('\PA\\S\' 5','b')", &["§ 5", "b"]),
+            // `\\` is a backslash: the quote after `\S\\` ends the string
+            (r"('C:\\S\\','b')", &[r"C:\S\", "b"]),
+            (r"('a\\S\','b')", &[r"a\S\", "b"]),
+            (r"('it''s','b')", &["it's", "b"]),
+        ];
+        for (args, want) in cases {
+            let got = parse_args(args.as_bytes()).unwrap_or_else(|e| panic!("{args}: {e}"));
+            assert_eq!(got.iter().map(|v| v.as_str().unwrap()).collect::<Vec<_>>(), want, "{args}");
+            let line = format!("#1=IFCWALL{args};\n#2=IFCWALL($);");
+            let end = line.find(";\n").unwrap();
+            assert_eq!(stmt_end(line.as_bytes(), 0, line.len()), Some(end), "{line}");
+        }
+        // the last value of the last entity, and a path with single backslashes
+        for (text, want) in [(r"#1=IFCWALL('\S\''); ENDSEC;", 18), (r"#1=IFCWALL('C:\S\');", 19), (r"#1=IFCWALL(('\S\''),$);", 22)] {
+            assert_eq!(stmt_end(text.as_bytes(), 0, text.len()), Some(want), "{text}");
+        }
+        assert_eq!(string_end(b"'open", 1, 5), None);
+        assert_eq!(string_end(b"'", 1, 1), None);
     }
 
     #[test]
