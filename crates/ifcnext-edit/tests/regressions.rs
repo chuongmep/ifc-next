@@ -911,3 +911,38 @@ fn a_delete_takes_features_ports_and_material_usages() {
     let mut ed = base_with(MORE);
     assert_eq!(ed.call("delete_element", &json!({"ids": [55, 60]}), &[]).unwrap()["deleted"], json!([55, 60]));
 }
+
+/// An element or a type with two sets of one name: the value that is read is
+/// the one that changes, and a removed one is gone from both.
+#[test]
+fn a_value_is_changed_in_the_set_it_is_read_from() {
+    const MORE: &str = "\
+#60=IFCPROPERTYSINGLEVALUE('a',$,IFCLABEL('1'),$);
+#61=IFCPROPERTYSINGLEVALUE('b',$,IFCLABEL('1'),$);
+#62=IFCPROPERTYSET('1aiFkWFuXTUBRCLPUq1M3r',#5,'P',$,(#60,#61));
+#63=IFCPROPERTYSINGLEVALUE('b',$,IFCLABEL('2'),$);
+#64=IFCPROPERTYSINGLEVALUE('c',$,IFCLABEL('2'),$);
+#65=IFCPROPERTYSET('1biFkWFuXTUBRCLPUq1M3r',#5,'P',$,(#63,#64));
+#66=IFCWALL('1ciFkWFuXTUBRCLPUq1M3r',#5,$,$,$,$,$,$,$);
+#67=IFCRELDEFINESBYPROPERTIES('1diFkWFuXTUBRCLPUq1M3r',#5,$,$,(#66),#62);
+#68=IFCRELDEFINESBYPROPERTIES('1eiFkWFuXTUBRCLPUq1M3r',#5,$,$,(#66),#65);
+";
+    let of_type = MORE.replace("#66=IFCWALL('1ciFkWFuXTUBRCLPUq1M3r',#5,$,$,$,$,$,$,$)", "#66=IFCWALLTYPE('1ciFkWFuXTUBRCLPUq1M3r',#5,'T',$,$,(#62,#65),$,$,$,.STANDARD.)");
+    let of_type: String = of_type.lines().filter(|l| !l.starts_with("#67") && !l.starts_with("#68")).map(|l| format!("{l}\n")).collect();
+    for more in [MORE, &of_type] {
+        let mut ed = base_with(more);
+        let r = ed.call("set_property", &json!({"element": 66, "pset": "P", "properties": {"a": "A", "b": "B", "c": "C", "d": "D"}}), &[]).unwrap();
+        assert_eq!(r["created"], json!(false), "{r}");
+        let t = text(&mut ed);
+        for (id, value) in [(60, "'A'"), (61, "'1'"), (63, "'B'"), (64, "'C'")] {
+            assert!(statement(&t, id).contains(value), "#{id}: {}", statement(&t, id));
+        }
+        // a new one goes where it is read last
+        assert!(statement(&t, 62).contains("(#60,#61)") && statement(&t, 65).contains("(#63,#64,#"), "{t}");
+        // removed from both, the set left empty goes as well
+        ed.call("set_property", &json!({"element": 66, "pset": "P", "properties": {"b": null, "a": null}}), &[]).unwrap();
+        let t = text(&mut ed);
+        assert!([60, 61, 62, 63].iter().all(|&id| statement(&t, id).is_empty()) && !statement(&t, 65).is_empty(), "{t}");
+        assert_eq!(dangling(&Model::from_bytes(t.into_bytes()).unwrap()), Vec::<String>::new());
+    }
+}
