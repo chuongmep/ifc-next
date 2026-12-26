@@ -35,6 +35,17 @@ impl Temporal {
         }
     }
 
+    /// The type of an IFC data type (`IFCDATE`), if it is one of these.
+    pub fn of_ifc(ty: &str) -> Option<Temporal> {
+        match ty {
+            "IFCDATE" => Some(Temporal::Date),
+            "IFCDATETIME" => Some(Temporal::DateTime),
+            "IFCTIME" => Some(Temporal::Time),
+            "IFCDURATION" => Some(Temporal::Duration),
+            _ => None,
+        }
+    }
+
     /// How a value of this type is written, for messages.
     pub fn example(self) -> &'static str {
         match self {
@@ -74,7 +85,9 @@ impl Temporal {
         }
     }
 
+    /// `s` on the scale; XSD drops the white space around it.
     fn point(self, s: &str) -> Option<Point> {
+        let s = s.trim();
         if self == Temporal::Duration {
             return duration(s);
         }
@@ -191,7 +204,7 @@ mod tests {
     #[test]
     fn what_is_valid() {
         let cases = [
-            (Temporal::Date, vec!["2024-02-29", "2024-12-31Z", "2024-12-31+01:00", "2024-12-31-05:00"], vec!["2023-02-29", "2024-13-01", "2024-00-10", "24-01-01", "2024-1-1", "31.12.2024", "2024-12-31T00:00:00", "2024-12-31+15:00", "", "é024-12-31"]),
+            (Temporal::Date, vec!["2024-02-29", "2024-12-31Z", "2024-12-31+01:00", "2024-12-31-05:00", " 2024-12-31\n"], vec!["2023-02-29", "2024-13-01", "2024-00-10", "24-01-01", "2024-1-1", "31.12.2024", "2024-12-31T00:00:00", "2024-12-31+15:00", "", "é024-12-31"]),
             (Temporal::DateTime, vec!["2024-12-31T18:30:00", "2024-12-31T18:30:00.25Z", "2024-12-31T24:00:00"], vec!["2024-12-31", "2024-12-31T18:30", "2024-12-31 18:30:00", "2024-12-31T25:00:00"]),
             (Temporal::Time, vec!["00:00:00", "23:59:59.999", "08:00:00+07:00", "08:00:00-07:00"], vec!["8:00:00", "08:00", "08:60:00", "08:00:60", "24:00:01"]),
             (Temporal::Duration, vec!["P1Y", "P1Y2M3DT4H5M6.5S", "-P3D", "PT0S"], vec!["P", "PT", "P1DT", "1Y", "P1.5Y", "P1D2M", "PT5", "P1H", "P-1D"]),
