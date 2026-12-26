@@ -207,6 +207,17 @@ class TreeNode(TypedDict):
     """IFC GlobalId ("" when absent)."""
     children: List["TreeNode"]
     """What the node aggregates, nests or contains, sorted by id (empty for a leaf)."""
+    unplaced: "NotRequired[List[UnplacedElement]]"
+    """Only on the first root: the elements that are in no storey or other place."""
+
+
+class UnplacedElement(TypedDict):
+    """An element that is in no node of `Model.tree()`."""
+
+    id: int
+    type: str
+    name: str
+    guid: str
 
 
 class ClashItem(TypedDict):

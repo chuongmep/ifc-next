@@ -673,7 +673,7 @@ impl Editor {
         self.note(format!("{set_name}.{name} of #{obj} comes from its type #{ty} and is still there: remove it from #{ty}, for all elements of that type"));
     }
 
-    fn note(&mut self, note: String) {
+    pub(crate) fn note(&mut self, note: String) {
         if !self.warnings.contains(&note) {
             self.warnings.push(note);
         }

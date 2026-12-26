@@ -58,7 +58,10 @@ pub fn new(req: &Json) -> OpResult<Arc<dyn Object>> {
     let tmp = atomic::temp_path(&target);
     let f = atomic::create(&tmp, &target).map_err(|e| OpError::io(format!("cannot create {path}: {e}"), &e))?;
     let session = match Session::new(f, opts) {
-        Ok(s) => s,
+        Ok(mut s) => {
+            s.check_options(req);
+            s
+        }
         Err(e) => {
             let _ = std::fs::remove_file(&tmp);
             return Err(op_err(e));

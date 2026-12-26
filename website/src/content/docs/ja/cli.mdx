@@ -2,7 +2,7 @@
 title: "CLI リファレンス"
 description: "ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。"
 updated: "2026-12-13"
-source: "1cfc9933318f"
+source: "bda0a9af02cf"
 ---
 
 <p class="lead">`ifcnext` コマンドの完全なリファレンスです。同じ情報はバイナリからも得られます。 `ifcnext --help`、`ifcnext <command> --help`、JSON なら `ifcnext describe` を実行してください。</p>
@@ -218,6 +218,8 @@ ifcnext tree FILE
 
 `IfcRelAggregates`、`IfcRelNests`、 `IfcRelContainedInSpatialStructure` をたどって空間構造を表示します。JSON では、各ノードは `{"id", "type", "guid", "name", "children": [..]}` です。
 
+どの階にも場所にも属さない要素はツリーに含まれません。標準エラーの警告がその要素を示し、JSON では最初のルートの `unplaced` に入ります。
+
 ```sh verify
 $ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
 IFCPROJECT #1 "Demo École"
@@ -255,6 +257,8 @@ ifcnext convert --formats
 ```
 
 出力の拡張子（または `--to`）の形式でモデルを書き出します：テーブル、Primavera P6 スケジュール、または 3D。 既存の出力は `-n` を指定しない限り置き換えられ、ファイルは完成した時点で初めて現れます。概要は stderr に出力され、 `-f json` を付けるとレポートが stdout に出力されます。テーブル、すべてのオプション、形式は [変換](convert.html)に、3D のオプションは[ジオメトリ](geometry.html)にあります。
+
+すべての要素の変換に失敗して 3D ファイルが空になった場合、終了コードは 1 です。警告は、ソリッドも面も持たない要素と、3D ファイルが空になった理由を示します。
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb

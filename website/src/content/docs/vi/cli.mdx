@@ -2,7 +2,7 @@
 title: "Tham chiếu CLI"
 description: "Tham chiếu đầy đủ cho công cụ dòng lệnh ifcnext: tùy chọn toàn cục, mọi lệnh, đối số, dạng đầu ra và ví dụ."
 updated: "2026-12-13"
-source: "1cfc9933318f"
+source: "bda0a9af02cf"
 ---
 
 <p class="lead">Đây là tham chiếu đầy đủ của lệnh `ifcnext`. Để lấy cùng thông tin đó từ chính file thực thi, hãy chạy `ifcnext --help`, `ifcnext <command> --help`, hoặc `ifcnext describe` để có JSON.</p>
@@ -218,6 +218,8 @@ ifcnext tree FILE
 
 In cấu trúc phân rã không gian, theo `IfcRelAggregates`, `IfcRelNests` và `IfcRelContainedInSpatialStructure`. Trong JSON, mỗi nút là `{"id", "type", "guid", "name", "children": [..]}`.
 
+Phần tử không thuộc tầng hay vị trí nào sẽ không có trong cây: một cảnh báo trên standard error nêu tên chúng, và trong JSON nút gốc đầu tiên có danh sách này ở `unplaced`.
+
 ```sh verify
 $ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
 IFCPROJECT #1 "Demo École"
@@ -255,6 +257,8 @@ ifcnext convert --formats
 ```
 
 Ghi mô hình theo định dạng của phần mở rộng file đầu ra (hoặc `--to`): bảng, tiến độ Primavera P6 hoặc 3D. File đầu ra đã có sẽ bị thay thế trừ khi truyền `-n`, và file chỉ xuất hiện khi đã ghi xong. Phần tóm tắt được ghi ra stderr. Với `-f json` báo cáo được ghi ra stdout. Các bảng, mọi tùy chọn và các định dạng có ở [Chuyển đổi](convert.html), còn các tùy chọn 3D ở [Hình học](geometry.html).
+
+Mã thoát là 1 khi mọi phần tử đều lỗi và file 3D rỗng. Cảnh báo nêu các phần tử không có khối hay bề mặt, và lý do file 3D rỗng.
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb

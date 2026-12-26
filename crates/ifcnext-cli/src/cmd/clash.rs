@@ -6,13 +6,14 @@ use crate::error::{CommandResult, Fail};
 use crate::output::Out;
 use ifcnext::common::csv_cell;
 use ifcnext::Model;
-use ifcnext_clash::{run_in, tests_from_json, Coordinates, Report, Test};
+use ifcnext_clash::{run_in, tests_from_json, Coordinates, Report};
 use serde_json::{json, Value as Json};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 pub fn run(cx: &Ctx, a: ClashArgs) -> CommandResult {
-    let tests = tests_of(&a)?;
+    let spec = spec_of(&a)?;
+    let tests = tests_from_json(&spec).map_err(|e| Fail::input(a.rules.as_ref().map_or(e.clone(), |p| format!("{}: {e}", p.display()))))?;
     let mut models: Vec<(String, Model)> = vec![];
     for f in &a.files {
         // NAME=FILE, unless the whole argument is a file that exists
@@ -27,7 +28,8 @@ pub fn run(cx: &Ctx, a: ClashArgs) -> CommandResult {
         models.push((name, m));
     }
     let refs: Vec<(&str, &Model)> = models.iter().map(|(n, m)| (n.as_str(), m)).collect();
-    let report = run_in(&refs, &tests, Coordinates::parse(a.coordinates.as_deref()).map_err(Fail::input)?);
+    let mut report = run_in(&refs, &tests, Coordinates::parse(a.coordinates.as_deref()).map_err(Fail::input)?);
+    ifcnext_ops::ops::clash::add_hints(&mut report, &refs, &json!({"tests": spec.get("tests").unwrap_or(&spec)}));
     let total: usize = report.tests.iter().map(|t| t.clashes.len() + t.dropped).sum();
     let mut out = Out::new(cx.fmt);
     if !out.machine() || cx.fmt == Format::Csv {
@@ -52,7 +54,8 @@ fn refused_tests(errors: &[(usize, u64, String)]) -> Option<String> {
     (!messages.is_empty()).then(|| messages.join("\n"))
 }
 
-fn tests_of(a: &ClashArgs) -> Result<Vec<Test>, Fail> {
+/// The tests as JSON: those of `--rules`, or the one of the other options.
+fn spec_of(a: &ClashArgs) -> Result<Json, Fail> {
     if let Some(p) = &a.rules {
         let mut s = String::new();
         if p.as_os_str() == "-" {
@@ -60,8 +63,7 @@ fn tests_of(a: &ClashArgs) -> Result<Vec<Test>, Fail> {
         } else {
             s = std::fs::read_to_string(p).map_err(|e| Fail::io(format!("{}: {e}", p.display()), &e))?;
         }
-        let v: Json = serde_json::from_str(&s).map_err(|e| Fail::input(format!("{}: not JSON: {e}", p.display())))?;
-        return tests_from_json(&v).map_err(|e| Fail::input(format!("{}: {e}", p.display())));
+        return serde_json::from_str(&s).map_err(|e| Fail::input(format!("{}: not JSON: {e}", p.display())));
     }
     let side = |types: &[String], filters: &[String]| json!({"types": types, "where": filters});
     let mut t = json!({
@@ -82,7 +84,7 @@ fn tests_of(a: &ClashArgs) -> Result<Vec<Test>, Fail> {
     if let Some(x) = a.limit {
         t["limit"] = json!(x);
     }
-    Test::from_json(&t).map(|t| vec![t]).map_err(Fail::input)
+    Ok(json!([t]))
 }
 
 fn label(r: &Report, i: usize) -> String {

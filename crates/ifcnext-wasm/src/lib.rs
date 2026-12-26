@@ -378,7 +378,9 @@ impl Doc {
         if op == "clash" {
             let name = req.get("name").and_then(Json::as_str).unwrap_or("model");
             let tests = ifcnext_ops::ops::clash::tests(req)?;
-            return Ok(ifcnext_clash::run_cached(&mut [(name, &self.obj.model, Some(&mut self.clash_cache))], &tests).to_json().to_string());
+            let mut report = ifcnext_clash::run_cached(&mut [(name, &self.obj.model, Some(&mut self.clash_cache))], &tests);
+            ifcnext_ops::ops::clash::add_hints(&mut report, &[(name, &self.obj.model)], req);
+            return Ok(report.to_json().to_string());
         }
         if (op == "validate" || op == "evaluate") && req.get("rules_file").is_some() {
             return Err(OpError::new(ErrorCode::BadRequest, "\"rules_file\" is not available in the browser: send the rules as \"rules\""));
@@ -405,7 +407,10 @@ pub fn clash_docs(docs: &mut [(&str, &mut Doc)], req: &Json) -> Result<String, O
     let mut models: Vec<(&str, &Model, Option<&mut ifcnext_clash::Cache>)> = docs.iter_mut().map(|(n, d)| (*n, &d.obj.model, Some(&mut d.clash_cache))).collect();
     // the viewer draws every model in its own coordinates
     let coordinates = ifcnext_ops::ops::clash::coordinates(req, ifcnext_clash::Coordinates::Model)?;
-    Ok(ifcnext_clash::run_cached_in(&mut models, &tests, coordinates).to_json().to_string())
+    let mut report = ifcnext_clash::run_cached_in(&mut models, &tests, coordinates);
+    let models: Vec<(&str, &Model)> = models.iter().map(|(n, m, _)| (*n, *m)).collect();
+    ifcnext_ops::ops::clash::add_hints(&mut report, &models, req);
+    Ok(report.to_json().to_string())
 }
 
 /// The options JSON of a geometry call: an object, or nothing (or `null`) for the defaults.

@@ -68,7 +68,7 @@ pub fn run_cached_in(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &
     let mut elements = Elements::default();
     let mut errors = vec![];
     let named: Vec<(&str, &Model)> = models.iter().map(|(name, model, _)| (*name, *model)).collect();
-    let Placement { moves, warnings } = place(&named, coordinates);
+    let Placement { moves, mut warnings } = place(&named, coordinates);
     for (model_index, (name, model, cache)) in models.iter_mut().enumerate() {
         let kernel = Kernel::new(model, kernel_settings());
         // read before any meshing
@@ -94,7 +94,7 @@ pub fn run_cached_in(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &
     }
     let mesh_ms = clock.ms();
     let triangles = elements.geometries.iter().map(|g| g.bvh.tris.len()).sum();
-    let results = run_tests(&elements, tests, &same_fields, &mut errors);
+    let results = run_tests(&elements, tests, &same_fields, &mut errors, &mut warnings);
     Report { models: models.iter().map(|m| m.0.to_string()).collect(), items: elements.items, tests: results, errors, warnings, mesh_ms, triangles }
 }
 
@@ -209,12 +209,15 @@ fn mesh_elements(kernel: &Kernel, chosen: Vec<ChosenElement>, cache: Option<&mut
 }
 
 /// Run every test over the elements.
-fn run_tests(elements: &Elements, tests: &[Test], same_fields: &[String], errors: &mut Vec<(usize, u64, String)>) -> Vec<TestResult> {
+fn run_tests(elements: &Elements, tests: &[Test], same_fields: &[String], errors: &mut Vec<(usize, u64, String)>, warnings: &mut Vec<String>) -> Vec<TestResult> {
     let clash_run = ClashRun { items: &elements.items, geometries: &elements.geometries, related: &elements.related, parent: &elements.parent, same_fields, max_candidates: MAX_CANDIDATES };
     let mut results = vec![];
     for (i, test) in tests.iter().enumerate() {
         let a = elements.on_side(TestSide::A(i));
         let b = if test.b.is_some() { elements.on_side(TestSide::B(i)) } else { a.clone() };
+        // 0 clashes then say nothing about the building
+        let empty = [("a", a.is_empty()), ("b", test.b.is_some() && b.is_empty())];
+        warnings.extend(empty.iter().filter(|e| e.1).map(|(side, _)| format!("test {:?}: {side} selects no element with a shape, so there was nothing to check", test.name)));
         results.push(clash_run.run_test(test, &a, &b, errors));
     }
     results

@@ -21,6 +21,23 @@ fn tmp_root(name: &str) -> PathBuf {
     dir
 }
 
+/// `convert` ended with 0, as if all were well, when no element could be built.
+#[test]
+fn a_3d_file_in_which_every_element_failed_is_no_success() {
+    let dir = tmp_root("all_failed");
+    let text = std::fs::read_to_string(data("wall_opening.ifc")).unwrap();
+    let broken = dir.join("broken.ifc");
+    // the solids lose their profiles
+    std::fs::write(&broken, text.replace("IFCEXTRUDEDAREASOLID(#", "IFCEXTRUDEDAREASOLID(#99")).unwrap();
+    let run = |input: &Path| common::ifcnext().args(["convert".as_ref(), input.as_os_str(), dir.join("x.glb").as_os_str()]).output().unwrap();
+    let o = run(&broken);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(1), "{err}");
+    assert!(err.contains("elements could be built: the file is empty"), "{err}");
+    assert_eq!(run(&data("wall_opening.ifc")).status.code(), Some(0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// IFClite issue 4244: `-t nan` and `-t inf` were replaced by the default, in silence.
 #[test]
 fn a_clash_tolerance_is_a_number() {
