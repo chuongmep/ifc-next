@@ -1,5 +1,6 @@
 //! Model objects (`open`): read-only queries over an IFC file.
 
+mod materials;
 mod name_hints;
 mod open;
 mod query;
@@ -7,6 +8,7 @@ mod spatial_report;
 mod stream_open;
 mod zipped;
 
+pub use materials::materials;
 pub use name_hints::{mixed_unit_warnings, name_hints, similar};
 pub use open::{is_packed_file, max_bytes, open, open_model, read_model, read_model_max};
 pub use query::{count, element_query, elements_array, entity_json, fields, get, group, incomplete_warning, info, props, tree, units, ObjectProps, PROPS_DEFAULT_LIMIT, PROPS_MAX};
@@ -57,6 +59,7 @@ pub const MODEL_OPS: &[ModelOp] = &[
     ModelOp { name: "props", kind: Reply(|o, req| props(&o.model, req).map(Out::raw)), server_handles: false, in_browser: false },
     ModelOp { name: "fields", kind: Reply(|o, req| fields(&o.model, req).map(Out::json)), server_handles: false, in_browser: false },
     ModelOp { name: "units", kind: Reply(|o, req| units(&o.model, req).map(Out::json)), server_handles: false, in_browser: true },
+    ModelOp { name: "materials", kind: Reply(|o, req| materials(&o.model, req).map(Out::json)), server_handles: false, in_browser: false },
     ModelOp { name: "clash", kind: Reply(run_clash), server_handles: true, in_browser: true },
     ModelOp { name: "convert", kind: Reply(|o, req| convert::run(&o.model, &o.path, req)), server_handles: true, in_browser: false },
     ModelOp { name: "validate", kind: Reply(|o, req| validate::run(&o.model, req).map(Out::json)), server_handles: true, in_browser: true },
@@ -71,7 +74,7 @@ pub fn model_op(name: &str) -> Option<&'static ModelOp> {
 }
 
 /// [`MODEL_OPS`] as `version` lists them (a test keeps the two the same).
-pub const OPS: &[&str] = &["info", "get", "count", "group", "tree", "props", "fields", "units", "clash", "convert", "validate", "evaluate", "entities (stream)", "elements (stream)"];
+pub const OPS: &[&str] = &["info", "get", "count", "group", "tree", "props", "fields", "units", "materials", "clash", "convert", "validate", "evaluate", "entities (stream)", "elements (stream)"];
 
 /// Element records queued ahead of a slow reader of an `elements` stream.
 const ELEMENTS_QUEUE: usize = 4096;

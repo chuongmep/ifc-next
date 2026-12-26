@@ -81,6 +81,7 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | — | `validate` | call | `{"path","rules"\|"rules_file", ..}` as the model's `validate`, opening the file |
 | — | `validate_check` | call | `{"formula"?}` → `{"ok":true,"fields":[..]}` or `{"ok":false,"problem":{"message","line","column","snippet"}}`; no formula: `{"functions":[..]}` |
 | model | `units` | call | `{"fields"?:["Pset.Prop",..]}` → `{"project":{"LENGTHUNIT":"mm",..},"fields":{"Pset.Prop":"mm",..}}`: the project's units, and the unit of each field that has one |
+| model | `materials` | call | `{"types"?,"where"?,"shapes"?:true,"list"?:true}` → `{"units":{..},"materials":[{"material","category","density","elements","volume","weight","unknown"}],"elements":[{"id","guid","type","name","storey","type_name","volume","source","parts":[{"material","category","kind","name","thickness","share","volume"}]}]}`: material takeoff in m³, m and kg. A volume is the `NetVolume` of the element (`source` `stated`), else that of its shape (`shapes`), split by layer thickness, constituent fraction or the quantities the element gives for its layers; a material whose share the file does not say counts as `unknown`. An element whose aggregated parts have volumes is marked `counted_in_parts` and has none itself |
 | model | `elements` | stream | `{"types"?,"where"?,"select"?,"limit"?}` → flat object records (see docs/CLI.md) |
 | writer | `writer.new` | new | a new file: see [Writer](#writer) |
 | — | `create` | call | a whole new file in one call: see [Writer](#writing-a-file-in-one-call) |

@@ -136,6 +136,14 @@ pub(crate) const CLASSIFICATION_NAME: usize = 3;
 
 /// `IfcMaterial.Name`.
 pub(crate) const MATERIAL_NAME: usize = 0;
+/// `IfcMaterial.Category` (IFC4).
+pub(crate) const MATERIAL_CATEGORY: usize = 2;
+/// `IfcMaterialLayer.LayerThickness`.
+pub(crate) const LAYER_THICKNESS: usize = 1;
+/// `IfcMaterialLayer.Name` (IFC4).
+pub(crate) const LAYER_NAME: usize = 3;
+/// `IfcMaterialConstituent.Fraction`.
+pub(crate) const CONSTITUENT_FRACTION: usize = 3;
 /// `ForLayerSet` / `ForProfileSet` of the material set usages.
 pub(crate) const MATERIAL_USAGE_SET: usize = 0;
 /// `IfcMaterialLayerSet.MaterialLayers`, `IfcMaterialList.Materials`.

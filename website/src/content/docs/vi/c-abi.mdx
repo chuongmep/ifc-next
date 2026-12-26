@@ -2,7 +2,7 @@
 title: "C ABI & các thao tác"
 description: "C ABI cố định gồm 8 hàm của ifcnext và giao thức thao tác JSON mà mọi binding ngôn ngữ đều dùng."
 updated: "2026-12-13"
-source: "02f5cdb1343c"
+source: "552b55baf2aa"
 ---
 
 <p class="lead">Một thư viện native cung cấp **8 hàm C cố định**. Mọi tính năng là một *thao tác* JSON gửi qua các hàm đó. Binding của một ngôn ngữ chỉ cần marshal chuỗi và buffer, nên chỉ viết một lần và tự động có mọi tính năng mới.</p>
@@ -102,6 +102,7 @@ void     ifcnext_free(ifcnext_bytes bytes);
 | model | `convert` | call | `{"output"?,"format"?,"types"?,"where"?,"tables"?,"wide"?,"select"?,"overwrite"?,…}` → báo cáo `{"format","files","bytes","tables":[{"name","rows","columns"}],"geometry"?,"warnings","seconds"}`. Có `output` thì file được ghi vào đó; không có thì bắt buộc phải có `format` và file là phản hồi nhị phân. Tùy chọn giống như trong [Chuyển đổi](convert.html#options) |
 | model | `tree` | call | `{}` → cấu trúc không gian, mỗi `IfcProject` một gốc: `[{"id","type","name","guid","children":[…]}]` (như [ifcnext tree](cli.html)) |
 | model | `units` | call | `{"fields"?:["Pset.Prop",…]}` → `{"project":{"LENGTHUNIT":"mm",…},"fields":{"Pset.Prop":"mm",…}}`: các đơn vị của project, và đơn vị của từng trường thuộc tính có đơn vị |
+| model | `materials` | call | `{"types"?,"where"?,"shapes"?:true,"list"?:true}` → `{"units":{…},"materials":[{"material","volume","weight",…}],"elements":[{"id","volume","parts":[…]}]}`: bóc vật liệu: thể tích, trọng lượng và các lớp của phần tử theo từng vật liệu, xem [Bảng dữ liệu trong Python](python-data.html#materials) |
 | model | `elements` | stream | `{"types"?,"where"?,"select"?,"limit"?}` → các bản ghi phần tử (xem [các trường](concepts.html#element-records-objects-as-rows)) |
 | writer | `writer.new`, `writer.*` | new / call | Ghi IFC. Xem [Export IFC](ifc-export.html) <span class="tag">beta</span> |
 | editor | `editor.open`, `set_attribute`, `set_property`, `set_quantity`, `delete_element`, các thao tác của writer, `save`; thao tác tĩnh `edit` | new / call | Chỉnh sửa file có sẵn. Xem [Chỉnh sửa file IFC](edit-ifc.html) <span class="tag">mới</span> |

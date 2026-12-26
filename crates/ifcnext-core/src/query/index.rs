@@ -178,6 +178,11 @@ impl<'m> RecordBuilder<'m> {
         (container, None)
     }
 
+    /// The material definition of an object, or that of its type.
+    pub(super) fn material_of(&self, id: u64) -> Option<u64> {
+        self.material.get(&id).or_else(|| self.material.get(self.types.get(&id)?)).copied()
+    }
+
     /// The classification codes of an object, or those of its type, each once.
     fn class_codes(&self, id: u64) -> Vec<String> {
         let own = self.classes.get(&id).or_else(|| self.classes.get(self.types.get(&id)?));
@@ -237,8 +242,7 @@ impl<'m> RecordBuilder<'m> {
             fields.push(("type_name", self.types.get(&id).and_then(|&t| self.name_of(t)).map(FieldValue::Str).unwrap_or(FieldValue::Null)));
         }
         if self.need.material {
-            let own = self.material.get(&id).or_else(|| self.material.get(self.types.get(&id)?));
-            let names = own.map(|&mt| crate::common::material_names(self.m, mt)).unwrap_or_default();
+            let names = self.material_of(id).map(|mt| crate::common::material_names(self.m, mt)).unwrap_or_default();
             fields.push(("material", if names.is_empty() { FieldValue::Null } else { FieldValue::Str(names.join(" / ")) }));
         }
         if self.need.classification {
