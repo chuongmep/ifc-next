@@ -7,6 +7,7 @@
 //! | `set_attribute` | `id` (or `element`), `attribute` (name or index), `value`; or `attributes` {name: value} | `{"id","set":{name: index}}` |
 //! | `set_property` | `element`, `pset`, `name` + `value`, or `properties` {name: value} | `{"element","pset","created"}` |
 //! | `set_quantity` | `element`, `qto`, `name` + `value` (+ `kind`?), or `quantities` {name: value or {type,value}} | `{"element","qto","created"}` |
+//! | `set_material` | `element` or `elements`, `material` (name, or id of a material, layer set, ...; null takes it off) | `{"elements":[ids],"material","created"}` |
 //! | `delete_element` | `id` / `ids` / `element` (ids or GlobalIds) | `{"deleted":[ids],"relationships","property_sets","updated"}` |
 //! | `get` | `ids` | `[{"id","type","args"} or null]` |
 //! | `status` | | `{"path","schema","entities","changed","added","deleted","next_id"}` |
@@ -21,7 +22,7 @@ use serde_json::{json, Value as Json};
 use std::path::Path;
 
 /// Editing operations (besides the writer operations in [`WRITER_OPS`]).
-pub const OPS: &[&str] = &["set_attribute", "set_property", "set_quantity", "delete_element", "get", "status", "save"];
+pub const OPS: &[&str] = &["set_attribute", "set_property", "set_quantity", "set_material", "delete_element", "get", "status", "save"];
 /// Writer operations an editor runs on the opened file: those of
 /// [`ifcnext_write::json::OPS`] but `status` and `finish` (a test keeps the
 /// two lists in step).
@@ -72,6 +73,7 @@ impl Editor {
             "set_attribute" => self.op_set_attribute(req),
             "set_property" => self.op_set_property(req),
             "set_quantity" => self.op_set_quantity(req),
+            "set_material" => self.op_set_material(req),
             "delete_element" | "delete" => self.op_delete(req),
             "save" => self.op_save(req),
             _ if WRITER_OPS.contains(&op) => self.writer_call(op, req, bin),
@@ -150,6 +152,48 @@ impl Editor {
         }
         let (id, created) = self.set_quantities(el, &qto, &qs)?;
         Ok(json!({"element": el, "qto": if self.contains(id) { json!(id) } else { Json::Null }, "created": created}))
+    }
+
+    fn op_set_material(&mut self, req: &Json) -> Result<Json> {
+        let mut list: Vec<Json> = req.get("element").into_iter().cloned().collect();
+        if let Some(a) = req.get("elements") {
+            list.extend(a.as_array().ok_or_else(|| Error::refused("elements must be an array"))?.iter().cloned());
+        }
+        if list.is_empty() {
+            return Err(Error::refused("set_material needs \"element\" or \"elements\" (ids or GlobalIds)"));
+        }
+        let mut objects = list.iter().map(|v| self.object(Some(v), "element")).collect::<Result<Vec<_>>>()?;
+        objects.sort_unstable();
+        objects.dedup();
+        // "remove": true is the null of bindings that leave null fields out
+        let off = json!(null);
+        let m = if req.get("remove") == Some(&json!(true)) { Some(&off) } else { req.get("material") };
+        let m = m.ok_or_else(|| Error::refused("set_material needs \"material\": its name, the id of a material or layer set, or null to take it off"))?;
+        let (material, created) = match m {
+            Json::Null => (None, false),
+            Json::String(name) if !name.starts_with('#') => {
+                let (id, created) = self.material_named(name, args::optional_str(req, "category"))?;
+                (Some(id), created)
+            }
+            _ => (Some(self.object(Some(m), "material")?), false),
+        };
+        self.set_material(&objects, material)?;
+        Ok(json!({"elements": objects, "material": material, "created": created}))
+    }
+
+    /// The material of this name, written when the file has none.
+    fn material_named(&mut self, name: &str, category: Option<&str>) -> Result<(u64, bool)> {
+        if name.trim().is_empty() {
+            return Err(Error::refused("the name of the material is empty"));
+        }
+        let known = self.ids_of("IFCMATERIAL").into_iter().find(|&id| self.args(id).is_ok_and(|a| a.first().and_then(|v| v.as_str()).as_deref() == Some(name)));
+        if let Some(id) = known {
+            return Ok((id, false));
+        }
+        let r = self.writer_call("material", &json!({"name": name, "category": category}), &[])?;
+        self.flush()?;
+        let id = r["id"].as_u64().ok_or_else(|| Error::refused("the material was not written"))?;
+        Ok((id, true))
     }
 
     fn op_delete(&mut self, req: &Json) -> Result<Json> {

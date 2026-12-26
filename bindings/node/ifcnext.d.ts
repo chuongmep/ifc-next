@@ -537,6 +537,16 @@ export interface QtoResult {
   created: boolean;
 }
 
+/** Reply of {@link Editor.setMaterial}. */
+export interface MaterialResult {
+  /** The elements. */
+  elements: number[];
+  /** The material they have now (null when it was taken off). */
+  material: number | null;
+  /** Whether the material was added to the file. */
+  created: boolean;
+}
+
 /** Reply of {@link Editor.delete}. */
 export interface DeleteResult {
   /** Every entity deleted: the elements and their openings, fillings and parts. */
@@ -929,6 +939,7 @@ export type EditOp =
   | { op: "set_attribute"; id: number | string; attribute?: string | number; value?: unknown; attributes?: Record<string, unknown> }
   | { op: "set_property"; element: number | string; pset: string; name?: string; value?: unknown; properties?: Record<string, unknown> }
   | { op: "set_quantity"; element: number | string; qto: string; name?: string; value?: number | null; kind?: QuantityKind; quantities?: Record<string, unknown> }
+  | { op: "set_material"; element?: number | string; elements?: (number | string)[]; material?: string | number | null; category?: string; remove?: boolean }
   | { op: "delete_element"; id?: number | string; ids?: (number | string)[] };
 
 /** Kind of an IFC quantity. */
@@ -1078,6 +1089,11 @@ export declare class Editor extends Building {
   setQuantity(element: number | string, qto: string, name: string, value: number | null, kind?: QuantityKind): QtoResult;
   /** Changes or adds several quantities of one set. */
   setQuantities(element: number | string, qto: string, quantities: Record<string, unknown>): QtoResult;
+  /**
+   * Gives elements or types a material, in place of the one they had: a name (added when the file has
+   * none of that name), the id of a material or layer set, or null to take it off.
+   */
+  setMaterial(elements: number | string | (number | string)[], material: string | number | null, category?: string): MaterialResult;
   /** Deletes elements with their openings, fillings and parts. */
   delete(ids: number | string | (number | string)[]): DeleteResult;
   /** Raw entities by STEP id, edits included; a missing id gives null. */
