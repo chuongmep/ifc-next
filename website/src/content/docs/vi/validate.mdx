@@ -2,7 +2,7 @@
 title: "Kiểm tra: kiểm tra dữ liệu bằng quy tắc"
 description: "Kiểm tra dữ liệu mô hình IFC theo quy tắc bằng ifcnext: công thức trên thuộc tính, property và quan hệ, biểu thức chính quy, hàm tổng hợp, mức độ nghiêm trọng và thông báo, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt."
 updated: "2026-12-24"
-source: "f4fc12e433f6"
+source: "bd4096af4c3c"
 ---
 
 <p class="lead">`ifcnext validate` kiểm tra dữ liệu của một mô hình theo các **quy tắc**. Một quy tắc là một công thức trên thuộc tính, property và quan hệ của một phần tử, có thể dùng biểu thức chính quy; engine chạy cả bộ quy tắc trong một lượt song song và liệt kê, cho từng quy tắc, các phần tử không đạt cùng các giá trị nó đã đọc. Cùng các quy tắc này chạy trong mọi SDK, qua HTTP, cho AI agent qua MCP, và trong trình duyệt.</p>
@@ -62,6 +62,32 @@ PASS warning schema.psets  Standard property and quantity sets  (111/111 passed)
 ```
 
 Trong các SDK, qua HTTP và với MCP, dùng chuỗi `"schema"` làm quy tắc: `m.validate("schema")`. Báo cáo [vẫn như vậy](#report).
+
+## Chất lượng mô hình {#quality}
+
+`--quality` tìm những chỗ vẫn là IFC hợp lệ nhưng có thể sai hoặc làm nặng mô hình, không cần viết quy tắc.
+
+| Kiểm tra | Tìm ra |
+|---|---|
+| `quality.volume` | `NetVolume` khai báo lệch hơn 2 % so với thể tích của hình |
+| `quality.shape` | Phần tử có hình không dựng được |
+| `quality.far` | Phần tử nằm rất xa các phần tử khác, khiến khung nhìn toàn cảnh trông như trống |
+| `quality.units` | Giá trị dùng đơn vị mà dự án không khai báo |
+| `quality.type` | Phần tử có type thuộc lớp khác, một số phần mềm sẽ bỏ qua |
+| `quality.unused` | Hình và khối không được dùng ở đâu |
+| `quality.heavy` | Phần tử chiếm từ 2 % tổng số tam giác, nặng nhất đứng đầu |
+
+Đây là các cảnh báo, riêng `quality.heavy` là thông tin: mã thoát vẫn là 0. Chọn kiểm tra bằng `--only quality.volume,quality.far`.
+
+```sh verify
+$ ifcnext validate sample/use-cases/models/questions/wrong-quantities.ifc --quality --only quality.volume,quality.units
+FAIL warning quality.volume  Stated volumes are those of the shapes  (0/1 passed)
+       #100 IFCWALL "W": NetVolume says 0.279 m³, its shape has 3 m³ (9.29 %)
+PASS warning quality.units  The project declares the units of the values  (3/3 passed)
+2 rules: 1 passed, 1 failed (1 issues), 0 not checked, over 35 elements in … ms
+```
+
+Trong các SDK, qua HTTP và với MCP, dùng chuỗi `"quality"` làm quy tắc: `m.validate("quality")`.
 
 ## Quy tắc {#rules}
 
@@ -272,6 +298,7 @@ ifcnext validate FILE --rule "IfcDoor: exists([Tag])"   # rules on the command l
 ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER]   # a formula's value on each element
 ifcnext validate --check FORMULA                         # compile only
 ifcnext validate FILE --schema                           # the IFC schema: attributes, types, WHERE rules
+ifcnext validate FILE --quality                          # what is valid IFC and may be wrong all the same
 ifcnext validate FILE                                    # syntax, duplicate ids, dangling references, GlobalIds
 ```
 

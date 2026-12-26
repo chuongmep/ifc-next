@@ -10,6 +10,10 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- `ifcnext validate --quality` (`"rules": "quality"` in the SDKs, over HTTP and for MCP) finds what is valid IFC and may be wrong all
+  the same: stated volumes that are not those of the shapes, shapes that cannot be built, elements far away from all
+  others, units that the project does not declare, types of another class, geometry that nothing uses, and the
+  elements that make the model heavy.
 - Material takeoff: the operation `materials` (`Model.materials()` in Python) gives the volume and weight of each material, and the
   layers, profiles and constituents of each element with their thickness, share and volume. Volumes come from the
   quantities, or from the shape of elements that state none.
