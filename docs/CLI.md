@@ -194,7 +194,7 @@ materials are indexed only when a field or filter needs them.
 | `FIELD!=VALUE` | not equal |
 | `classification=CODE` | equal to one of the codes of an element with several |
 | `FIELD~TEXT` | contains (case-insensitive) |
-| `FIELD>N`, `>=`, `<`, `<=` | ordered comparison (numbers, else text) |
+| `FIELD>N`, `>=`, `<`, `<=` | ordered comparison; with a number only values that are numbers match, otherwise in text order |
 | `FIELD?` / `!FIELD?` | present / absent |
 
 ### Examples
