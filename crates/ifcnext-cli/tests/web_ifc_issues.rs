@@ -309,7 +309,7 @@ fn issues_26_2150_files_that_are_not_right() {
     let good = step(HEAD, "");
     for (text, code, want) in [
         (good.replace("'W',$", "'W,$"), 2, "unterminated"),
-        (good.replace("#5=", "/* no end #5="), 1, "dangling reference"),
+        (good.replace("#5=", "/* no end #5="), 2, "unterminated comment"),
         (good.replace("HEADER;", "HAEDER;"), 2, "HEADER"),
         ("<!doctype html>".to_string(), 2, "not a STEP file"),
         (String::new(), 2, "not a STEP file"),
@@ -319,13 +319,16 @@ fn issues_26_2150_files_that_are_not_right() {
     }
 }
 
-/// A comment that never ends takes every line after it with it. Without a line
-/// that refers to one of those, nothing tells.
+/// A comment that never ends takes every line after it with it: an error that
+/// names its line, as for a text or a statement without an end. After the data
+/// it takes nothing.
 #[test]
-#[ignore = "known bug: what follows a comment without an end is left out without a word"]
 fn issue_2150_comment_without_an_end() {
     let (code, out, err) = File::new(&step(HEAD, "").replace("#60=", "/* no end #60=")).run("validate", &[]);
-    assert_eq!(code, 1, "{out}{err}");
+    assert_eq!(code, 2, "{out}{err}");
+    assert!(err.contains("unterminated comment at line "), "{out}{err}");
+    let (code, out, err) = File::new(&format!("{}/* no end", step(HEAD, ""))).run("validate", &[]);
+    assert_eq!(code, 0, "{out}{err}");
 }
 
 /// Units with a `*` or a dimension where the standard has the other.
