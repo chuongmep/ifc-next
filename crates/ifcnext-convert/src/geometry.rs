@@ -55,6 +55,53 @@ fn far_warning(reach: f64, centred: bool) -> Option<String> {
     (reach >= FAR && reach.is_finite()).then(|| if centred { what } else { format!("{what}. Move the model to the origin with \"center\" (--center)") })
 }
 
+/// Elements named in a warning, at most.
+const NAMED: usize = 5;
+
+/// What to tell when elements, or everything, are not in the file though nothing failed.
+fn left_out(m: &Model, stats: &Stats, o: &Options) -> Option<String> {
+    let (written, failed) = (stats.report.products, stats.report.failed.len());
+    let named = |ids: &[u64]| {
+        let list: Vec<String> = ids.iter().take(NAMED).map(|&id| format!("#{id} {}", m.type_of(id).unwrap_or("?"))).collect();
+        format!("{}{}", list.join(", "), if ids.len() > NAMED { ", ..." } else { "" })
+    };
+    // nobody looks for a grid, a text, an alignment or an analysis model among the solids, unless there is nothing else
+    let mut bodiless = stats.bodiless.clone();
+    if written > 0 {
+        let line_like = |ty: &str| ty.starts_with("IFCALIGNMENT") || ty.starts_with("IFCSTRUCTURAL") || !ifcnext::types::is_physical(ty);
+        bodiless.retain(|&id| m.type_of(id).is_some_and(|ty| !line_like(ty)));
+    }
+    bodiless.sort_unstable();
+    let empty = if written == 0 { ": the file is empty" } else { "" };
+    if !bodiless.is_empty() {
+        let (n, s, have) = if bodiless.len() == 1 { (1, "", "has") } else { (bodiless.len(), "s", "have") };
+        return Some(format!("{n} element{s} {have} no solid or surface (only lines, points or a box, or openings take all of it away) and cannot be written{empty}: {}", named(&bodiless)));
+    }
+    if written > 0 {
+        return None;
+    }
+    if failed > 0 {
+        return Some(if failed == 1 { "the only element could not be built: the file is empty".into() } else { format!("none of the {failed} elements could be built: the file is empty") });
+    }
+    let types = if o.types.is_empty() && o.filters.is_empty() { types_with_shape(m) } else { vec![] };
+    Some(if types.is_empty() {
+        "no element with a shape was found: the file is empty".into()
+    } else {
+        format!("no element is placed in the model, only types have a shape (a product library): the file is empty: {}", named(&types))
+    })
+}
+
+/// The type objects with a shape of their own (`IfcTypeProduct.RepresentationMaps`).
+fn types_with_shape(m: &Model) -> Vec<u64> {
+    const REPRESENTATION_MAPS: usize = 6;
+    let counts = m.type_counts();
+    let types = counts.iter().map(|(t, _)| *t).filter(|t| t.ends_with("TYPE") || t.ends_with("STYLE"));
+    let shaped = |e: &ifcnext::Entity| e.args().is_ok_and(|a| a.get(REPRESENTATION_MAPS).is_some_and(|v| !v.as_refs().is_empty()));
+    let mut ids: Vec<u64> = types.flat_map(|t| m.by_type(t).filter(shaped).map(|e| e.id()).collect::<Vec<_>>()).collect();
+    ids.sort_unstable();
+    ids
+}
+
 /// Tessellate `ids` in parallel; a panic fails only its product. With `glb`,
 /// each shape is also packed for a GLB with these options, in the task that
 /// built it: the writer that adds the batch in order is then left little to do.
@@ -263,6 +310,8 @@ fn glb_error(e: std::io::Error) -> Error {
 #[derive(Default)]
 struct Stats {
     report: GeometryReport,
+    /// Products that have a representation but nothing with a surface in it.
+    bodiless: Vec<u64>,
     /// The farthest a product is written from the origin, in metres.
     reach: f64,
 }
@@ -281,10 +330,15 @@ impl Stats {
                     self.report.products += 1;
                     self.report.triangles += n;
                     sink.add(&s, packed, out)?;
+                } else {
+                    self.bodiless.push(id);
                 }
                 Ok(())
             }
-            Ok(None) => Ok(()),
+            Ok(None) => {
+                self.bodiless.push(id);
+                Ok(())
+            }
             Err(e) => {
                 self.report.failed.push((id, e));
                 Ok(())
@@ -363,7 +417,11 @@ pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, re
     sink.finish(out)?;
     stats.report.failed.sort_by_key(|f| f.0);
     report.warnings.extend(ifcnext::units::unit_warnings(m));
-    report.warnings.extend(far_warning(stats.reach, o.center));
+    // OBJ is text: its numbers keep the micrometre anywhere
+    if format != Format::Obj {
+        report.warnings.extend(far_warning(stats.reach, o.center));
+    }
+    report.warnings.extend(left_out(m, &stats, o));
     report.geometry = Some(stats.report);
     Ok(())
 }

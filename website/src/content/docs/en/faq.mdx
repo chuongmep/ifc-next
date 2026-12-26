@@ -63,7 +63,7 @@ Yes: `-j 4` uses 4 worker threads.
 
 ### Some elements are missing from my GLB.
 
-Check the summary line: `failed` counts products whose geometry could not be built. Run with `-vv` to see which ones and why. `IfcSpace` and `IfcOpeningElement` are excluded by default; use `--exclude ""` to include everything (`--include IfcSpace` exports only the spaces). Products that have only an axis or a footprint representation have no body to export.
+Check the summary line: `failed` counts products whose geometry could not be built. Run with `-vv` to see which ones and why. `IfcSpace`, `IfcOpeningElement` and `IfcSpatialZone` are excluded by default; use `--exclude ""` to include everything (`--include IfcSpace` exports only the spaces). Products that have only an axis or a footprint representation have no body to export.
 
 ### The model is far from the origin, or it jitters in the viewer.
 

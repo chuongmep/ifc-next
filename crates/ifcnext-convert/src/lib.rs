@@ -147,8 +147,8 @@ pub struct Options {
     /// Data formats: what the `model` table calls the source file (its `source` row).
     pub source: Option<String>,
 
-    /// Geometry: skip these IFC classes (exact names). `None`: `IfcOpeningElement`
-    /// and `IfcSpace`; a class also named in `types` is never skipped.
+    /// Geometry: skip these IFC classes (exact names). `None`: `IfcOpeningElement`,
+    /// `IfcSpace` and `IfcSpatialZone`; a class also named in `types` is never skipped.
     pub exclude: Option<Vec<String>>,
     /// Geometry: subtract openings from their hosts. Default true.
     pub openings: bool,

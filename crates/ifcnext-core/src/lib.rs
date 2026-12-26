@@ -18,6 +18,7 @@ pub mod cache;
 pub mod common;
 pub mod export;
 pub mod geom;
+pub mod georef;
 pub mod math;
 pub mod mesh;
 pub mod query;

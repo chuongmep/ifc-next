@@ -2,7 +2,7 @@
 title: "トラブルシューティング"
 description: "ifcnext を使い始めたときによくある問題と、それぞれの解決方法。"
 updated: "2026-12-26"
-source: "d2dbef05a027"
+source: "18725dbb4bcb"
 ---
 
 <p class="lead">見出しから自分の問題を探し、その解決方法に従ってください。他の答えは [FAQ](faq.html) と [エラーと終了コード](errors.html) にあります。</p>
@@ -70,7 +70,7 @@ $ ifcnext index model.ifc
 `ifcnext convert` の集計行を読みます。`failed` は、形状を作れなかった要素の数です。
 
 - `-vv` を付けてもう一度実行すると、どの要素がなぜ失敗したかがわかります。
-- `IfcSpace` と `IfcOpeningElement` は意図的に除外されています。これらも書き出すには `--exclude ""` を加えます。
+- `IfcSpace`、`IfcOpeningElement` と `IfcSpatialZone` は意図的に除外されています。これらも書き出すには `--exclude ""` を加えます。
 
 ## モデルが原点から遠い、またはビューアで揺れる {#far-away}
 

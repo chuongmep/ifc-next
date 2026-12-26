@@ -2,9 +2,8 @@
 
 Need: Every export makes new GlobalIds, and all comments and links to the elements are lost.
 From: [Change GUID of element?](https://community.osarch.org/discussion/comment/13304)
-Limit: A `seed` given as a number has no effect, and nothing says so. Give it as text.
 """
-from usecase import check, limit, output
+from usecase import check, output
 import ifcnext
 
 def export(name, seed):
@@ -20,6 +19,5 @@ text = [export("a.ifc", "house"), export("b.ifc", "house")]
 number = [export("c.ifc", 2026), export("d.ifc", 2026)]
 print("seed as text:  ", *text)
 print("seed as number:", *number)
-limit("with a number the GlobalIds are new every time", number[0] == number[1])
 
-check(text[0], text[1])
+check([text[0], number[0]], [text[1], number[1]])

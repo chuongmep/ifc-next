@@ -25,6 +25,7 @@ mod stand_in;
 pub use coverage::{duplicate_storey_names, storey_mismatches, StoreyMismatch, SpatialCoverage};
 pub use filter::{wildcard, Filter, FilterOp};
 pub use group::{group, GroupRow};
+pub(crate) use index::referenced_pairs;
 pub use index::{RecordBuilder, NeededFields};
 pub(crate) use index::is_type_object;
 pub use record::{Record, FieldValue, FIELDS};

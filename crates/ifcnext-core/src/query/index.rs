@@ -5,7 +5,7 @@ use crate::attr::{self, RelSpec};
 use crate::pset::PropValue;
 use crate::types::is_spatial;
 use crate::units::{SiScale, UnitOf, Units};
-use crate::{Entity, FxMap, Model, Value};
+use crate::{Entity, FxMap, FxSet, Model, Value};
 use rayon::prelude::*;
 
 /// Which relationship indices a query needs.
@@ -57,6 +57,7 @@ pub struct RecordBuilder<'m> {
     need: NeededFields,
     psets: FxMap<u64, Vec<u64>>,
     parent: FxMap<u64, u64>,
+    /// The container, or the place that refers to an object without one ([`referenced_pairs`]).
     contained: FxMap<u64, u64>,
     types: FxMap<u64, u64>,
     material: FxMap<u64, u64>,
@@ -86,6 +87,17 @@ pub(super) fn rel_pairs(m: &Model, rel: RelSpec) -> Vec<(u64, u64)> {
         .collect()
 }
 
+/// `(object, place)` of the objects that no storey, space or whole has, only a reference
+/// (`IfcRelReferencedInSpatialStructure`), as the fire zone of a storey: the first place
+/// that refers to them. An object that `placed` knows stays where it is, and so does a
+/// group, which is in no place.
+pub(crate) fn referenced_pairs(m: &Model, placed: impl Fn(u64) -> bool) -> Vec<(u64, u64)> {
+    let mut seen = FxSet::default();
+    let mut pairs = rel_pairs(m, attr::REFERENCED);
+    pairs.retain(|&(o, place)| o != place && !placed(o) && !m.type_of(o).is_none_or(|t| t == "IFCPROJECT" || is_non_product(t)) && seen.insert(o));
+    pairs
+}
+
 /// Maximum number of containment / decomposition steps walked up from an
 /// object to find its storey.
 const MAX_SPATIAL_DEPTH: usize = 64;
@@ -102,6 +114,8 @@ impl<'m> RecordBuilder<'m> {
                 let map = if rel.ty == attr::CONTAINED.ty { &mut ix.contained } else { &mut ix.parent };
                 map.extend(rel_pairs(m, rel));
             }
+            let referenced = referenced_pairs(m, |o| ix.contained.contains_key(&o) || ix.parent.contains_key(&o));
+            ix.contained.extend(referenced);
         }
         // an object has the classification of its type when it has none itself
         if need.types || need.classification {

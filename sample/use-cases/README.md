@@ -173,21 +173,12 @@ its case fails with `FIXED`, so that it gets updated.
 | Case | Limit |
 |---|---|
 | [004](cases/004_who_made_it.py) | The Python SDK does not give the file header (author, time, description). The command `ifcnext info` does. |
-| [017](cases/017_loose_elements.py) | `tree()` leaves such elements out without a warning, and a plain `validate` does not name them. |
-| [018](cases/018_fire_zones.py) | Zones joined by IfcRelReferencedInSpatialStructure are not in `tree()` and have no storey. |
 | [057](cases/057_type_of_another_class.py) | `validate` against the schema does not report such pairs. The case compares the names. |
 | [058](cases/058_quantities_against_shape.py) | There is no ready made check that compares quantities with the geometry. The case does it in ten lines. |
-| [064](cases/064_has_a_map_position.py) | `info` does not tell the map position. It has to be read from the raw entities. |
-| [076](cases/076_lines_only.py) | Elements made only of curves are left out of the 3D formats, and the report does not say so. |
-| [077](cases/077_product_library.py) | The shape of a type without an occurrence is not converted, and the empty result has no warning. |
-| [078](cases/078_far_from_origin.py) | OBJ is a text format, but its coordinates are rounded to 32 bits as well. |
+| [077](cases/077_product_library.py) | The shape of a type without an occurrence is not converted. A warning says so. |
 | [079](cases/079_map_coordinates.py) | No option applies the map conversion. The case does the calculation itself. |
 | [080](cases/080_heavy_elements.py) | No command lists triangles per element or per class. The case counts them. |
-| [082](cases/082_room_for_insulation.py) | A key that ifcnext does not know, such as a misspelt option, is ignored without a message. |
-| [085](cases/085_clash_with_two_origins.py) | `clash` compares model coordinates and does not say that the map conversions differ. |
 | [094](cases/094_one_storey_as_ifc.py) | The shapes of deleted elements stay in the file, so it does not get as small as it could. |
-| [096](cases/096_wall_with_window.py) | With `extend_start` or `extend_end` the quantities of the wall leave out the extra length. |
-| [098](cases/098_same_guids_every_time.py) | A `seed` given as a number has no effect, and nothing says so. Give it as text. |
 | [099](cases/099_merge_two_files.py) | There is no merge. The models can be read, clashed and exported side by side. |
 | [100](cases/100_georeference_a_model.py) | Neither the writer nor the editor has an operation for the map conversion. The case adds the two lines as text. |
 

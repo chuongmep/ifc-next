@@ -4,10 +4,13 @@ use super::name_hints::{mixed_unit_warnings, name_hints};
 use super::spatial_report::{host_warnings, spatial_report, storey_name_warnings, NO_PATH};
 use crate::args::str_list;
 use crate::{ErrorCode, OpError, OpResult};
-use ifcnext::meta::json_str;
+use ifcnext::georef::MapPosition;
+use ifcnext::meta::{json_str, Node};
 use ifcnext::query::{self, Filter, Query};
+use ifcnext::types::is_physical;
 use ifcnext::units::Units;
-use ifcnext::{Entity, FxMap, Model, Value};
+use ifcnext_write::schema::tables;
+use ifcnext::{Entity, FxMap, FxSet, Model, Value};
 use serde_json::{json, Value as Json};
 
 /// One entity as a JSON record: {"id":1,"type":"IFCWALL","args":[...]}.
@@ -35,6 +38,7 @@ fn ids(req: &Json) -> OpResult<Vec<u64>> {
 }
 
 /// `info`: `{"schema","entities","bytes","duplicates","types":{TYPE: count}}`;
+/// with `"map_position"` when the file says where it is on the map.
 /// `{"top": n}` keeps the n most frequent types (0 or absent: all).
 pub fn info(m: &Model, req: &Json) -> Json {
     let counts = m.type_counts();
@@ -48,10 +52,28 @@ pub fn info(m: &Model, req: &Json) -> Json {
         "type_count": counts.len(),
         "types": types,
     });
+    if let Some(p) = MapPosition::of(m) {
+        out["map_position"] = map_position_json(&p);
+    }
     let mut warnings: Vec<String> = incomplete_warning(m).into_iter().collect();
     warnings.extend(ifcnext::units::unit_warnings(m));
     if !warnings.is_empty() {
         out["warnings"] = json!(warnings);
+    }
+    out
+}
+
+/// `{"crs","east","north","height","rotation","scale"?,"source","id"}`: where the origin of a
+/// model is on the map, in metres, and the angle from east to its x axis in degrees. The
+/// numbers are null for a place given as latitude and longitude.
+fn map_position_json(p: &MapPosition) -> Json {
+    let origin = p.origin();
+    let mut out = json!({
+        "crs": p.crs, "east": origin.map(|o| o.x), "north": origin.map(|o| o.y), "height": origin.map(|o| o.z),
+        "rotation": p.rotation().map(|r| (r * 1e9).round() / 1e9), "source": p.source, "id": p.id,
+    });
+    if let Some(s) = p.to_map.map(|t| t.x.len()).filter(|s| (s - 1.0).abs() > 1e-9) {
+        out["scale"] = json!(s);
     }
     out
 }
@@ -78,12 +100,63 @@ pub fn units(m: &Model, req: &Json) -> OpResult<Json> {
 }
 
 /// `tree`: the spatial structure, one root per `IfcProject`: `[{id, type, name,
-/// guid, children}]` (aggregated, nested and contained objects, each once).
+/// guid, children}]` (aggregated, nested and contained objects, each once; an object that a place only refers
+/// to, as a fire zone, when it has no other place). The first
+/// root also has `"unplaced": [{id, type, name, guid}]` when elements are in no storey or
+/// other place, and so in none of the trees.
 pub fn tree(m: &Model) -> Json {
     fn node(n: &ifcnext::meta::Node) -> Json {
         json!({"id": n.id, "type": n.ty, "name": n.name, "guid": n.guid, "children": n.children.iter().map(node).collect::<Vec<_>>()})
     }
-    Json::Array(ifcnext::meta::spatial_tree(m).iter().map(node).collect())
+    let roots = ifcnext::meta::spatial_tree(m);
+    let unplaced = unplaced(m, &roots);
+    let mut out: Vec<Json> = roots.iter().map(node).collect();
+    if let Some(first) = out.first_mut().filter(|_| !unplaced.is_empty()) {
+        first["unplaced"] = unplaced.iter().map(|n| json!({"id": n.id, "type": n.ty, "name": n.name, "guid": n.guid})).collect();
+    }
+    Json::Array(out)
+}
+
+/// An element that is in none of the spatial trees.
+struct Unplaced {
+    id: u64,
+    ty: String,
+    name: String,
+    guid: String,
+}
+
+/// The elements that are in none of `roots`, by id: they are in no storey or other place,
+/// nor part of an element that is. Openings, and markings on a surface, belong to an
+/// element in another way and are left out.
+fn unplaced(m: &Model, roots: &[Node]) -> Vec<Unplaced> {
+    fn mark(n: &Node, seen: &mut FxSet<u64>) {
+        seen.insert(n.id);
+        n.children.iter().for_each(|c| mark(c, seen));
+    }
+    let mut seen = FxSet::default();
+    roots.iter().for_each(|r| mark(r, &mut seen));
+    let is_element = |ty: &str| is_physical(ty) && tables::all().iter().any(|s| s.is_a(ty, "IFCELEMENT") && !s.is_a(ty, "IFCFEATUREELEMENT"));
+    let mut out = Vec::new();
+    for (ty, _) in m.type_counts().into_iter().filter(|(ty, _)| is_element(ty)) {
+        for e in m.by_type(ty).filter(|e| !seen.contains(&e.id())) {
+            let args = e.args().unwrap_or_default();
+            let text = |i: usize| args.get(i).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
+            // IfcRoot.GlobalId and IfcRoot.Name
+            out.push(Unplaced { id: e.id(), ty: ty.to_string(), name: text(2), guid: text(0) });
+        }
+    }
+    out.sort_unstable_by_key(|u| u.id);
+    out
+}
+
+/// The warning for elements that are in no place of the tree.
+pub fn unplaced_warning(m: &Model) -> Option<String> {
+    const NAMED: usize = 5;
+    let ids = unplaced(m, &ifcnext::meta::spatial_tree(m));
+    let named: Vec<String> = ids.iter().take(NAMED).map(|n| format!("#{} {} {}", n.id, n.ty, json_str(&n.name))).collect();
+    let more = if ids.len() > NAMED { ", ..." } else { "" };
+    let (what, s) = if ids.len() == 1 { ("element is", "it") } else { ("elements are", "they") };
+    (!ids.is_empty()).then(|| format!("{} {what} in no storey, space or other place, so {s} cannot be found by floor and many programs do not show {}: {}{more} (all: elements with the filter !container?)", ids.len(), if ids.len() == 1 { "it" } else { "them" }, named.join(", ")))
 }
 
 /// One object and its property and quantity sets: a record of `props`.

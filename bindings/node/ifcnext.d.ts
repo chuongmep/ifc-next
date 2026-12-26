@@ -58,6 +58,25 @@ export interface ModelInfo {
   duplicates: number;
   /** Number of entities of each IFC type (upper-case names). */
   types: Record<string, number>;
+  /** Where the model's origin is on the map, when the file says so. */
+  map_position?: MapPosition;
+  /** What to know before using the model. */
+  warnings?: string[];
+}
+/** The place of a model's origin on the map, in metres (null: the file gives latitude and longitude). */
+export interface MapPosition {
+  /** Name of the coordinate reference system, e.g. `"EPSG:25832"`. */
+  crs: string | null;
+  east: number | null;
+  north: number | null;
+  height: number | null;
+  /** Angle from east to the model's x axis, counter-clockwise, in degrees. */
+  rotation: number | null;
+  /** Map metres per model metre, when not 1. */
+  scale?: number;
+  /** What gives it, e.g. `"IFCMAPCONVERSION"`, and its id. */
+  source: string;
+  id: number;
 }
 /** @deprecated Use {@link ModelInfo}. */
 export type Info = ModelInfo;
@@ -114,6 +133,8 @@ export interface TreeNode {
   guid: string;
   /** What the node aggregates, nests or contains, sorted by id (empty for a leaf). */
   children: TreeNode[];
+  /** Only on the first root: the elements that are in no storey or other place. */
+  unplaced?: { id: number; type: string; name: string; guid: string }[];
 }
 
 /** Reply of {@link Model.units}. */
@@ -242,6 +263,8 @@ export interface ClashReport {
   errors: ClashError[];
   /** One result per test, in order. */
   tests: ClashTestResult[];
+  /** What to know about the result, e.g. that a model was moved to its place on the map. */
+  warnings?: string[];
 }
 
 /** Options of {@link Model.convert}, {@link Model.convertBytes} and {@link convert} (docs/ABI.md, "convert"). */
@@ -268,7 +291,7 @@ export interface ConvertOptions {
   activities?: "tasks" | "elements";
   /** DuckDB: the duckdb program (default `IFCNEXT_DUCKDB`, else `duckdb` on the PATH). */
   duckdb?: string;
-  /** Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace). */
+  /** Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace, IfcSpatialZone). */
   exclude?: string[];
   /** Geometry: subtract openings (default true). */
   openings?: boolean;
@@ -901,7 +924,7 @@ export interface WriterOptions {
   /** Timestamp (Unix seconds); fixes the output for reproducible files. */
   timestamp?: number;
   /** Seed for generated GlobalIds; the same seed gives the same ids. */
-  seed?: string;
+  seed?: string | number;
   /** Key for GlobalIds derived from element keys. */
   project_key?: string;
   /** Any other option. */
@@ -1129,7 +1152,10 @@ export declare function create(path: string, ops: WriterOp[], options?: WriterOp
  * Clash detection across files: opens `models` and runs `tests` on them together. Give names when the same file
  * is passed twice (two models with the same name throw `IfcError("bad_request")`).
  */
-export declare function clash(models: Iterable<ClashModel>, tests: ClashTest[]): ClashReport;
+export declare function clash(models: Iterable<ClashModel>, tests: ClashTest[], options?: {
+  /** `"map"` (default): by the places of the files on the map, when all have one; `"model"`: in their own coordinates. */
+  coordinates?: "map" | "model";
+}): ClashReport;
 /** Converts the IFC file `path` to `output` without keeping it open (see {@link Model.convert}). */
 export declare function convert(path: string, output: string, options?: ConvertOptions): ConvertReport;
 /** The formats {@link convert} writes. */
