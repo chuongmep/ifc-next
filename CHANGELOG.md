@@ -11,6 +11,8 @@ when the minor version goes up, and each one is listed here.
 ### Added
 
 - The docs show how to connect ChatGPT and VS Code to the MCP server, next to Claude.
+- The 426 public IDS files of buildingSMART are in `testdata/buildingsmart` and run as tests: the conformance suite
+  (334 pairs of an IDS and a model), the examples and the files of the audit tool.
 
 ### Changed
 
