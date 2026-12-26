@@ -1033,3 +1033,105 @@ fn keywords_in_lower_case_can_be_edited() {
         assert!(out.trim_end().ends_with("endsec;\nend-iso-10303-21;"), "{out}");
     }
 }
+
+/// A millimetre project with a wall #10 of the type #20: `sets` lists its own sets, `type_sets` those of the type.
+fn measured(sets: &str, type_sets: &str, data: &str) -> Editor {
+    let rels: String = sets.split(',').filter(|s| !s.is_empty()).enumerate().map(|(i, s)| format!("#{}=IFCRELDEFINESBYPROPERTIES('{:022}',$,$,$,(#10),{s});\n", 900 + i, 900 + i)).collect();
+    let text = format!(
+        "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('','',(''),(''),'','','');\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n\
+         #1=IFCPROJECT('{:022}',$,'p',$,$,$,$,$,#2);\n#2=IFCUNITASSIGNMENT((#3,#4));\n#3=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n#4=IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.);\n\
+         #5=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);\n#6=IFCSIUNIT(*,.AREAUNIT.,.MILLI.,.SQUARE_METRE.);\n#10=IFCWALL('{:022}',$,'W',$,$,$,$,$,$);\n\
+         #20=IFCWALLTYPE('{:022}',$,'T',$,$,{type_sets},$,$,$,.STANDARD.);\n#21=IFCRELDEFINESBYTYPE('{:022}',$,$,$,(#10),#20);\n{rels}{data}ENDSEC;\nEND-ISO-10303-21;\n",
+        1, 10, 20, 21
+    );
+    let path = tmp(&format!("measured_{}.ifc", ifcnext_write::guid::new().replace('$', "-")));
+    std::fs::write(&path, text).unwrap();
+    Editor::open(&path).unwrap()
+}
+
+fn set(ed: &mut Editor, op: &str, set: &str, name: &str, value: Json) -> Result<Json, String> {
+    let key = if op == "set_quantity" { "qto" } else { "pset" };
+    ed.call(op, &json!({"element": 10, key: set, "name": name, "value": value}), &[]).map_err(|e| e.to_string())
+}
+
+/// The lines of the type that starts with `ty` after the edits.
+fn lines_of(ed: &mut Editor, ty: &str) -> Vec<String> {
+    text(ed).lines().filter(|l| l.split_once('=').is_some_and(|(_, l)| l.starts_with(ty))).map(|l| l.split_once('=').unwrap().1.to_string()).collect()
+}
+
+/// A length of the type was written as `IFCINTEGER(900)` for the element: no longer a length.
+#[test]
+fn a_value_that_replaces_the_one_of_the_type_is_like_it() {
+    let data = "#30=IFCPROPERTYSET('0000000000000000000030',$,'P',$,(#31,#32,#33));\n#31=IFCPROPERTYSINGLEVALUE('Width','d',IFCLENGTHMEASURE(2.),#5);\n\
+                #32=IFCPROPERTYSINGLEVALUE('Code',$,IFCIDENTIFIER('A'),$);\n#33=IFCPROPERTYENUMERATEDVALUE('Status',$,(IFCLABEL('NEW')),#34);\n\
+                #34=IFCPROPERTYENUMERATION('S',(IFCLABEL('NEW'),IFCLABEL('OLD')),$);\n#40=IFCELEMENTQUANTITY('0000000000000000000040',$,'Q',$,$,(#41));\n#41=IFCQUANTITYAREA('Foo',$,#6,5000000.,$);\n";
+    let mut ed = measured("", "(#30,#40)", data);
+    set(&mut ed, "set_property", "P", "Width", json!(900)).unwrap();
+    set(&mut ed, "set_property", "P", "Code", json!("B")).unwrap();
+    set(&mut ed, "set_property", "P", "Status", json!("OLD")).unwrap();
+    set(&mut ed, "set_quantity", "Q", "Foo", json!(4)).unwrap();
+    let all = text(&mut ed);
+    for line in ["IFCPROPERTYSINGLEVALUE('Width','d',IFCLENGTHMEASURE(0.9),#5);", "IFCPROPERTYSINGLEVALUE('Code',$,IFCIDENTIFIER('B'),$);", "IFCPROPERTYENUMERATEDVALUE('Status',$,(IFCLABEL('OLD')),#34);", "IFCQUANTITYAREA('Foo',$,#6,4000000.,$);"] {
+        assert!(all.contains(line), "{line} in\n{all}");
+    }
+    assert!(all.contains("#31=IFCPROPERTYSINGLEVALUE('Width','d',IFCLENGTHMEASURE(2.),#5);"), "the type keeps its own");
+    // taking away the value of the element brings back that of the type, and says so
+    set(&mut ed, "set_property", "P", "Width", Json::Null).unwrap();
+    assert!(ed.warnings().iter().any(|w| w.contains("P.Width of #10 comes from its type #20")), "{:?}", ed.warnings());
+}
+
+/// `Mix: Depth` is how queries call `Depth` in the complex property `Mix`: a new property of that
+/// name was written next to it.
+#[test]
+fn parts_of_complex_properties_are_changed_where_they_are() {
+    let data = "#30=IFCPROPERTYSET('0000000000000000000030',$,'P',$,(#31));\n#31=IFCCOMPLEXPROPERTY('Mix',$,'use',(#32,#33));\n#32=IFCPROPERTYSINGLEVALUE('Depth',$,IFCLENGTHMEASURE(2.),#5);\n\
+                #33=IFCPROPERTYSINGLEVALUE('Kind',$,IFCLABEL('a'),$);\n#40=IFCELEMENTQUANTITY('0000000000000000000040',$,'Q',$,$,(#41));\n\
+                #41=IFCPHYSICALCOMPLEXQUANTITY('Layer',$,(#42),'l',$,$);\n#42=IFCQUANTITYLENGTH('Width',$,$,500.,$);\n";
+    let mut ed = measured("#30,#40", "$", data);
+    set(&mut ed, "set_property", "P", "Mix: Depth", json!(3000)).unwrap();
+    set(&mut ed, "set_quantity", "Q", "Layer: Width", json!(600)).unwrap();
+    let all = text(&mut ed);
+    assert!(all.contains("#32=IFCPROPERTYSINGLEVALUE('Depth',$,IFCLENGTHMEASURE(3.),#5);") && all.contains("#42=IFCQUANTITYLENGTH('Width',$,$,600.,$);"), "{all}");
+    assert_eq!(lines_of(&mut ed, "IFCPROPERTYSINGLEVALUE").len(), 2);
+    assert!(ed.warnings()[0].starts_with("P.Mix: Depth has a unit"), "{:?}", ed.warnings());
+    // the last part takes the complex property and the set with it
+    set(&mut ed, "set_property", "P", "Mix: Depth", Json::Null).unwrap();
+    assert_eq!(lines_of(&mut ed, "IFCCOMPLEXPROPERTY"), ["IFCCOMPLEXPROPERTY('Mix',$,'use',(#33));"]);
+    set(&mut ed, "set_property", "P", "Mix: Kind", Json::Null).unwrap();
+    assert!(!text(&mut ed).contains("IFCCOMPLEXPROPERTY") && lines_of(&mut ed, "IFCPROPERTYS").is_empty(), "{}", text(&mut ed));
+
+    // shared with another set: that one keeps its value
+    let mut ed = measured("#30", "(#50)", &format!("{data}#50=IFCPROPERTYSET('0000000000000000000050',$,'Other',$,(#31));\n"));
+    set(&mut ed, "set_property", "P", "Mix: Depth", json!(3000)).unwrap();
+    let all = text(&mut ed);
+    assert!(all.contains("#32=IFCPROPERTYSINGLEVALUE('Depth',$,IFCLENGTHMEASURE(2.),#5);") && all.contains("=IFCPROPERTYSINGLEVALUE('Depth',$,IFCLENGTHMEASURE(3.),#5);"), "{all}");
+    assert!(dangling(&Model::from_bytes(all.into_bytes()).unwrap()).is_empty());
+}
+
+/// What is read is what an edit changes, whatever the case of its name and also with two of one name.
+#[test]
+fn the_value_that_is_read_is_changed() {
+    let data = "#30=IFCPROPERTYSET('0000000000000000000030',$,'Pset_A',$,(#31,#32,#33));\n#31=IFCPROPERTYSINGLEVALUE('X',$,IFCLABEL('a'),$);\n#32=IFCPROPERTYSINGLEVALUE('X',$,IFCLABEL('b'),$);\n\
+                #33=IFCPROPERTYSINGLEVALUE('Len',$,IFCLENGTHMEASURE(2.),#5);\n#40=IFCELEMENTQUANTITY('0000000000000000000040',$,'Q',$,$,(#41));\n#41=IFCQUANTITYLENGTH('Width',$,$,500.,$);\n\
+                #50=IFCDOORLININGPROPERTIES('0000000000000000000050',$,$,$,50.,60.,$,$,$,$,$,$,$,$,$,$,$);\n";
+    let mut ed = measured("#30,#40,#50", "$", data);
+    set(&mut ed, "set_property", "Pset_A", "X", json!("c")).unwrap();
+    set(&mut ed, "set_property", "pset_a", "len", json!(1500)).unwrap();
+    let all = text(&mut ed);
+    assert!(all.contains("#32=IFCPROPERTYSINGLEVALUE('X',$,IFCLABEL('c'),$);") && all.contains("#33=IFCPROPERTYSINGLEVALUE('Len',$,IFCLENGTHMEASURE(1.5),#5);"), "{all}");
+    assert_eq!(lines_of(&mut ed, "IFCPROPERTYSET").len(), 1);
+    // read from something that is no property: a second value would hide it
+    for (op, set_name, name, hint) in [("set_property", "Q", "Width", "set_quantity"), ("set_quantity", "Pset_A", "Len", "set_property"), ("set_property", "IfcDoorLiningProperties", "LiningDepth", "set_attribute on #50")] {
+        let refused = set(&mut ed, op, set_name, name, json!(7)).unwrap_err();
+        assert!(refused.contains(hint), "{refused}");
+    }
+    assert_eq!(text(&mut ed), all, "a refused edit changes nothing");
+}
+
+/// The unit of a length stayed on the area that took its place, and the number was converted with it.
+#[test]
+fn a_value_of_another_kind_does_not_keep_the_unit() {
+    let mut ed = measured("#30", "$", "#30=IFCPROPERTYSET('0000000000000000000030',$,'P',$,(#31));\n#31=IFCPROPERTYSINGLEVALUE('L',$,IFCLENGTHMEASURE(2.),#5);\n");
+    set(&mut ed, "set_property", "P", "L", json!({"type": "IfcAreaMeasure", "value": 4})).unwrap();
+    assert_eq!(lines_of(&mut ed, "IFCPROPERTYSINGLEVALUE"), ["IFCPROPERTYSINGLEVALUE('L',$,IFCAREAMEASURE(4.),$);"]);
+}

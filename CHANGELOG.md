@@ -45,6 +45,13 @@ when the minor version goes up, and each one is listed here.
 
 - `ifcnext props` and `ifcnext index` refuse to write their output over the model they read, also through a link. Before,
   the model was lost. A `--log-file` that is a model is refused too.
+- `edit` changes the property that queries show. A value that takes the place of one of the element's type keeps its measure
+  and unit (`IfcLengthMeasure`; before, it became a plain integer), `Mix: Depth` changes `Depth` in the complex property
+  `Mix`, names are found in any case, and of two properties of one name the one that is read is changed. Before, a second
+  property was added, or the change had no effect. A name that is read from a quantity, a property or an attribute is
+  refused by the operation for another of them, with the one to use.
+- `edit` warns when a removed property is still there because it comes from the element's type, and a value of another kind
+  (an area in place of a length) no longer keeps the unit of the old one.
 - The profile of an `IfcSurfaceCurveSweptAreaSolid` is turned with the normal of its reference surface when that is
   curved. Before, it came out on the wrong side of the curve.
 - Openings that meet or overlap in a wall cut out exactly their volume. Before, a cut that ended in the plane where two

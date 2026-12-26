@@ -493,6 +493,9 @@ Values and conventions:
   Enumerations are upper-cased (`"floor"` → `.FLOOR.`); a GlobalId must be valid and
   must not be the GlobalId of another object of the file (`duplicate GlobalId`). New
   elements (writer operations) cannot repeat a GlobalId of the file either.
+- **Which value changes.** The one that queries show: names are found in any case, `Mix: Depth` is `Depth` in the
+  complex property `Mix`. A value that the element has from its type stays there for the other elements; this one
+  gets a value of its own, of the same measure and in the same unit (`null` cannot take it away: a warning says so).
 - **Values of `set_property`.** A list (`[1, 2, 3]`, or `{"type":"IfcLengthMeasure","value":[1,2]}`)
   is written as an `IfcPropertyListValue`; `{"lower":1,"upper":5,"set_point":3}`, with a `type` if
   need be, as an `IfcPropertyBoundedValue` (a part that is not given stays, `null` takes it away).

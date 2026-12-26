@@ -107,6 +107,7 @@ impl Editor {
                 self.overlay.clear();
                 self.deleted.clear();
                 self.defined_by = None;
+                self.typed_by = None;
                 self.members = None;
                 self.set_users = None;
                 self.guids = None;
