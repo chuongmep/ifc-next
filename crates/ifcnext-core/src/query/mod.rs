@@ -132,7 +132,7 @@ impl Query {
     /// back in id order.
     fn digest<T: Default + Send>(&self, m: &Model, add: impl Fn(&mut T, &Record) + Sync) -> Vec<T> {
         const STRETCH: usize = 1 << 12;
-        let ix = RecordBuilder::new(m, self.need());
+        let ix = RecordBuilder::new(m, self.need()).comparable();
         self.candidates(m)
             .par_chunks(STRETCH)
             .map(|ids| {
@@ -166,7 +166,7 @@ impl Query {
         if let Some(found) = facts::Found::of(m, self) {
             return Ok(found.each(self.need(), self.limit, size, &mut sink));
         }
-        let ix = RecordBuilder::new(m, self.need());
+        let ix = RecordBuilder::new(m, self.need()).comparable();
         let mut n = 0;
         for chunk in self.candidates(m).chunks(size) {
             let mut recs: Vec<Record> = chunk

@@ -77,23 +77,13 @@ pub fn run(cx: &Ctx, a: ConvertArgs) -> CommandResult {
     if o.format.is_none() {
         To::from_path(output).map_err(fail)?;
     }
-    if same_file(input, output) {
-        return Err(Fail::input(format!("{} is the input: write the output to another file", output.display())));
-    }
+    super::not_the_input(input, output)?;
     let (m, parse) = cx.load(input)?;
     let mut r = ifcnext_convert::convert_file(&m, output, &o).map_err(fail)?;
     let asked = json!({"types": a.types, "where": a.filters, "select": a.select});
     r.warnings.extend(ifcnext_ops::ops::convert::name_warnings(&m, &asked, &r).map_err(op_fail)?);
     summary(cx.fmt, &r, parse)?;
     Ok(ExitCode::SUCCESS)
-}
-
-/// Whether two paths name one existing file (after links and `..`).
-fn same_file(a: &Path, b: &Path) -> bool {
-    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
-        (Ok(x), Ok(y)) => x == y,
-        _ => false,
-    }
 }
 
 /// The formats, as a table or (machine formats) JSON.

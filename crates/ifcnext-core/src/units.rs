@@ -107,6 +107,27 @@ impl Units {
         Some(si_scale(m, own)?.convert(value, project))
     }
 
+    /// How values in the unit entity `own` are shown next to those without a unit
+    /// of their own, so that they can be compared and added: the unit, the one of
+    /// the project for the same kind (the SI unit when it has none), and its symbol.
+    /// `None` when the file does not say what one of the two is worth.
+    pub(crate) fn shown(&self, m: &Model, own: u64) -> Option<(SiScale, SiScale, String)> {
+        let (unit_type, _) = named_unit(m, own)?;
+        let (scale, symbol) = match self.symbol(&unit_type) {
+            Some(symbol) => (self.si_scale(&unit_type)?, symbol.to_string()),
+            None => (SiScale { factor: 1.0, offset: 0.0 }, si_symbol(m, own)?),
+        };
+        Some((si_scale(m, own)?, scale, symbol))
+    }
+
+    /// The symbol of the unit a record gives a value in: see [`Units::shown`].
+    pub(crate) fn resolve_shown(&self, m: &Model, u: &UnitOf) -> Option<String> {
+        match u {
+            UnitOf::Explicit(own) => self.shown(m, *own).map(|(_, _, symbol)| symbol).or_else(|| unit_symbol(m, *own)),
+            u => self.resolve(m, u),
+        }
+    }
+
     /// Every unit type of the project with its symbol.
     pub fn all(&self) -> impl Iterator<Item = (&str, &str)> {
         self.by_type.iter().map(|(k, v)| (k.as_str(), v.as_str()))
@@ -160,6 +181,27 @@ pub(crate) fn quantity_unit_type(entity_type: &str) -> Option<&'static str> {
         "IFCQUANTITYTIME" => "TIMEUNIT",
         _ => return None,
     })
+}
+
+/// The symbol of the SI unit that the named unit `id` is a multiple of (`m` for
+/// a foot); `None` for a derived or a damaged one.
+fn si_symbol(m: &Model, mut id: u64) -> Option<String> {
+    for _ in 0..8 {
+        let e = m.get(id)?;
+        let a = e.args().ok()?;
+        match e.type_name() {
+            "IFCSIUNIT" => {
+                return Some(match a.get(3)?.as_enum()?.to_ascii_uppercase().as_str() {
+                    "GRAM" => "kg".into(),
+                    "DEGREE_CELSIUS" => "K".into(),
+                    name => si_name(name),
+                })
+            }
+            "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET" => id = m.get(a.get(3)?.as_ref()?)?.args().ok()?.get(1)?.as_ref()?,
+            _ => return None,
+        }
+    }
+    None
 }
 
 /// The symbol of the unit entity `id` (`mm`, `kW`); `None` when it is not a unit.

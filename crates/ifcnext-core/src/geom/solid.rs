@@ -107,14 +107,14 @@ pub fn extrude(profiles: &[Profile], dir: V3) -> Mesh {
     m
 }
 
-/// Per-segment frames (x, y, tangent) along a polyline. With `reference`
-/// the x axis follows the projected reference direction, otherwise frames
-/// are parallel-transported (rotation minimising).
-fn frames(path: &[V3], reference: Option<V3>) -> Vec<Transform> {
+/// Per-segment frames (x, y, tangent) along a polyline. Where `reference`, at
+/// the middle of a segment, gives a direction the x axis follows it (projected),
+/// otherwise frames are parallel-transported (rotation minimising).
+fn frames(path: &[V3], reference: &dyn Fn(V3) -> Option<V3>) -> Vec<Transform> {
     let mut out: Vec<Transform> = Vec::with_capacity(path.len());
     for w in path.windows(2) {
         let t = (w[1] - w[0]).normalized().unwrap_or(V3::Z);
-        let x = match (reference.and_then(|r| (r - t * r.dot(t)).normalized()), out.last()) {
+        let x = match (reference(w[0].lerp(w[1], 0.5)).and_then(|r| (r - t * r.dot(t)).normalized()), out.last()) {
             (Some(x), _) => x,
             (None, Some(prev)) => {
                 let axis = prev.z.cross(t);
@@ -139,14 +139,14 @@ const MITRE_COS_MIN: f64 = 0.25;
 /// last point repeats the first is closed: it is swept all the way round,
 /// mitred at the seam too, without end caps.
 pub fn sweep(profiles: &[Profile], path: &[V3], reference: Option<V3>) -> Mesh {
-    sweep_between(profiles, path, reference, [None; 2], tol::PATH_POINT_EPS)
+    sweep_between(profiles, path, &|_| reference, [None; 2], tol::PATH_POINT_EPS)
 }
 
 /// [`sweep`] with the directions `ends` of the path at its first and last
 /// point: the end faces are square to them instead of to the first and last
 /// segment, which differ from a curved path's direction by half a step.
 /// Points closer than `eps` are one point: a tiny leg may point anywhere.
-fn sweep_between(profiles: &[Profile], path: &[V3], reference: Option<V3>, ends: [Option<V3>; 2], eps: f64) -> Mesh {
+fn sweep_between(profiles: &[Profile], path: &[V3], reference: &dyn Fn(V3) -> Option<V3>, ends: [Option<V3>; 2], eps: f64) -> Mesh {
     let mut pts: Vec<V3> = Vec::with_capacity(path.len());
     for p in path {
         if pts.last().is_none_or(|l: &V3| (*l - *p).len() > eps) {
@@ -452,6 +452,42 @@ fn outer_loop(loops: &[(Vec<V3>, bool)]) -> usize {
     })
 }
 
+/// The parts of a face with several outer bounds, each with the holes in it: IFC
+/// allows one outer bound, but some programs write separate pieces of a plane as one
+/// face. An outer bound inside another one is a hole of it, as in the faces of
+/// programs that mark every bound as an outer one.
+fn face_parts(loops: Vec<(Vec<V3>, bool)>) -> Vec<(Vec<V3>, Vec<Vec<V3>>)> {
+    let largest = |a: &&(Vec<V3>, bool), b: &&(Vec<V3>, bool)| tess::polygon_normal(&a.0).len().total_cmp(&tess::polygon_normal(&b.0).len());
+    let Some(n) = loops.iter().filter(|l| l.1).max_by(largest).and_then(|l| tess::polygon_normal(&l.0).normalized()) else { return vec![] };
+    let u = n.any_perp();
+    let v = n.cross(u);
+    // seen on the plane of the largest one: the ring, its area and a point inside it
+    let flat: Vec<(Vec<P2>, f64, Option<P2>)> = loops
+        .iter()
+        .map(|(l, _)| {
+            let ring: Vec<P2> = l.iter().map(|p| [p.dot(u), p.dot(v)]).collect();
+            let of = |t: &[u32; 3]| t.map(|i| ring[i as usize]);
+            let widest = triangulate(&ring, &[]).iter().map(of).max_by(|a, b| tess::twice_signed_area(a).abs().total_cmp(&tess::twice_signed_area(b).abs()));
+            let within = widest.map(|t| [(t[0][0] + t[1][0] + t[2][0]) / 3.0, (t[0][1] + t[1][1] + t[2][1]) / 3.0]);
+            let area = tess::twice_signed_area(&ring).abs();
+            (ring, area, within)
+        })
+        .collect();
+    // (of two bounds that are the same the first holds the other)
+    let holds = |i: usize, j: usize| i != j && (flat[i].1, j) > (flat[j].1, i) && flat[j].2.is_some_and(|p| super::region::inside(p, &flat[i].0));
+    let is_part = |j: usize| loops[j].1 && (0..loops.len()).filter(|&i| loops[i].1 && holds(i, j)).count() % 2 == 0;
+    let parts: Vec<usize> = (0..loops.len()).filter(|&j| is_part(j)).collect();
+    let mut out: Vec<(Vec<V3>, Vec<Vec<V3>>)> = parts.iter().map(|&i| (loops[i].0.clone(), vec![])).collect();
+    for (j, (hole, _)) in loops.into_iter().enumerate().filter(|(j, _)| !parts.contains(j)) {
+        // the smallest part around it
+        let around = (0..parts.len()).filter(|&k| holds(parts[k], j)).min_by(|&a, &b| flat[parts[a]].1.total_cmp(&flat[parts[b]].1));
+        if let Some(part) = out.get_mut(around.unwrap_or(0)) {
+            part.1.push(hole);
+        }
+    }
+    out
+}
+
 pub(super) fn ints(v: &Value) -> Vec<i64> {
     v.as_list().unwrap_or(&[]).iter().filter_map(|x| x.as_int()).collect()
 }
@@ -738,7 +774,7 @@ impl Kernel<'_> {
         } else {
             self.end_directions(a.reference(0)?, sweep_param(a, 3), sweep_param(a, 4), &path)
         };
-        Ok((sweep_between(&profiles, &path, None, ends, self.eps), PostProcess::None))
+        Ok((sweep_between(&profiles, &path, &|_| None, ends, self.eps), PostProcess::None))
     }
 
     /// Profiles swept along a directrix: IfcFixedReferenceSweptAreaSolid,
@@ -749,11 +785,23 @@ impl Kernel<'_> {
         let reference = match ty {
             "IFCFIXEDREFERENCESWEPTAREASOLID" | "IFCDIRECTRIXDERIVEDREFERENCESWEPTAREASOLID" => self.direction(a.at(5)),
             "IFCSURFACECURVESWEPTAREASOLID" => a.opt_reference(5).and_then(|s| {
-                let (sty, sa) = self.type_and_args(s).ok()?;
+                let (sty, sa) = self.type_and_args(self.basis_surface(s)).ok()?;
                 (sty == "IFCPLANE").then(|| self.placement(sa.at(0)).ok().map(|t| t.z)).flatten()
             }),
             _ => None,
         };
+        // the x axis of the profile is the normal of the surface, which turns with a curved one
+        let curved = match a.opt_reference(5) {
+            Some(s) if ty == "IFCSURFACECURVESWEPTAREASOLID" && reference.is_none() => {
+                let surface = self.surface(self.basis_surface(s), false, cx);
+                if !matches!(surface, Ok(Some(_))) {
+                    cx.warnings.push(format!("#{s}: {} is not followed by the profile swept along it", self.model.type_of(s).unwrap_or("the reference surface")));
+                }
+                surface.ok().flatten()
+            }
+            _ => None,
+        };
+        let normal = |p: V3| reference.or_else(|| curved.as_ref()?.normal(p));
         let position = self.placement(a.at(1))?;
         if let Some((r, from, to)) = self.measured_directrix(a.reference(2)?, a.at(3), a.at(4))? {
             let canted = ty == "IFCDIRECTRIXDERIVEDREFERENCESWEPTAREASOLID";
@@ -762,7 +810,7 @@ impl Kernel<'_> {
                 None => {
                     let path = r.points(from, to, cx.sampling);
                     check_sweep_size(&profiles, path.len())?;
-                    sweep_between(&profiles, &path, None, [Some(r.at(from, true).x), Some(r.at(to, false).x)], self.eps)
+                    sweep_between(&profiles, &path, &normal, [Some(r.at(from, true).x), Some(r.at(to, false).x)], self.eps)
                 }
             };
             return Ok((m.transformed(&position), PostProcess::None));
@@ -770,7 +818,15 @@ impl Kernel<'_> {
         let path = self.directrix(a.reference(2)?, sweep_param(a, 3), sweep_param(a, 4), cx)?;
         check_sweep_size(&profiles, path.len())?;
         let ends = self.end_directions(a.reference(2)?, sweep_param(a, 3), sweep_param(a, 4), &path);
-        Ok((sweep_between(&profiles, &path, reference, ends, self.eps).transformed(&position), PostProcess::None))
+        Ok((sweep_between(&profiles, &path, &normal, ends, self.eps).transformed(&position), PostProcess::None))
+    }
+
+    /// The surface that `id` is a part of, when it is a bounded one.
+    fn basis_surface(&self, id: u64) -> u64 {
+        match self.type_and_args(id) {
+            Ok(("IFCRECTANGULARTRIMMEDSURFACE" | "IFCCURVEBOUNDEDPLANE" | "IFCCURVEBOUNDEDSURFACE", a)) => a.opt_reference(0).unwrap_or(id),
+            _ => id,
+        }
     }
 
     /// CSG primitives: IfcBlock, IfcRectangularPyramid,
@@ -1402,6 +1458,10 @@ impl Kernel<'_> {
             }
         }
         if loops.is_empty() {
+            return Ok(());
+        }
+        if loops.iter().filter(|l| l.1).count() > 1 {
+            face_parts(loops).iter().for_each(|(outer, holes)| tess::triangulate_face(outer, holes, out));
             return Ok(());
         }
         let outer = loops.swap_remove(outer_loop(&loops)).0;
