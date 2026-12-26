@@ -431,7 +431,7 @@ impl<'m> Kernel<'m> {
         let kind = a.at(1).as_enum()?.to_string();
         match ty {
             "IFCSIUNIT" => Some((kind, si_prefix(a.at(2).as_enum()))),
-            "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET" if depth < 4 => {
+            "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET" if depth < crate::units::MAX_UNIT_CHAIN => {
                 let (_, m) = self.type_and_args(a.opt_reference(3)?).ok()?;
                 let v = m.at(0).as_f64()?;
                 let base = m.opt_reference(1).and_then(|u| self.unit_factor(u, depth + 1)).map(|x| x.1).unwrap_or(1.0);

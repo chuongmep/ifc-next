@@ -46,6 +46,10 @@ impl SiScale {
     }
 }
 
+/// Most units that may be defined one by the other (a foot of twelve inches
+/// of 25.4 millimetres is 2): beyond it they define themselves.
+pub(crate) const MAX_UNIT_CHAIN: usize = 32;
+
 /// Where the unit of one property value comes from.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum UnitOf {
@@ -173,7 +177,7 @@ fn named_unit(m: &Model, id: u64) -> Option<(String, String)> {
 }
 
 fn named_unit_depth(m: &Model, id: u64, depth: usize) -> Option<(String, String)> {
-    if depth > 4 {
+    if depth > MAX_UNIT_CHAIN {
         return None;
     }
     let e = m.get(id)?;
@@ -212,7 +216,7 @@ pub fn si_scale(m: &Model, id: u64) -> Option<SiScale> {
 /// `derived`: whether a derived unit may be followed. Not inside another one:
 /// a file could make them multiply without end.
 fn si_scale_depth(m: &Model, id: u64, depth: usize, derived: bool) -> Option<SiScale> {
-    if depth > 4 {
+    if depth > MAX_UNIT_CHAIN {
         return None;
     }
     let e = m.get(id)?;
@@ -514,6 +518,24 @@ fn superscript(n: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// IFClite issue 14664: the fifth unit of a chain was taken as a metre.
+    #[test]
+    fn long_chains_of_conversion_units() {
+        // #1 = 0.5 #2, #2 = 2 #3, .., to a metre
+        let chain = |factors: &[f64]| {
+            let n = factors.len();
+            let units: String = factors.iter().enumerate().map(|(i, f)| format!("#{}=IFCCONVERSIONBASEDUNIT($,.LENGTHUNIT.,'U{i}',#{});\n#{}=IFCMEASUREWITHUNIT(IFCLENGTHMEASURE({f:?}),#{});\n", i + 1, 100 + i, 100 + i, i + 2)).collect();
+            let s = format!("ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n{units}#{}=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);\n#99=IFCUNITASSIGNMENT((#1));\nENDSEC;\nEND-ISO-10303-21;\n", n + 1);
+            Model::from_bytes(s.into_bytes()).unwrap()
+        };
+        for factors in [&[0.5, 2., 2., 2., 2.][..], &[0.5, 2., 2., 2., 2., 2., 2., 2., 2., 2.]] {
+            let m = chain(factors);
+            let want: f64 = factors.iter().product();
+            assert_eq!(Units::of(&m).si_scale("LENGTHUNIT").map(|s| s.factor), Some(want), "{factors:?}");
+            assert_eq!(crate::geom::Kernel::units(&m).0, want, "{factors:?}");
+        }
+    }
 
     #[test]
     fn measures_name_their_unit_type() {
