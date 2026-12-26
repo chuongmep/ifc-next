@@ -2,7 +2,7 @@
 title: "CLI リファレンス"
 description: "ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。"
 updated: "2026-12-13"
-source: "89b52b10e702"
+source: "1cfc9933318f"
 ---
 
 <p class="lead">`ifcnext` コマンドの完全なリファレンスです。同じ情報はバイナリからも得られます。 `ifcnext --help`、`ifcnext <command> --help`、JSON なら `ifcnext describe` を実行してください。</p>
@@ -81,7 +81,7 @@ $ curl -fsSL https://ifcnext.org/install.sh | sh
 ifcnext info FILE [--top N]
 ```
 
-ヘッダー（説明、名前、タイムスタンプ、作成者、組織、アプリケーション）、スキーマ、長さと角度の単位、 エンティティ数、インデックスの状態、開くのにかかった時間、最も多いエンティティタイプを表示します。`--top N` で表示する タイプの数を指定します（既定 20、`0` = すべて）。
+ヘッダー（説明、名前、タイムスタンプ、作成者、組織、アプリケーション）、スキーマ、長さと角度の単位、 エンティティ数、インデックスの状態、開くのにかかった時間、最も多いエンティティタイプを表示します。`--top N` で表示する タイプの数を指定します（既定 20、`0` = すべて）。ファイルが地図上の位置を持っている場合、`map_position` に座標参照系、モデル原点の位置（メートル）、東からモデルの x 軸までの角度（反時計回り）が入ります。
 
 ```sh verify
 $ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
@@ -270,6 +270,7 @@ elements: 1 rows, 15 columns
 ```sh
 ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicate] [-t METRES]
               [-a TYPES] [-b TYPES] [--a-where F] [--b-where F] [--ignore-same FIELD] [--cross] [-l N]
+              [--coordinates map|model]
 ```
 
 互いにぶつかっている要素を見つけます。**hard** テストは許容値より深い重なりを報告します （深さは、一方の要素がもう一方から離れるために動く必要のある距離です。壁を貫通する配管なら壁の厚さになります）。**clearance** テストは許容値より近い要素を、**duplicate** テストは 同じ場所にある同じ形状の要素を報告します。距離はメートル単位で、負の値は重なり、正の値は残っている隙間です。
@@ -277,6 +278,8 @@ ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicat
 <Video name="clash" />
 
 テストの各側は、タイプ（glob: `IfcDuct*`）、[フィルター](#elements) （`--a-where 'storey=Level 1'`）、複数ファイルの場合はモデルで要素を選びます。B 側の既定値は A 側と同じです。ペアは、 一体のもの（壁の中のドア、アセンブリの部品）、`--ignore-same` のフィールドが共通のもの、 `--cross` 指定時は同じモデルのものであればスキップされます。 同じ階の部屋はアセンブリの部品ではないため、重なる部屋は報告されます。近接する要素のペアが 2000 万を超えるテストは実行されず、エラー（終了コード 2）になります。選ぶ要素を減らしてください。
+
+複数のモデルを比べるとき、すべてのファイルが同じ座標参照系の地図上の位置を持っていれば（`IfcMapConversion`、`IfcRigidOperation`、IFC2X3 では `ePSet_MapConversion`）、その位置で比べます。点の座標は最初のファイルの座標になります。位置が異なる場合や比べられない場合は、標準エラーの警告で何をしたかを知らせます。`--coordinates model` はファイルに書かれた座標のまま比べます。
 
 ```sh verify
 $ ifcnext clash crates/ifcnext-core/tests/data/geometry.ifc -k duplicate -l 2

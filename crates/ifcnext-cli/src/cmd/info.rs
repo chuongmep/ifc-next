@@ -4,6 +4,7 @@ use super::Ctx;
 use crate::error::CommandResult;
 use crate::output::Out;
 use ifcnext::geom::Kernel;
+use ifcnext::georef::MapPosition;
 use ifcnext_ops::ops::model as model_ops;
 use serde_json::{json, Value as Json};
 use std::io::Write;
@@ -40,10 +41,18 @@ pub fn run(cx: &Ctx, file: &Path, top: usize) -> CommandResult {
         out.doc(&v)?;
     } else {
         let w = &mut out;
+        let place = MapPosition::of(&m).map(|p| {
+            let crs = p.crs.as_deref().unwrap_or("a coordinate system without a name");
+            let at = match (p.origin(), p.rotation()) {
+                (Some(o), Some(r)) => format!("east {:.3} m, north {:.3} m, height {:.3} m, turned by {r:.4}°", o.x, o.y, o.z),
+                _ => "latitude and longitude".into(),
+            };
+            format!("map position  {at} in {crs} ({} #{})\n", p.source, p.id)
+        });
         let s = format!(
-            "file          {}\nsize          {:.2} MB\nschema        {}\ndescription   {}\nname          {}\ntimestamp     {}\nauthor        {}\norganization  {}\napplication   {} / {}\nlength unit   {} m\nangle unit    {} rad\nentities      {}\nindex         {} ({:.1} MB)\nopen time     {:.3} s ({:.0} MB/s)\ntypes         {}",
+            "file          {}\nsize          {:.2} MB\nschema        {}\ndescription   {}\nname          {}\ntimestamp     {}\nauthor        {}\norganization  {}\napplication   {} / {}\nlength unit   {} m\nangle unit    {} rad\n{}entities      {}\nindex         {} ({:.1} MB)\nopen time     {:.3} s ({:.0} MB/s)\ntypes         {}",
             file.display(), m.file_size() as f64 / 1e6, h.schemas.join(", "), h.description.join("; "), h.name, h.time_stamp,
-            h.author.join(", "), h.organization.join(", "), h.originating_system, h.preprocessor_version, lu, au, m.len(),
+            h.author.join(", "), h.organization.join(", "), h.originating_system, h.preprocessor_version, lu, au, place.unwrap_or_default(), m.len(),
             if saved { "saved" } else { "in memory" }, m.index_bytes() as f64 / 1e6, secs, m.file_size() as f64 / 1e6 / secs.max(1e-9), counts.len()
         );
         w.line(&s)?;

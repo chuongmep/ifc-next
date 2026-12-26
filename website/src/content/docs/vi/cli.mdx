@@ -2,7 +2,7 @@
 title: "Tham chiếu CLI"
 description: "Tham chiếu đầy đủ cho công cụ dòng lệnh ifcnext: tùy chọn toàn cục, mọi lệnh, đối số, dạng đầu ra và ví dụ."
 updated: "2026-12-13"
-source: "89b52b10e702"
+source: "1cfc9933318f"
 ---
 
 <p class="lead">Đây là tham chiếu đầy đủ của lệnh `ifcnext`. Để lấy cùng thông tin đó từ chính file thực thi, hãy chạy `ifcnext --help`, `ifcnext <command> --help`, hoặc `ifcnext describe` để có JSON.</p>
@@ -81,7 +81,7 @@ Tùy chọn toàn cục có thể đặt trước hoặc sau tên lệnh.
 ifcnext info FILE [--top N]
 ```
 
-In header (mô tả, tên, thời điểm, tác giả, tổ chức, ứng dụng), schema, đơn vị chiều dài và góc, số entity, trạng thái chỉ mục, thời gian mở và các loại entity phổ biến nhất. `--top N` đặt số loại được liệt kê (mặc định 20, `0` = tất cả).
+In header (mô tả, tên, thời điểm, tác giả, tổ chức, ứng dụng), schema, đơn vị chiều dài và góc, số entity, trạng thái chỉ mục, thời gian mở và các loại entity phổ biến nhất. `--top N` đặt số loại được liệt kê (mặc định 20, `0` = tất cả). Khi file cho biết vị trí trên bản đồ, `map_position` nêu hệ tọa độ, vị trí gốc của mô hình theo mét và góc từ hướng đông đến trục x của mô hình (ngược chiều kim đồng hồ).
 
 ```sh verify
 $ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
@@ -270,6 +270,7 @@ elements: 1 rows, 15 columns
 ```sh
 ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicate] [-t METRES]
               [-a TYPES] [-b TYPES] [--a-where F] [--b-where F] [--ignore-same FIELD] [--cross] [-l N]
+              [--coordinates map|model]
 ```
 
 Tìm các phần tử đâm vào nhau. Phép kiểm tra **hard** (va chạm cứng) báo các chồng lấn sâu hơn dung sai (độ sâu là khoảng một phần tử phải dời đi để thoát khỏi phần tử kia: một ống xuyên qua tường cho ra chiều dày tường), phép kiểm tra **clearance** (khoảng hở) báo các phần tử gần nhau hơn dung sai, phép kiểm tra **duplicate** (trùng lặp) báo các phần tử có cùng hình dạng ở cùng một chỗ. Khoảng cách tính bằng mét: âm là chồng lấn, dương là khe hở còn lại.
@@ -277,6 +278,8 @@ Tìm các phần tử đâm vào nhau. Phép kiểm tra **hard** (va chạm cứ
 <Video name="clash" />
 
 Mỗi bên của phép kiểm tra chọn phần tử theo loại (glob: `IfcDuct*`), theo [bộ lọc](#elements) (`--a-where 'storey=Level 1'`) và, khi có nhiều file, theo mô hình; bên B mặc định giống bên A. Các cặp bị bỏ qua khi chúng thuộc về nhau (cửa đi trong bức tường của nó, các bộ phận của một cụm lắp ghép), khi chúng có chung các trường của `--ignore-same`, hoặc, với `--cross`, khi chúng đến từ cùng một mô hình. Các phòng của một tầng không phải là bộ phận của một cụm lắp ghép, nên hai phòng chồng nhau vẫn được báo. Phép kiểm tra có hơn 20 triệu cặp phần tử ở gần nhau thì không chạy và là lỗi (mã thoát 2): hãy chọn ít phần tử hơn.
+
+Khi so nhiều mô hình, các file được đặt theo vị trí trên bản đồ nếu tất cả đều có vị trí trong cùng một hệ tọa độ (`IfcMapConversion`, `IfcRigidOperation`, hoặc `ePSet_MapConversion` trong IFC2X3): khi đó các điểm nằm trong tọa độ của file đầu tiên. Khi các vị trí khác nhau, hoặc không so được, một cảnh báo trên standard error cho biết đã làm gì. `--coordinates model` so theo đúng tọa độ ghi trong file.
 
 ```sh verify
 $ ifcnext clash crates/ifcnext-core/tests/data/geometry.ifc -k duplicate -l 2
