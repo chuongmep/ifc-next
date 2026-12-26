@@ -58,6 +58,25 @@ export interface ModelInfo {
   duplicates: number;
   /** Number of entities of each IFC type (upper-case names). */
   types: Record<string, number>;
+  /** Where the model's origin is on the map, when the file says so. */
+  map_position?: MapPosition;
+  /** What to know before using the model. */
+  warnings?: string[];
+}
+/** The place of a model's origin on the map, in metres (null: the file gives latitude and longitude). */
+export interface MapPosition {
+  /** Name of the coordinate reference system, e.g. `"EPSG:25832"`. */
+  crs: string | null;
+  east: number | null;
+  north: number | null;
+  height: number | null;
+  /** Angle from east to the model's x axis, counter-clockwise, in degrees. */
+  rotation: number | null;
+  /** Map metres per model metre, when not 1. */
+  scale?: number;
+  /** What gives it, e.g. `"IFCMAPCONVERSION"`, and its id. */
+  source: string;
+  id: number;
 }
 /** @deprecated Use {@link ModelInfo}. */
 export type Info = ModelInfo;
@@ -114,6 +133,8 @@ export interface TreeNode {
   guid: string;
   /** What the node aggregates, nests or contains, sorted by id (empty for a leaf). */
   children: TreeNode[];
+  /** Only on the first root: the elements that are in no storey or other place. */
+  unplaced?: { id: number; type: string; name: string; guid: string }[];
 }
 
 /** Reply of {@link Model.units}. */
@@ -242,6 +263,8 @@ export interface ClashReport {
   errors: ClashError[];
   /** One result per test, in order. */
   tests: ClashTestResult[];
+  /** What to know about the result, e.g. that a model was moved to its place on the map. */
+  warnings?: string[];
 }
 
 /** Options of {@link Model.convert}, {@link Model.convertBytes} and {@link convert} (docs/ABI.md, "convert"). */
@@ -534,6 +557,16 @@ export interface QtoResult {
   /** The quantity set's id (null when it was deleted). */
   qto: number | null;
   /** Whether the set was created. */
+  created: boolean;
+}
+
+/** Reply of {@link Editor.setMaterial}. */
+export interface MaterialResult {
+  /** The elements. */
+  elements: number[];
+  /** The material they have now (null when it was taken off). */
+  material: number | null;
+  /** Whether the material was added to the file. */
   created: boolean;
 }
 
@@ -929,6 +962,7 @@ export type EditOp =
   | { op: "set_attribute"; id: number | string; attribute?: string | number; value?: unknown; attributes?: Record<string, unknown> }
   | { op: "set_property"; element: number | string; pset: string; name?: string; value?: unknown; properties?: Record<string, unknown> }
   | { op: "set_quantity"; element: number | string; qto: string; name?: string; value?: number | null; kind?: QuantityKind; quantities?: Record<string, unknown> }
+  | { op: "set_material"; element?: number | string; elements?: (number | string)[]; material?: string | number | null; category?: string; remove?: boolean }
   | { op: "delete_element"; id?: number | string; ids?: (number | string)[] };
 
 /** Kind of an IFC quantity. */
@@ -1078,6 +1112,11 @@ export declare class Editor extends Building {
   setQuantity(element: number | string, qto: string, name: string, value: number | null, kind?: QuantityKind): QtoResult;
   /** Changes or adds several quantities of one set. */
   setQuantities(element: number | string, qto: string, quantities: Record<string, unknown>): QtoResult;
+  /**
+   * Gives elements or types a material, in place of the one they had: a name (added when the file has
+   * none of that name), the id of a material or layer set, or null to take it off.
+   */
+  setMaterial(elements: number | string | (number | string)[], material: string | number | null, category?: string): MaterialResult;
   /** Deletes elements with their openings, fillings and parts. */
   delete(ids: number | string | (number | string)[]): DeleteResult;
   /** Raw entities by STEP id, edits included; a missing id gives null. */
@@ -1129,7 +1168,10 @@ export declare function create(path: string, ops: WriterOp[], options?: WriterOp
  * Clash detection across files: opens `models` and runs `tests` on them together. Give names when the same file
  * is passed twice (two models with the same name throw `IfcError("bad_request")`).
  */
-export declare function clash(models: Iterable<ClashModel>, tests: ClashTest[]): ClashReport;
+export declare function clash(models: Iterable<ClashModel>, tests: ClashTest[], options?: {
+  /** `"map"` (default): by the places of the files on the map, when all have one; `"model"`: in their own coordinates. */
+  coordinates?: "map" | "model";
+}): ClashReport;
 /** Converts the IFC file `path` to `output` without keeping it open (see {@link Model.convert}). */
 export declare function convert(path: string, output: string, options?: ConvertOptions): ConvertReport;
 /** The formats {@link convert} writes. */

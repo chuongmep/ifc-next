@@ -109,6 +109,20 @@ takeoff = pd.DataFrame([[*r["keys"], r["count"], *r["sums"]] for r in g["rows"]]
                        columns=[*g["by"], "count", *g["sum"]])
 ```
 
+### Per material and layer {#materials}
+
+`m.materials()` splits the volume of each element over what it is made of: by thickness for the layers of a wall, by fraction for constituents, or by the quantities the element gives for its layers. An element without a `NetVolume` is measured from its shape. Volumes are in m³, thicknesses in m and weights in kg, whatever the units of the project; the weight needs a `MassDensity` in the file.
+
+```python
+with ifcnext.open("wall_opening.ifc") as m:
+    r = m.materials(types=["IfcWall*", "IfcSlab"])
+
+materials = pd.DataFrame(r["materials"])     # material, category, density, elements, volume (m³), weight (kg), unknown
+layers = pd.json_normalize(r["elements"], "parts", ["guid", "storey"], record_prefix="part_")
+```
+
+`unknown` counts the elements that have a material but do not say how much of it, such as a list of materials: their volume is in no total.
+
 ## 4. Data quality checks {#quality}
 
 Most checks are "which elements are missing something". Ask for the property and keep the empty rows:

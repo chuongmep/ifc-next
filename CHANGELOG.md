@@ -8,6 +8,24 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Added
+
+- Material takeoff: the operation `materials` (`Model.materials()` in Python) gives the volume and weight of each material, and the
+  layers, profiles and constituents of each element with their thickness, share and volume. Volumes come from the
+  quantities, or from the shape of elements that state none.
+- Editing: `set_material` gives elements or types a material by name, or a layer set by id, in place of the one they had
+  (`Editor.set_material()` in Python, `setMaterial()` in Node, `ifcnext edit` and MCP).
+- `sample/use-cases`: 22 more cases, on quantity takeoff, units and materials, 122 in all.
+
+### Fixed
+
+- `material` is the material of the element's type when the element has none of its own, in records, filters, groups and
+  exported tables. Before, it was empty for these elements, while rules and IDS files did find it. When a file gives an
+  element several material associations, all of them now take the first.
+- A record of a material shows its name. Before, `name` was the category and `guid` the name of an `IfcMaterial`. The
+  properties of materials (density, strength, ...) can be read: by `props` with the id of the material, by
+  `elements`, and in rules, as `[Materials].[Pset_MaterialCommon.MassDensity]`. Before, only IDS files found them.
+
 ## [0.9.0] - 2026-12-26
 
 ### Added

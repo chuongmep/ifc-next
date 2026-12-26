@@ -18,7 +18,7 @@ use std::sync::Arc;
 const MODEL: &str = "wall_opening.ifc";
 
 /// Model operations with no MCP tool of their own. Remove an entry when its tool is added.
-const NOT_IN_MCP: &[&str] = &["props", "units", "entities"];
+const NOT_IN_MCP: &[&str] = &["props", "units", "materials", "entities"];
 
 /// One request per model operation, as its arguments without `op` and `model`.
 fn cases() -> Vec<(&'static str, Value)> {
@@ -31,6 +31,7 @@ fn cases() -> Vec<(&'static str, Value)> {
         ("props", json!({"ids": [100, 300, 99999]})),
         ("fields", json!({"types": ["IfcWall"]})),
         ("units", json!({"fields": ["Qto_WallBaseQuantities.Length"]})),
+        ("materials", json!({"types": ["IfcWall"]})),
         // with a limit: MCP lists fewer clashes than the operation when none is given
         ("clash", json!({"tests": [{"name": "all", "kind": "hard", "limit": 10}]})),
         ("convert", json!({"format": "csv"})),

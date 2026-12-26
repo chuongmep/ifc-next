@@ -1,7 +1,7 @@
 //! `ifcnext convert`: a model to tables, a schedule or 3D (the
 //! `ifcnext-convert` crate does the work).
 
-use super::Ctx;
+use super::{found, Ctx};
 use crate::cli::{ConvertArgs, Format};
 use crate::error::{op_fail, CommandResult, Fail, FailCode};
 use crate::output::Out;
@@ -80,10 +80,12 @@ pub fn run(cx: &Ctx, a: ConvertArgs) -> CommandResult {
     super::not_the_input(input, output)?;
     let (m, parse) = cx.load(input)?;
     let mut r = ifcnext_convert::convert_file(&m, output, &o).map_err(fail)?;
-    let asked = json!({"types": a.types, "where": a.filters, "select": a.select});
+    let asked = json!({"types": a.types, "where": a.filters, "select": a.select, "exclude": a.exclude});
     r.warnings.extend(ifcnext_ops::ops::convert::model_warnings(&m, &asked, &r).map_err(op_fail)?);
     summary(cx.fmt, &r, parse)?;
-    Ok(ExitCode::SUCCESS)
+    // a file without anything in it, since every element failed, is no success
+    let nothing = r.geometry.as_ref().is_some_and(|g| g.products == 0 && !g.failed.is_empty());
+    Ok(found(usize::from(!nothing)))
 }
 
 /// The formats, as a table or (machine formats) JSON.

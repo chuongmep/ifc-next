@@ -8,7 +8,8 @@
 //! tables).
 //! `"rules": "schema"` checks the model against its IFC schema instead, with
 //! the same report.
-//! A file that is cut off (no `END-ISO-10303-21;`) is said in `"warnings"`.
+//! A file that is cut off (no `END-ISO-10303-21;`) is said in `"warnings"`, and
+//! next to the schema rules also elements in no storey or other place.
 //! `"format": "csv"` or `"text"` returns `{"text": ..}` in place of the
 //! JSON report.
 //!
@@ -67,8 +68,9 @@ pub fn run(m: &Model, req: &Json) -> OpResult<Json> {
     match req.get("format").and_then(Json::as_str).unwrap_or("json") {
         "json" => {
             let mut out = report.to_json();
-            if let Some(w) = super::model::incomplete_warning(m) {
-                out["warnings"] = json!([w]);
+            let warnings = warnings(m, is_schema(req));
+            if !warnings.is_empty() {
+                out["warnings"] = json!(warnings);
             }
             Ok(out)
         }
@@ -76,6 +78,13 @@ pub fn run(m: &Model, req: &Json) -> OpResult<Json> {
         "text" => Ok(json!({"ok": report.ok(), "text": report.to_text(o.max_failures.unwrap_or(10))})),
         f => Err(bad(format!("format is \"json\", \"csv\" or \"text\", not {f:?}"))),
     }
+}
+
+/// What no rule says about the file: that it is cut off, and, next to the rules of the
+/// schema, that elements are in no place (the schema allows it).
+pub fn warnings(m: &Model, schema: bool) -> Vec<String> {
+    let unplaced = if schema { super::model::unplaced_warning(m) } else { None };
+    super::model::incomplete_warning(m).into_iter().chain(unplaced).collect()
 }
 
 /// The static `validate`: open `path`, run the rules.

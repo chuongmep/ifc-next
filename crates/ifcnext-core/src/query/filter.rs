@@ -206,6 +206,7 @@ mod tests {
         assert_eq!(ids(&m, &q(&[], &["name~w"])), vec![10, 11]);
         assert_eq!(ids(&m, &q(&[], &["name=w*", "storey!=Level 2"])), vec![10]);
         assert_eq!(ids(&m, &q(&[], &["material~plaster"])), vec![10]);
+        assert_eq!(ids(&m, &q(&["IfcWall"], &["material=Steel"])), vec![11], "the material of its type");
         // the type's code, one of two codes, a name where there is no code
         assert_eq!(ids(&m, &q(&["IfcWall"], &["classification=21.10"])), vec![10, 11]);
         assert_eq!(ids(&m, &q(&["IfcWall"], &["classification!=ss_*"])), vec![10]);

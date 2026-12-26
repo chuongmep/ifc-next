@@ -1,7 +1,7 @@
 ---
 title: "CLI reference"
 description: "Complete reference of the ifcnext command line: global options, every command, arguments, output shapes and examples."
-updated: "2026-12-13"
+updated: "2026-12-26"
 ---
 
 <p class="lead">This is the complete reference of the `ifcnext` command. To get the same information from the binary, run `ifcnext --help`, `ifcnext <command> --help`, or `ifcnext describe` for JSON.</p>
@@ -80,7 +80,7 @@ Global options can appear before or after the command name.
 ifcnext info FILE [--top N]
 ```
 
-Prints the header (description, name, timestamp, author, organisation, application), the schema, the length and angle units, the entity count, the index status, the open time and the most common entity types. `--top N` sets how many types are listed (default 20, `0` = all).
+Prints the header (description, name, timestamp, author, organisation, application), the schema, the length and angle units, the entity count, the index status, the open time and the most common entity types. `--top N` sets how many types are listed (default 20, `0` = all). When the file says where it is on the map, `map_position` tells the coordinate reference system, the place of the model's origin in metres and the angle from east to its x axis, counter-clockwise.
 
 ```sh verify
 $ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
@@ -217,6 +217,8 @@ ifcnext tree FILE
 
 Prints the spatial decomposition, following `IfcRelAggregates`, `IfcRelNests` and `IfcRelContainedInSpatialStructure`. In JSON, each node is `{"id", "type", "guid", "name", "children": [..]}`.
 
+Elements that are in no storey or other place are not in the tree: a warning on standard error names them, and in JSON the first root has them as `unplaced`.
+
 ```sh verify
 $ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
 IFCPROJECT #1 "Demo École"
@@ -255,6 +257,8 @@ ifcnext convert --formats
 
 Writes the model in the format of the output's extension (or `--to`): tables, a Primavera P6 schedule or 3D. An existing output is replaced unless `-n` is given, and the file appears only when complete. The summary goes to stderr. With `-f json` the report goes to stdout. The tables, every option and the formats are on [Convert](convert.html), and the 3D options on [Geometry](geometry.html).
 
+The exit code is 1 when every element failed and the 3D file is empty. Warnings name elements without a solid or surface, and say why a 3D file is empty.
+
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
 2 products, 44 triangles, 0 failed, 0 warnings
@@ -269,6 +273,7 @@ elements: 1 rows, 15 columns
 ```sh
 ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicate] [-t METRES]
               [-a TYPES] [-b TYPES] [--a-where F] [--b-where F] [--ignore-same FIELD] [--cross] [-l N]
+              [--coordinates map|model]
 ```
 
 Finds elements that run into each other. A **hard** test reports overlaps deeper than the tolerance (the depth is how far one element would have to move to clear the other: a pipe through a wall gives the wall's thickness), a **clearance** test elements closer than the tolerance, a **duplicate** test elements with the same shape in the same place. Distances are metres: negative is an overlap, positive the gap left.
@@ -276,6 +281,8 @@ Finds elements that run into each other. A **hard** test reports overlaps deeper
 <Video name="clash" />
 
 Each side of a test selects elements by type (globs: `IfcDuct*`), by [filter](#elements) (`--a-where 'storey=Level 1'`) and, with several files, by model; side B defaults to side A. Pairs are skipped when they belong together (a door in its wall, the parts of an assembly), when they share the fields of `--ignore-same`, or, with `--cross`, when they come from the same model. The rooms of a storey are not parts of an assembly, so two that overlap are reported. A test with more than 20 million pairs of elements near each other is not run and is an error (exit code 2): select fewer elements.
+
+Files of several models are compared by their places on the map when all of them have one in the same coordinate reference system (`IfcMapConversion`, `IfcRigidOperation`, or `ePSet_MapConversion` in IFC2X3): points are then in the coordinates of the first file. When the places differ, or cannot be compared, a warning on standard error says what was done. `--coordinates model` compares the coordinates written in the files.
 
 ```sh verify
 $ ifcnext clash crates/ifcnext-core/tests/data/geometry.ifc -k duplicate -l 2
