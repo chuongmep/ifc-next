@@ -1,4 +1,5 @@
-//! Colours per face of a face set (IfcIndexedColourMap). A part keeps the
+//! Colours per face of a face set (IfcIndexedColourMap) and per shell of a
+//! surface model (a style on the shell). A part keeps the
 //! faces as the file has them beside its mesh, which is welded and cut like
 //! any other. Whoever draws it looks up which face each triangle comes from.
 
@@ -6,7 +7,7 @@ use super::solid::ints;
 use super::{zero_based, ArgsExt, Kernel, Part, Rgba, Shape};
 use crate::math::{Transform, V3};
 use crate::mesh::Mesh;
-use crate::FxMap;
+use crate::{FxMap, Value};
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -79,19 +80,37 @@ impl Finder<'_> {
 
     /// The face that triangle `t` of `m` lies in; those from `at` on are tried first.
     fn face_of(&self, m: &Mesh, t: &[u32; 3], at: usize, tests: &mut usize) -> Option<usize> {
-        let [a, b, c] = t.map(|i| m.pos[i as usize]);
-        let (p, n) = ((a + b + c) * (1.0 / 3.0), m.tri_normal(t).normalized()?);
+        let corners = t.map(|i| m.pos[i as usize]);
+        let (p, n) = ((corners[0] + corners[1] + corners[2]) * (1.0 / 3.0), m.tri_normal(t).normalized()?);
         let count = self.faces.tri.len();
-        (0..count).map(|k| (at + k) % count).take(TESTS_MAX.saturating_sub(*tests)).inspect(|_| *tests += 1).find(|&f| self.holds(f, p, n))
+        let mut found = None;
+        for f in (0..count).map(|k| (at + k) % count) {
+            // a better face than one found is looked for with half of the tests
+            if *tests >= if found.is_none() { TESTS_MAX } else { TESTS_MAX / 2 } {
+                break;
+            }
+            *tests += 1;
+            if self.lies_in_plane(f, p, n) && self.holds(f, p) {
+                // of faces on top of each other, a door against its wall, it is a piece of the one that holds it all
+                if corners.iter().all(|c| self.holds(f, *c)) {
+                    return Some(f);
+                }
+                found = found.or(Some(f));
+            }
+        }
+        found
     }
 
-    /// Whether face `f` holds the point `p` of a triangle with normal `n` (either way round).
-    fn holds(&self, f: usize, p: V3, n: V3) -> bool {
+    /// Whether the point `p` of a triangle with normal `n` (either way round) is in the plane of face `f`.
+    fn lies_in_plane(&self, f: usize, p: V3, n: V3) -> bool {
+        let Some(fnormal) = self.normals[f] else { return false };
+        (p - self.faces.pos[self.faces.tri[f][0] as usize]).dot(fnormal).abs() <= self.tol && fnormal.dot(n).abs() >= 0.99
+    }
+
+    /// Whether the point `p` in the plane of face `f` is within its edges.
+    fn holds(&self, f: usize, p: V3) -> bool {
         let Some(fnormal) = self.normals[f] else { return false };
         let [a, b, c] = self.faces.tri[f].map(|i| self.faces.pos[i as usize]);
-        if (p - a).dot(fnormal).abs() > self.tol || fnormal.dot(n).abs() < 0.99 {
-            return false;
-        }
         [(a, b), (b, c), (c, a)].into_iter().all(|(u, v)| (v - u).cross(p - u).dot(fnormal) >= -self.tol * (v - u).len())
     }
 }
@@ -126,10 +145,14 @@ impl Kernel<'_> {
         self.colour_maps = maps.collect();
     }
 
-    /// The colours of the faces of item `id`, when it is a face set with a colour map.
+    /// The colours of the faces of item `id`, when it is a face set with a colour
+    /// map or a surface model with a style on a shell.
     pub(super) fn face_colours(&self, id: u64) -> Option<FaceColours> {
-        let map = *self.colour_maps.get(&id)?;
         let (ty, a) = self.type_and_args(id).ok()?;
+        if matches!(ty, "IFCSHELLBASEDSURFACEMODEL" | "IFCFACEBASEDSURFACEMODEL") {
+            return self.shell_colours(&a);
+        }
+        let map = *self.colour_maps.get(&id)?;
         let mut face = Vec::new();
         let faces = match ty {
             "IFCTRIANGULATEDFACESET" => self.triangulated_face_set(ty, &a, Some(&mut face)),
@@ -148,5 +171,26 @@ impl Kernel<'_> {
         let colour_of = |f: usize| index.get(f).and_then(|&i| zero_based(i)).filter(|&i| i < colours.len()).map(|i| i as u32);
         let colour: Vec<Option<u32>> = face.into_iter().map(colour_of).collect();
         colour.iter().any(Option::is_some).then(|| FaceColours { faces: Arc::new(faces), colour: Arc::new(colour), colours: Arc::new(colours), to_part: Transform::IDENTITY })
+    }
+
+    /// The colours of the shells of a surface model with arguments `a`, when one has a style.
+    fn shell_colours(&self, a: &[Value]) -> Option<FaceColours> {
+        let shells = a.at(0).as_refs();
+        if !shells.iter().any(|s| self.styles.contains_key(s)) {
+            return None;
+        }
+        let (mut faces, mut colour, mut colours) = (Mesh::default(), Vec::new(), Vec::new());
+        for s in shells {
+            // what is wrong with a shell is said when the model itself is built
+            let Ok((mesh, ..)) = self.solid(s, &mut Vec::new()) else { continue };
+            // a shell without a style is drawn like the rest of the product
+            let own = self.styles.get(&s).map(|look| {
+                colours.push(look.color);
+                colours.len() as u32 - 1
+            });
+            colour.resize(colour.len() + mesh.tri.len(), own);
+            faces.append(&mesh);
+        }
+        Some(FaceColours { faces: Arc::new(faces), colour: Arc::new(colour), colours: Arc::new(colours), to_part: Transform::IDENTITY })
     }
 }

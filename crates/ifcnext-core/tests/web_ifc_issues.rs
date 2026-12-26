@@ -1135,11 +1135,26 @@ fn issue_2235_colour_of_the_material_of_the_type() {
 
 /// The styled item names the shell, not the model of the shell.
 #[test]
-#[ignore = "known bug: the colour of a shell in an IfcShellBasedSurfaceModel is lost"]
 fn issue_1004_colour_of_a_shell() {
     let square = shell("IFCOPENSHELL", 100, &[[0.0; 3], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]], &[vec![vec![0, 1, 2, 3]]]);
     let lines = "#70=IFCSHELLBASEDSURFACEMODEL((#100));\n".to_string() + &square + &style(300, 100, RED);
     close(painted(&model(&lines), 60, RED), 1.0, 1e-6, "red");
+    // two shells: each has its own colour, and one without a style that of the model
+    let triangle = shell("IFCOPENSHELL", 200, &[[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 1.0]], &[vec![vec![0, 1, 2]]]);
+    let two = lines.replace("((#100))", "((#100,#200))") + &triangle;
+    for item in [200, 70] {
+        let m = model(&(two.clone() + &style(400, item, BLUE)));
+        close(painted(&m, 60, RED), 1.0, 1e-6, "red of two");
+        close(painted(&m, 60, BLUE), 0.5, 1e-6, "blue of two");
+    }
+    // a door and a window on a wall, which is split where the door touches its edge: no colour runs over
+    let on_the_wall = |[x, y]: [f64; 2], [w, h]: [f64; 2]| vec![[x, y, 0.0], [x + w, y, 0.0], [x + w, y + h, 0.0], [x, y + h, 0.0]];
+    let wall = shell("IFCOPENSHELL", 100, &on_the_wall([0.0; 2], [4.0, 2.5]), &[vec![vec![0, 1, 2, 3]]]);
+    let corners = [on_the_wall([1.5, 0.0], [0.9, 2.0]), on_the_wall([2.9, 1.0], [0.7, 0.8])].concat();
+    let door_and_window = shell("IFCOPENSHELL", 200, &corners, &[vec![vec![0, 1, 2, 3]], vec![vec![4, 5, 6, 7]]]);
+    let m = model(&("#70=IFCSHELLBASEDSURFACEMODEL((#100,#200));\n".to_string() + &wall + &door_and_window + &style(300, 100, RED) + &style(400, 200, BLUE)));
+    close(painted(&m, 60, RED), 10.0, 1e-6, "wall");
+    close(painted(&m, 60, BLUE), 1.8 + 0.56, 1e-6, "door and window");
 }
 
 /// IFC4 has a transparency in the plain style too; IFC2X3 wraps styles.
