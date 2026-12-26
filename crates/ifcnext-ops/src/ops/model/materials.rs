@@ -1,6 +1,6 @@
 //! `materials`: what the elements are made of, and how much of each material there is.
 
-use super::query::{element_query, incomplete_warning};
+use super::query::{element_query, file_warnings};
 use crate::{ErrorCode, OpError, OpResult};
 use ifcnext::query::materials::{takeoff, Material, VolumeSource};
 use ifcnext::Model;
@@ -83,8 +83,9 @@ pub fn materials(m: &Model, req: &Json) -> OpResult<Json> {
     if flag(req, "list")? {
         out["elements"] = Json::Array(elements);
     }
-    if let Some(w) = incomplete_warning(m) {
-        out["warnings"] = json!([w]);
+    let warnings = file_warnings(m);
+    if !warnings.is_empty() {
+        out["warnings"] = json!(warnings);
     }
     Ok(out)
 }

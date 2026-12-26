@@ -101,11 +101,11 @@ pub fn run(m: &Model, req: &Json) -> OpResult<Json> {
     }
 }
 
-/// What no rule says about the file: that it is cut off, and, next to the checks
+/// What no rule says about the file: that it is cut off or has lines that cannot be read, and, next to the checks
 /// that are built in, that elements are in no place (the schema allows it).
 pub fn warnings(m: &Model, built_in: bool) -> Vec<String> {
     let unplaced = if built_in { super::model::unplaced_warning(m) } else { None };
-    super::model::incomplete_warning(m).into_iter().chain(unplaced).collect()
+    super::model::file_warnings(m).into_iter().chain(unplaced).collect()
 }
 
 /// The static `validate`: open `path`, run the rules.
