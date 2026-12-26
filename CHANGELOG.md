@@ -60,6 +60,8 @@ when the minor version goes up, and each one is listed here.
   (an area in place of a length) no longer keeps the unit of the old one.
 - The profile of an `IfcSurfaceCurveSweptAreaSolid` is turned with the normal of its reference surface when that is
   curved. Before, it came out on the wrong side of the curve.
+- Sections along a curve and tapered extrusions keep a corner that lies on a straight line in the next section. Before,
+  `IfcSectionedSolidHorizontal` failed there ("do not have the same points"), and the taper was left out.
 - Openings that meet or overlap in a wall cut out exactly their volume. Before, a cut that ended in the plane where two
   others met could take too much or leave a part of the wall behind.
 - A file with keywords in lower case (`endsec;`) can be edited, uploaded to the server and is refused as a `--log-file`, as

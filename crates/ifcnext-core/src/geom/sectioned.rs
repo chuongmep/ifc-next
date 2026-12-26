@@ -219,7 +219,7 @@ impl Kernel<'_> {
 
     /// The profiles `ids`, all with the same rings.
     fn matching_profiles(&self, ids: &[u64], cx: &mut ItemContext) -> Result<Vec<Vec<Profile>>> {
-        let read = |cx: &mut ItemContext| ids.iter().map(|p| self.profile(*p, cx)).collect::<Result<Vec<_>>>();
+        let read = |cx: &mut ItemContext| self.profiles_to_join(ids, cx);
         let odd = |all: &[Vec<Profile>]| all.windows(2).position(|w| !same_rings(&w[0], &w[1]));
         let mut all = read(cx)?;
         if odd(&all).is_some() {
