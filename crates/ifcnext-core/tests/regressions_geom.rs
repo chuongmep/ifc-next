@@ -468,3 +468,29 @@ fn standard_case_openings_are_not_drawn() {
     assert_eq!(products(Settings { include: vec!["IfcOpeningStandardCase".into()], ..Settings::default() }), [101]);
     assert_eq!(products(Settings { exclude: vec![], ..Settings::default() }), [100, 101, 102]);
 }
+
+/// A long hollow section cut near its end (a Tekla column): the tips of the
+/// needles its rounded corners are made of stayed behind the cut.
+#[test]
+fn no_spikes_stay_behind_a_cut_of_a_long_section() {
+    for profile in ["IFCRECTANGLEHOLLOWPROFILEDEF(.AREA.,'SHS',#152,0.16,0.16,0.004,0.004,0.008)", "IFCROUNDEDRECTANGLEPROFILEDEF(.AREA.,'R',#152,0.16,0.16,0.008)"] {
+        let m = model(
+            &(proxy(100, 110)
+                + &format!("#150={profile};\n#151=IFCCARTESIANPOINT((0.,0.));\n#152=IFCAXIS2PLACEMENT2D(#151,$);\n")
+                + "#153=IFCEXTRUDEDAREASOLID(#150,#21,#23,9.8);
+#154=IFCCARTESIANPOINT((0.,0.,0.0205));
+#155=IFCAXIS2PLACEMENT3D(#154,#23,#24);
+#156=IFCPLANE(#155);
+#157=IFCHALFSPACESOLID(#156,.T.);
+#110=IFCBOOLEANRESULT(.DIFFERENCE.,#153,#157);
+"),
+        );
+        for segments in [24, 48, 64] {
+            let k = Kernel::new(&m, Settings { segments, ..Settings::default() });
+            let cut = mesh(&k, &k.shapes().0, 100);
+            assert!(cut.is_closed(), "{profile} {segments}");
+            let (lo, hi) = cut.bbox().unwrap();
+            assert!((lo.z - 0.0205).abs() < 1e-6 && (hi.z - 9.8).abs() < 1e-6, "{profile} {segments}: {} to {}", lo.z, hi.z);
+        }
+    }
+}

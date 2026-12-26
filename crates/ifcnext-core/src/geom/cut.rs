@@ -193,7 +193,10 @@ fn divides(t: &Poly, p: &Poly, eps: f64) -> bool {
         r
     };
     let (a, b) = (span(p, t, 0.0), span(t, p, eps));
-    a.1.min(b.1) - a.0.max(b.0) > eps
+    // where `p` is a needle, all it has of the line is shorter than `eps`: left
+    // whole, its tip would stay behind on the other side
+    let across = 0.5 * (a.0 + a.1);
+    a.1.min(b.1) - a.0.max(b.0) > eps || (a.1 - a.0 <= eps && b.0 <= across && across <= b.1)
 }
 
 /// Where a piece of one surface is, seen from the other solid.
