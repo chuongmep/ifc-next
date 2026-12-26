@@ -671,7 +671,6 @@ fn issue_2444_hole_that_touches_the_outline() {
 
 /// The corner is rounded to the other side of the outline, by 0.5 nm.
 #[test]
-#[ignore = "known bug: a hole that crosses the outline of a brep face by a rounding leaves the brep open, and it is not subtracted"]
 fn issue_2444_hole_that_crosses_the_outline_by_a_rounding() {
     plate_in_a_shaft(-5e-10);
 }
