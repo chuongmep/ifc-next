@@ -53,6 +53,8 @@ when the minor version goes up, and each one is listed here.
   others are. When only the header was in capitals, `edit` wrote the new entities into the header and the file could not
   be opened again. White space or a comment before the last `;` no longer makes `validate` call a file cut off, and
   `--log-file` with a named pipe does not wait for ever.
+- `convert(x, 'kg')` in a rule goes by the definition of the project's unit in the file, not by its name: a `TON` of 907 kg was
+  taken for 1000 kg, and a unit with a name of its own (`US_FT`, or `Mg` for the megagram) was an error.
 - A face with several outer bounds is drawn as separate pieces. Before, it got a wrong shape and pieces were missing.
 - A cut whose cutter has a face narrower than 0.05 mm beside an edge of the element no longer tears the element. Since
   0.8.0, such elements came out with most of their volume missing (two steel beams of a public office model).
