@@ -2,7 +2,7 @@
 title: "CLI 参考"
 description: "ifcnext 命令行完整参考：全局选项、所有命令、参数、输出结构和示例。"
 updated: "2026-12-13"
-source: "650a6f8ccf67"
+source: "89b52b10e702"
 ---
 
 <p class="lead">这是 `ifcnext` 命令的完整参考。要从程序本身获取相同信息，可运行 `ifcnext --help`、`ifcnext <command> --help`，或用 `ifcnext describe` 获取 JSON。</p>
@@ -234,7 +234,7 @@ IFCPROJECT #1 "Demo École"
 ifcnext props FILE [--id N]... [-o, --output PATH]
 ```
 
-导出所有对象（或仅指定 id 的对象）的属性集和工程量集，可输出为 JSON 数组（`-f text` 和 `-f json`）、每行一个对象（`-f ndjson`），或 CSV 行 `id,type,guid,name,properties`，其中属性作为一个 JSON 单元格（`-f csv`）。不存在的 id 会在 stderr 上报告并跳过；什么都没找到时退出码为 1。使用 `-o` 时，结果写入文件。
+导出所有对象（或仅指定 id 的对象）的属性集和工程量集，可输出为 JSON 数组（`-f text` 和 `-f json`）、每行一个对象（`-f ndjson`），或 CSV 行 `id,type,guid,name,properties`，其中属性作为一个 JSON 单元格（`-f csv`）。值与文件中的一致；自带单位且与项目单位不同的值，会连同单位列在 `own_units` 中。不存在的 id 会在 stderr 上报告并跳过；什么都没找到时退出码为 1。使用 `-o` 时，结果写入文件。
 
 ```sh verify
 $ ifcnext props crates/ifcnext-core/tests/data/wall_opening.ifc --id 100

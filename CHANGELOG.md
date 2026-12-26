@@ -21,6 +21,9 @@ when the minor version goes up, and each one is listed here.
 - Editing a value that has a unit of its own warns when that is not the unit of the project: the new value is written in
   its own unit, while queries and exported tables show it in the one of the project.
 - The docs show how to connect ChatGPT and VS Code to the MCP server, next to Claude.
+- `ifcnext props` and the operation `props` name the unit of a value that has one of its own (`own_units`), when it is not the
+  one of the project: they give values as the file has them, while `units` names the unit that `elements` uses. The docs
+  of all languages say which of the two a value is in.
 - The 426 public IDS files of buildingSMART are in `testdata/buildingsmart` and run as tests: the conformance suite
   (334 pairs of an IDS and a model), the examples and the files of the audit tool.
 

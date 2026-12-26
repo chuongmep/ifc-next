@@ -2,7 +2,7 @@
 title: "Parse: mở và xem một mô hình"
 description: "Mở một mô hình IFC, kiểm tra nó, xem cấu trúc và đơn vị, từ dòng lệnh hoặc từ Python, JavaScript và C#."
 updated: "2026-12-13"
-source: "38c58aaf9f6a"
+source: "6616b8b239a6"
 ---
 
 <p class="lead">Việc đầu tiên cần làm với một file IFC: mở nó, xem bên trong có gì, kiểm tra xem nó có lành lặn không, và tìm hiểu các con số trong đó dùng đơn vị nào. Trang này trình bày từng bước trên dòng lệnh và trong Python, JavaScript và C#.</p>
@@ -172,11 +172,11 @@ Bức tường dài 4000. 4000 gì? Đó là bước tiếp theo.
 
 ## 5. Tìm hiểu đơn vị {#units}
 
-File IFC lưu các con số thuần. Đơn vị được khai báo một lần cho cả project (ở đây là milimét, thường là mét hoặc feet), và đôi khi trên riêng một thuộc tính. ifcnext trả về các con số **đúng như được lưu**, để không có gì bị làm tròn hay quy đổi ngầm, và cho bạn biết đơn vị riêng:
+File IFC lưu các con số thuần. Đơn vị được khai báo một lần cho cả project (ở đây là milimét, thường là mét hoặc feet), và đôi khi trên riêng một thuộc tính. ifcnext trả về các con số theo đơn vị của project, và cho bạn biết đơn vị riêng:
 
 | Dữ liệu | Đơn vị |
 |---|---|
-| Thuộc tính và khối lượng (`Qto_WallBaseQuantities.Length`, diện tích, thể tích) | Như được lưu: đơn vị của project, hoặc đơn vị ghi trên thuộc tính. Hỏi `units()`. |
+| Thuộc tính và khối lượng (`Qto_WallBaseQuantities.Length`, diện tích, thể tích) | Đơn vị của project: hỏi `units()`. Giá trị có đơn vị riêng được quy đổi sang đơn vị này. `ifcnext props` hiện giá trị như được lưu, kèm đơn vị trong `own_units`. |
 | Hình học từ `convert` (GLB, OBJ, STL) và kết quả va chạm | Luôn là mét, bất kể file dùng đơn vị gì |
 | File bạn ghi hoặc sửa | Đơn vị bạn chọn khi tạo file (`units="mm"`), mặc định là mét |
 

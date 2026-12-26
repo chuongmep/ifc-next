@@ -2,7 +2,7 @@
 title: "HTTP API"
 description: "REST API của ifcnext: một mẫu URL cho mọi thao tác, xác thực bằng bearer token, stream NDJSON, tải file lên, tạo và chỉnh sửa, cùng mã lỗi ổn định."
 updated: "2026-12-13"
-source: "92ef710e4a52"
+source: "094255cc3d4a"
 ---
 
 <p class="lead">`ifcnext serve` biến một thư mục file IFC thành một JSON API nhỏ gọn. Nó có một mẫu URL cho mọi thao tác, một cách xác thực và một định dạng lỗi. Các thao tác này giống hệt những gì CLI, [SDK](bindings.html) và [MCP server](mcp.html) chạy, nên chúng trả về cùng kết quả.</p>
@@ -74,7 +74,7 @@ Trên máy của bạn thì không cần token: server chỉ lắng nghe trên `
 | `get` | `model`, `ids` | Entity thô |
 | `tree` | `model` | Cấu trúc không gian: `[{"id", "type", "name", "guid", "children"}]`, mỗi project một gốc; site, building, tầng, space và các phần tử mỗi nơi chứa |
 | `units` | `model`, `fields` | Đơn vị của project, và của từng `fields` (`Pset.Property`) |
-| `props` | `model`, `ids` (hoặc `types`, `where`, `limit`) | Mọi property set và quantity set của từng đối tượng: `[{"id","type","guid","name","properties":{"Pset":{"Prop":value}}}]`; mặc định 100 đối tượng, tối đa 1000 |
+| `props` | `model`, `ids` (hoặc `types`, `where`, `limit`) | Mọi property set và quantity set của từng đối tượng: `[{"id","type","guid","name","properties":{"Pset":{"Prop":value}}}]`; Giá trị có đơn vị riêng khác đơn vị của project được ghi thêm trong `own_units`: `{"Pset":{"Prop":"mm"}}`; mặc định 100 đối tượng, tối đa 1000 |
 | `fields` | `model`, `types`, `where` | Những gì `select` và `where` có thể gọi tên cho các đối tượng đó: các field có sẵn, và từng `Pset.Property` kèm số đối tượng có nó |
 | `elements` | `model`, `types`, `where`, `select`, `limit` | Stream NDJSON các bản ghi |
 | `entities` | `model`, `type` | Stream NDJSON các entity thô |

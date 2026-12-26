@@ -35,8 +35,8 @@ for w in m.elements(types=["IfcWall"], select=["name", "storey", *fields]):
 
 ## Properties with their units
 
-`m.units(fields)` tells what each field measures in: the unit named on the property,
-else the project's unit for that kind of value. Text, booleans and counts have none.
+`m.units(fields)` tells what each field measures in: the project's unit for that
+kind of value (a value with a unit of its own is converted to it). Text, booleans and counts have none.
 
 ```python
 unit = m.units(fields)["fields"]               # {"Qto_WallBaseQuantities.Length": "mm"}
