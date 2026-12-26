@@ -45,6 +45,8 @@ when the minor version goes up, and each one is listed here.
   the model was lost. A `--log-file` that is a model is refused too.
 - The profile of an `IfcSurfaceCurveSweptAreaSolid` is turned with the normal of its reference surface when that is
   curved. Before, it came out on the wrong side of the curve.
+- Openings that meet or overlap in a wall cut out exactly their volume. Before, a cut that ended in the plane where two
+  others met could take too much or leave a part of the wall behind.
 - A file with keywords in lower case (`endsec;`) can be edited, uploaded to the server and is refused as a `--log-file`, as
   others are. When only the header was in capitals, `edit` wrote the new entities into the header and the file could not
   be opened again. White space or a comment before the last `;` no longer makes `validate` call a file cut off, and
