@@ -13,7 +13,15 @@ use crate::{attr, FxMap, Model, Value};
 pub struct Units {
     by_type: FxMap<String, String>,
     si: FxMap<String, SiScale>,
+    /// What the unit of type [`USERDEFINED`] is made of.
+    userdefined: Option<Parts>,
 }
+
+/// The unit type of a derived unit of a kind that IFC has no name for.
+const USERDEFINED: &str = "USERDEFINED";
+
+/// The unit types a derived unit is made of, with their exponents.
+type Parts = std::collections::BTreeMap<String, i64>;
 
 /// How a value in some unit becomes one in the SI unit of its kind (metre,
 /// kilogram, second, kelvin, pascal, ..): `(value - offset) * factor`.
@@ -77,6 +85,7 @@ impl Units {
     fn of_assignment(m: &Model, assignment: Option<u64>) -> Units {
         let mut by_type: FxMap<String, String> = FxMap::default();
         let mut si = FxMap::default();
+        let mut userdefined = None;
         if let Some(a) = assignment.and_then(|id| m.get(id)).filter(|e| e.is("IFCUNITASSIGNMENT")) {
             if let Some(list) = a.args().ok().and_then(|a| a.first().map(|v| v.as_refs())) {
                 for id in list {
@@ -84,13 +93,16 @@ impl Units {
                         // the first unit of a type counts
                         by_type.entry(t).or_insert_with_key(|t| {
                             si.extend(si_scale(m, id).map(|scale| (t.clone(), scale)));
+                            if t == USERDEFINED {
+                                userdefined = parts(m, id);
+                            }
                             s
                         });
                     }
                 }
             }
         }
-        Units { by_type, si }
+        Units { by_type, si, userdefined }
     }
 
     /// The symbol of a unit type (`LENGTHUNIT` → `mm`).
@@ -104,16 +116,12 @@ impl Units {
         self.si.get(unit_type).copied()
     }
 
-    /// `value`, in the unit entity `own`, in the project's unit of the same type
+    /// `value`, in the unit entity `own`, in the project's unit of the same kind
     /// (the SI unit when the project has none). `None` when the file does not say
     /// what one of the two units is worth.
     pub fn in_project_unit(&self, m: &Model, own: u64, value: f64) -> Option<f64> {
-        let (unit_type, _) = named_unit(m, own)?;
-        let project = match self.symbol(&unit_type) {
-            Some(_) => self.si_scale(&unit_type)?,
-            None => SiScale { factor: 1.0, offset: 0.0 },
-        };
-        Some(si_scale(m, own)?.convert(value, project))
+        let (from, to, _) = self.shown(m, own)?;
+        Some(from.convert(value, to))
     }
 
     /// How values in the unit entity `own` are shown next to those without a unit
@@ -122,7 +130,9 @@ impl Units {
     /// `None` when the file does not say what one of the two is worth.
     pub(crate) fn shown(&self, m: &Model, own: u64) -> Option<(SiScale, SiScale, String)> {
         let (unit_type, _) = named_unit(m, own)?;
-        let (scale, symbol) = match self.symbol(&unit_type) {
+        // .USERDEFINED. says nothing about the kind: kg/m² and g/m³ may both be it
+        let same_kind = unit_type != USERDEFINED || (self.userdefined.is_some() && self.userdefined == parts(m, own));
+        let (scale, symbol) = match self.symbol(&unit_type).filter(|_| same_kind) {
             Some(symbol) => (self.si_scale(&unit_type)?, symbol.to_string()),
             None => (SiScale { factor: 1.0, offset: 0.0 }, si_symbol(m, own)?),
         };
@@ -192,25 +202,53 @@ pub(crate) fn quantity_unit_type(entity_type: &str) -> Option<&'static str> {
     })
 }
 
-/// The symbol of the SI unit that the named unit `id` is a multiple of (`m` for
-/// a foot); `None` for a derived or a damaged one.
-fn si_symbol(m: &Model, mut id: u64) -> Option<String> {
-    for _ in 0..8 {
+/// The name (`METRE`) of the SI unit that the named unit `id` is a multiple of,
+/// or the derived unit it is defined by.
+fn si_base(m: &Model, mut id: u64) -> Option<Result<String, u64>> {
+    for _ in 0..=MAX_UNIT_CHAIN {
         let e = m.get(id)?;
         let a = e.args().ok()?;
         match e.type_name() {
-            "IFCSIUNIT" => {
-                return Some(match a.get(3)?.as_enum()?.to_ascii_uppercase().as_str() {
-                    "GRAM" => "kg".into(),
-                    "DEGREE_CELSIUS" => "K".into(),
-                    name => si_name(name),
-                })
-            }
+            "IFCSIUNIT" => return enum_of(&a, 3).map(Ok),
+            "IFCDERIVEDUNIT" => return Some(Err(id)),
             "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET" => id = m.get(a.get(3)?.as_ref()?)?.args().ok()?.get(1)?.as_ref()?,
             _ => return None,
         }
     }
     None
+}
+
+/// The symbol of the SI unit `name`: of the one [`SiScale`] leads to.
+fn si_base_symbol(name: &str) -> String {
+    match name {
+        "GRAM" => "kg".into(),
+        "DEGREE_CELSIUS" => "K".into(),
+        name => si_name(name),
+    }
+}
+
+/// The symbol of the SI unit that the unit `id` is a multiple of (`m` for a foot,
+/// `m³/s` for m³/h); `None` for a damaged one.
+fn si_symbol(m: &Model, id: u64) -> Option<String> {
+    match si_base(m, id)? {
+        Ok(name) => Some(si_base_symbol(&name)),
+        Err(derived) => {
+            let e = m.get(derived)?;
+            derived_unit(m, &e.args().ok()?, 0, true).map(|(_, symbol)| symbol)
+        }
+    }
+}
+
+/// What a derived unit is made of, whatever the size of its parts: the unit type
+/// and exponent of each (`MASSUNIT` 1, `AREAUNIT` -1).
+fn parts(m: &Model, id: u64) -> Option<Parts> {
+    let mut parts = Parts::new();
+    for el in m.get(id)?.args().ok()?.first()?.as_refs() {
+        let ea = m.get(el)?.args().ok()?;
+        let unit_type = enum_of(&m.get(ea.first()?.as_ref()?)?.args().ok()?, 1)?;
+        *parts.entry(unit_type).or_default() += derived_exponent(&ea)?;
+    }
+    Some(parts)
 }
 
 /// The symbol of the unit entity `id` (`mm`, `kW`); `None` when it is not a unit.
@@ -242,7 +280,7 @@ fn named_unit_depth(m: &Model, id: u64, depth: usize) -> Option<(String, String)
             let name = attr::text(&a, 2)?;
             Some((t, conversion_name(&name)))
         }
-        "IFCDERIVEDUNIT" => derived_unit(m, &a, depth),
+        "IFCDERIVEDUNIT" => derived_unit(m, &a, depth, false),
         "IFCMONETARYUNIT" => {
             let s = attr::text(&a, 0).or_else(|| a.first()?.as_enum().map(str::to_string))?;
             Some(("MONETARYUNIT".into(), s))
@@ -358,9 +396,10 @@ fn number(v: &Value) -> Option<f64> {
     }
 }
 
-/// `(unit type, symbol)` of an IfcDerivedUnit (its attributes `a`).
-fn derived_unit(m: &Model, a: &[Value], depth: usize) -> Option<(String, String)> {
-    let t = enum_of(a, 1).unwrap_or_else(|| "USERDEFINED".into());
+/// `(unit type, symbol)` of an IfcDerivedUnit (its attributes `a`); `si`: the
+/// symbol of the same unit made of SI units (m³/s for m³/h).
+fn derived_unit(m: &Model, a: &[Value], depth: usize, si: bool) -> Option<(String, String)> {
+    let t = enum_of(a, 1).unwrap_or_else(|| USERDEFINED.into());
     let (mut num, mut den) = (Vec::new(), Vec::new());
     for el in a.first()?.as_refs() {
         let ea = m.get(el)?.args().ok()?;
@@ -370,7 +409,7 @@ fn derived_unit(m: &Model, a: &[Value], depth: usize) -> Option<(String, String)
         if !matches!(m.get(uid)?.type_name(), "IFCSIUNIT" | "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET") {
             return None;
         }
-        let (_, sym) = named_unit_depth(m, uid, depth + 1)?;
+        let sym = if si { si_base_symbol(&si_base(m, uid)?.ok()?) } else { named_unit_depth(m, uid, depth + 1)?.1 };
         let exp = derived_exponent(&ea)?;
         let part = |n: i64| if n == 1 { sym.clone() } else { format!("{sym}{}", superscript(n)) };
         if exp > 0 {
@@ -380,7 +419,7 @@ fn derived_unit(m: &Model, a: &[Value], depth: usize) -> Option<(String, String)
         }
     }
     // SI parts: the usual name of what they make (kg/(K·s³) is W/(m²·K))
-    if let Some(sym) = derived_dims(m, a).and_then(|d| canonical_derived(&t, d)) {
+    if let Some(sym) = derived_dims(m, a, si).and_then(|d| canonical_derived(&t, d)) {
         return Some((t, sym.to_string()));
     }
     let num = if num.is_empty() { "1".to_string() } else { num.join("·") };
@@ -403,25 +442,32 @@ fn si_dims(m: &Model, id: u64) -> Option<Dims> {
         return None;
     }
     let a = e.args().ok()?;
-    let (prefix, name) = (enum_of(&a, 2), enum_of(&a, 3)?);
-    let d = match (prefix.as_deref(), name.as_str()) {
-        (Some("KILO"), "GRAM") => [0, 1, 0, 0, 0, 0, 0],
-        (Some(_), _) => return None,
-        (None, "METRE") => [1, 0, 0, 0, 0, 0, 0],
-        (None, "SQUARE_METRE") => [2, 0, 0, 0, 0, 0, 0],
-        (None, "CUBIC_METRE") => [3, 0, 0, 0, 0, 0, 0],
-        (None, "SECOND") => [0, 0, 1, 0, 0, 0, 0],
-        (None, "KELVIN") => [0, 0, 0, 1, 0, 0, 0],
-        (None, "AMPERE") => [0, 0, 0, 0, 1, 0, 0],
-        (None, "MOLE") => [0, 0, 0, 0, 0, 1, 0],
-        (None, "CANDELA") => [0, 0, 0, 0, 0, 0, 1],
-        (None, "WATT") => [2, 1, -3, 0, 0, 0, 0],
-        (None, "JOULE") => [2, 1, -2, 0, 0, 0, 0],
-        (None, "NEWTON") => [1, 1, -2, 0, 0, 0, 0],
-        (None, "PASCAL") => [-1, 1, -2, 0, 0, 0, 0],
+    let name = enum_of(&a, 3)?;
+    match (enum_of(&a, 2).as_deref(), name.as_str()) {
+        (Some("KILO"), "GRAM") => si_base_dims("GRAM"),
+        (Some(_), _) | (None, "GRAM" | "DEGREE_CELSIUS") => None,
+        (None, name) => si_base_dims(name),
+    }
+}
+
+/// The dimensions of the SI unit that [`SiScale`] leads to from the unit `name`.
+fn si_base_dims(name: &str) -> Option<Dims> {
+    Some(match name {
+        "GRAM" => [0, 1, 0, 0, 0, 0, 0],
+        "METRE" => [1, 0, 0, 0, 0, 0, 0],
+        "SQUARE_METRE" => [2, 0, 0, 0, 0, 0, 0],
+        "CUBIC_METRE" => [3, 0, 0, 0, 0, 0, 0],
+        "SECOND" => [0, 0, 1, 0, 0, 0, 0],
+        "KELVIN" | "DEGREE_CELSIUS" => [0, 0, 0, 1, 0, 0, 0],
+        "AMPERE" => [0, 0, 0, 0, 1, 0, 0],
+        "MOLE" => [0, 0, 0, 0, 0, 1, 0],
+        "CANDELA" => [0, 0, 0, 0, 0, 0, 1],
+        "WATT" => [2, 1, -3, 0, 0, 0, 0],
+        "JOULE" => [2, 1, -2, 0, 0, 0, 0],
+        "NEWTON" => [1, 1, -2, 0, 0, 0, 0],
+        "PASCAL" => [-1, 1, -2, 0, 0, 0, 0],
         _ => return None,
-    };
-    Some(d)
+    })
 }
 
 /// Most an `IfcDerivedUnitElement` exponent may be (either sign): beyond it
@@ -433,12 +479,14 @@ fn derived_exponent(ea: &[crate::Value<'_>]) -> Option<i64> {
     ea.get(1)?.as_int().filter(|e| (-MAX_EXPONENT..=MAX_EXPONENT).contains(e))
 }
 
-/// The dimensions of a derived unit (its args) made only of SI units.
-fn derived_dims(m: &Model, a: &[crate::Value<'_>]) -> Option<Dims> {
+/// The dimensions of a derived unit (its args) made only of SI units; `si`: of
+/// one made of any units, as if of the SI units they are multiples of.
+fn derived_dims(m: &Model, a: &[crate::Value<'_>], si: bool) -> Option<Dims> {
     let mut d: Dims = [0; 7];
     for el in a.first()?.as_refs() {
         let ea = m.get(el)?.args().ok()?;
-        let part = si_dims(m, ea.first()?.as_ref()?)?;
+        let uid = ea.first()?.as_ref()?;
+        let part = if si { si_base_dims(&si_base(m, uid)?.ok()?)? } else { si_dims(m, uid)? };
         let exp = derived_exponent(&ea)? as i32;
         for k in 0..7 {
             d[k] = d[k].checked_add(part[k] * exp)?;
