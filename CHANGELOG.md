@@ -51,6 +51,9 @@ when the minor version goes up, and each one is listed here.
   IDS checks and the warning of `edit`. Before, 1 m counted as 1 mm in a millimetre project. A table value, whose two
   columns have a unit each, is no longer given the one of its first column.
 - Unit prefixes and unit types in lower case (`.milli.`) are read. Before, such a model was a thousand times too large.
+- A value whose own unit is a derived one (m³/h) is converted to the SI unit (m³/s) when the project names no unit of that
+  kind, like other units: a flow of 1 m³/s and one of 3600 m³/h add up to 2, not 3601. Two `.USERDEFINED.` units are only
+  converted into each other when they are made of the same kinds of units: 500 g/m³ is no longer shown as 0.5 kg/m².
 - Conversion units defined through more than four others have the right size.
 - A blank value no longer matches `<`, `<=`, `>` or `>=` with a number.
 - IDS patterns with a class subtraction (`[a-z-[aeiou]]`) or a Unicode block (`\p{IsBasicLatin}`) work.
