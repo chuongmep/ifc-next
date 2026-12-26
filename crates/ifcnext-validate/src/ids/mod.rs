@@ -22,6 +22,7 @@
 
 pub mod check;
 mod notes;
+mod pattern;
 mod temporal;
 mod valid;
 pub mod value;
@@ -458,7 +459,7 @@ fn values(n: Node) -> Result<Val, String> {
         match c.tag_name().name() {
             "enumeration" => out.enumeration.push(v),
             "pattern" => {
-                out.regexes.push(value::xsd_regex(&v)?);
+                out.regexes.push(pattern::xsd_regex(&v)?);
                 out.patterns.push(v);
             }
             "minInclusive" => out.bounds.push((">=", v)),

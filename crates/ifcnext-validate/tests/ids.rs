@@ -348,6 +348,11 @@ fn mistakes_that_do_not_stop_the_check_are_notes() {
         (entity("IFCBRIDGE", ""), String::new(), "there is no class IFCBRIDGE in IFC4"),
         (entity("IFCBUILDINGELEMENT", ""), String::new(), "IFCBUILDINGELEMENT is abstract: no element has this class, and a subclass does not count"),
         (entity("IFCWALL", ""), format!(r#"<partOf relation="IFCRELASSIGNSTOGROUP">{}</partOf>"#, entity("IFCDOOR", "")), "nothing can be part of IFCDOOR through IFCRELASSIGNSTOGROUP"),
+        (
+            entity("IFCWALL", ""),
+            r#"<material><value><xs:restriction base="xs:string"><xs:pattern value="^C[0-9]+$"/></xs:restriction></value></material>"#.into(),
+            "the pattern ^C[0-9]+$ matches the characters ^ and $ themselves: a pattern of IDS always is for the whole value, so leave them out",
+        ),
         (entity("IFCWALL", ""), r#"<material cardinality="optional"/>"#.into(), "the optional material has no value to check"),
         (entity("IFCWALL", ""), r#"<material maxOccurs="0"/>"#.into(), "maxOccurs=\"0\" of <material> is not read: IDS 1.0 has cardinality=\"required\", \"optional\" or \"prohibited\""),
     ];
