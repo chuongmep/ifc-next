@@ -34,6 +34,8 @@ when the minor version goes up, and each one is listed here.
 - An IDS `partOf` with the relation `IFCRELCONTAINEDINSPATIALSTRUCTURE` follows containment only, as IDS 1.0
   defines it. Before, it also climbed aggregation, so furniture contained in a space passed as contained in the
   storey, and a curtain wall panel as contained in the storey of its wall. Leave the relation out to accept both.
+  The sample rule files `basic.ids` and `handover.ids` leave it out: a door in a frame or a curtain wall is on the
+  storey of that whole.
 - IDS files with an `xs:annotation` in a restriction are read. Before, the whole file was refused.
 - The text of the buttons on the home page of the docs is centred, and the lines and the terminal below them
   no longer touch what is above.

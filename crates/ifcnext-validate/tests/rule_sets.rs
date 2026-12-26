@@ -146,6 +146,18 @@ fn the_validate_example_on_the_sample_apartment() {
     assert_eq!(issues(&health, "RH-12"), (Status::Passed, 0));
 }
 
+/// The door and the two windows of this file of buildingSMART are parts of a
+/// frame (`IfcElementAssembly`), and only the frame is contained in the storey.
+#[test]
+fn parts_of_a_frame_are_on_its_storey() {
+    let root = format!("{}/../..", env!("CARGO_MANIFEST_DIR"));
+    let m = Model::open(format!("{root}/testdata/buildingsmart/ids/Examples/IDS_wooden-windows_IFC.ifc")).unwrap();
+    for (file, id, elements) in [("crates/ifcnext-validate/rules/basic.ids", "IDS-02", 1), ("examples/validate/handover.ids", "HO-01", 3)] {
+        let r = validate(&m, &RuleSet::parse(&std::fs::read_to_string(format!("{root}/{file}")).unwrap()).unwrap(), &Options::default());
+        assert_eq!((rule(&r, id).passed, rule(&r, id).failed), (elements, 0), "{file}");
+    }
+}
+
 #[test]
 fn the_check_table_example_on_the_sample_apartment() {
     let root = format!("{}/../../examples", env!("CARGO_MANIFEST_DIR"));
