@@ -472,6 +472,26 @@ impl Surface {
         self.tf.point(p)
     }
 
+    /// The normal du × dv at the point of the surface nearest to `p`; `None`
+    /// where it has none (a pole).
+    pub fn normal(&self, p: V3) -> Option<V3> {
+        let x = self.params(p, None);
+        let along = |k: usize| {
+            let axis = &self.axes[k];
+            let (from, to) = if axis.endless {
+                (x[k] - 1.0, x[k] + 1.0)
+            } else {
+                let (lo, hi) = axis.ends();
+                let h = 1e-4 * (hi - lo);
+                // not over an end: a curve has no direction past it
+                (if axis.periodic { x[k] - h } else { (x[k] - h).clamp(lo, hi - h) }, if axis.periodic { x[k] + h } else { (x[k] + h).clamp(lo + h, hi) })
+            };
+            let at = |t: f64| if k == 0 { self.at(t, x[1]) } else { self.at(x[0], t) };
+            (at(to) - at(from)).normalized()
+        };
+        along(0)?.cross(along(1)?).normalized()
+    }
+
     /// The point at line numbers `x`.
     fn lift(&self, x: P2) -> V3 {
         self.at(self.axes[0].value(x[0]), self.axes[1].value(x[1]))

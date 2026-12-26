@@ -107,14 +107,14 @@ pub fn extrude(profiles: &[Profile], dir: V3) -> Mesh {
     m
 }
 
-/// Per-segment frames (x, y, tangent) along a polyline. With `reference`
-/// the x axis follows the projected reference direction, otherwise frames
-/// are parallel-transported (rotation minimising).
-fn frames(path: &[V3], reference: Option<V3>) -> Vec<Transform> {
+/// Per-segment frames (x, y, tangent) along a polyline. Where `reference`, at
+/// the middle of a segment, gives a direction the x axis follows it (projected),
+/// otherwise frames are parallel-transported (rotation minimising).
+fn frames(path: &[V3], reference: &dyn Fn(V3) -> Option<V3>) -> Vec<Transform> {
     let mut out: Vec<Transform> = Vec::with_capacity(path.len());
     for w in path.windows(2) {
         let t = (w[1] - w[0]).normalized().unwrap_or(V3::Z);
-        let x = match (reference.and_then(|r| (r - t * r.dot(t)).normalized()), out.last()) {
+        let x = match (reference(w[0].lerp(w[1], 0.5)).and_then(|r| (r - t * r.dot(t)).normalized()), out.last()) {
             (Some(x), _) => x,
             (None, Some(prev)) => {
                 let axis = prev.z.cross(t);
@@ -139,14 +139,14 @@ const MITRE_COS_MIN: f64 = 0.25;
 /// last point repeats the first is closed: it is swept all the way round,
 /// mitred at the seam too, without end caps.
 pub fn sweep(profiles: &[Profile], path: &[V3], reference: Option<V3>) -> Mesh {
-    sweep_between(profiles, path, reference, [None; 2], tol::PATH_POINT_EPS)
+    sweep_between(profiles, path, &|_| reference, [None; 2], tol::PATH_POINT_EPS)
 }
 
 /// [`sweep`] with the directions `ends` of the path at its first and last
 /// point: the end faces are square to them instead of to the first and last
 /// segment, which differ from a curved path's direction by half a step.
 /// Points closer than `eps` are one point: a tiny leg may point anywhere.
-fn sweep_between(profiles: &[Profile], path: &[V3], reference: Option<V3>, ends: [Option<V3>; 2], eps: f64) -> Mesh {
+fn sweep_between(profiles: &[Profile], path: &[V3], reference: &dyn Fn(V3) -> Option<V3>, ends: [Option<V3>; 2], eps: f64) -> Mesh {
     let mut pts: Vec<V3> = Vec::with_capacity(path.len());
     for p in path {
         if pts.last().is_none_or(|l: &V3| (*l - *p).len() > eps) {
@@ -738,7 +738,7 @@ impl Kernel<'_> {
         } else {
             self.end_directions(a.reference(0)?, sweep_param(a, 3), sweep_param(a, 4), &path)
         };
-        Ok((sweep_between(&profiles, &path, None, ends, self.eps), PostProcess::None))
+        Ok((sweep_between(&profiles, &path, &|_| None, ends, self.eps), PostProcess::None))
     }
 
     /// Profiles swept along a directrix: IfcFixedReferenceSweptAreaSolid,
@@ -749,11 +749,23 @@ impl Kernel<'_> {
         let reference = match ty {
             "IFCFIXEDREFERENCESWEPTAREASOLID" | "IFCDIRECTRIXDERIVEDREFERENCESWEPTAREASOLID" => self.direction(a.at(5)),
             "IFCSURFACECURVESWEPTAREASOLID" => a.opt_reference(5).and_then(|s| {
-                let (sty, sa) = self.type_and_args(s).ok()?;
+                let (sty, sa) = self.type_and_args(self.basis_surface(s)).ok()?;
                 (sty == "IFCPLANE").then(|| self.placement(sa.at(0)).ok().map(|t| t.z)).flatten()
             }),
             _ => None,
         };
+        // the x axis of the profile is the normal of the surface, which turns with a curved one
+        let curved = match a.opt_reference(5) {
+            Some(s) if ty == "IFCSURFACECURVESWEPTAREASOLID" && reference.is_none() => {
+                let surface = self.surface(self.basis_surface(s), false, cx);
+                if !matches!(surface, Ok(Some(_))) {
+                    cx.warnings.push(format!("#{s}: {} is not followed by the profile swept along it", self.model.type_of(s).unwrap_or("the reference surface")));
+                }
+                surface.ok().flatten()
+            }
+            _ => None,
+        };
+        let normal = |p: V3| reference.or_else(|| curved.as_ref()?.normal(p));
         let position = self.placement(a.at(1))?;
         if let Some((r, from, to)) = self.measured_directrix(a.reference(2)?, a.at(3), a.at(4))? {
             let canted = ty == "IFCDIRECTRIXDERIVEDREFERENCESWEPTAREASOLID";
@@ -762,7 +774,7 @@ impl Kernel<'_> {
                 None => {
                     let path = r.points(from, to, cx.sampling);
                     check_sweep_size(&profiles, path.len())?;
-                    sweep_between(&profiles, &path, None, [Some(r.at(from, true).x), Some(r.at(to, false).x)], self.eps)
+                    sweep_between(&profiles, &path, &normal, [Some(r.at(from, true).x), Some(r.at(to, false).x)], self.eps)
                 }
             };
             return Ok((m.transformed(&position), PostProcess::None));
@@ -770,7 +782,15 @@ impl Kernel<'_> {
         let path = self.directrix(a.reference(2)?, sweep_param(a, 3), sweep_param(a, 4), cx)?;
         check_sweep_size(&profiles, path.len())?;
         let ends = self.end_directions(a.reference(2)?, sweep_param(a, 3), sweep_param(a, 4), &path);
-        Ok((sweep_between(&profiles, &path, reference, ends, self.eps).transformed(&position), PostProcess::None))
+        Ok((sweep_between(&profiles, &path, &normal, ends, self.eps).transformed(&position), PostProcess::None))
+    }
+
+    /// The surface that `id` is a part of, when it is a bounded one.
+    fn basis_surface(&self, id: u64) -> u64 {
+        match self.type_and_args(id) {
+            Ok(("IFCRECTANGULARTRIMMEDSURFACE" | "IFCCURVEBOUNDEDPLANE" | "IFCCURVEBOUNDEDSURFACE", a)) => a.opt_reference(0).unwrap_or(id),
+            _ => id,
+        }
     }
 
     /// CSG primitives: IfcBlock, IfcRectangularPyramid,

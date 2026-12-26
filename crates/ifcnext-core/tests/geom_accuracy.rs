@@ -484,6 +484,57 @@ fn bspline_edges_stay_within_the_chord_tolerance() {
 
 // ---- alignment curves, sectioned solids and the other shapes of infrastructure models ----
 
+/// Smallest and largest distance from the z axis, and height, of product `id`.
+fn reach(shapes: &[Shape], id: u64) -> [f64; 4] {
+    let m = shape(shapes, id).world_mesh(1.0);
+    let r: Vec<f64> = m.pos.iter().map(|p| p.x.hypot(p.y)).collect();
+    let z: Vec<f64> = m.pos.iter().map(|p| p.z).collect();
+    [r.iter().copied().fold(f64::MAX, f64::min), r.iter().copied().fold(0.0, f64::max), z.iter().copied().fold(f64::MAX, f64::min), z.iter().copied().fold(f64::MIN, f64::max)]
+}
+
+/// web-ifc issue 2338: a profile swept along a curve on a curved surface has its
+/// x axis along the normal of the surface, which was read for planes only. A
+/// slab edge of Revit came out on the other side of its curve, and above it.
+#[test]
+fn a_profile_follows_the_normal_of_a_curved_surface() {
+    let common = "#40=IFCCARTESIANPOINT((0.,0.));
+#41=IFCAXIS2PLACEMENT2D(#40,$);
+#42=IFCCIRCLE(#41,10.);
+#43=IFCTRIMMEDCURVE(#42,(IFCPARAMETERVALUE(0.)),(IFCPARAMETERVALUE(0.5)),.T.,.PARAMETER.);
+#44=IFCTRIMMEDCURVE(#42,(IFCPARAMETERVALUE(0.5)),(IFCPARAMETERVALUE(0.)),.F.,.PARAMETER.);
+#45=IFCARBITRARYOPENPROFILEDEF(.CURVE.,$,#43);
+#46=IFCARBITRARYOPENPROFILEDEF(.CURVE.,$,#44);
+#47=IFCDIRECTION((0.,0.,-1.));
+#48=IFCCARTESIANPOINT((0.,0.,5.));
+#49=IFCAXIS2PLACEMENT3D(#48,$,$);
+#50=IFCSURFACEOFLINEAREXTRUSION(#45,#49,#47,1.);
+#51=IFCSURFACEOFLINEAREXTRUSION(#46,#49,#47,1.);
+#52=IFCCYLINDRICALSURFACE(#21,10.);
+#53=IFCRECTANGULARTRIMMEDSURFACE(#52,0.,-1.,1.,1.,.T.,.T.);
+#54=IFCPLANE(#21);
+#60=IFCCARTESIANPOINTLIST2D(((0.,0.),(0.2,0.),(0.2,-1.),(0.,-1.),(0.,0.)),$);
+#61=IFCINDEXEDPOLYCURVE(#60,$,$);
+#62=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#61);
+#70=IFCSURFACECURVESWEPTAREASOLID(#62,$,#43,$,$,#50);
+#71=IFCSURFACECURVESWEPTAREASOLID(#62,$,#43,$,$,#51);
+#72=IFCSURFACECURVESWEPTAREASOLID(#62,$,#43,$,$,#53);
+#73=IFCSURFACECURVESWEPTAREASOLID(#62,$,#43,$,$,#54);
+";
+    let data = common.to_string() + &(0..4).map(|i| product("IFCSLAB", 100 + 10 * i, 70 + i)).collect::<String>();
+    let s = built(&model(&data), Settings { segments: 200, ..Settings::default() });
+    // the surface goes down from the curve: its normal points to the axis
+    all_near(reach(&s, 100), [9.8, 10.0, -1.0, 0.0], 1e-3);
+    // the curve of the surface the other way round, or a cylinder: away from it
+    all_near(reach(&s, 110), [10.0, 10.2, 0.0, 1.0], 1e-3);
+    all_near(reach(&s, 120), [10.0, 10.2, 0.0, 1.0], 1e-3);
+    // a plane, as before: x is up
+    all_near(reach(&s, 130), [9.0, 10.0, 0.0, 0.2], 1e-3);
+    // the solids are whole: area times the way of its centre
+    near(volume(&s, 100), 0.2 * 0.5 * 9.9, 1e-3);
+    near(volume(&s, 110), 0.2 * 0.5 * 10.1, 1e-3);
+    assert!(s.iter().all(|s| s.warnings.is_empty()));
+}
+
 fn shape(shapes: &[Shape], id: u64) -> &Shape {
     shapes.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("no shape for #{id}"))
 }
