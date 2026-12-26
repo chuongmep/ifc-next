@@ -82,6 +82,13 @@ fn structure(node: Node, notes: &mut Notes) {
             notes.add(format!("the base {base} of a restriction is no XML type for a value of IFC"));
         }
     }
+    if tag == "restriction" {
+        for p in node.children().filter(|c| c.tag_name().name() == "pattern").filter_map(|c| c.attribute("value")) {
+            if p.starts_with('^') || p.ends_with('$') && !p.ends_with("\\$") {
+                notes.add(format!("the pattern {p} matches the characters ^ and $ themselves: a pattern of IDS always is for the whole value, so leave them out"));
+            }
+        }
+    }
     let Some((attributes, children)) = defined(tag) else { return };
     for a in node.attributes().filter(|a| a.namespace().is_none() && !attributes.contains(&a.name())) {
         let instead = if matches!(a.name(), "minOccurs" | "maxOccurs") { ": IDS 1.0 has cardinality=\"required\", \"optional\" or \"prohibited\"" } else { "" };

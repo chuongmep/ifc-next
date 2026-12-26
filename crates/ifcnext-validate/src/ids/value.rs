@@ -222,16 +222,9 @@ impl Val {
             Ok(out)
         };
         let mut r = Restriction { base: o.get("base").and_then(J::as_str).unwrap_or("").to_string(), enumeration: strs("enumeration"), patterns: strs("patterns"), bounds: ops("bounds")?, lengths: ops("lengths")?, regexes: Vec::new() };
-        r.regexes = r.patterns.iter().map(|p| xsd_regex(p)).collect::<Result<_, _>>()?;
+        r.regexes = r.patterns.iter().map(|p| super::pattern::xsd_regex(p)).collect::<Result<_, _>>()?;
         Ok(Val::Restriction(r))
     }
-}
-
-/// An XSD pattern as an anchored regex (XSD patterns match the whole value).
-/// XSD's `\i` and `\c` (XML name characters) are rewritten.
-pub fn xsd_regex(p: &str) -> Result<Regex, String> {
-    let p = p.replace("\\i", "[_:A-Za-z]").replace("\\c", "[-._:A-Za-z0-9]");
-    regex::RegexBuilder::new(&format!("^(?:{p})$")).size_limit(1 << 20).build().map_err(|e| format!("the pattern {p:?} is not a valid regular expression: {e}"))
 }
 
 #[cfg(test)]
