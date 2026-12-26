@@ -47,8 +47,10 @@ pub fn info(m: &Model, req: &Json) -> Json {
         "type_count": counts.len(),
         "types": types,
     });
-    if let Some(w) = incomplete_warning(m) {
-        out["warnings"] = json!([w]);
+    let mut warnings: Vec<String> = incomplete_warning(m).into_iter().collect();
+    warnings.extend(ifcnext::units::unit_warnings(m));
+    if !warnings.is_empty() {
+        out["warnings"] = json!(warnings);
     }
     out
 }

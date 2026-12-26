@@ -222,14 +222,14 @@ fn named_unit_depth(m: &Model, id: u64, depth: usize) -> Option<(String, String)
     let a = e.args().ok()?;
     match e.type_name() {
         "IFCSIUNIT" => {
-            let t = a.get(1)?.as_enum()?.to_string();
-            let prefix = a.get(2).and_then(|v| v.as_enum()).map(si_prefix).unwrap_or("");
-            let name = si_name(a.get(3)?.as_enum()?);
+            let t = enum_of(&a, 1)?;
+            let prefix = enum_of(&a, 2).map_or("", |p| si_prefix(&p));
+            let name = si_name(&enum_of(&a, 3)?);
             // a prefix applies to the base unit: MILLI SQUARE_METRE is mm²
             Some((t, format!("{prefix}{name}")))
         }
         "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET" => {
-            let t = a.get(1)?.as_enum()?.to_string();
+            let t = enum_of(&a, 1)?;
             let name = attr::text(&a, 2)?;
             Some((t, conversion_name(&name)))
         }
@@ -259,18 +259,18 @@ fn si_scale_depth(m: &Model, id: u64, depth: usize, derived: bool) -> Option<SiS
     }
     let e = m.get(id)?;
     let a = e.args().ok()?;
-    let unit_type = |a: &[Value]| a.get(1).and_then(|v| v.as_enum()).map(str::to_string);
+    let unit_type = |a: &[Value]| enum_of(a, 1);
     match e.type_name() {
         "IFCSIUNIT" => {
-            let name = a.get(3)?.as_enum()?;
+            let name = enum_of(&a, 3)?;
             // a prefix applies to the base unit: MILLI SQUARE_METRE is mm²
-            let power = match name {
+            let power = match name.as_str() {
                 "SQUARE_METRE" => 2,
                 "CUBIC_METRE" => 3,
                 _ => 1,
             };
-            let prefix = match a.get(2).and_then(|v| v.as_enum()) {
-                Some(p) => si_prefix_exponent(p)?,
+            let prefix = match enum_of(&a, 2) {
+                Some(p) => si_prefix_exponent(&p)?,
                 None => 0,
             };
             // the SI unit of mass is the kilogram
@@ -306,6 +306,23 @@ fn si_scale_depth(m: &Model, id: u64, depth: usize, derived: bool) -> Option<SiS
     }
 }
 
+/// The enumeration value at `i`, in capitals: some exporters write `.milli.`.
+pub(crate) fn enum_of(a: &[Value], i: usize) -> Option<String> {
+    a.get(i)?.as_enum().map(str::to_ascii_uppercase)
+}
+
+/// What to know about the units of `m` before using its sizes: an SI unit
+/// whose prefix no version of IFC has (`.MILI.`) is read as if it had none.
+pub fn unit_warnings(m: &Model) -> Vec<String> {
+    let unknown = m.by_type("IFCSIUNIT").filter_map(|e| {
+        let a = e.args().ok()?;
+        let prefix = enum_of(&a, 2).filter(|p| si_prefix_exponent(p).is_none())?;
+        let name = si_name(&enum_of(&a, 3)?);
+        Some(format!("#{}: the unit prefix .{prefix}. is unknown, so the unit is read as {name}: values in it may be wrong by a power of ten", e.id()))
+    });
+    unknown.collect()
+}
+
 /// The number in a value, typed or not.
 fn number(v: &Value) -> Option<f64> {
     match v {
@@ -318,7 +335,7 @@ fn number(v: &Value) -> Option<f64> {
 
 /// `(unit type, symbol)` of an IfcDerivedUnit (its attributes `a`).
 fn derived_unit(m: &Model, a: &[Value], depth: usize) -> Option<(String, String)> {
-    let t = a.get(1).and_then(|v| v.as_enum()).unwrap_or("USERDEFINED").to_string();
+    let t = enum_of(a, 1).unwrap_or_else(|| "USERDEFINED".into());
     let (mut num, mut den) = (Vec::new(), Vec::new());
     for el in a.first()?.as_refs() {
         let ea = m.get(el)?.args().ok()?;
@@ -361,9 +378,8 @@ fn si_dims(m: &Model, id: u64) -> Option<Dims> {
         return None;
     }
     let a = e.args().ok()?;
-    let prefix = a.get(2).and_then(|v| v.as_enum());
-    let name = a.get(3)?.as_enum()?;
-    let d = match (prefix, name) {
+    let (prefix, name) = (enum_of(&a, 2), enum_of(&a, 3)?);
+    let d = match (prefix.as_deref(), name.as_str()) {
         (Some("KILO"), "GRAM") => [0, 1, 0, 0, 0, 0, 0],
         (Some(_), _) => return None,
         (None, "METRE") => [1, 0, 0, 0, 0, 0, 0],
@@ -689,6 +705,26 @@ END-ISO-10303-21;
         let metre = SiScale { factor: 1.0, offset: 0.0 };
         let mm = SiScale { factor: 1e-3, offset: 0.0 };
         assert_eq!((metre.convert(2.3, mm), mm.convert(2300.0, metre)), (2300.0, 2.3), "no digits lost");
+    }
+
+    /// IFClite issues 14565 and 15057: `.milli.` was read as no prefix, so a
+    /// model in millimetres came out in metres, and `.MILI.` did so in silence.
+    #[test]
+    fn prefixes_in_lower_case_and_unknown_ones() {
+        let unit = |unit: &str| {
+            let s = format!("ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n#1={unit};\n#2=IFCUNITASSIGNMENT((#1));\nENDSEC;\nEND-ISO-10303-21;\n");
+            Model::from_bytes(s.into_bytes()).unwrap()
+        };
+        for text in ["IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.)", "IFCSIUNIT(*,.LENGTHUNIT.,.milli.,.METRE.)", "IFCSIUNIT(*,.lengthunit.,.Milli.,.metre.)"] {
+            let m = unit(text);
+            let u = Units::of(&m);
+            assert_eq!((u.symbol("LENGTHUNIT"), u.si_scale("LENGTHUNIT").map(|s| s.factor)), (Some("mm"), Some(1e-3)), "{text}");
+            assert_eq!(crate::geom::Kernel::units(&m).0, 1e-3, "{text}");
+            assert_eq!(unit_warnings(&m), [""; 0]);
+        }
+        let m = unit("IFCSIUNIT(*,.LENGTHUNIT.,.MILI.,.METRE.)");
+        assert_eq!(Units::of(&m).si_scale("LENGTHUNIT"), None);
+        assert_eq!(unit_warnings(&m), ["#1: the unit prefix .MILI. is unknown, so the unit is read as m: values in it may be wrong by a power of ten"]);
     }
 
     #[test]
