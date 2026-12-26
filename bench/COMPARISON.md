@@ -1,8 +1,79 @@
-# ifcnext vs IfcOpenShell vs IFClite
+# ifcnext vs IfcOpenShell vs IFClite vs web-ifc
 
-Measured on one machine with the scripts in [`bench/compare/`](compare/), on real models.
-Every number is the median of fresh-process runs, and a speed is only compared when both
-libraries gave the same answer (last column). Regenerate with `python bench/compare/report.py`.
+Measured with the scripts in [`bench/compare/`](compare/), on real models. Every number is the median of
+fresh-process runs, and the answers are compared, not only the times. Regenerate with `python bench/compare/report.py`.
+
+## On public models, with web-ifc
+
+The same tasks on five files that everybody can download, with [web-ifc](https://github.com/ThatOpen/engine_web-ifc)
+as a fourth library: the C++ and WASM engine below the That Open viewers. This is another machine than
+that of the tables below, and newer versions: compare the libraries within one table, not the tables.
+
+- **Machine:** cloud Linux, 4 cores, 16 GB RAM
+- **Versions:** ifcnext 0.8.0 (`dev` at 964e657) · IfcOpenShell 0.9.0.post1 (Python 3.13.18) · web-ifc 0.0.81 · IFClite `@ifc-lite/sdk` 13.1.0, `@ifc-lite/geometry` 12.1.0, `@ifc-lite/create` 9.0.0 (Node v22.24.0)
+- **Runs:** median of 5, each in a fresh process that parses the file; ifcnext may not save an index (IfcOpenShell geometry: 1 run)
+- **Time of ifcnext:** the slower one of its Python and Node.js runs. **ifcnext is:** against the fastest of the other three
+
+![benchmark on a public model](../docs/assets/benchmark-public.svg)
+
+| Task | Model | IfcOpenShell | IFClite | web-ifc | ifcnext | ifcnext is |
+|---|---|---:|---:|---:|---:|---:|
+| Open + parse | duplex.ifc | 41 ms | 104 ms | 26 ms | 4 ms | **6.9× faster** |
+| Count 12 classes | duplex.ifc | 41 ms | 110 ms | 27 ms | 5 ms | **5.3× faster** |
+| All properties of every element | duplex.ifc | 98 ms | 168 ms | 88 ms | 11 ms<br>12,030 properties | **7.7× faster** |
+| Filtered query (container + property) | duplex.ifc | 44 ms | 112 ms | 91 ms | 5 ms | **8.0× faster** |
+| Triangulate every product | duplex.ifc | 1.02 s | 242 ms | 140 ms | 15 ms<br>215 products | **9.1× faster** |
+| Open + parse | C20-Institute-Var-2.ifc | 189 ms | 291 ms | 101 ms | 9 ms | **11× faster** |
+| Count 12 classes | C20-Institute-Var-2.ifc | 190 ms | 293 ms | 100 ms | 9 ms | **11× faster** |
+| All properties of every element | C20-Institute-Var-2.ifc | 429 ms | 521 ms | 503 ms | 45 ms<br>69,100 properties | **9.6× faster** |
+| Filtered query (container + property) | C20-Institute-Var-2.ifc | 227 ms | 314 ms | 500 ms | 15 ms | **15× faster** |
+| Triangulate every product | C20-Institute-Var-2.ifc | 3.89 s | 884 ms<br>712 products | 466 ms | 73 ms<br>702 products | **6.4× faster** |
+| Open + parse | dental_clinic.ifc | 215 ms | 410 ms | 119 ms | 9 ms | **13× faster** |
+| Count 12 classes | dental_clinic.ifc | 212 ms | 431 ms | 120 ms | 11 ms | **11× faster** |
+| All properties of every element | dental_clinic.ifc | 900 ms | 940 ms | 520 ms | 90 ms<br>147,593 properties | **5.8× faster** |
+| Filtered query (container + property) | dental_clinic.ifc | 404 ms | 577 ms | 526 ms | 30 ms | **13× faster** |
+| Triangulate every product | dental_clinic.ifc | 6.45 s | 850 ms | 443 ms | 48 ms<br>2,586 products | **9.2× faster** |
+| Open + parse | schependomlaan.ifc | 1.00 s | 955 ms | 494 ms | 23 ms | **21× faster** |
+| Count 12 classes | schependomlaan.ifc | 1.05 s | 991 ms | 494 ms | 25 ms | **20× faster** |
+| All properties of every element | schependomlaan.ifc | 1.96 s | 1.88 s | 1.84 s | 168 ms<br>291,675 properties | **11× faster** |
+| Filtered query (container + property) | schependomlaan.ifc | 1.12 s | 1.04 s | 1.84 s | 46 ms | **23× faster** |
+| Triangulate every product | schependomlaan.ifc | 9.29 s<br>3,569 products | 949 ms | 832 ms | 95 ms<br>3,504 products | **8.8× faster** |
+| Open + parse | ISSUE_068_ARK_NUS_skolebygg.ifc | 1.39 s | 1.25 s | 563 ms | 31 ms | **18× faster** |
+| Count 12 classes | ISSUE_068_ARK_NUS_skolebygg.ifc | 1.37 s | 1.28 s | 566 ms | 33 ms | **17× faster** |
+| All properties of every element | ISSUE_068_ARK_NUS_skolebygg.ifc | 2.50 s | 2.07 s | 1.73 s | 184 ms<br>223,795 properties | **9.4× faster** |
+| Filtered query (container + property) | ISSUE_068_ARK_NUS_skolebygg.ifc | 1.43 s | 1.37 s | 1.73 s | 60 ms | **23× faster** |
+| Triangulate every product | ISSUE_068_ARK_NUS_skolebygg.ifc | 53.15 s | 3.47 s | 2.52 s | 159 ms<br>4,459 products | **16× faster** |
+| Write 20,000 walls with property sets | 20000 walls | 4.72 s | 747 ms | 4.66 s | 459 ms | **1.6× faster** |
+
+Where nothing is said, all answers are the same. Peak memory added by the task:
+
+| Triangulate every product | IfcOpenShell | IFClite | web-ifc | ifcnext |
+|---|---:|---:|---:|---:|
+| duplex.ifc | 64 MB | 71 MB | 86 MB | 14 MB |
+| C20-Institute-Var-2.ifc | 129 MB | 96 MB | 105 MB | 30 MB |
+| dental_clinic.ifc | 324 MB | 156 MB | 103 MB | 41 MB |
+| schependomlaan.ifc | 550 MB | 262 MB | 231 MB | 91 MB |
+| ISSUE_068_ARK_NUS_skolebygg.ifc | 1,145 MB | 545 MB | 269 MB | 155 MB |
+
+- **web-ifc** runs on one thread in Node.js, and so does IFClite; ifcnext and IfcOpenShell use all cores for geometry.
+  With one thread, `ifcnext convert` takes 23 ms (duplex.ifc), 192 ms (C20-Institute-Var-2.ifc), 109 ms (dental_clinic.ifc), 233 ms (schependomlaan.ifc), 444 ms (ISSUE_068_ARK_NUS_skolebygg.ifc).
+- web-ifc is an engine without calls for property sets of many elements or for filters. `node_compare.mjs` walks the relations once
+  with `GetLine`, which is much faster than `properties.getPropertySets` for each element.
+- Products that differ: IfcOpenShell also counts 65 of schependomlaan.ifc for which it returns no triangle, and IFClite also
+  meshes 10 element types of C20-Institute-Var-2.ifc (`IfcWallType`, `IfcDoorType`, ...). All other counts are equal.
+- Compiling the WASM module of web-ifc and loading the packages is not timed.
+
+To repeat it:
+
+```sh
+cd bench/compare && npm install --ignore-scripts && python fetch_models.py
+python compare.py --plans-only --models models/*.ifc --out plans.json
+python compare.py --models models/*.ifc --tasks open,count,props,query,geometry,write --repeat 5 --out results-public.json
+node node_compare.mjs --plans plans.json --repeat 5 --out results-node-public.json
+python report.py
+```
+
+## On Revit models, with IfcOpenShell and IFClite
 
 - **Machine:** Windows 11, Intel64 Family 6 Model 186 Stepping 2, GenuineIntel, 14 cores / 20 threads, 64 GB RAM, NVMe SSD
 - **Versions:** ifcnext 0.1.0 · IfcOpenShell 0.9.0.post1 (Python 3.12.7) · IFClite `@ifc-lite/sdk` 11.2.0, `@ifc-lite/geometry` 10.1.0, `@ifc-lite/create` 6.3.0 (Node v24.14.0)
@@ -19,7 +90,7 @@ The two Revit models are Autodesk Revit sample projects exported to IFC. They ar
 
 ![benchmark](../docs/assets/benchmark.svg)
 
-## In Python: ifcnext vs IfcOpenShell
+### In Python: ifcnext vs IfcOpenShell
 
 Both from Python (`ifcopenshell` and the `ifcnext` Python SDK), time · peak private memory added by the task.
 
@@ -51,7 +122,7 @@ Both from Python (`ifcopenshell` and the `ifcnext` Python SDK), time · peak pri
 | ↳ ifcopenshell 1 thread | | | 445.99 s | | |
 | Write 20,000 walls with property sets | 20000 walls | 9.50 s · 115 MB | 551 ms · 12 MB | **17× faster** | yes |
 
-## In Node.js: ifcnext vs IFClite
+### In Node.js: ifcnext vs IFClite
 
 Both from Node.js (`@ifc-lite/sdk` headless + `@ifc-lite/geometry` + `@ifc-lite/create`, and the `ifcnext` Node SDK).
 
@@ -116,7 +187,7 @@ From each project's documentation (December 2026) and, where marked, from these 
 | **Schemas** | IFC2X3, IFC4, IFC4X3 (+ any EXPRESS) | IFC2X3, IFC4, IFC4X3, IFC5 (IFCX) | IFC2X3, IFC4, IFC4X3 (schema-agnostic reader) |
 | **Files larger than RAM** | no (whole model in memory) | desktop / native path for 500 MB+ | **yes**: memory-mapped, saved index, tested on 35 GB |
 | **Query by type / storey / property** | yes (`ifcopenshell.util`, selectors) | yes (query builder, SQL via DuckDB) | yes (filters, group, sum) |
-| **Predefined property sets** (`IfcDoorPanelProperties`, ...) | yes | no (measured) | no (measured) |
+| **Predefined property sets** (`IfcDoorPanelProperties`, ...) | yes | yes (measured) | yes (measured) |
 | **Geometry** | OpenCASCADE / CGAL kernels | exact-arithmetic CSG | own kernel, BSP booleans, parallel |
 | **Geometry export** | OBJ, glTF, DAE, STEP, IGES, SVG, XML, HDF5 | glTF/GLB, OBJ, IFC, Parquet, IFCX, USD, 3dm, CityJSON, ... | GLB, OBJ, STL |
 | **2D drawings** | yes (SVG plans / sections) | yes (`@ifc-lite/drawing-2d`) | no (planned) |
@@ -132,5 +203,6 @@ From each project's documentation (December 2026) and, where marked, from these 
 
 In short: **IfcOpenShell** is the most complete toolkit (editing, validation, drawings, every schema);
 **IFClite** is the most complete for the web (viewer, browser-first SDK, many exports);
+**web-ifc** is the lean engine of the That Open viewers in the browser;
 **ifcnext** focuses on speed, very large files and reaching every language and AI agent
 through one small C ABI; it edits attributes, properties and quantities, deletes and adds elements, and finds clashes, but does not validate IDS or draw plans.
