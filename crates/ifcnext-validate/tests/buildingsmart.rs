@@ -75,22 +75,19 @@ fn conformance_suite() {
     assert_eq!(invalid_but_read, INVALID_BUT_READ);
 }
 
-/// Known defect: an `xs:annotation` in a restriction, which the IDS schema
-/// allows, makes the whole file unreadable.
-const EXAMPLES_REFUSED: &[&str] = &[
-    "IDS_Aedes_example.ids",
-    "IDS_SimpleBIM_examples.ids",
-    "IDS_random_example.ids",
-    "IDS_ucms_prefab_pipes_IFC2x3.ids",
-    "IDS_ucms_prefab_pipes_IFC4.3.ids",
-    "IDS_wooden-windows.ids",
-];
-
 #[test]
 fn examples() {
     let folder = root().join("ids/Examples");
     assert_eq!(ids_files(&folder).len(), 12);
-    assert_eq!(refused(&folder), EXAMPLES_REFUSED);
+    // half of them have an `xs:annotation` in a restriction
+    assert_eq!(refused(&folder), [""; 0]);
+
+    // the one example with a model; IfcTester 0.9.0 finds the same elements
+    let model = Model::open(folder.join("IDS_wooden-windows_IFC.ifc")).unwrap();
+    let rules = read(&folder.join("IDS_wooden-windows.ids")).unwrap();
+    let report = validate(&model, &rules, &Options::default());
+    let counts: Vec<_> = report.rules.iter().filter(|r| !r.id.ends_with("-applies")).map(|r| (r.id.as_str(), r.passed, r.applicable)).collect();
+    assert_eq!(counts, [("S01", 0, 6), ("S02", 0, 6), ("S03", 1, 1), ("S04", 1, 2), ("S05", 1, 1), ("S06", 1, 1)]);
 }
 
 const VALID_REFUSED: &[&str] = &[
