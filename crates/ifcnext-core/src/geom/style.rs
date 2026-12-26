@@ -39,7 +39,7 @@ pub struct Finish {
 /// How a part is drawn.
 #[derive(Clone, Debug)]
 pub(super) struct Look {
-    color: Rgba,
+    pub(super) color: Rgba,
     finish: Option<Arc<Finish>>,
 }
 
