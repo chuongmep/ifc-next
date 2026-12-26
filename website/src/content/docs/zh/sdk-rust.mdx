@@ -2,7 +2,7 @@
 title: "Rust SDK 指南"
 description: "在 Rust 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "c0c113857a7c"
+source: "b74a886d6ca8"
 ---
 
 <p class="lead">在 Rust 中打开 IFC 模型，统计和筛选构件，读取属性并写出新文件。用 `cargo add ifcnext` 安装。</p>
@@ -114,7 +114,7 @@ error: filter "bad filter": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or 
 
 ### 属性值：带单位与不带单位 {#units}
 
-属性（property）和工程量（quantity）的值按原样返回：数字采用文件自身的单位，另有文本和布尔值。选择 `props` 可获得构件的所有属性集，也可以用 `Pset.Property` 选择单个字段。要把数字和 单位一起显示，调用 `ifcnext::meta::field_units(&m, &units, &fields)`：它返回每个有单位的字段的单位（优先使用属性上声明的单位，否则使用项目中 该类数值的单位）。文本、布尔值和计数没有单位。`ifcnext::units::Units::of(&m)` 给出项目的单位。
+属性（property）和工程量（quantity）的值按原样返回：数字采用项目的单位，另有文本和布尔值。选择 `props` 可获得构件的所有属性集，也可以用 `Pset.Property` 选择单个字段。要把数字和 单位一起显示，调用 `ifcnext::meta::field_units(&m, &units, &fields)`：它返回每个有单位的字段的单位（项目中该类数值的单位；自带单位的值会换算为该单位）。文本、布尔值和计数没有单位。`ifcnext::units::Units::of(&m)` 给出项目的单位。
 
 ```rust
 use ifcnext::query::{Query, FieldValue};
@@ -150,7 +150,7 @@ Wall 'A' Pset_WallCommon.FireRating = REI60
 length unit: mm
 ```
 
-数值不会被换算：以毫米为单位的模型中，长度仍是毫米。过滤器如何比较数值，见 [数值与单位](querying.html#units)。
+以毫米为单位的模型中，长度就是毫米。过滤器如何比较数值，见 [数值与单位](querying.html#units)。
 
 ## 4. 空间树 {#tree}
 

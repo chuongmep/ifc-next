@@ -1152,8 +1152,8 @@ public final class Ifcnext {
         }
 
         /**
-         * The project's units, and the unit of each property field that has one (the unit
-         * named on the property, else the project's unit of the value's kind).
+         * The project's units, and the unit of each property field that has one (the
+         * project's for the value's kind: elements converts values with a unit of their own to it).
          *
          * @param fields "Pset.Property" names, as for {@code elements(select)}; null for none
          * @return the units

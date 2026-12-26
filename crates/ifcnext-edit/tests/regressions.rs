@@ -947,10 +947,10 @@ fn a_value_is_changed_in_the_set_it_is_read_from() {
     }
 }
 
-/// A value with a unit of its own is written in that unit, and shown in the
-/// project's by queries: the editor says so, once, and only when they differ.
+/// Queries show a value with a unit of its own in the project's: an edit takes it
+/// in that one too, so that what was read can be written back, and says so once.
 #[test]
-fn an_edit_in_a_unit_of_its_own_is_told() {
+fn an_edit_is_in_the_unit_that_queries_give() {
     const MORE: &str = "\
 #60=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
 #61=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
@@ -959,27 +959,77 @@ fn an_edit_in_a_unit_of_its_own_is_told() {
 #64=IFCPROPERTYSINGLEVALUE('none',$,IFCLENGTHMEASURE(30.),$);
 #65=IFCPROPERTYLISTVALUE('list',$,(IFCLENGTHMEASURE(30.)),#60);
 #66=IFCPROPERTYBOUNDEDVALUE('bounds',$,IFCLENGTHMEASURE(30.),$,#60,$);
-#67=IFCPROPERTYSET('1aiFkWFuXTUBRCLPUq1M3r',#5,'P',$,(#62,#63,#64,#65,#66));
+#67=IFCPROPERTYSET('1aiFkWFuXTUBRCLPUq1M3r',#5,'P',$,(#62,#63,#64,#65,#66,#73));
+#73=IFCPROPERTYENUMERATEDVALUE('step',$,(IFCLENGTHMEASURE(30.)),#74);
+#74=IFCPROPERTYENUMERATION('Steps',(IFCLENGTHMEASURE(30.),IFCLENGTHMEASURE(60.)),#60);
 #68=IFCQUANTITYLENGTH('Length',$,#60,30.,$);
 #69=IFCELEMENTQUANTITY('1biFkWFuXTUBRCLPUq1M3r',#5,'Q',$,$,(#68));
 #70=IFCWALL('1ciFkWFuXTUBRCLPUq1M3r',#5,$,$,$,$,$,$,$);
 #71=IFCRELDEFINESBYPROPERTIES('1diFkWFuXTUBRCLPUq1M3r',#5,$,$,(#70),#67);
 #72=IFCRELDEFINESBYPROPERTIES('1eiFkWFuXTUBRCLPUq1M3r',#5,$,$,(#70),#69);
 ";
-    let told = |properties: Json| {
+    // what queries give for `field`, and the line of the entity `id`, after the edit
+    let after = |op: &str, args: Json, id: u64, field: &str| {
         let mut ed = base_with(MORE);
         for _ in 0..2 {
-            ed.call("set_property", &json!({"element": 70, "pset": "P", "properties": properties}), &[]).unwrap();
+            ed.call(op, &args, &[]).unwrap();
         }
-        ed.warnings().to_vec()
+        let (told, text) = (ed.warnings().to_vec(), text(&mut ed));
+        let m = Model::from_bytes(text.clone().into_bytes()).unwrap();
+        let mut read = String::new();
+        let q = ifcnext::query::Query { types: vec!["IfcWall".into()], select: Some(vec![field.into()]), ..Default::default() };
+        q.run(&m, |r| {
+            if r.id == 70 {
+                read = r.get(field).map(|v| v.to_text()).unwrap_or_default();
+            }
+            true
+        })
+        .unwrap();
+        (told, statement(&text, id).to_string(), read)
     };
-    assert_eq!(told(json!({"gap": 31})), ["P.gap has a unit of its own: the value was written in mm, while queries and tables show it in the project's unit"]);
-    assert_eq!(told(json!({"same": 31, "none": 31, "new": 31, "gap": null})), Vec::<String>::new());
-    assert_eq!(told(json!({"list": {"type": "IfcLengthMeasure", "value": [1, 2]}, "bounds": {"upper": 31}})).len(), 2);
-    assert_eq!(told(json!({"gap": "about 31"})), Vec::<String>::new(), "a text has no unit");
+    let set = |id: u64, name: &str, value: Json| after("set_property", json!({"element": 70, "pset": "P", "name": name, "value": value}), id, &format!("P.{name}"));
 
-    let mut ed = base_with(MORE);
-    ed.call("set_quantity", &json!({"element": 70, "qto": "Q", "name": "Length", "value": 31}), &[]).unwrap();
-    assert_eq!(ed.warnings().len(), 1, "{:?}", ed.warnings());
-    assert!(statement(&text(&mut ed), 68).contains("#60,31."), "still in its own unit");
+    // the project is in metres: 0.031 m are 31 mm, and are read as 0.031 again
+    let (told, line, read) = set(62, "gap", json!(0.031));
+    assert_eq!(told, ["P.gap has a unit of its own: IFCLENGTHMEASURE(0.031), in the project's unit, was written as IFCLENGTHMEASURE(31.) in mm"]);
+    assert!(line.contains("IFCLENGTHMEASURE(31.),#60"), "{line}");
+    assert_eq!(read, "0.031");
+    let (told, line, read) = set(65, "list", json!([0.001, 0.0025]));
+    assert!(told.len() == 1 && line.contains("(IFCLENGTHMEASURE(1.),IFCLENGTHMEASURE(2.5)),#60"), "{line}");
+    assert_eq!(read, "[0.001,0.0025]");
+    // a bound that is not given stays
+    let (told, line, _) = set(66, "bounds", json!({"lower": 0.01}));
+    assert!(told.len() == 1 && line.contains("IFCLENGTHMEASURE(30.),IFCLENGTHMEASURE(10.),#60"), "{line}");
+    let (told, line, read) = set(73, "step", json!(0.06));
+    assert!(told.len() == 1 && line.contains("(IFCLENGTHMEASURE(60.)),#74"), "{line}");
+    assert_eq!(read, "0.06", "an enumerated value has the unit of its enumeration");
+    let (told, line, read) = after("set_quantity", json!({"element": 70, "qto": "Q", "name": "Length", "value": 0.031}), 68, "Q.Length");
+    assert!(told.len() == 1 && line.contains("#60,31."), "{line}");
+    assert_eq!(read, "0.031");
+
+    // the unit of the project, no unit, a new property, a text: as given
+    for (id, name) in [(63, "same"), (64, "none")] {
+        let (told, line, _) = set(id, name, json!(31));
+        assert!(told.is_empty() && line.contains("IFCLENGTHMEASURE(31.)"), "{told:?} {line}");
+    }
+    assert_eq!(set(62, "new", json!(31)).0, Vec::<String>::new());
+    assert_eq!(set(62, "gap", json!("about 31")).0, Vec::<String>::new());
+}
+
+/// Files whose section keywords are not in capitals are read, so they can be edited:
+/// the new entities go to the end of the data, not of the header.
+#[test]
+fn keywords_in_lower_case_can_be_edited() {
+    let data = BASE.find("ENDSEC;").unwrap() + 7;
+    let low = |s: &str| s.replace("ISO-10303-21", "iso-10303-21").replace("END-iso", "end-iso").replace("HEADER;", "header;").replace("ENDSEC;", "endsec;").replace("DATA;", "data;");
+    for file in [low(BASE), format!("{}{}", &BASE[..data], low(&BASE[data..]))] {
+        let mut ed = Editor::from_bytes("low.ifc", file.clone().into_bytes()).unwrap();
+        let before = Model::from_bytes(file.clone().into_bytes()).unwrap();
+        let door = before.by_type("IFCDOOR").chain(before.by_type("IFCWALL")).next().unwrap().id();
+        ed.call("set_property", &json!({"element": door, "pset": "New", "name": "X", "value": "new value"}), &[]).unwrap();
+        let out = text(&mut ed);
+        let after = Model::from_bytes(out.clone().into_bytes()).unwrap_or_else(|e| panic!("{}: {out}", e.0));
+        assert_eq!((after.len(), after.is_complete()), (before.len() + 3, true), "{out}");
+        assert!(out.trim_end().ends_with("endsec;\nend-iso-10303-21;"), "{out}");
+    }
 }

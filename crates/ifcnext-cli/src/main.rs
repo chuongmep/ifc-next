@@ -73,10 +73,15 @@ fn setup_logging(cli: &Cli) -> Result<(), Fail> {
 /// lines of a log at its end would damage it.
 fn is_model(p: &std::path::Path) -> bool {
     use std::io::Read;
+    // a pipe or a device is none, and reading one could wait for ever
+    if !std::fs::metadata(p).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
     let mut head = Vec::new();
     let read = std::fs::File::open(p).and_then(|f| f.take(64).read_to_end(&mut head));
     let head = head.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&head).trim_ascii_start();
-    read.is_ok() && [&b"ISO-10303-21"[..], b"PK\x03\x04", b"\x1f\x8b"].iter().any(|m| head.starts_with(m))
+    let begins = |m: &&[u8]| head.get(..m.len()).is_some_and(|h| h.eq_ignore_ascii_case(m));
+    read.is_ok() && [&b"ISO-10303-21"[..], b"PK\x03\x04", b"\x1f\x8b"].iter().any(begins)
 }
 
 fn main() -> ExitCode {

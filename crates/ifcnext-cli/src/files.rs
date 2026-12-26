@@ -628,7 +628,7 @@ impl Ends {
         }
         match expected {
             Some(len) if sent != len => Err(OpError::new(ErrorCode::BadRequest, format!("upload incomplete: received {sent} of {len} bytes; nothing was stored"))),
-            None if !self.tail.trim_ascii_end().ends_with(b"END-ISO-10303-21;") => {
+            None if !ends_like_step(&self.tail) => {
                 Err(OpError::new(ErrorCode::BadRequest, "upload incomplete: without a Content-Length (chunked) the body must end with END-ISO-10303-21; nothing was stored"))
             }
             _ => Ok(()),
@@ -714,12 +714,16 @@ pub fn new_id() -> String {
 /// optional UTF-8 byte order mark and white space, then `ISO-10303-21;`.
 fn is_step(head: &[u8]) -> bool {
     let h = head.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(head).trim_ascii_start();
-    let sig = b"ISO-10303-21;";
-    if h.len() < sig.len() {
-        // a body this short is not a model either
-        return false;
-    }
-    h.starts_with(sig)
+    // the keywords of STEP are read in capitals or not
+    let sig = b"ISO-10303-21";
+    h.get(..sig.len()).is_some_and(|w| w.eq_ignore_ascii_case(sig)) && h[sig.len()..].trim_ascii_start().starts_with(b";")
+}
+
+/// Whether `tail` (the last bytes of a body) ends with `END-ISO-10303-21;`.
+fn ends_like_step(tail: &[u8]) -> bool {
+    let end = b"END-ISO-10303-21";
+    let Some(t) = tail.trim_ascii_end().strip_suffix(b";").map(<[u8]>::trim_ascii_end) else { return false };
+    t.len().checked_sub(end.len()).is_some_and(|at| t[at..].eq_ignore_ascii_case(end))
 }
 
 fn not_ifc() -> OpError {
@@ -749,6 +753,10 @@ mod tests {
         assert!(is_step(b"\xEF\xBB\xBF  \r\nISO-10303-21;"));
         assert!(!is_step(b"PK\x03\x04 a zip"));
         assert!(!is_step(b"ISO-10303"));
+        assert!(is_step(b"iso-10303-21;\nheader;") && is_step(b"ISO-10303-21 ;"));
+        assert!(!is_step(b"ISO-10303-210;"));
+        assert!(ends_like_step(b"ENDSEC;\nEND-ISO-10303-21;\n") && ends_like_step(b"endsec;\nend-iso-10303-21 ;"));
+        assert!(!ends_like_step(b"ENDSEC;\nEND-ISO-10303-21") && !ends_like_step(b"ISO-10303-21;") && !ends_like_step(b""));
     }
 
     /// A bucket that answers a record with an error is not a bucket without it:

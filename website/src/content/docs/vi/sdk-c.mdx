@@ -2,7 +2,7 @@
 title: "Hướng dẫn C SDK"
 description: "Dùng ifcnext từ C: cài đặt, nạp thư viện, truy vấn phần tử, stream, xử lý lỗi. Ví dụ hoàn chỉnh kèm đầu ra mong đợi."
 updated: "2026-12-11"
-source: "29a8be182ec8"
+source: "9e319afa3ae0"
 ---
 
 <p class="lead">Dùng ifcnext từ C: tải một archive chứa header và thư viện, link nó, rồi gửi các request JSON.</p>
@@ -174,7 +174,7 @@ Thao tác không có helper riêng được gọi qua lời gọi chung, với t
 
 ### Giá trị thuộc tính, có và không có đơn vị {#units}
 
-Giá trị của property và quantity trả về dạng thô: số theo đơn vị của chính file, chữ và true/false. Chọn `props` để lấy mọi property set của một phần tử, hoặc một trường dạng `Pset.Property`. Muốn hiện số kèm đơn vị, gọi `{"op":"units","fields":[…]}`: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị ghi trên property, nếu không có thì là đơn vị của dự án cho loại giá trị đó). Chữ, true/false và số đếm không có đơn vị. Gọi không kèm trường thì chỉ nhận đơn vị của dự án.
+Giá trị của property và quantity trả về dạng thô: số theo đơn vị của dự án, chữ và true/false. Chọn `props` để lấy mọi property set của một phần tử, hoặc một trường dạng `Pset.Property`. Muốn hiện số kèm đơn vị, gọi `{"op":"units","fields":[…]}`: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị của dự án cho loại giá trị đó: giá trị có đơn vị riêng được quy đổi sang đơn vị này). Chữ, true/false và số đếm không có đơn vị. Gọi không kèm trường thì chỉ nhận đơn vị của dự án.
 
 ```c
 /* element records carry the values as they are in the file; "units" names their units */
@@ -192,7 +192,7 @@ Với mô hình mẫu, kết quả là:
 {"fields":{"Qto_WallBaseQuantities.Length":"mm"},"project":{"LENGTHUNIT":"mm","PLANEANGLEUNIT":"rad"}}
 ```
 
-Giá trị không được quy đổi: chiều dài trong mô hình tính bằng milimét thì vẫn là milimét. Xem [Giá trị và đơn vị](querying.html#units) để biết bộ lọc so sánh giá trị thế nào.
+Chiều dài trong mô hình tính bằng milimét là milimét. Xem [Giá trị và đơn vị](querying.html#units) để biết bộ lọc so sánh giá trị thế nào.
 
 ## 4. Cây không gian {#tree}
 

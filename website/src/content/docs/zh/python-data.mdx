@@ -2,7 +2,7 @@
 title: "Python 数据分析"
 description: "把 IFC 模型转换为 pandas 或 Polars DataFrame：工程量统计、单位、数据质量检查、多模型、Excel、DuckDB 和图表。"
 updated: "2026-12-13"
-source: "d42f2c161d00"
+source: "40f0b1e98f6e"
 ---
 
 <p class="lead">ifcnext 把每个构件都表示为一条扁平记录：每个构件一行，每个字段或属性一列。这正是 DataFrame 需要的格式， 因此一行代码就能把模型变成表格，之后的工程量统计、检查、Excel 报表和图表都只是普通的 pandas 或 Polars 代码。</p>
@@ -48,7 +48,7 @@ print(df[["id", "type", "name", "storey", "Qto_WallBaseQuantities.Length"]])
 
 ## 2. 单位：原始数字或换算后的值 {#units}
 
-数字与文件中存储的完全一致，使用文件的单位（此处为毫米）。只处理一个模型时保留原始值即可；需要累加、比较或出报表时， 再添加一列换算值（见[查询：值与单位](querying.html#units)）：
+数字使用项目的单位（此处为毫米）。只处理一个模型时保持不变即可；需要累加、比较或出报表时， 再添加一列换算值（见[查询：值与单位](querying.html#units)）：
 
 ```python
 LEN = "Qto_WallBaseQuantities.Length"

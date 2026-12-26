@@ -2,7 +2,7 @@
 title: "HTTP API"
 description: "ifcnext REST API：所有操作共用一种 URL 模式，bearer token 授权，NDJSON 流式传输，上传、创建与编辑，以及稳定的错误码。"
 updated: "2026-12-13"
-source: "92ef710e4a52"
+source: "094255cc3d4a"
 ---
 
 <p class="lead">`ifcnext serve` 把一个装有 IFC 文件的文件夹变成一个小型 JSON API。所有操作共用一种 URL 模式、一种授权方式和一种错误格式。这些操作与 CLI、[SDK](bindings.html) 和 [MCP 服务器](mcp.html) 运行的完全相同，因此返回相同的结果。</p>
@@ -74,7 +74,7 @@ curl 'http://localhost:8080/api/v1/count?model=house.ifc&types=IfcWall'
 | `get` | `model`, `ids` | 原始实体 |
 | `tree` | `model` | 空间结构：`[{"id", "type", "name", "guid", "children"}]`，每个项目一个根；场地、建筑、楼层、空间以及各自包含的构件 |
 | `units` | `model`, `fields` | 项目的单位，以及每个 `fields`（`Pset.Property`）的单位 |
-| `props` | `model`、`ids`（或 `types`、`where`、`limit`） | 每个对象的所有属性集和数量集：`[{"id","type","guid","name","properties":{"Pset":{"Prop":value}}}]`；默认 100 个对象，最多 1000 个 |
+| `props` | `model`、`ids`（或 `types`、`where`、`limit`） | 每个对象的所有属性集和数量集：`[{"id","type","guid","name","properties":{"Pset":{"Prop":value}}}]`；自带单位且与项目单位不同的值另列于 `own_units`：`{"Pset":{"Prop":"mm"}}`；默认 100 个对象，最多 1000 个 |
 | `fields` | `model`、`types`、`where` | 对这些对象，`select` 和 `where` 可以引用的名称：内置字段，以及每个 `Pset.Property` 和拥有它的对象数 |
 | `elements` | `model`, `types`, `where`, `select`, `limit` | 记录的 NDJSON 流 |
 | `entities` | `model`, `type` | 原始实体的 NDJSON 流 |

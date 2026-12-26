@@ -1486,7 +1486,7 @@ type UnitsResult struct {
 
 // Units returns the project's units, and the unit of each property field that has
 // one (fields are "Pset.Property" names as for Query.Select; nil for none). The
-// unit is the one named on the property, else the project's unit of the value's kind.
+// unit is the project's for the value's kind: Elements converts values with a unit of their own to it.
 func (m *Model) Units(fields []string) (UnitsResult, error) {
 	if fields == nil {
 		fields = []string{}

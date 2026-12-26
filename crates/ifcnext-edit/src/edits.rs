@@ -6,7 +6,7 @@ use crate::overlay::Operation;
 use crate::property::{Member, NewValue};
 use crate::{bail, raw, Editor, Error, Result};
 use ifcnext::common::is_product_shape;
-use ifcnext::units::{unit_symbol, Units};
+use ifcnext::units::{own_unit, unit_symbol, Units};
 use ifcnext::Value;
 use ifcnext_write::schema::{self, AttrKind as Kind, Family, Schema};
 use ifcnext_write::{layout, step, QuantityKind};
@@ -23,6 +23,33 @@ pub(crate) fn rel_defs(v: Option<&Value>) -> Vec<u64> {
         Some(Value::Typed(_, inner)) => rel_defs(Some(inner)),
         _ => vec![],
     }
+}
+
+/// The numbers in `v` changed by `to_own`, as STEP text; `None` when that changes
+/// nothing, or `v` is not made of numbers.
+fn converted_step(v: &Value, to_own: &impl Fn(f64) -> Option<f64>) -> Option<String> {
+    fn numbers(v: &Value, out: &mut Vec<f64>) -> Option<()> {
+        match v {
+            Value::Typed(_, inner) => numbers(inner, out),
+            Value::List(items) => items.iter().try_for_each(|v| numbers(v, out)),
+            v => v.as_f64().map(|x| out.push(x)),
+        }
+    }
+    /// `whole`: an integer stays one, else all of them become reals (a list is of one type).
+    fn write(v: &Value, whole: bool, new: &mut impl Iterator<Item = f64>) -> Option<String> {
+        Some(match v {
+            Value::List(items) => format!("({})", items.iter().map(|v| write(v, whole, new)).collect::<Option<Vec<_>>>()?.join(",")),
+            Value::Typed(_, inner) if matches!(**inner, Value::Int(_)) && !whole => format!("IFCREAL({})", step::real(new.next()?)),
+            Value::Typed(ty, inner) => format!("{}({})", String::from_utf8_lossy(ty), write(inner, whole, new)?),
+            Value::Int(_) if whole => format!("{:.0}", new.next()?),
+            _ => step::real(new.next()?),
+        })
+    }
+    let mut given = Vec::new();
+    numbers(v, &mut given)?;
+    let new: Vec<f64> = given.iter().map(|&x| to_own(x)).collect::<Option<_>>()?;
+    let whole = new.iter().all(|x| x.fract() == 0.0 && x.abs() < 9e15);
+    (new != given).then(|| write(v, whole, &mut new.iter().copied())).flatten()
 }
 
 /// The two kinds of sets the editor changes.
@@ -486,7 +513,7 @@ impl Editor {
                 for (at, value) in &member.changes {
                     args = raw::replace_arg(&args, *at, value.as_bytes())?;
                 }
-                self.note_own_unit(set, kind, &args, &member)?;
+                let args = self.in_own_unit(set, args, &member)?;
                 if self.member_uses(o) <= 1 {
                     return self.put_args(o, args);
                 }
@@ -498,34 +525,27 @@ impl Editor {
         self.swap_member(set, kind, old, Some(new))
     }
 
-    /// A number written into a member with a unit of its own is in that unit, but
-    /// queries and tables show it in the project's: say so when the two differ.
-    fn note_own_unit(&mut self, set: u64, kind: SetKind, args: &[u8], member: &Member) -> Result<()> {
-        let args = ifcnext::parse_args(args).map_err(|e| Error::refused(format!("#{set}: {}", e.0)))?;
-        let is_number = |v: &Value| v.as_f64().is_some() || v.as_f64s().is_some_and(|l| !l.is_empty());
-        if !member.changes.iter().any(|(at, _)| args.get(*at).is_some_and(is_number)) {
-            return Ok(());
-        }
-        let unit_at = match member.entity.as_str() {
-            "IFCPROPERTYSINGLEVALUE" | "IFCPROPERTYLISTVALUE" => 3,
-            "IFCPROPERTYBOUNDEDVALUE" => 4,
-            _ if kind == SetKind::Quantities => 2,
-            _ => return Ok(()),
-        };
-        let Some(own) = args.get(unit_at).and_then(Value::as_ref) else { return Ok(()) };
+    /// The arguments `args` of a member, with the numbers just written into it (`member`)
+    /// turned from the project's unit, in which queries and tables give them, into the
+    /// unit of its own if it has one: what was read can be written back.
+    fn in_own_unit(&mut self, set: u64, args: Vec<u8>, member: &Member) -> Result<Vec<u8>> {
+        let values = ifcnext::parse_args(&args).map_err(|e| Error::refused(format!("#{set}: {}", e.0)))?;
+        let Some(own) = own_unit(&self.model, &member.entity, &values) else { return Ok(args) };
         let units = Units::of(&self.model);
-        let differs = |x: f64| units.in_project_unit(&self.model, own, x).is_some_and(|y| (y - x).abs() > 1e-9);
-        if !differs(0.0) && !differs(1.0) {
-            return Ok(());
+        let mut converted = args.clone();
+        for (at, given) in &member.changes {
+            let Some(value) = values.get(*at).and_then(|v| converted_step(v, &|x| units.from_project_unit(&self.model, own, x))) else { continue };
+            converted = raw::replace_arg(&converted, *at, value.as_bytes())?;
+            let name = values.first().and_then(Value::as_str).unwrap_or_default();
+            let set_name = self.args(set)?.get(ROOT_NAME).and_then(Value::as_str).unwrap_or_default().to_string();
+            let unit = unit_symbol(&self.model, own).unwrap_or_else(|| format!("#{own}"));
+            let note = format!("{set_name}.{name} has a unit of its own: {given}, in the project's unit, was written as {value} in {unit}");
+            if !self.warnings.contains(&note) {
+                self.warnings.push(note);
+            }
         }
-        let name = args.first().and_then(Value::as_str).unwrap_or_default();
-        let set_name = self.args(set)?.get(ROOT_NAME).and_then(Value::as_str).unwrap_or_default().to_string();
-        let unit = unit_symbol(&self.model, own).unwrap_or_else(|| format!("#{own}"));
-        let note = format!("{set_name}.{name} has a unit of its own: the value was written in {unit}, while queries and tables show it in the project's unit");
-        if !self.warnings.contains(&note) {
-            self.warnings.push(note);
-        }
-        Ok(())
+        drop(values);
+        Ok(converted)
     }
 
     /// Whether `obj` has the set `name`, by relationship or (type objects) in HasPropertySets.

@@ -59,8 +59,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## Properties, with and without units
 
 Select properties as `"Pset.Property"` fields: each value comes back as a `FieldValue` (number, text,
-boolean), in the file's units. `meta::field_units` says what each field measures in: the unit
-named on the property, else the project's unit for that kind of value.
+boolean), in the project's units. `meta::field_units` says what each field measures in: the
+project's unit for that kind of value (a value with a unit of its own is converted to it).
 
 ```rust
 use ifcnext::query::{Filter, Query, FieldValue};
@@ -86,8 +86,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         true
     })?;
 
-    // 2. The same values with their units: the unit named on the property,
-    //    else the project's unit for that kind of value (text and booleans have none)
+    // 2. The same values with their units: the project's unit for that
+    //    kind of value (text and booleans have none)
     let units = Units::of(&m);
     let unit: HashMap<String, String> = meta::field_units(&m, &units, &fields).into_iter().collect();
     walls.run(&m, |r| {
