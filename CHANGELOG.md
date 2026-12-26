@@ -10,6 +10,9 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- Material takeoff: the operation `materials` (`Model.materials()` in Python) gives the volume and weight of each material, and the
+  layers, profiles and constituents of each element with their thickness, share and volume. Volumes come from the
+  quantities, or from the shape of elements that state none.
 - Mistakes in an IDS file that do not stop the check are told as notes (`note:` in the text, `hints` in JSON), in
   the report and by `ifcnext validate --rules file.ids` alone: an unknown or missing `ifcVersion`, a class,
   predefined type or standard property that none of its versions has, a wrong `dataType` for a standard

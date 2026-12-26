@@ -19,6 +19,7 @@ mod facts_make;
 mod filter;
 mod group;
 mod index;
+pub mod materials;
 mod record;
 mod stand_in;
 
