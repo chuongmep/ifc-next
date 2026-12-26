@@ -45,17 +45,23 @@ when the minor version goes up, and each one is listed here.
   the model was lost. A `--log-file` that is a model is refused too.
 - The profile of an `IfcSurfaceCurveSweptAreaSolid` is turned with the normal of its reference surface when that is
   curved. Before, it came out on the wrong side of the curve.
+- Openings that meet or overlap in a wall cut out exactly their volume. Before, a cut that ended in the plane where two
+  others met could take too much or leave a part of the wall behind.
 - A file with keywords in lower case (`endsec;`) can be edited, uploaded to the server and is refused as a `--log-file`, as
   others are. When only the header was in capitals, `edit` wrote the new entities into the header and the file could not
   be opened again. White space or a comment before the last `;` no longer makes `validate` call a file cut off, and
   `--log-file` with a named pipe does not wait for ever.
 - A face with several outer bounds is drawn as separate pieces. Before, it got a wrong shape and pieces were missing.
+- A cut whose cutter has a face narrower than 0.05 mm beside an edge of the element no longer tears the element. Since
+  0.8.0, such elements came out with most of their volume missing (two steel beams of a public office model).
 - A sweep along an `IfcCompositeCurve` follows `StartParam` and `EndParam`. Before, the whole curve was swept.
 - Cuts near the end of long sections with round corners leave no spikes and no open edges behind.
 - An `IfcEarthworksCut` that is taken out of an element is a hole like an opening: it is not drawn, and never a clash.
 - `edit` and `create` refuse a value given as an object without `value`, or with something they do not know. Before,
   `{"valeu": 3}` removed the property, as did a table value written back as it was read, and `{"value": 3, "unit": "m"}` was
   written as 3 in the project's unit. An integer of more than 64 bits is no longer cut to the largest one.
+- A cut with a body whose boundary crosses itself, as some exporters write it, no longer pulls the element out of shape. Since
+  0.8.0, a curved wall with such a half space came out twice as long and inside out.
 - A text with `\S\'` (the sign §) no longer hides the statements after it.
 - A header entry that ends with a path in single backslashes (`'C:\S\');`) no longer makes the file unreadable, and a crafted
   string of many `\S\'` is read in no time (1.5 MB took 8 seconds).
