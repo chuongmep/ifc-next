@@ -3,7 +3,7 @@ title: "Swift SDK 指南"
 badge: "草稿"
 description: "在 Swift 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "3a7e3a945d79"
+source: "a995562e5f3e"
 ---
 
 <p class="lead">在 Swift 中使用 ifcnext：错误以 throw 抛出，记录以可循环遍历的序列返回。</p>
@@ -18,7 +18,7 @@ source: "3a7e3a945d79"
 
 ## 1. 安装 {#1-install}
 
-SwiftPM 无法从仓库的子文件夹获取包，因此请下载该发布版本的源码 （`git clone --depth 1 --branch v0.8.0 https://github.com/chuongmep/ifc-next`，或 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 上的源码压缩包），并在 `Package.swift` 中把 `bindings/swift` 添加为本地依赖：
+SwiftPM 无法从仓库的子文件夹获取包，因此请下载该发布版本的源码 （`git clone --depth 1 --branch v0.9.0 https://github.com/chuongmep/ifc-next`，或 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 上的源码压缩包），并在 `Package.swift` 中把 `bindings/swift` 添加为本地依赖：
 
 ```swift
 .package(path: "../ifc-next/bindings/swift"),
@@ -78,7 +78,7 @@ do {
 <Tab label="Windows (PowerShell)">
 
 ```powershell
-# ifcnext-c-0.8.0-win-x64.zip unzipped to C:\ifcnext-c
+# ifcnext-c-0.9.0-win-x64.zip unzipped to C:\ifcnext-c
 $env:PATH = "C:\ifcnext-c\lib;$env:PATH"
 swift run -Xlinker -LC:\ifcnext-c\lib Example C:\models\model.ifc
 ```
@@ -87,7 +87,7 @@ swift run -Xlinker -LC:\ifcnext-c\lib Example C:\models\model.ifc
 <Tab label="Linux / macOS">
 
 ```sh
-# ifcnext-c-0.8.0-<platform>.zip unzipped to ~/ifcnext-c
+# ifcnext-c-0.9.0-<platform>.zip unzipped to ~/ifcnext-c
 export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
 swift run -Xlinker -L$HOME/ifcnext-c/lib Example ./model.ifc
 ```

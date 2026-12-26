@@ -1,8 +1,9 @@
-// ifcnext (Node SDK) vs IFClite (@ifc-lite/sdk headless + @ifc-lite/geometry + @ifc-lite/create):
-// the same tasks as compare.py, in Node.js, each run in a fresh process.
+// ifcnext (Node SDK) vs IFClite (@ifc-lite/sdk headless + @ifc-lite/geometry + @ifc-lite/create)
+// vs web-ifc (WASM): the same tasks as compare.py, in Node.js, each run in a fresh process.
 //
 //   cd bench/compare && npm install --ignore-scripts
 //   node node_compare.mjs --plans plans.json --out results-node.json [--repeat 3] [--walls 20000]
+//        [--libs ifclite,webifc]   the libraries to compare ifcnext with
 //
 // plans.json comes from `python compare.py --plans-only` (classes, storey and property per model),
 // so both comparisons ask exactly the same questions.
@@ -162,9 +163,177 @@ const lite = {
   },
 };
 
-const LIBS = { ifcnext, ifclite: lite };
+// ------------------------------------------------------------------ tasks: web-ifc
+
+let W, api; // set by `load`: compiling the module is not timed
+
+const ROOT = new Set(['expressID', 'type', 'GlobalId', 'OwnerHistory', 'Name', 'Description']);
+const PREDEFINED = /Properties$/;
+
+const webifc = {
+  async load() {
+    W = require('web-ifc');
+    api = new W.IfcAPI();
+    await api.Init();
+    api.SetLogLevel(W.LogLevel.LOG_LEVEL_OFF);
+  },
+  _open(path) {
+    const m = api.OpenModel(readFileSync(path));
+    if (m < 0) throw new Error('web-ifc cannot open the file');
+    return m;
+  },
+  _ids(m, cls) {
+    const v = api.GetLineIDsWithType(m, W[cls.toUpperCase()]);
+    return Array.from({ length: v.size() }, (_, i) => v.get(i));
+  },
+  // The sets of every element, from one walk over the relations: `api.properties.getPropertySets`
+  // walks all of them again for each element.
+  _sets(m) {
+    const known = new Map(), own = new Map(), typed = new Map();
+    const read = (id) => {
+      if (known.has(id)) return known.get(id);
+      const line = api.GetLine(m, id);
+      const members = line.HasProperties ?? line.Quantities;
+      const set = members || PREDEFINED.test(line.constructor.name) ? { name: line.Name?.value, values: new Map() } : null;
+      for (const h of members ?? []) {
+        const q = api.GetLine(m, h.value);
+        set.values.set(q.Name.value, q.NominalValue === undefined ? true : q.NominalValue);
+      }
+      if (set && !members) { // a predefined set (IfcDoorPanelProperties, ...): its attributes are the properties
+        for (const [k, v] of Object.entries(line)) if (!ROOT.has(k) && v !== null && v !== undefined) set.values.set(k, v);
+      }
+      known.set(id, set);
+      return set;
+    };
+    const add = (map, id, sets) => map.set(id, [...(map.get(id) ?? []), ...sets]);
+    for (const id of webifc._ids(m, 'IfcRelDefinesByType')) {
+      const rel = api.GetLine(m, id);
+      const sets = (api.GetLine(m, rel.RelatingType.value).HasPropertySets ?? []).map((h) => read(h.value)).filter(Boolean);
+      for (const o of rel.RelatedObjects) add(typed, o.value, sets);
+    }
+    for (const id of webifc._ids(m, 'IfcRelDefinesByProperties')) {
+      const rel = api.GetLine(m, id);
+      const sets = [rel.RelatingPropertyDefinition].flat().map((h) => read(h.value)).filter(Boolean);
+      for (const o of rel.RelatedObjects) add(own, o.value, sets);
+    }
+    return (id) => {
+      const merged = new Map();
+      for (const { name, values } of [...(typed.get(id) ?? []), ...(own.get(id) ?? [])]) {
+        merged.set(name, new Map([...(merged.get(name) ?? []), ...values]));
+      }
+      return merged;
+    };
+  },
+  async open(path) {
+    return { schema: api.GetModelSchema(webifc._open(path)) };
+  },
+  async count(path, p) {
+    const m = webifc._open(path);
+    return Object.fromEntries(p.classes.map((c) => [c, api.GetLineIDsWithType(m, W[c.toUpperCase()]).size()]));
+  },
+  async props(path, p) {
+    const m = webifc._open(path), sets = webifc._sets(m);
+    let elements = 0, properties = 0;
+    for (const c of p.element_classes) {
+      for (const id of webifc._ids(m, c)) {
+        elements++;
+        for (const values of sets(id).values()) properties += values.size;
+      }
+    }
+    return { elements, properties };
+  },
+  async query(path, p) {
+    const m = webifc._open(path), sets = p.prop ? webifc._sets(m) : null;
+    const [pset, prop] = p.prop ? [p.prop.slice(0, p.prop.indexOf('.')), p.prop.slice(p.prop.indexOf('.') + 1)] : [null, null];
+    const inside = new Set();
+    if (p.storey) {
+      for (const id of webifc._ids(m, 'IfcRelContainedInSpatialStructure')) {
+        const rel = api.GetLine(m, id);
+        if (api.GetLine(m, rel.RelatingStructure.value).Name?.value !== p.storey) continue;
+        for (const e of rel.RelatedElements) inside.add(e.value);
+      }
+      // the parts of an element are where the element is
+      const parts = new Map();
+      for (const id of webifc._ids(m, 'IfcRelAggregates')) {
+        const rel = api.GetLine(m, id), whole = rel.RelatingObject.value;
+        parts.set(whole, [...(parts.get(whole) ?? []), ...rel.RelatedObjects.map((o) => o.value)]);
+      }
+      for (const id of inside) for (const part of parts.get(id) ?? []) inside.add(part); // a Set also visits what is added
+    }
+    const guids = [];
+    for (const id of webifc._ids(m, p.class)) {
+      if (p.storey && !inside.has(id)) continue;
+      if (pset && (sets(id).get(pset)?.get(prop) ?? null) === null) continue;
+      guids.push(api.GetLine(m, id).GlobalId.value);
+    }
+    return { rows: guids.length, guids: guids.sort().slice(0, 5) };
+  },
+  async geometry(path) {
+    const m = webifc._open(path), shapes = new Map(), products = new Set();
+    let triangles = 0;
+    // leaves out openings and spaces by itself
+    api.StreamAllMeshes(m, (mesh) => {
+      let n = 0;
+      for (let i = 0; i < mesh.geometries.size(); i++) {
+        const id = mesh.geometries.get(i).geometryExpressID;
+        if (!shapes.has(id)) { // a shape used many times is copied out once
+          const g = api.GetGeometry(m, id);
+          shapes.set(id, { vertices: api.GetVertexArray(g.GetVertexData(), g.GetVertexDataSize()), indices: api.GetIndexArray(g.GetIndexData(), g.GetIndexDataSize()) });
+          g.delete();
+        }
+        n += shapes.get(id).indices.length / 3;
+      }
+      if (n) products.add(mesh.expressID);
+      triangles += n;
+    });
+    return { products: products.size, triangles };
+  },
+  async write(_path, p) {
+    const m = api.CreateModel({ schema: 'IFC4', name: 'bench', description: [], authors: [], organizations: [], authorization: '' });
+    const S = W.IFC4;
+    let id = 1;
+    const add = (line) => { line.expressID = id++; api.WriteLine(m, line); return new W.Handle(line.expressID); };
+    const guid = () => api.CreateIFCGloballyUniqueId(m);
+    const label = (v) => new S.IfcLabel(v), len = (v) => new S.IfcLengthMeasure(v), plen = (v) => new S.IfcPositiveLengthMeasure(v), real = (v) => new S.IfcReal(v);
+    const point = (...v) => add(new S.IfcCartesianPoint(v.map(len)));
+    const dir = (...v) => add(new S.IfcDirection(v.map(real)));
+    const z = dir(0, 0, 1), world = add(new S.IfcAxis2Placement3D(point(0, 0, 0), z, dir(1, 0, 0)));
+    const context = add(new S.IfcGeometricRepresentationContext(null, label('Model'), new S.IfcDimensionCount(3), real(1e-5), world, null));
+    const body = add(new S.IfcGeometricRepresentationSubContext(label('Body'), label('Model'), context, null, S.IfcGeometricProjectionEnum.MODEL_VIEW, null));
+    const units = add(new S.IfcUnitAssignment([add(new S.IfcSIUnit(S.IfcUnitEnum.LENGTHUNIT, null, S.IfcSIUnitName.METRE))]));
+    const project = add(new S.IfcProject(guid(), null, label('Bench'), null, null, null, null, [context], units));
+    const placement = add(new S.IfcLocalPlacement(null, world));
+    const storey = add(new S.IfcBuildingStorey(guid(), null, label('L1'), null, null, placement, null, null, S.IfcElementCompositionEnum.ELEMENT, len(0)));
+    add(new S.IfcRelAggregates(guid(), null, null, null, project, [storey]));
+    const walls = [];
+    for (let i = 0; i < p.walls; i++) {
+      const profile = add(new S.IfcRectangleProfileDef(S.IfcProfileTypeEnum.AREA, null, add(new S.IfcAxis2Placement2D(point(0, 0), null)), plen(4), plen(0.2)));
+      const solid = add(new S.IfcExtrudedAreaSolid(profile, null, z, plen(3)));
+      const shape = add(new S.IfcProductDefinitionShape(null, null, [add(new S.IfcShapeRepresentation(body, label('Body'), label('SweptSolid'), [solid]))]));
+      const at = add(new S.IfcLocalPlacement(placement, add(new S.IfcAxis2Placement3D(point((i % 100) * 5, Math.floor(i / 100) * 5, 0), null, null))));
+      const wall = add(new S.IfcWall(guid(), null, label(`W${i}`), null, null, at, shape, null, S.IfcWallTypeEnum.SOLIDWALL));
+      const set = add(new S.IfcPropertySet(guid(), null, label('Pset_WallCommon'), null, [
+        add(new S.IfcPropertySingleValue(new S.IfcIdentifier('IsExternal'), null, new S.IfcBoolean(i % 2 === 0), null)),
+        add(new S.IfcPropertySingleValue(new S.IfcIdentifier('FireRating'), null, label('REI60'), null))]));
+      add(new S.IfcRelDefinesByProperties(guid(), null, null, null, [wall], set));
+      walls.push(wall);
+    }
+    add(new S.IfcRelContainedInSpatialStructure(guid(), null, null, null, walls, storey));
+    writeFileSync(p.out, api.SaveModel(m));
+    return { walls: p.walls };
+  },
+};
+
+const LIBS = { ifcnext, ifclite: lite, webifc };
+const PACKAGES = { ifclite: ['@ifc-lite/sdk', '@ifc-lite/geometry', '@ifc-lite/create'], webifc: ['web-ifc'] };
 
 // ------------------------------------------------------------------ worker / driver
+
+/** The highest memory of this process: Linux knows it; elsewhere a timer looks, which synchronous code holds up. */
+function peakMb() {
+  if (process.platform !== 'linux') return privateMb();
+  return Number(/VmHWM:\s+(\d+)/.exec(readFileSync('/proc/self/status', 'utf8'))[1]) / 1024;
+}
 
 function privateMb() {
   const m = process.memoryUsage();
@@ -173,6 +342,7 @@ function privateMb() {
 
 async function worker(lib, task, path, params) {
   if (lib === 'ifcnext') nx(); // library load is not timed
+  else if (lib === 'webifc') await webifc.load();
   else { await import('@ifc-lite/sdk/headless'); await import('@ifc-lite/geometry'); await import('@ifc-lite/create'); }
   let peak = privateMb();
   const base = peak;
@@ -181,13 +351,14 @@ async function worker(lib, task, path, params) {
   const result = await LIBS[lib][task](path, params);
   const seconds = (performance.now() - t) / 1000;
   clearInterval(timer);
-  peak = Math.max(peak, privateMb());
-  process.stdout.write(JSON.stringify({ seconds, mem_mb: peak - base, result }) + '\n');
+  peak = Math.max(peak, peakMb());
+  process.stdout.write(JSON.stringify({ seconds, mem_mb: peak - base, result }) + '\n', () => process.exit(0)); // some libraries leave workers behind
 }
 
 function run(lib, task, path, params, env = {}) {
+  // ifcnext must not profit from an index saved by an earlier run
   const r = spawnSync(process.execPath, ['--max-old-space-size=16384', fileURLToPath(import.meta.url), '--worker', lib, task, path || '-', JSON.stringify(params)],
-    { encoding: 'utf8', env: { ...process.env, ...env }, cwd: here, maxBuffer: 1 << 26 });
+    { encoding: 'utf8', env: { ...process.env, IFCNEXT_INDEX: 'off', ...env }, cwd: here, maxBuffer: 1 << 26 });
   if (r.status !== 0) throw new Error(`${lib} ${task} ${path}: ${r.stderr.slice(-3000)}`);
   const lines = r.stdout.trim().split('\n');
   return JSON.parse(lines[lines.length - 1]);
@@ -211,9 +382,10 @@ async function main() {
   const repeat = Number(arg('--repeat', 3));
   const walls = Number(arg('--walls', 20000));
   const tasks = arg('--tasks', 'open,count,props,query,geometry,write').split(',');
+  const others = arg('--libs', 'ifclite,webifc').split(',');
   const pkg = (n) => JSON.parse(readFileSync(join(here, 'node_modules', n, 'package.json'), 'utf8')).version;
   const out = {
-    versions: { node: process.version, ifcnext: nx().version().version, '@ifc-lite/sdk': pkg('@ifc-lite/sdk'), '@ifc-lite/geometry': pkg('@ifc-lite/geometry'), '@ifc-lite/create': pkg('@ifc-lite/create') },
+    versions: { node: process.version, ifcnext: nx().version().version, ...Object.fromEntries(others.flatMap((l) => PACKAGES[l]).map((n) => [n, pkg(n)])) },
     repeat, runs: [],
   };
   const measure = (task, model, path, params, variants) => {
@@ -223,7 +395,7 @@ async function main() {
       row.results[name] = { seconds: median(rs.map((r) => r.seconds)), all: rs.map((r) => r.seconds), mem_mb: median(rs.map((r) => r.mem_mb)), result: rs[rs.length - 1].result };
       console.log(`  ${task.padEnd(9)} ${model.padEnd(32)} ${name.padEnd(20)} ${row.results[name].seconds.toFixed(3).padStart(8)} s ${row.results[name].mem_mb.toFixed(0).padStart(7)} MB  ${JSON.stringify(row.results[name].result).slice(0, 90)}`);
     }
-    row.agree = same(task, row.results.ifcnext.result, row.results.ifclite.result);
+    row.agree = others.every((l) => same(task, row.results.ifcnext.result, row.results[l].result));
     if (!row.agree) console.log(`  !! results differ for ${task} on ${model}`);
     out.runs.push(row);
   };
@@ -231,26 +403,29 @@ async function main() {
     const model = basename(path);
     console.log(`${model}: ${(statSync(path).size / 2 ** 20).toFixed(1)} MB`);
     for (const task of tasks.filter((t) => t !== 'write')) {
-      measure(task, model, path, { ...p, threads: 0 }, [['ifclite', 'ifclite'], ['ifcnext', 'ifcnext']]);
+      measure(task, model, path, { ...p, threads: 0 }, [...others, 'ifcnext'].map((l) => [l, l]));
     }
   }
   if (tasks.includes('write')) {
     const d = mkdtempSync(join(tmpdir(), 'nxw'));
     const row = { task: 'write', model: `${walls} walls`, results: {} };
-    for (const lib of ['ifclite', 'ifcnext']) {
+    for (const lib of [...others, 'ifcnext']) {
       const rs = Array.from({ length: repeat }, () => run(lib, 'write', null, { walls, out: join(d, `${lib}.ifc`) }));
       row.results[lib] = { seconds: median(rs.map((r) => r.seconds)), all: rs.map((r) => r.seconds), mem_mb: median(rs.map((r) => r.mem_mb)), result: rs[0].result,
         file_mb: statSync(join(d, `${lib}.ifc`)).size / 2 ** 20 };
       console.log(`  write     ${walls} walls ${lib.padEnd(20)} ${row.results[lib].seconds.toFixed(3).padStart(8)} s ${row.results[lib].mem_mb.toFixed(0).padStart(7)} MB`);
     }
-    // cross-read: ifcnext counts the walls in both files
-    const m1 = nx().open(join(d, 'ifclite.ifc')), m2 = nx().open(join(d, 'ifcnext.ifc'));
-    row.cross = { 'ifclite file: IfcWall': m1.count({ types: ['IfcWall'] }), 'ifcnext file: IfcWall': m2.count({ types: ['IfcWall'] }) };
-    m1.close(); m2.close();
-    const { openModel } = await import('@ifc-lite/sdk/headless');
-    const lm = await openModel(readFileSync(join(d, 'ifcnext.ifc')));
-    row.cross['IFClite reads ifcnext file: IfcWall'] = lm.bim.query().byType('IfcWall').count();
-    lm.close();
+    // cross-read: ifcnext counts the walls in every file, the others in that of ifcnext
+    row.cross = {};
+    for (const lib of [...others, 'ifcnext']) {
+      const m = nx().open(join(d, `${lib}.ifc`));
+      row.cross[`${lib} file: IfcWall`] = m.count({ types: ['IfcWall'] });
+      m.close();
+    }
+    for (const lib of others) {
+      if (LIBS[lib].load) await LIBS[lib].load();
+      row.cross[`${lib} reads ifcnext file: IfcWall`] = (await LIBS[lib].count(join(d, 'ifcnext.ifc'), { classes: ['IfcWall'] })).IfcWall;
+    }
     row.agree = Object.values(row.cross).every((v) => v === walls);
     console.log('  cross-read:', JSON.stringify(row.cross));
     out.runs.push(row);
