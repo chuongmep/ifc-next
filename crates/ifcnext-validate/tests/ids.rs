@@ -166,9 +166,22 @@ fn bounds_on_dates_times_and_durations() {
         ("Day", "IFCDATE", "date", r#"<xs:minInclusive value="31.12.2024"/>"#, "is not a date (write 2024-12-31)"),
         ("Day", "IFCREAL", "date", r#"<xs:minInclusive value="2024-12-31"/>"#, "not a range of xs:date"),
         ("Day", "IFCREAL", "double", r#"<xs:minInclusive value="2024-12-31"/>"#, "is not a number"),
+        // no text is both: every element would fail
+        ("At", "IFCDATETIME", "date", r#"<xs:minInclusive value="2024-01-01"/>"#, "IFCDATETIME must be a date and time (write 2024-12-31T18:30:00), not a range of xs:date"),
+        ("Day", "IFCDATE", "dateTime", r#"<xs:minInclusive value="2024-01-01T00:00:00"/>"#, "IFCDATE must be a date (write 2024-12-31), not a range of xs:dateTime"),
+        ("Day", "IFCDATE", "integer", r#"<xs:minInclusive value="2024"/>"#, "not a range of xs:integer"),
     ] {
         let error = set(name, ty, base, bound).unwrap_err().to_string();
         assert!(error.contains(why), "{error}");
+    }
+    // the same for attributes, with a class and without
+    for class in ["<entity><name><simpleValue>IFCWORKSCHEDULE</simpleValue></name></entity>", ""] {
+        let start = |base: &str, bound: &str| {
+            let value = format!(r#"<value><xs:restriction base="xs:{base}"><xs:minInclusive value="{bound}"/></xs:restriction></value>"#);
+            RuleSet::parse(&doc(&spec(class, &format!("<attribute><name><simpleValue>StartTime</simpleValue></name>{value}</attribute>"))))
+        };
+        assert!(start("dateTime", "2024-01-01T00:00:00").is_ok());
+        assert!(start("date", "2024-01-01").unwrap_err().to_string().contains("not a range of xs:date"));
     }
 }
 
