@@ -48,6 +48,9 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 - Streams: a stream that fails part-way ends with an error record (`ifcnext_next` returns
   `-1` with code `panic` or the operation's own error), never with a plain end. A plain end
   (`1`) always means the result is complete.
+- Batches: with `"batch": n` in the request a stream gives JSON arrays of records, at most `n`
+  (up to 4096) in each, which saves a call per record. The first holds one record and each may be twice as long as the
+  last. A library older than this field ignores it and gives single records, which are always objects.
 - Threads: read operations on one handle may run concurrently, and threads may share a
   stream; closing is safe while other threads are in calls. See [Threads and closing](#threads-and-closing).
 - Stateless discovery: `{"op":"version"}` lists the ABI version and all operations

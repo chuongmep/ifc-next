@@ -2,7 +2,7 @@
 title: "C ABI 与操作"
 description: "ifcnext 冻结的 8 函数 C ABI，以及所有语言绑定共用的 JSON 操作协议。"
 updated: "2026-12-13"
-source: "4d0325e3bc7a"
+source: "02f5cdb1343c"
 ---
 
 <p class="lead">一个原生库只暴露 **8 个冻结的 C 函数**。每项功能都是通过这些函数发送的一个 JSON *操作*。 语言绑定只需封送字符串和缓冲区，因此只写一次，就能自动获得每一项新功能。</p>
@@ -61,7 +61,7 @@ void     ifcnext_free(ifcnext_bytes bytes);
 | `ifcnext_abi_version` | 返回 ABI 版本，必须等于 `IFCNEXT_ABI_VERSION`；绑定在加载库时会检查它。 |
 | `ifcnext_new` | 创建对象：`{"op":"open","path":…}` 打开模型，`{"op":"writer.new",…}` 创建 IFC 写入器，`{"op":"editor.open","path":…}` 打开文件进行编辑。`out_json` 描述新对象。 |
 | `ifcnext_call` | 执行一个操作。对于 `version` 等无状态操作，`h` 可以为 `NULL`。`in` 是可选的二进制输入。 |
-| `ifcnext_stream` | 启动一个惰性的记录流。在调用 `ifcnext_next` 之前不做任何计算。 |
+| `ifcnext_stream` | 启动一个惰性的记录流。在调用 `ifcnext_next` 之前不做任何计算。 在请求中加入 `"batch": n` 后，记录以 JSON 数组返回，每个数组最多 `n` 条（上限 4096），省去逐条调用。 |
 | `ifcnext_next` | 取下一条记录：有数据时返回 `IFCNEXT_OK`，取完时返回 `IFCNEXT_END`，出错时返回负值。中途失败的流以错误结束，绝不会返回 `IFCNEXT_END`，因此 `IFCNEXT_END` 总是表示结果完整。 |
 | `ifcnext_stream_close`、`ifcnext_close` | 释放流或对象。流会保持其对象存活，因此先关闭模型也是安全的。 |
 | `ifcnext_free` | 释放返回给你的每个 `ifcnext_bytes`。允许传入空值。 |
