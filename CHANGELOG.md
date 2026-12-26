@@ -10,9 +10,6 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
-- Material takeoff: the operation `materials` (`Model.materials()` in Python) gives the volume and weight of each material, and the
-  layers, profiles and constituents of each element with their thickness, share and volume. Volumes come from the
-  quantities, or from the shape of elements that state none.
 - Mistakes in an IDS file that do not stop the check are told as notes (`note:` in the text, `hints` in JSON), in
   the report and by `ifcnext validate --rules file.ids` alone: an unknown or missing `ifcVersion`, a class,
   predefined type or standard property that none of its versions has, a wrong `dataType` for a standard
@@ -21,6 +18,9 @@ when the minor version goes up, and each one is listed here.
   no result.
 - `info` and the conversion to 3D formats warn when a unit has a prefix that no version of IFC has (`.MILI.`), and when a
   file has a second `IfcProject` with other units than the first. The JSON of `info` has the text in `warnings`.
+- Material takeoff: the operation `materials` (`Model.materials()` in Python) gives the volume and weight of each material, and the
+  layers, profiles and constituents of each element with their thickness, share and volume. Volumes come from the
+  quantities, or from the shape of elements that state none.
 - The docs show how to connect ChatGPT and VS Code to the MCP server, next to Claude.
 - `ifcnext props` and the operation `props` name the unit of a value that has one of its own (`own_units`), when it is not the
   one of the project: they give values as the file has them, while `units` names the unit that `elements` uses. The docs
