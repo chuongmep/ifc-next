@@ -1,6 +1,7 @@
 //! Openings: reads which products they void and cuts them out of the parts.
 
-use super::{boolean, boxcut, trim, ArgsExt, Kernel, BooleanOp, Part};
+use super::csg::snap_to_faces;
+use super::{boolean, boxcut, tol, trim, ArgsExt, Kernel, BooleanOp, Part};
 use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
 use crate::{FxMap, FxSet, Result};
@@ -15,21 +16,34 @@ pub(super) struct WorkPart {
     /// Set once the mesh is welded with the part tolerance: whether it was
     /// closed then (an open surface is trimmed instead of subtracted from).
     pub(super) closed: Option<bool>,
+    /// The result of a boolean of solids: a solid too, also where rounding
+    /// left a hole in its skin.
+    pub(super) of_solids: bool,
 }
 
 impl WorkPart {
     pub(super) fn new(part: Part, closed: Option<bool>) -> WorkPart {
-        WorkPart { part, cut: false, closed }
+        WorkPart { part, cut: false, closed, of_solids: false }
     }
 
     /// Weld the mesh with the part tolerance `eps`, unless it is already;
-    /// whether it is closed.
+    /// whether it is a solid.
     fn weld(&mut self, eps: f64) -> bool {
         let mesh = &mut self.part.mesh;
-        *self.closed.get_or_insert_with(|| {
+        let closed = *self.closed.get_or_insert_with(|| {
+            let before = mesh.clone();
             mesh.weld(eps);
-            mesh.is_closed()
-        })
+            if mesh.is_closed() {
+                return true;
+            }
+            // the slivers of a boolean: welding them opens the mesh
+            let was_closed = before.is_closed();
+            if was_closed {
+                *mesh = before;
+            }
+            was_closed
+        });
+        closed || self.of_solids || mesh.is_solid(tol::crack(eps))
     }
 }
 
@@ -169,12 +183,11 @@ impl Kernel<'_> {
             // `resolved`: an opening placed as a mapped item has its triangles in the instance
             let mut cutter = p.part.resolved().into_owned().transformed(&rel);
             cutter.weld(weld_eps);
-            if !cutter.is_closed() {
-                warnings.push(format!("opening #{op} is not a closed solid; skipped"));
-                continue;
+            let solids = if p.of_solids || cutter.is_solid(tol::crack(weld_eps)) { vec![cutter] } else { closed_pieces(op, cutter, weld_eps, warnings) };
+            for mut solid in solids {
+                solid.orient_outward();
+                cutters.push(boxcut::Cutter::new(solid, weld_eps));
             }
-            cutter.orient_outward();
-            cutters.push(boxcut::Cutter::new(cutter, weld_eps));
         }
         Ok(())
     }
@@ -189,16 +202,28 @@ impl Kernel<'_> {
         for mut p in parts {
             p.part = p.part.materialized();
             let closed = p.weld(weld_eps);
-            let mut m = p.part.mesh;
-            if closed {
+            let solids = if closed { vec![p.part.mesh] } else { closed_pieces(op, p.part.mesh, weld_eps, &mut out.warnings) };
+            out.solids.extend(solids.into_iter().map(|mut m| {
                 m.orient_outward();
-                out.solids.push(m);
-            } else {
-                out.warnings.push(format!("opening #{op} is not a closed solid; skipped"));
-            }
+                m
+            }));
         }
         out
     }
+}
+
+/// The solids among the separate pieces of `m`, the welded mesh of opening
+/// `op` that is not closed as a whole, with a warning about the others.
+fn closed_pieces(op: u64, m: Mesh, weld_eps: f64, warnings: &mut Vec<String>) -> Vec<Mesh> {
+    let mut pieces = m.pieces();
+    let all = pieces.len();
+    pieces.retain(|piece| piece.is_solid(tol::crack(weld_eps)));
+    if pieces.is_empty() {
+        warnings.push(format!("opening #{op} is not a closed solid; skipped"));
+    } else {
+        warnings.push(format!("opening #{op}: {} of its {all} pieces are not closed solids; skipped", all - pieces.len()));
+    }
+    pieces
 }
 
 /// Whether cutter `c` changes part `m`: some triangle of the part enters
@@ -384,7 +409,13 @@ fn subtract_cutters(w: &mut WorkPart, cutters: &[boxcut::Cutter], weld_eps: f64)
         }
     }
     for c in cutters {
-        let res = if solid { boolean(mesh, &c.mesh, BooleanOp::Difference) } else { trim(mesh, &c.mesh) };
+        let res = if solid {
+            let mut cutter = Mesh::clone(&c.mesh);
+            snap_to_faces(&mut cutter, mesh, tol::snap(weld_eps));
+            boolean(mesh, &cutter, BooleanOp::Difference)
+        } else {
+            trim(mesh, &c.mesh)
+        };
         if res != *mesh {
             *mesh = res;
             w.cut = true;

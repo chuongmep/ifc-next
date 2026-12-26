@@ -21,7 +21,7 @@ updated: "2026-12-08"
 | `.github/workflows/build.yml` | called by ci and release | Native library for 6 platforms, every package, `twine check`, Maven bundle validation, clean-install test of every package on 3 OSes; the cross-compiled natives (linux-arm64, win-arm64, osx-x64) tested on runners of their own architecture |
 | `.github/workflows/release.yml` | tag `vX.Y.Z` (semver, e.g. `v0.2.0`, `v0.2.0-rc.1`), or by hand as a dry run | Tag must match the version; `build.yml`; GitHub Release with `SHA256SUMS.txt`; one job per registry |
 | `.github/workflows/docker.yml` | pushes to `main`, tags `vX.Y.Z`; pull requests build only | Server image for amd64 and arm64 on GitHub Container Registry: `edge` from `main`, `X.Y.Z`, `X.Y` and `latest` from a tag |
-| `.github/workflows/docs.yml` | changes to `site/`, `bindings/`, `crates/` on `main`, `dev` or a pull request | Builds the CLI, checks every link, anchor and example on the site (publishing is done by Cloudflare Pages, below) |
+| `.github/workflows/website.yml` | changes to `website/`, `bindings/`, `crates/` on `main`, `dev` or a pull request | Builds the CLI, checks every link, anchor and example on the site (publishing is done by Cloudflare Pages, below) |
 | `.github/dependabot.yml` | weekly | Update pull requests for actions, Cargo, npm and NuGet. CI tests each one. |
 
 ## Tests in CI
@@ -37,7 +37,7 @@ updated: "2026-12-08"
 | arm64 natives | On `ubuntu-24.04-arm` and `windows-11-arm` (macOS is tested on Apple silicon, `macos-15`; the Intel-mac native is built but not run): `cargo test --workspace`, the Python, Node.js and .NET smoke tests, and `test_packages.py --only python,node,nuget` |
 | Packaging tools | `python -m unittest discover -s packaging/tests`: wheel RECORD hashes, archive layouts, Maven bundle, version tool |
 | Packages | `packaging/test_packages.py`: install each package in an empty project, run the example, compare the output |
-| Docs | `node site/tools/check.mjs`: links, anchors, navigation, every example run |
+| Docs | `bun run check`: links, anchors, navigation, every example run |
 
 All of these run locally too, with the same commands.
 
@@ -104,16 +104,14 @@ A new package on GitHub Container Registry starts private, whatever the reposito
 
 ## Docs on Cloudflare Pages {#docs-site}
 
-The site in `site/` is static. Cloudflare Pages is connected to the GitHub repository: it fetches every push itself, so publishing needs no GitHub Actions minutes and works for a private repository.
+The site in `website/` is static once built (Astro). Cloudflare Pages is connected to the GitHub repository: it fetches every push itself, so publishing needs no GitHub Actions minutes and works for a private repository.
 
 | Push to | Result |
 |---|---|
 | `main` (a merged pull request) | The live site is built and replaced within a minute or two |
 | any other branch | A preview at its own address (`<branch>.<project>.pages.dev`); the live site does not change |
 
-The build runs `node site/tools/check.mjs --no-run` first: a broken link, a missing anchor or a page left out of the sidebar fails the build, and the live site stays as it was. The examples are not run there (they need the `ifcnext` binary); run `node site/tools/check.mjs` locally, or let `docs.yml` run it, before merging.
-
-`site/tools/build-demo.sh` builds the browser engine (installing Rust when the machine has none) and puts the web viewer at `site/demo/`, which is in `.gitignore`. It is not part of the deploy yet. To publish the demo, add `sh site/tools/build-demo.sh &&` before `rm -rf site/tools` in the build command; it adds about a minute and a half, and the `/demo/*` rule in `site/_headers` already makes the page cross-origin isolated so the engine can use every core.
+The build runs `sh website/tools/build-pages.sh`: it builds the browser engine behind the 3D views (installing Rust when the machine has none), then the pages. When a step fails, the live site stays as it was. Links, anchors, the sidebar and the examples are not checked there: run `bun tools/check.mjs` in `website/` locally, or let `website.yml` run it, before merging.
 
 Set up once, in the Cloudflare dashboard: Workers & Pages \> Create \> Pages \> **Import an existing Git repository**, pick the repository (Cloudflare's GitHub app needs access to it), then:
 
@@ -121,12 +119,12 @@ Set up once, in the Cloudflare dashboard: Workers & Pages \> Create \> Pages \> 
 |---|---|
 | Production branch | `main` |
 | Framework preset | None |
-| Build command | `node site/tools/check.mjs --no-run && rm -rf site/tools` |
-| Build output directory | `site` |
-| Environment variable | `NODE_VERSION` = `22` |
+| Build command | `sh website/tools/build-pages.sh` |
+| Build output directory | `website/dist` |
+| Environment variable | `BUN_VERSION` = `1.5.0` |
 
-`site/_headers` sets the security headers of every page and `site/404.html` is the page for a missing address. To roll back, open the project's Deployments in the dashboard and choose **Rollback** on an earlier one. A custom domain is added under the project's Custom domains. The project is `ifc-next`: the live site is [ifcnext.org](https://ifcnext.org), its custom domain (the Pages address `ifc-next.pages.dev` serves the same site).
+`website/public/_headers` sets the security headers of every page and `website/src/pages/404.astro` is the page for a missing address. To roll back, open the project's Deployments in the dashboard and choose **Rollback** on an earlier one. A custom domain is added under the project's Custom domains. The project is `ifc-next`: the live site is [ifcnext.org](https://ifcnext.org), its custom domain (the Pages address `ifc-next.pages.dev` serves the same site).
 
 ## Protect main (recommended)
 
-Settings \> Branches \> add a rule for `main`: require a pull request and require the `ci` and `docs` checks to pass. CI then gates every change, Dependabot updates included.
+Settings \> Branches \> add a rule for `main`: require a pull request and require the `ci` and `website` checks to pass. CI then gates every change, Dependabot updates included.

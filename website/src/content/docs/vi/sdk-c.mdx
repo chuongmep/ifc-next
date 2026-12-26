@@ -2,14 +2,16 @@
 title: "Hướng dẫn C SDK"
 description: "Dùng ifcnext từ C: cài đặt, nạp thư viện, truy vấn phần tử, stream, xử lý lỗi. Ví dụ hoàn chỉnh kèm đầu ra mong đợi."
 updated: "2026-12-11"
-source: "980f81c69b0d"
+source: "37fee56f3451"
 ---
 
 <p class="lead">Dùng ifcnext từ C: tải một archive chứa header và thư viện, link nó, rồi gửi các request JSON.</p>
 
+<Video name="sdk-cpp" />
+
 ## 1. Cài đặt {#1-install}
 
-Tải `ifcnext-c-0.7.0-<platform>.zip` cho nền tảng của bạn (`win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`) từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) rồi giải nén:
+Tải `ifcnext-c-0.8.0-<platform>.zip` cho nền tảng của bạn (`win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`) từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) rồi giải nén:
 
 ```text
 include/ifcnext.h      the C API
@@ -42,7 +44,7 @@ Yêu cầu: bất kỳ trình biên dịch C99 nào (MSVC, gcc, clang).
 Ví dụ mở một mô hình, in schema của nó, đếm tường, stream các bản ghi tường và sàn, nhóm chúng theo tầng và cho thấy lỗi được trả về như thế nào. Các phần sau giải thích từng bước.
 
 ```c source="bindings/c/example.c"
-/* ifcnext from C: the example used in the docs (site/docs/sdk-c.html).
+/* ifcnext from C: the example used in the docs (ifcnext.org/docs/sdk-c.html).
  *
  * Build (MSVC): cl /I <repo>\crates\ifcnext-ffi\include example.c <repo>\target\release\ifcnext.dll.lib
  * Build (gcc):  cc -I <repo>/crates/ifcnext-ffi/include example.c -L <repo>/target/release -lifcnext
@@ -273,8 +275,8 @@ C không có lớp helper: hãy gửi thao tác `log` và `diagnostics` với ha
 | `ifcnext_stream(h, req, in, len, &s, &json)` | status | Bắt đầu một stream; lỗi request được báo tại đây |
 | `ifcnext_next(s, &json, &bin)` | 0 / 1 / \<0 | 0 = bản ghi, 1 = kết thúc, âm = lỗi trong `json` |
 | `ifcnext_stream_close(s), ifcnext_close(h)` | void | Giải phóng một stream / một handle |
-| `{"op":"units","fields":[…]}` | JSON text | [Giá trị thuộc tính và đơn vị](#units) |
 | `ifcnext_free(bytes)` | void | Mọi `ifcnext_bytes` được trả về đều phải giải phóng |
+| `{"op":"units","fields":[…]}` | JSON text | [Giá trị thuộc tính và đơn vị](#units) |
 | `ifcnext_call(m, "{\"op\":\"tree\"}", …)` | Văn bản JSON | [Cây không gian](#tree) |
 
 ## 9. Tạo file IFC {#writing}

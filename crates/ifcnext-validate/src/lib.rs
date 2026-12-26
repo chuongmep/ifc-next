@@ -73,6 +73,7 @@ pub mod value;
 mod xlsx;
 
 pub use compile::{function_names, Formula};
+pub use eval::text::is_global_id;
 pub use report::{csv_cell, Failure, Outcome, Report, RuleReport, Status};
 pub use rule::{Problem, Rule, RuleError, RuleSet, Scope, Severity};
 pub use run::{evaluate, validate, Evaluation, Options};

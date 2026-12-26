@@ -3,7 +3,7 @@ title: "Web 查看器与 UI 框架"
 badge: "新"
 description: "基于 ifcnext WebAssembly 的现成浏览器 IFC 查看器：工具栏、面板、右键菜单、导航立方体、属性、剖切、设置、流式几何的加载界面、主题、多语言和扩展系统。"
 updated: "2026-12-22"
-source: "6bb12b3c2949"
+source: "57ce5355806b"
 ---
 
 <p class="lead">`ifcnext-viewer.js` 只需一次调用就能在浏览器中得到完整的 IFC 查看器：支持环绕、平移和缩放的 3D 视图、工具栏、浮动面板、右键菜单、导航立方体、模型结构树、构件类型、属性、剖切面、剖切框、设置，以及在几何流式到达时即时显示的加载界面。每个部分都可替换：颜色和尺寸是 CSS token，文本是可翻译的表，功能则是可以移除、配置或自行编写的扩展。</p>
@@ -49,6 +49,8 @@ source: "6bb12b3c2949"
 
 查看器即 npm 包 `@chuongmep/ifcnext-web`，需要 three.js（0.160 或更高版本）。给它一个有尺寸的元素，然后打开模型。使用打包工具（Vite、webpack、esbuild、Next.js）时：
 
+<Video name="viewer-embed" />
+
 ```sh
 $ npm install @chuongmep/ifcnext-web three
 ```
@@ -57,7 +59,7 @@ $ npm install @chuongmep/ifcnext-web three
 import { Viewer } from "@chuongmep/ifcnext-web/viewer";
 
 const viewer = await Viewer.create("#app");
-await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc or .ifc.gz
+await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc, .ifc.gz or .ifczip
 ```
 
 也可以在普通 HTML 页面中通过 CDN 使用，无需构建步骤：
@@ -67,7 +69,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 
 <script type="importmap">
 { "imports": {
-  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.7.0/ifcnext-viewer.js",
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.8.0/ifcnext-viewer.js",
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
 } }
 </script>
@@ -82,7 +84,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 <p id="embed">也可以像 jQuery 一样，只用一个普通的 `<script>` 标签：不需要 import map，也不需要 `type="module"`。 `ifcnext-embed.js` 从自身所在位置加载查看器，从 jsDelivr 加载 three.js，然后打开所有带 `data-ifcnext` 的元素；`IfcNext.create(container, options)` 接受 `Viewer.create` 的选项以及要打开的模型 `src`，并返回查看器的 promise：</p>
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.7"></script>
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.8"></script>
 
 <!-- opened on its own -->
 <div data-ifcnext="models/house.ifc" style="height: 480px"></div>
@@ -122,12 +124,16 @@ script 标签可用 `data-three="URL"` 指定另一个 three.js 模块，用 `da
 
 ### 打开模型 {#use-open}
 
-1. 点击右上角的 **打开 .ifc** 并选择文件，或把 `.ifc`（或 `.ifc.gz`）文件拖放到页面任意位置。也可以通过链接打开：`?file=models/house.ifc`。
+<Video name="viewer-open" />
+
+1. 点击右上角的 **打开 .ifc** 并选择文件，或把 `.ifc`（或 `.ifc.gz`、`.ifczip`）文件拖放到页面任意位置。也可以通过链接打开：`?file=models/house.ifc`。
 2. 左下角的状态条显示加载进度。片刻后模型出现并逐步补全；在其余部分到达期间，你就可以旋转视图、选择构件和打开面板。
 
 文件不会离开你的电脑：它在浏览器中读取。
 
 ### 在一个视图中查看多个模型 {#use-models}
+
+<Video name="viewer-models" />
 
 1. 先按上面的方法打开第一个模型。然后在工具栏中打开**模型**并点击**添加模型**，或者按住 <kbd>Shift</kbd> 拖入更多文件。一次选择或拖入多个文件时，它们会一起打开；包含多个文件的链接也一样：`?file=arch.ifc&file=mep.ifc`。
 2. 每个模型按它自己的坐标放置，所以同一项目的模型（建筑、结构、机电）会像绘制时那样对齐。
@@ -147,6 +153,8 @@ script 标签可用 `data-three="URL"` 指定另一个 three.js 模块，用 `da
 
 ### 选择构件并查看属性 {#use-select}
 
+<Video name="viewer-select" />
+
 1. 点击一个构件。它会变成蓝色，其他不变。（如果想让其余构件淡化，打开 **设置 › 选择时淡化其余构件**。）
 2. **属性** 面板随即打开，显示名称、IFC 类和 `[STEP id]`，然后每个属性集和工程量集各一个折叠区，最后是标识符（GlobalId 等）。在 **筛选属性** 中输入可查找值；点击某个值或其右侧的复制图标即可复制。
 3. Ctrl + 点击（或 Shift + 点击）可添加或移除构件。选中多个时，面板按类型计数并列出它们：点击其中一个查看其属性。
@@ -156,6 +164,8 @@ script 标签可用 `data-three="URL"` 指定另一个 three.js 模块，用 `da
 右键单击会打开鼠标下方构件的菜单：**隔离**、**隐藏**、隐藏同类型的 **全部隐藏**、**缩放到选择**、**围绕选择创建剖切框**、**在结构中显示**、**属性**、**全部显示**。
 
 ### 在结构中查找构件 {#use-tree}
+
+<Video name="viewer-find-hide" />
 
 1. 打开 **模型结构**。它显示项目、场地、建筑和楼层。
 2. 用箭头展开一个楼层。其内容按类分组：`IfcSpace`、`IfcWall`、`IfcDoor`、`IfcWindow`……，每组显示所含数量。
@@ -176,6 +186,8 @@ script 标签可用 `data-three="URL"` 指定另一个 three.js 模块，用 `da
 - <kbd>Shift</kbd>+<kbd>H</kbd>（或右键菜单中的 **全部显示**）恢复显示全部。
 
 ### 使用数据表 {#use-table}
+
+<Video name="viewer-table" />
 
 1. 打开 **数据表**：沿视图底部显示，每个构件一行。
 2. **列** 用于添加或移除列：属性字段（名称、类、类型、标高、材料、GlobalId……）以及模型中的所有属性和工程量。输入名称可查找，或输入 `Pset.Property` 后按 Enter 添加其他任意列。
@@ -208,6 +220,8 @@ script 标签可用 `data-three="URL"` 指定另一个 three.js 模块，用 `da
 ### 更改外观与操作方式 {#use-settings}
 
 **设置** 包括主题（浅色、深色或自动）、强调色、背景色和选择颜色、语言、缩放和环绕速度、反转滚轮缩放、视图旋转中心，以及显示内容（导航立方体、数值旁的单位、选择时淡化其余构件、统计信息）。你的选择保存在当前浏览器中；**恢复默认** 可撤销这些设置。
+
+<Video name="viewer-settings" />
 
 ## 整体结构 {#anatomy}
 
@@ -610,7 +624,7 @@ const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.ext
 视图中的模型：第一个模型和后来添加的模型，每个都显示构件数（加载时显示转圈）。眼睛图标显示或隐藏模型，靶心图标缩放到它，叉号关闭它（第一个模型没有叉号：它决定视图的原点）。**添加模型**可在同一视图中打开更多 IFC 文件。
 
 选项
-: `accept`（可选的文件类型，默认 `".ifc,.gz"`）、`open`、`panel`
+: `accept`（可选的文件类型，默认 `".ifc,.gz,.ifczip"`）、`open`、`panel`
 
 方法
 : `addFiles(files)`, `panel`

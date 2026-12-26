@@ -1,4 +1,4 @@
-/* ifcnext from C: the example used in the docs (site/docs/sdk-c.html).
+/* ifcnext from C: the example used in the docs (ifcnext.org/docs/sdk-c.html).
  *
  * Build (MSVC): cl /I <repo>\crates\ifcnext-ffi\include example.c <repo>\target\release\ifcnext.dll.lib
  * Build (gcc):  cc -I <repo>/crates/ifcnext-ffi/include example.c -L <repo>/target/release -lifcnext

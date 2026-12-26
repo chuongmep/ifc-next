@@ -3,7 +3,7 @@ title: "Web ビューアーと UI フレームワーク"
 badge: "new"
 description: "ifcnext WebAssembly で作られた、ブラウザー用の既製 IFC ビューアー。ツールバー、パネル、コンテキストメニュー、ナビゲーションキューブ、プロパティ、断面、設定、ストリーミングされるジオメトリの読み込み UI、テーマ、言語、拡張機能の仕組みを備えています。"
 updated: "2026-12-22"
-source: "6bb12b3c2949"
+source: "57ce5355806b"
 ---
 
 <p class="lead">`ifcnext-viewer.js` は、1 回の呼び出しで使えるブラウザー用の完全な IFC ビューアーです。オービット・パン・ズームができる 3D ビュー、ツールバー、フローティングパネル、コンテキストメニュー、ナビゲーションキューブ、モデルの空間ツリー、要素タイプ、 プロパティ、断面、セクションボックス、設定、そしてストリーミング中のジオメトリを表示する読み込み UI を備えています。どの部分も差し替えられます。色やサイズは CSS トークン、テキストは翻訳できるテーブル、機能は削除・設定・自作できる拡張機能です。</p>
@@ -49,6 +49,8 @@ source: "6bb12b3c2949"
 
 ビューアーは npm パッケージ `@chuongmep/ifcnext-web` で、three.js（0.160 以降）が必要です。サイズを持つ要素を渡し、 モデルを開きます。バンドラー（Vite、webpack、esbuild、Next.js）を使う場合:
 
+<Video name="viewer-embed" />
+
 ```sh
 $ npm install @chuongmep/ifcnext-web three
 ```
@@ -57,7 +59,7 @@ $ npm install @chuongmep/ifcnext-web three
 import { Viewer } from "@chuongmep/ifcnext-web/viewer";
 
 const viewer = await Viewer.create("#app");
-await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc or .ifc.gz
+await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc, .ifc.gz or .ifczip
 ```
 
 ビルド手順なしで、普通の HTML ページから CDN 経由で使うこともできます:
@@ -67,7 +69,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 
 <script type="importmap">
 { "imports": {
-  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.7.0/ifcnext-viewer.js",
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.8.0/ifcnext-viewer.js",
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
 } }
 </script>
@@ -82,7 +84,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 <p id="embed">jQuery のように、普通の `<script>` タグ 1 つでも使えます。import map も `type="module"` も不要です。 `ifcnext-embed.js` は自分と同じ場所からビューアーを、jsDelivr から three.js を読み込み、 `data-ifcnext` を持つすべての要素を開きます。`IfcNext.create(container, options)` は `Viewer.create` のオプションに加えて、開くモデル `src` を受け取り、ビューアーの promise を返します:</p>
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.7"></script>
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.8"></script>
 
 <!-- opened on its own -->
 <div data-ifcnext="models/house.ifc" style="height: 480px"></div>
@@ -122,12 +124,16 @@ script タグには、別の three.js モジュールを使う `data-three="URL"
 
 ### モデルを開く {#use-open}
 
-1. 右上の **Open .ifc** をクリックしてファイルを選ぶか、`.ifc`（または `.ifc.gz`）ファイルをページ上のどこかにドロップします。リンクから開くこともできます: `?file=models/house.ifc`。
+<Video name="viewer-open" />
+
+1. 右上の **Open .ifc** をクリックしてファイルを選ぶか、`.ifc`（または `.ifc.gz`、`.ifczip`）ファイルをページ上のどこかにドロップします。リンクから開くこともできます: `?file=models/house.ifc`。
 2. 左下のピルに読み込みの進み具合が表示されます。モデルはすぐに表示され、順に埋まっていきます。残りが届く間も、 回転、選択、パネルの表示ができます。
 
 ファイルがコンピューターの外に出ることはありません。ブラウザー内で読み込まれます。
 
 ### 1 つのビューで複数のモデルを見る {#use-models}
+
+<Video name="viewer-models" />
 
 1. まず上の手順で最初のモデルを開きます。次にツールバーの**モデル**を開いて**モデルを追加**をクリックするか、<kbd>Shift</kbd> を押しながらファイルをドロップします。複数のファイルを一度に選ぶかドロップすると、まとめて開きます。複数のファイルを含むリンクも同じです：`?file=arch.ifc&file=mep.ifc`。
 2. 各モデルは自分の座標で配置されるので、同じプロジェクトのモデル（意匠、構造、設備）は描かれたとおりに重なります。
@@ -147,6 +153,8 @@ script タグには、別の three.js モジュールを使う `data-three="URL"
 
 ### 要素を選択してプロパティを読む {#use-select}
 
+<Video name="viewer-select" />
+
 1. 要素をクリックします。要素が青くなり、ほかは何も変わりません。（代わりにほかをすべて薄く表示するには、 **設定 › 選択時にほかを薄く表示**をオンにします。）
 2. **プロパティ**パネルが開き、名前、IFC クラス、`[STEP id]` に続いて、プロパティセットと数量セットごとの折りたたみ、 最後に識別子（GlobalId など）が表示されます。**プロパティを絞り込み**に入力すると値を探せます。値か、 その右のコピーアイコンをクリックするとコピーできます。
 3. Ctrl + クリック（または Shift + クリック）で要素を追加・除外します。複数を選択すると、パネルにはタイプ別の数と一覧が表示されます。 1 つをクリックすると、そのプロパティが表示されます。
@@ -156,6 +164,8 @@ script タグには、別の three.js モジュールを使う `data-three="URL"
 右クリックすると、マウス位置の要素に対するメニューが開きます: **分離表示**、**非表示**、 同じタイプを**すべて非表示**、**選択部分にズーム**、**選択部分の周りにセクションボックス**、 **構造で表示**、**プロパティ**、**すべて表示**。
 
 ### 構造から要素を探す {#use-tree}
+
+<Video name="viewer-find-hide" />
 
 1. **モデル構造**を開きます。プロジェクト、敷地、建物、階が表示されます。
 2. 階を矢印で開きます。中身はクラスごとのグループにまとまっています: `IfcSpace`、`IfcWall`、 `IfcDoor`、`IfcWindow`、…。それぞれに含まれる数が付きます。
@@ -176,6 +186,8 @@ script タグには、別の three.js モジュールを使う `data-three="URL"
 - <kbd>Shift</kbd>+<kbd>H</kbd>（または右クリックメニューの**すべて表示**）ですべてを再表示します。
 
 ### データテーブルを使う {#use-table}
+
+<Video name="viewer-table" />
 
 1. **データテーブル**を開きます。ビューの下部に、要素ごとに 1 行で表示されます。
 2. **列**で列を追加・削除します: 属性（名前、クラス、タイプ、レベル、マテリアル、GlobalId、…）と、 モデルのすべてのプロパティと数量です。名前を入力して探すか、それ以外は `Pset.Property` と入力して Enter を押します。
@@ -208,6 +220,8 @@ script タグには、別の three.js モジュールを使う `data-three="URL"
 ### 見た目と操作を変える {#use-settings}
 
 **設定**には、テーマ（ライト、ダーク、自動）、アクセント色・背景色・選択色、 言語、ズームとオービットの速度、ホイールズームの反転、回転の中心、表示項目（ナビゲーションキューブ、値の横の単位、 選択時にほかを薄く表示、統計）があります。選択内容はこのブラウザーに保存されます。**既定に戻す**で元に戻せます。
+
+<Video name="viewer-settings" />
 
 ## 全体の構成 {#anatomy}
 
@@ -610,7 +624,7 @@ const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.ext
 ビュー内のモデル：最初のモデルと追加されたモデル。それぞれ要素数（読み込み中はスピナー）が付きます。目のアイコンでモデルを表示・非表示、ターゲットでズーム、× で閉じます（最初のモデルにはありません。ビューの原点を決めるためです）。**モデルを追加**で同じビューに IFC ファイルを追加できます。
 
 オプション
-: `accept`（選べるファイルの種類、既定 `".ifc,.gz"`）、`open`、`panel`
+: `accept`（選べるファイルの種類、既定 `".ifc,.gz,.ifczip"`）、`open`、`panel`
 
 メソッド
 : `addFiles(files)`, `panel`

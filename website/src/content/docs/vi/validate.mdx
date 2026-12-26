@@ -2,7 +2,7 @@
 title: "Kiểm tra: kiểm tra dữ liệu bằng quy tắc"
 description: "Kiểm tra dữ liệu mô hình IFC theo quy tắc bằng ifcnext: công thức trên thuộc tính, property và quan hệ, biểu thức chính quy, hàm tổng hợp, mức độ nghiêm trọng và thông báo, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt."
 updated: "2026-12-24"
-source: "29b231d8022b"
+source: "d1790571edab"
 ---
 
 <p class="lead">`ifcnext validate` kiểm tra dữ liệu của một mô hình theo các **quy tắc**. Một quy tắc là một công thức trên thuộc tính, property và quan hệ của một phần tử, có thể dùng biểu thức chính quy; engine chạy cả bộ quy tắc trong một lượt song song và liệt kê, cho từng quy tắc, các phần tử không đạt cùng các giá trị nó đã đọc. Cùng các quy tắc này chạy trong mọi SDK, qua HTTP, cho AI agent qua MCP, và trong trình duyệt.</p>
@@ -66,6 +66,8 @@ Trong các SDK, qua HTTP và với MCP, dùng chuỗi `"schema"` làm quy tắc:
 ## Quy tắc {#rules}
 
 Một bộ quy tắc là một đối tượng JSON có `rules` (hoặc chỉ là danh sách). Một quy tắc là một chuỗi `"TYPES: FORMULA"` hoặc một đối tượng:
+
+<Video name="validate-rules" />
 
 ```json
 {
@@ -269,7 +271,7 @@ ifcnext validate FILE --rule "IfcDoor: exists([Tag])"   # rules on the command l
 ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER]   # a formula's value on each element
 ifcnext validate --check FORMULA                         # compile only
 ifcnext validate FILE --schema                           # the IFC schema: attributes, types, WHERE rules
-ifcnext validate FILE                                    # syntax, duplicate ids, dangling references
+ifcnext validate FILE                                    # syntax, duplicate ids, dangling references, GlobalIds
 ```
 
 `--eval` là cách thử một công thức trước khi viết quy tắc:
@@ -373,6 +375,8 @@ Các giới hạn giữ cho một bộ quy tắc không dùng hết bộ nhớ: 
 ## File IDS {#ids}
 
 Một [Information Delivery Specification](https://technical.buildingsmart.org/projects/information-delivery-specification-ids/) của buildingSMART (IDS 1.0, `.ids`) cũng là một bộ quy tắc: truyền nó cho `--rules`, hoặc làm văn bản quy tắc trong các SDK. Mỗi specification trở thành một quy tắc: phần applicability cho các kiểu và `if`, phần requirements cho `check`. Mỗi facet được kiểm bằng `ids_facet()`, một hàm công thức theo đúng quy tắc IDS 1.0: trên 333 trường hợp của bộ test IDS của buildingSMART, cả 333 cho kết quả đúng. `minOccurs` là 1 khi file không ghi: một specification phải có phần tử khớp (`minOccurs="1"`) hoặc không được có phần tử nào khớp (`maxOccurs="0"`) còn có thêm một quy tắc mô hình, `ID-applies`.
+
+<Video name="validate-ids" />
 
 ```sh
 ifcnext validate model.ifc --rules crates/ifcnext-validate/rules/basic.ids

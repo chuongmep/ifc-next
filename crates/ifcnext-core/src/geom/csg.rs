@@ -324,6 +324,61 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: BooleanOp) -> Mesh {
     res
 }
 
+/// Move the faces and corners of `b` that lie less than `eps` beside a face of
+/// `a` into its plane. A boolean of the two would otherwise leave a sheet as
+/// thin as their distance, or cut a sliver off a face `b` only touches.
+pub(super) fn snap_to_faces(b: &mut Mesh, a: &Mesh, eps: f64) {
+    // the planes of a round body are left alone: many, and none of them large
+    const PLANES_MAX: usize = 256;
+    struct Plane {
+        n: V3,
+        w: f64,
+        /// The box around the faces in it.
+        lo: V3,
+        hi: V3,
+    }
+    let mut planes: Vec<Plane> = Vec::new();
+    for p in polys(a) {
+        let (lo, hi) = p.v.iter().fold((p.v[0], p.v[0]), |(l, h), v| (l.min(*v), h.max(*v)));
+        let known = |q: &Plane| q.n.dot(p.n).abs() > 1.0 - 1e-12 && p.v.iter().all(|v| (q.n.dot(*v) - q.w).abs() < 1e-3 * eps);
+        if let Some(q) = planes.iter_mut().find(|q| known(q)) {
+            (q.lo, q.hi) = (q.lo.min(lo), q.hi.max(hi));
+        } else if planes.len() == PLANES_MAX {
+            return;
+        } else {
+            planes.push(Plane { n: p.n, w: p.w, lo, hi });
+        }
+    }
+    let mut from = b.pos.clone();
+    let off = |q: &Plane, p: V3| (q.n.dot(p) - q.w).abs();
+    // which planes each corner moves to: those of the faces it touches ...
+    let mut moves: Vec<Vec<usize>> = from.iter().map(|&p| (0..planes.len()).filter(|&k| off(&planes[k], p) < eps && overlaps((p, p), (planes[k].lo, planes[k].hi), eps)).collect()).collect();
+    // ... and the nearest that holds all of a face of `b`
+    for t in &b.tri {
+        let far = |q: &Plane| t.iter().map(|&i| off(q, from[i as usize])).fold(0.0, f64::max);
+        let Some((k, d)) = planes.iter().map(far).enumerate().min_by(|a, b| a.1.total_cmp(&b.1)) else { return };
+        if d < eps {
+            for &i in t {
+                if !moves[i as usize].contains(&k) {
+                    moves[i as usize].push(k);
+                }
+            }
+        }
+    }
+    for (p, ks) in b.pos.iter_mut().zip(moves) {
+        // at most the three planes of a corner
+        for q in ks.into_iter().take(3).map(|k| &planes[k]) {
+            *p = *p - q.n * (q.n.dot(*p) - q.w);
+        }
+    }
+    // a body hardly thicker than `eps` would be pressed flat
+    let snapped = b.volume();
+    std::mem::swap(&mut b.pos, &mut from);
+    if (snapped - b.volume()).abs() <= 0.01 * b.volume().abs() {
+        b.pos = from;
+    }
+}
+
 /// Remove the part of `a` inside the closed mesh `b`, adding none of `b`'s
 /// faces: subtraction from an open surface (terrain, a single sheet), whose
 /// inside cannot be classified.
@@ -343,13 +398,17 @@ pub fn trim(a: &Mesh, b: &Mesh) -> Mesh {
     res
 }
 
-/// Make a boolean result watertight: merge rounding-level duplicates and
-/// split edges at T-junctions.
+/// Make a boolean result watertight: merge rounding-level duplicates, split
+/// edges at T-junctions and drop the needles that hang on nothing and the
+/// flaps without a thickness.
 pub fn repair(m: &mut Mesh) {
     let Some((lo, hi)) = m.bbox() else { return };
-    let tiny = tol::repair_eps((hi - lo).len());
+    let diag = (hi - lo).len();
+    let tiny = tol::repair_eps(diag);
     m.weld(tiny);
     m.fix_t_junctions(tiny);
+    m.drop_loose_needles(tol::needle(diag));
+    m.drop_flaps();
 }
 
 #[cfg(test)]

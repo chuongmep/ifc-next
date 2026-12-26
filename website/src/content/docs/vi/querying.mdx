@@ -2,7 +2,7 @@
 title: "Truy vấn phần tử"
 description: "Lọc, chọn trường, nhóm, cộng tổng và đếm đối tượng IFC bằng ifcnext elements."
 updated: "2026-12-08"
-source: "71669787ab51"
+source: "e03775134c61"
 ---
 
 <p class="lead">`ifcnext elements` (alias `select`) là một engine truy vấn nhỏ cho các đối tượng trong một mô hình IFC. Bạn chọn kiểu, lọc theo bất kỳ trường hay thuộc tính nào, chọn các trường đầu ra, rồi nhóm, cộng tổng hoặc đếm. Mỗi truy vấn là một dòng lệnh, và đầu ra có thể đưa vào bảng tính, cơ sở dữ liệu hoặc một AI agent.</p>
@@ -50,10 +50,13 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/mep_ifc2x3.ifc -t If
 
 Mỗi `-w` thêm một điều kiện. Một bản ghi phải thỏa mãn tất cả (AND logic). Hãy đặt bộ lọc trong dấu nháy khi dùng shell, vì `<`, `>` và `!` có ý nghĩa đặc biệt ở đó.
 
+<Video name="filter" />
+
 | Cú pháp | Ý nghĩa | Ví dụ |
 |---|---|---|
 | `FIELD=VALUE` | Bằng. Số được so theo giá trị số, văn bản so không phân biệt hoa thường. `*` và `?` là ký tự đại diện. | `Pset_WallCommon.FireRating=REI*` |
 | `FIELD!=VALUE` | Khác | `storey!=Level 1` |
+| `classification=CODE` | Bằng một trong các mã phân loại | `classification=Ss_25*` |
 | `FIELD~TEXT` | Chứa (không phân biệt hoa thường) | `material~concrete` |
 | `FIELD>N`, `>=`, `<`, `<=` | So sánh thứ tự: theo số khi cả hai vế là số, ngược lại theo văn bản | `Qto_WallBaseQuantities.Length>=3000` |
 | `FIELD?` | Trường có mặt (có giá trị) | `Pset_DoorCommon.FireRating?` |
@@ -102,6 +105,8 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t 
 ## Nhóm, đếm và cộng tổng {#grouping-counting-and-sums}
 
 `-g` nhóm theo một hoặc nhiều trường và đếm từng nhóm. `--sum` thêm tổng số của các trường khác. Cách này giống `GROUP BY … COUNT(*), SUM(…)` của SQL:
+
+<Video name="quantities" />
 
 ```sh verify
 $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -g storey --sum Qto_WallBaseQuantities.Length

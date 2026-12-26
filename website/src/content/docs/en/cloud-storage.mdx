@@ -321,4 +321,4 @@ When the data comes over a network, storing `.ifc.gz` is the faster choice as we
 - To bound that memory for data you do not control, pass `max_bytes` to `open.stream` (in the browser, `maxBytes`); `ifcnext serve` and `ifcnext mcp` use `--max-model-mb`. For gzip the unpacked bytes count, so a small file that unpacks to gigabytes fails with `too_large` as soon as the limit is reached.
 - A saved index (`.ifcx`, see [Large models](large-models.html)) is only used for files opened by path. A model from a stream is indexed as its bytes arrive, in parallel on every core, and `finish` only indexes the last few megabytes.
 - Writers and editors still work with files: write or save to a local path, then upload the result.
-- `.ifczip` (a zip archive) is not read yet; unzip it first, or store `.ifc.gz`.
+- `.ifczip` (a zip archive) is read too: the first `.ifc` file in it. It is held in memory as a whole before it is unpacked, so `.ifc.gz` is better for large models.

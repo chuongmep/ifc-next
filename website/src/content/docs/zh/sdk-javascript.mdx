@@ -2,10 +2,12 @@
 title: "JavaScript / TypeScript SDK 指南"
 description: "在 JavaScript / TypeScript 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "28c03efb1479"
+source: "7e7ac83777ef"
 ---
 
 <p class="lead">用 `npm install @chuongmep/ifcnext` 安装。一个包同时支持 Windows、Linux 和 macOS，自带 TypeScript 类型，可在 Node.js 和 Bun 上运行。</p>
+
+<Video name="sdk-javascript" />
 
 ## 1. 安装 {#1-install}
 
@@ -27,7 +29,7 @@ const ifcnext = require("@chuongmep/ifcnext");
 示例打开一个模型，打印其 schema，统计墙的数量，流式读取墙和楼板的记录，按楼层分组， 并演示错误是如何返回的。后面的章节逐一解释各个部分。
 
 ```js source="bindings/node/example.js"
-// ifcnext from Node.js / Bun: the example used in the docs (site/docs/sdk-javascript.html).
+// ifcnext from Node.js / Bun: the example used in the docs (ifcnext.org/docs/sdk-javascript.html).
 // usage: IFCNEXT_LIB=<path to ifcnext library> node example.js <model.ifc>
 "use strict";
 const ifcnext = require("@chuongmep/ifcnext"); // npm install @chuongmep/ifcnext

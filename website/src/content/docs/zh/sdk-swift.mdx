@@ -3,10 +3,12 @@ title: "Swift SDK 指南"
 badge: "草稿"
 description: "在 Swift 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "31db291f9d98"
+source: "7c84e64c150c"
 ---
 
 <p class="lead">在 Swift 中使用 ifcnext：错误以 throw 抛出，记录以可循环遍历的序列返回。</p>
+
+<Video name="sdk-swift" />
 
 <Callout type="warn">
 
@@ -16,7 +18,7 @@ source: "31db291f9d98"
 
 ## 1. 安装 {#1-install}
 
-SwiftPM 无法从仓库的子文件夹获取包，因此请下载该发布版本的源码 （`git clone --depth 1 --branch v0.7.0 https://github.com/chuongmep/ifc-next`，或 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 上的源码压缩包），并在 `Package.swift` 中把 `bindings/swift` 添加为本地依赖：
+SwiftPM 无法从仓库的子文件夹获取包，因此请下载该发布版本的源码 （`git clone --depth 1 --branch v0.8.0 https://github.com/chuongmep/ifc-next`，或 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 上的源码压缩包），并在 `Package.swift` 中把 `bindings/swift` 添加为本地依赖：
 
 ```swift
 .package(path: "../ifc-next/bindings/swift"),
@@ -35,7 +37,7 @@ SwiftPM 无法从仓库的子文件夹获取包，因此请下载该发布版本
 示例打开一个模型，打印其 schema，统计墙的数量，流式读取墙和楼板的记录，按楼层分组， 并演示错误是如何返回的。后面的章节逐一解释各个部分。
 
 ```swift source="bindings/swift/Sources/Example/main.swift"
-// ifcnext from Swift: the example used in the docs (site/docs/sdk-swift.html).
+// ifcnext from Swift: the example used in the docs (ifcnext.org/docs/sdk-swift.html).
 // swift run -Xlinker -L<dir with the library> Example <model.ifc>
 import Foundation
 import Ifcnext
@@ -76,7 +78,7 @@ do {
 <Tab label="Windows (PowerShell)">
 
 ```powershell
-# ifcnext-c-0.7.0-win-x64.zip unzipped to C:\ifcnext-c
+# ifcnext-c-0.8.0-win-x64.zip unzipped to C:\ifcnext-c
 $env:PATH = "C:\ifcnext-c\lib;$env:PATH"
 swift run -Xlinker -LC:\ifcnext-c\lib Example C:\models\model.ifc
 ```
@@ -85,7 +87,7 @@ swift run -Xlinker -LC:\ifcnext-c\lib Example C:\models\model.ifc
 <Tab label="Linux / macOS">
 
 ```sh
-# ifcnext-c-0.7.0-<platform>.zip unzipped to ~/ifcnext-c
+# ifcnext-c-0.8.0-<platform>.zip unzipped to ~/ifcnext-c
 export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
 swift run -Xlinker -L$HOME/ifcnext-c/lib Example ./model.ifc
 ```
@@ -247,8 +249,8 @@ print(try diagnostics(recent: 200))                 // attach this to bug report
 | `try validate(path:rules:options:)` | ValidationReport | 校验文件而不保持其打开；`checkFormula(_:)` 编译公式 |
 | `try m.call(op, args), try m.stream(op, args)` | Any?, Records | 任意操作 |
 | `try call(op, args)` | Any? | 无状态操作，例如 `version` |
-| `try m.units(fields)` | UnitsResult | [属性值与单位](#units) |
 | `IfcError` | Error | `.code`, `.message` |
+| `try m.units(fields)` | UnitsResult | [属性值与单位](#units) |
 | `try m.tree()` | \[TreeNode\] | [空间树](#tree) |
 
 ## 9. 创建 IFC 文件 {#writing}

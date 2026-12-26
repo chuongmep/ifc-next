@@ -80,11 +80,12 @@ fn predefined_index(ty: &str, n: usize, schema: &str) -> Option<usize> {
     }
 }
 
-/// Whether entities of this type have the `IfcRoot` attributes (GlobalId
-/// first): non-rooted entities (materials, classification references) have
-/// no record fields but `id` and `class`.
-fn rooted(r: &Record) -> bool {
-    matches!(r.get("guid"), Some(FieldValue::Str(s)) if s.len() == 22)
+/// Whether an entity of type `ty` whose first attribute is `first` has the
+/// `IfcRoot` attributes (GlobalId first), valid or not: non-rooted entities
+/// (materials, classification references) have no record fields but `id` and
+/// `class`.
+fn rooted(ty: &str, first: Option<&str>) -> bool {
+    first.is_some_and(|g| g.len() == 22) || tables::all().iter().any(|t| t.is_a(ty, "IFCROOT"))
 }
 
 /// An attribute as the STEP file has it: references, also inside lists, are elements.
@@ -105,6 +106,8 @@ fn from_val(v: &FieldValue) -> Value {
         FieldValue::Null => Value::Null,
         FieldValue::Bool(b) => Value::Bool(*b),
         FieldValue::Num(n) => Value::Num(*n),
+        // more digits than a number has: text keeps them all, and still counts as a number
+        FieldValue::Int(i) => Value::str(i.to_string()),
         FieldValue::Str(s) => Value::str(s.as_str()),
         FieldValue::Json(j) => match serde_json::from_str::<serde_json::Value>(j) {
             Ok(serde_json::Value::Object(o)) if o.contains_key("upper") || o.contains_key("lower") => {
@@ -169,7 +172,8 @@ impl Env<'_, '_> {
         }
         let r = self.record(id)?;
         if let Some(f) = a.builtin {
-            if !matches!(f, BuiltinField::Id | BuiltinField::Class) && !rooted(&r) {
+            let guid = if let Some(FieldValue::Str(s)) = r.get("guid") { Some(s.as_str()) } else { None };
+            if !matches!(f, BuiltinField::Id | BuiltinField::Class) && !rooted(ty, guid) {
                 return Ok(Value::Null);
             }
             return Ok(r.get(f.record_key()).map(from_val).unwrap_or(Value::Null));
@@ -224,7 +228,7 @@ impl Env<'_, '_> {
             return self.raw(id, i);
         }
         let a = self.cx.model.args(id).map_err(|e| e.to_string())?;
-        let rooted = matches!(a.first().and_then(|v| v.as_str()), Some(g) if g.len() == 22);
+        let rooted = rooted(ty, a.first().and_then(|v| v.as_str()).as_deref());
         match schema_attr(ty, lower, rooted, &self.cx.schema) {
             Some(i) => self.raw(id, i),
             None => Ok(Value::Null),

@@ -4,17 +4,23 @@ use crate::meta::json_str;
 use crate::Value;
 
 /// Built-in fields, in output order.
-pub const FIELDS: &[&str] = &["id", "type", "guid", "name", "description", "object_type", "tag", "storey", "container", "type_name", "material"];
+pub const FIELDS: &[&str] = &["id", "type", "guid", "name", "description", "object_type", "tag", "storey", "container", "type_name", "material", "classification"];
+
+/// Between the codes of an object that has several classifications.
+pub(super) const CODE_SEPARATOR: &str = " / ";
 
 /// A field value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FieldValue {
-    /// No value (`$`, `*` or an unknown logical).
+    /// No value (`$` or `*`).
     Null,
     /// Boolean (`.T.` / `.F.`).
     Bool(bool),
-    /// Number (integers are converted to `f64`).
+    /// Number (integers too, unless an `f64` would round them).
     Num(f64),
+    /// An integer that an `f64` cannot hold, such as a long number in a
+    /// property `IFCINTEGER(9007199254740993)`.
+    Int(i64),
     /// Text: strings, enums (without dots), binaries and references (`#id`).
     Str(String),
     /// Pre-rendered JSON (lists, bounded values).
@@ -26,13 +32,14 @@ impl FieldValue {
     pub fn from_value(v: &Value) -> FieldValue {
         match v {
             Value::Null | Value::Derived => FieldValue::Null,
+            Value::Int(i) if (*i as f64) as i128 != i128::from(*i) => FieldValue::Int(*i),
             Value::Int(i) => FieldValue::Num(*i as f64),
             Value::Real(r) => FieldValue::Num(*r),
             Value::Str(_) => FieldValue::Str(v.as_str().unwrap_or_default().into_owned()),
             Value::Enum(_) => match v.as_bool() {
                 Some(b) => FieldValue::Bool(b),
                 None => match v.as_enum() {
-                    Some("UNKNOWN") | Some("U") => FieldValue::Null,
+                    Some("U") => FieldValue::Str("UNKNOWN".into()),
                     e => FieldValue::Str(e.unwrap_or_default().to_string()),
                 },
             },
@@ -49,6 +56,7 @@ impl FieldValue {
             FieldValue::Bool(b) => b.to_string(),
             FieldValue::Num(n) if n.is_finite() => format!("{n}"),
             FieldValue::Num(_) => "null".into(),
+            FieldValue::Int(i) => i.to_string(),
             FieldValue::Str(s) => json_str(s),
             FieldValue::Json(j) => j.clone(),
         }
@@ -59,6 +67,7 @@ impl FieldValue {
             FieldValue::Null => String::new(),
             FieldValue::Bool(b) => b.to_string(),
             FieldValue::Num(n) => format!("{n}"),
+            FieldValue::Int(i) => i.to_string(),
             FieldValue::Str(s) => s.clone(),
             FieldValue::Json(j) => j.clone(),
         }
@@ -68,6 +77,7 @@ impl FieldValue {
     pub fn as_num(&self) -> Option<f64> {
         match self {
             FieldValue::Num(n) => Some(*n),
+            FieldValue::Int(i) => Some(*i as f64),
             FieldValue::Str(s) => parse_num(s),
             FieldValue::Bool(b) => Some(*b as u8 as f64),
             _ => None,
@@ -77,6 +87,7 @@ impl FieldValue {
     pub(super) fn as_int(&self) -> Option<i128> {
         match self {
             FieldValue::Num(n) if n.fract() == 0.0 && n.abs() < 9.0e18 => Some(*n as i128),
+            FieldValue::Int(i) => Some(i128::from(*i)),
             FieldValue::Str(s) => s.trim().parse().ok(),
             FieldValue::Bool(b) => Some(*b as i128),
             _ => None,

@@ -15,7 +15,7 @@ on:
   push:
     branches: [main]
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
-    paths-ignore: ["site/**", "docs/**", "bench/**", "**/*.md"]
+    paths-ignore: ["website/**", "docs/**", "bench/**", "**/*.md"]
   pull_request:
     paths: ["Dockerfile", ".dockerignore", "compose.yaml", "Cargo.*", "crates/**", "COPYING*", "THIRD-PARTY-LICENSES.txt", ".github/workflows/docker.yml"]
   workflow_dispatch:

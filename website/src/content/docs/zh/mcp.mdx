@@ -3,7 +3,7 @@ title: "面向 AI 智能体的 MCP 服务器"
 badge: "新"
 description: "通过 ifcnext 的 Model Context Protocol 服务器（stdio 或 HTTP），让 Claude 和其他 AI 智能体读取 IFC 模型。"
 updated: "2026-12-13"
-source: "ae0b6230800c"
+source: "93eb2b19a4ff"
 ---
 
 <p class="lead">ifcnext 内置一个 [Model Context Protocol](https://modelcontextprotocol.io) 服务器。Claude 和其他 MCP 客户端可以直接列出、统计、分组和读取 IFC 模型中的构件。答案来自索引，因此智能体能在几毫秒内从 1 GB 的模型中得到精确的总数，而不是根据样本去猜。</p>
@@ -22,6 +22,8 @@ source: "ae0b6230800c"
 | Streamable HTTP | `ifcnext serve --root DIR`，端点 `/mcp` | 模型放在你[自托管](self-hosting.html)的服务器上，供团队或远程智能体共享。[HTTP API](http-api.html) 运行在同一端口。 |
 
 ## 连接客户端 {#connect-a-client}
+
+<Video name="mcp-ask" />
 
 <Tabs>
 <Tab label="Claude Code">
@@ -81,6 +83,8 @@ HTTP：携带 `Authorization: Bearer TOKEN`，将 JSON-RPC 消息 POST 到 `http
 
 查询工具是只读的（`readOnlyHint`），作用于 `--root` 下的文件。 `ifc_create` 在其中写入新文件，`ifc_edit` 修改已有文件（原地修改或写入新文件），`ifc_convert` 写出转换后的副本。只有指定 `--allow-write` 时它们才会写入：否则模型中的文本可能诱导智能体修改文件。
 
+<Video name="mcp-write" />
+
 ### 试运行 {#dry-run}
 
 没有 `--allow-write` 时，`ifcnext mcp` 以**试运行**方式提供这三个工具。调用会被检查并在内存中执行，回复说明会改变什么：多少个实体，以及前 50 条语句修改前后的内容。不会写入任何内容，智能体也无法自行开启写入。查看结果后，想保存时再用 `--allow-write` 启动服务器。
@@ -110,8 +114,8 @@ MCP 会话就是普通的 JSON-RPC，因此可以用 `printf` 驱动 stdio 服�
 
 ```sh verify
 $ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"wall_opening.ifc","types":["IfcWall"]}}}' | ifcnext mcp --root crates/ifcnext-core/tests/data
-ifcnext 0.7.0 MCP server on stdio, serving …
-{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.7.0"}}}
+ifcnext 0.8.0 MCP server on stdio, serving …
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.8.0"}}}
 {"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}
 ```
 

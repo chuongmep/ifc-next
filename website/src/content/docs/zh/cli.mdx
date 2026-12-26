@@ -2,7 +2,7 @@
 title: "CLI 参考"
 description: "ifcnext 命令行完整参考：全局选项、所有命令、参数、输出结构和示例。"
 updated: "2026-12-13"
-source: "a9401d481cff"
+source: "d7430ae06bf0"
 ---
 
 <p class="lead">这是 `ifcnext` 命令的完整参考。要从程序本身获取相同信息，可运行 `ifcnext --help`、`ifcnext <command> --help`，或用 `ifcnext describe` 获取 JSON。</p>
@@ -53,12 +53,12 @@ $ curl -fsSL https://ifcnext.org/install.sh | sh
 
 ## 命令 {#commands}
 
-对于所有读取类命令，`FILE` 可以是 `-`（从标准输入读取模型）、gzip 文件（`.ifc.gz`），或对象存储或 Web 服务器上的位置：`ifcnext info s3://models/tower.ifc.gz`、`az://account/container/tower.ifc`、`https://…/tower.ifc`。这些会读入内存，而不是内存映射。见 [从 S3、Azure、HTTP 读取](cloud-storage.html)。
+对于所有读取类命令，`FILE` 可以是 `-`（从标准输入读取模型）、压缩文件（`.ifc.gz`、`.ifczip`），或对象存储或 Web 服务器上的位置：`ifcnext info s3://models/tower.ifc.gz`、`az://account/container/tower.ifc`、`https://…/tower.ifc`。这些会读入内存，而不是内存映射。见 [从 S3、Azure、HTTP 读取](cloud-storage.html)。
 
 | 命令 | 用途 |
 |---|---|
 | [`info`](#info) | 文件头、schema、单位和实体统计 |
-| [`validate`](#validate) | 检查语法、重复 id 和悬空引用 |
+| [`validate`](#validate) | 检查语法、重复 id、悬空引用和 GlobalId |
 | [`query`](#query) | 按 `#id`、类型名或通配模式获取原始实体 |
 | [`elements`](#elements) (`select`) | 以扁平记录形式输出对象：筛选、选择字段、分组、求和、计数 |
 | [`tree`](#tree) | 空间分解树 |
@@ -136,7 +136,7 @@ $ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
 ifcnext validate FILE [--max N]
 ```
 
-解码每个实体，报告语法错误、重复 id 以及对不存在 id 的引用。最多列出 `--max` 个问题（默认 1000）。只要存在问题就以退出码 **1** 退出。无论文件多大，内存占用都很小（35.8 GB 文件仅 88 MB）。
+解码每个实体，报告语法错误、重复 id、对不存在 id 的引用，以及缺失、无效或重复的 GlobalId。最多列出 `--max` 个问题（默认 1000）。只要存在问题就以退出码 **1** 退出。无论文件多大，内存占用都很小（35.8 GB 文件仅 88 MB，另加每个 GlobalId 16 字节）。
 
 ```sh verify
 $ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
@@ -261,7 +261,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
 2 products, 44 triangles, 0 failed, 0 warnings
 … bytes in wall.glb | parse …
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc walls.parquet -t IfcWall
-elements: 1 rows, 14 columns
+elements: 1 rows, 15 columns
 … bytes in walls.parquet | parse …
 ```
 
@@ -272,13 +272,15 @@ ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicat
               [-a TYPES] [-b TYPES] [--a-where F] [--b-where F] [--ignore-same FIELD] [--cross] [-l N]
 ```
 
-查找相互碰撞的构件。**硬碰撞**测试报告深度超过容差的重叠（深度是一个构件需要移动多远才能与另一个分开：管道穿墙时即为墙厚），**净距**测试报告距离小于容差的构件，**重复**测试报告包围盒和体积都相同的构件。距离单位为米：负值表示重叠，正值表示剩余间隙。
+查找相互碰撞的构件。**硬碰撞**测试报告深度超过容差的重叠（深度是一个构件需要移动多远才能与另一个分开：管道穿墙时即为墙厚），**净距**测试报告距离小于容差的构件，**重复**测试报告位于同一位置且形状相同的构件。距离单位为米：负值表示重叠，正值表示剩余间隙。
+
+<Video name="clash" />
 
 测试的每一方按类型（通配模式：`IfcDuct*`）、按[筛选条件](#elements)（`--a-where 'storey=Level 1'`）选择构件，有多个文件时还可按模型选择；B 方默认与 A 方相同。以下构件对会被跳过：属于同一整体的（墙中的门、组件的各部件）、`--ignore-same` 指定的字段相同的，以及使用 `--cross` 时来自同一模型的。同一楼层的房间不是装配体的部件，因此重叠的房间会被报告。若某个测试中彼此靠近的构件对超过 2000 万，则不会运行并报错（退出码 2）：请选择更少的构件。
 
 ```sh verify
 $ ifcnext clash crates/ifcnext-core/tests/data/geometry.ifc -k duplicate -l 2
-19 elements, 7060 triangles, meshed in … ms
+19 elements, 7056 triangles, meshed in … ms
 
 duplicate (duplicate, tolerance 0.001 m): 4 clashes (136 pairs checked, … ms)
      0.000 m  #200 IFCFURNISHINGELEMENT "Mapped2x"  x  #400 IFCBUILDINGELEMENTPROXY "TFS"  at (1.00, 1.00, 1.00)

@@ -20,7 +20,7 @@ IfcOpenShell or buildingSMART.
 
 ```toml
 [dependencies]
-ifcnext = "0.7"
+ifcnext = "0.8"
 ```
 
 Rust 1.88 or newer.
@@ -154,7 +154,7 @@ the other parts are modules behind features:
 | `ifcnext::convert` | `convert` | tables, P6 schedules, OBJ, STL, glTF, USD | [`ifcnext-convert`](https://crates.io/crates/ifcnext-convert) |
 | `ifcnext::validate` | `validate` | data checks: rules and IDS | [`ifcnext-validate`](https://crates.io/crates/ifcnext-validate) |
 
-Only the reader: `ifcnext = { version = "0.7", default-features = false }`. The command line,
+Only the reader: `ifcnext = { version = "0.8", default-features = false }`. The command line,
 HTTP API and MCP server: `cargo install ifcnext-cli`.
 
 ```rust
@@ -176,7 +176,7 @@ Editing (`ifcnext::edit::Editor`), clash detection (`ifcnext::clash::run`), conv
 ## Documentation
 
 - API reference: [docs.rs/ifcnext](https://docs.rs/ifcnext)
-- Rust guide: [site/docs/sdk-rust.html](https://github.com/chuongmep/ifc-next/blob/main/site/docs/sdk-rust.html)
+- Rust guide: [ifcnext.org/docs/sdk-rust.html](https://ifcnext.org/docs/sdk-rust.html)
 - Design and geometry coverage: [docs/DESIGN.md](https://github.com/chuongmep/ifc-next/blob/main/docs/DESIGN.md)
 - The same engine from 12 other languages, a CLI, an HTTP API and an MCP server:
   [github.com/chuongmep/ifc-next](https://github.com/chuongmep/ifc-next)

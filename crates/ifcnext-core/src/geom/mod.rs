@@ -10,6 +10,7 @@ mod csg;
 mod cut;
 mod curve;
 mod delaunay;
+mod face_colours;
 mod opening;
 mod placement;
 mod profile;
@@ -22,10 +23,12 @@ mod style;
 mod surface;
 pub(crate) mod tol;
 
+pub use face_colours::FaceColours;
 pub use csg::{boolean, repair, trim, BooleanOp};
 pub use profile::Profile;
 pub use solid::{extrude, loft, sweep};
-pub use style::default_color;
+pub use style::{default_color, Finish};
+use style::Look;
 
 use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
@@ -56,7 +59,7 @@ pub struct Settings {
     pub openings: bool,
     /// Only these entity types (upper or mixed case). Empty = all products.
     pub include: Vec<String>,
-    /// Skip these entity types.
+    /// Skip these entity types. `IfcOpeningElement` also stands for its subtype `IfcOpeningStandardCase`.
     pub exclude: Vec<String>,
     /// Weld vertices and drop degenerate triangles.
     pub weld: bool,
@@ -88,8 +91,12 @@ pub struct Part {
     pub mesh: Mesh,
     /// Style colour, or `None` to use the entity type's [`default_color`].
     pub color: Option<Rgba>,
+    /// Name and roughness of that style, if it has them.
+    pub finish: Option<Arc<Finish>>,
     /// Geometry shared with other products (see [`Settings::min_uses_to_share`]).
     pub instance: Option<Instance>,
+    /// Faces with colours of their own (IfcIndexedColourMap): see [`Shape::by_colour`].
+    pub faces: Option<FaceColours>,
 }
 
 /// A part drawn from a shared mesh: the mesh of a mapped representation,
@@ -112,6 +119,10 @@ impl Part {
             None => Cow::Borrowed(&self.mesh),
         }
     }
+    /// A copy placed by `t`, with `mesh` or `instance` for its triangles.
+    fn placed(&self, mesh: Mesh, instance: Option<Instance>, t: &Transform) -> Part {
+        Part { mesh, color: self.color, finish: self.finish.clone(), instance, faces: self.faces.as_ref().map(|f| f.placed(t)) }
+    }
     /// Number of triangles, shared ones included.
     pub fn triangle_count(&self) -> usize {
         self.instance.as_ref().map_or(self.mesh.tri.len(), |i| i.mesh.tri.len())
@@ -123,7 +134,7 @@ impl Part {
     /// The same part with its own copy of the triangles (no `instance`).
     pub fn materialized(self) -> Part {
         match self.instance {
-            Some(ref i) => Part { mesh: i.mesh.as_ref().clone().transformed(&i.transform), color: self.color, instance: None },
+            Some(ref i) => Part { mesh: i.mesh.as_ref().clone().transformed(&i.transform), instance: None, ..self },
             None => self,
         }
     }
@@ -199,8 +210,10 @@ pub struct Kernel<'m> {
     /// Geometric tolerance in model units.
     pub eps: f64,
     placements: Placements,
-    styles: FxMap<u64, Rgba>,
-    product_colors: FxMap<u64, Rgba>,
+    styles: FxMap<u64, Look>,
+    /// The IfcIndexedColourMap of a face set.
+    colour_maps: FxMap<u64, u64>,
+    product_colors: FxMap<u64, Look>,
     openings: FxMap<u64, Vec<u64>>,
     /// Openings that cut the parts of their host, built on first use.
     shared_openings: FxMap<u64, OnceLock<Arc<opening::SharedOpening>>>,
@@ -251,6 +264,8 @@ pub(crate) struct ItemContext {
     welded: Option<Welded>,
     /// A face on a free-form surface may have more points on its edges than the face across.
     divided: bool,
+    /// The first operand of a boolean is an open surface, not a solid.
+    open_operand: bool,
 }
 
 /// What welding a representation item's faces found.
@@ -274,6 +289,7 @@ impl ItemContext {
             warnings: vec![],
             welded: None,
             divided: false,
+            open_operand: false,
         }
     }
 
@@ -349,6 +365,7 @@ impl<'m> Kernel<'m> {
             eps: tol::EPS_M,
             placements: Placements::default(),
             styles: FxMap::default(),
+            colour_maps: FxMap::default(),
             product_colors: FxMap::default(),
             openings: FxMap::default(),
             shared_openings: FxMap::default(),
@@ -366,6 +383,7 @@ impl<'m> Kernel<'m> {
         k.eps = tol::model_eps(k.length_unit);
         k.read_placements();
         k.read_styles();
+        k.read_colour_maps();
         k.read_openings();
         k.read_shared_reps();
         log::debug!(target: "ifcnext::geom", "geometry kernel ready: length unit {} m, {} products with openings, {} shared representations, {t}", k.length_unit, k.openings.len(), k.shared_reps.len());
@@ -449,18 +467,21 @@ impl<'m> Kernel<'m> {
     pub fn products(&self) -> Vec<u64> {
         let up = |v: &Vec<String>| v.iter().map(|s| s.to_ascii_uppercase()).collect::<Vec<_>>();
         let (inc, exc) = (up(&self.settings.include), up(&self.settings.exclude));
+        // IfcOpeningStandardCase (IFC4) is an opening like any other
+        let left_out = |name: &str| exc.iter().any(|t| t == name || (t == "IFCOPENINGELEMENT" && name == "IFCOPENINGSTANDARDCASE"));
         let mut out = Vec::new();
         for (name, _) in self.model.type_counts() {
-            if (!inc.is_empty() && !inc.iter().any(|t| t == name)) || (exc.iter().any(|t| t == name) && !inc.iter().any(|t| t == name)) {
+            if (!inc.is_empty() && !inc.iter().any(|t| t == name)) || (left_out(name) && !inc.iter().any(|t| t == name)) {
                 continue;
             }
             // IfcProduct: (GlobalId, OwnerHistory, Name, Description, ObjectType, ObjectPlacement, Representation, ...)
-            let rooted = |a: &[Value]| a.len() >= 7 && attr::has_global_id(a);
+            // a product without a valid GlobalId has a shape all the same
+            let rooted = |a: &[Value]| a.len() >= 7 && (attr::has_global_id(a) || attr::looks_like_object(a));
             let shaped = |a: &[Value]| {
-                rooted(a) && (a[5].is_null() || a[5].as_ref().is_some()) && a[6].as_ref().is_some_and(|r| self.model.type_of(r) == Some("IFCPRODUCTDEFINITIONSHAPE"))
+                rooted(a) && (a[5].is_null() || a[5].as_ref().is_some()) && a[6].as_ref().is_some_and(|r| self.model.type_of(r).is_some_and(crate::common::is_product_shape))
             };
             let ents: Vec<_> = self.model.by_type(name).collect();
-            // the first readable instance tells whether the type is structurally a product (its own GlobalId may be broken)
+            // the first readable instance tells whether the type is structurally a product
             let Some((first, a)) = ents.iter().enumerate().find_map(|(i, e)| e.args().ok().map(|a| (i, a))) else { continue };
             if !rooted(&a) && !attr::looks_like_object(&a) {
                 continue;
@@ -524,7 +545,7 @@ impl<'m> Kernel<'m> {
         if self.settings.openings {
             self.subtract_openings(id, &placement, &mut parts, weld_eps, &mut warnings);
         }
-        let fallback = self.product_colors.get(&id).copied();
+        let fallback = self.product_colors.get(&id);
         let cut = parts.iter().any(|w| w.cut);
         let finish = |w| {
             let p = self.finalize_part(w, weld_eps, fallback);
@@ -557,28 +578,26 @@ impl<'m> Kernel<'m> {
     }
 
     /// Final clean-up of a part and its fallback (material) colour.
-    fn finalize_part(&self, w: WorkPart, weld_eps: f64, fallback: Option<Rgba>) -> Part {
+    fn finalize_part(&self, w: WorkPart, weld_eps: f64, fallback: Option<&Look>) -> Part {
         let mut p = w.part;
         if p.instance.is_some() {
             // the shared mesh was cleaned once, in `clean`
-            p.color = p.color.or(fallback);
-            return p;
+            return p.drawn_with(fallback);
         }
         // boolean results are already cleaned at rounding tolerance;
         // re-welding them coarsely would collapse slivers and open them
         if w.cut {
             repair(&mut p.mesh);
         } else if self.settings.weld {
-            clean(&mut p.mesh, w.closed, weld_eps);
+            clean(&mut p.mesh, w.closed, w.of_solids, weld_eps);
         }
-        p.color = p.color.or(fallback);
-        p
+        p.drawn_with(fallback)
     }
 
     /// The clean-up [`finalize_part`](Kernel::finalize_part) does to an uncut part.
-    fn clean(&self, mut m: Mesh, closed: Option<bool>) -> Mesh {
+    fn clean(&self, mut m: Mesh, closed: Option<bool>, of_solids: bool) -> Mesh {
         if self.settings.weld {
-            clean(&mut m, closed, tol::part_weld_eps(self.length_unit));
+            clean(&mut m, closed, of_solids, tol::part_weld_eps(self.length_unit));
         }
         m
     }
@@ -620,8 +639,9 @@ impl<'m> Kernel<'m> {
 
 /// Weld a part's mesh and sew T-junctions present in the source data (faceted
 /// breps and face sets exported with split edges). `closed`: the mesh is
-/// welded with `eps` already, and whether every edge is sewn.
-fn clean(m: &mut Mesh, closed: Option<bool>, eps: f64) {
+/// welded with `eps` already, and whether every edge is sewn. `of_solids`: it
+/// is the result of a boolean, whose thinnest slivers the weld turns into flaps.
+fn clean(m: &mut Mesh, closed: Option<bool>, of_solids: bool, eps: f64) {
     match closed {
         Some(true) => {}
         Some(false) => {
@@ -631,5 +651,8 @@ fn clean(m: &mut Mesh, closed: Option<bool>, eps: f64) {
             m.weld(eps);
             m.sew(eps);
         }
+    }
+    if of_solids {
+        m.drop_flaps();
     }
 }

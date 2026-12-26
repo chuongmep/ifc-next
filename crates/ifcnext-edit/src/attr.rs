@@ -36,8 +36,6 @@ pub(crate) const PLACEMENT_RELATIVE_TO: usize = 0;
 
 /// IfcProperty, IfcPhysicalQuantity and IfcMaterial: Name.
 pub(crate) const NAME: usize = 0;
-/// IfcPropertySingleValue: NominalValue.
-pub(crate) const NOMINAL_VALUE: usize = 2;
 /// IfcQuantityLength, IfcQuantityArea, ...: the value.
 pub(crate) const QUANTITY_VALUE: usize = 3;
 

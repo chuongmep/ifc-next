@@ -2,10 +2,12 @@
 title: "Rust SDK 指南"
 description: "在 Rust 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "b7643aa32b74"
+source: "f5f1a6dbcedb"
 ---
 
 <p class="lead">在 Rust 中打开 IFC 模型，统计和筛选构件，读取属性并写出新文件。用 `cargo add ifcnext` 安装。</p>
+
+<Video name="sdk-rust" />
 
 ## 1. 安装 {#1-install}
 
@@ -13,7 +15,7 @@ source: "b7643aa32b74"
 cargo add ifcnext
 ```
 
-一个没有原生依赖的 crate：无需安装其他任何东西。读取器、查询和几何位于其 根模块，`ifcnext::write`（新文件）、`ifcnext::edit`（已有文件）、`ifcnext::clash` （碰撞检测）、`ifcnext::convert`（其他格式）和 `ifcnext::validate`（数据检查）则是模块，每个都是默认开启的 feature。只要读取器： `ifcnext = { version = "0.7", default-features = false }`。各部分也单独发布 （`ifcnext-core`、`ifcnext-write`、`ifcnext-edit`、`ifcnext-clash`、`ifcnext-convert`、`ifcnext-validate`），命令 行工具用 `cargo install ifcnext-cli` 安装。
+一个没有原生依赖的 crate：无需安装其他任何东西。读取器、查询和几何位于其 根模块，`ifcnext::write`（新文件）、`ifcnext::edit`（已有文件）、`ifcnext::clash` （碰撞检测）、`ifcnext::convert`（其他格式）和 `ifcnext::validate`（数据检查）则是模块，每个都是默认开启的 feature。只要读取器： `ifcnext = { version = "0.8", default-features = false }`。各部分也单独发布 （`ifcnext-core`、`ifcnext-write`、`ifcnext-edit`、`ifcnext-clash`、`ifcnext-convert`、`ifcnext-validate`），命令 行工具用 `cargo install ifcnext-cli` 安装。
 
 环境要求：Rust 1.88+。
 
@@ -22,7 +24,7 @@ cargo add ifcnext
 示例打开一个模型，打印其 schema，统计墙的数量，流式读取墙和楼板的记录，按楼层分组， 并演示错误是如何返回的。后面的章节逐一解释各个部分。
 
 ```rust source="bindings/rust/example.rs"
-//! ifcnext from Rust: the example used in the docs (site/docs/sdk-rust.html).
+//! ifcnext from Rust: the example used in the docs (ifcnext.org/docs/sdk-rust.html).
 //!
 //! Rust needs no binding. In Cargo.toml:  ifcnext = { path = "<repo>/crates/ifcnext" }
 //! Run: cargo run --manifest-path bindings/rust/Cargo.toml --bin example -- <model.ifc>
@@ -246,8 +248,8 @@ Rust 程序通过 `log` crate 获取库的日志记录：安装任意 logger （
 | `ifcnext::convert::convert_bytes(&m, &opts)` | Result\<(Vec\<u8\>, Report)\> | 在内存中转换（除 OBJ 和 DuckDB 外的所有格式） |
 | `ifcnext::validate::validate(&m, &rules, &opts)` | Report | 按 `RuleSet` 检查数据（`RuleSet::parse` 读取 JSON、规则文本或 IDS 文件；feature `validate`，默认开启）；选项与 [校验](validate.html) 相同 |
 | `ifcnext::validate::evaluate(&m, &formula, types, filters, limit)` | Vec\<Evaluation\> | `Formula` 在每个构件上的值 |
-| `ifcnext::meta::field_units(&m, &units, &fields)` | Vec\<(String, String)\> | [属性值与单位](#units) |
 | `Filter::parse(text)` | Result\<Filter\> | 与 CLI `--where` 相同的筛选语法 |
+| `ifcnext::meta::field_units(&m, &units, &fields)` | Vec\<(String, String)\> | [属性值与单位](#units) |
 | `m.tree()` | Vec\<meta::Node\> | [空间树](#tree) |
 
 ## 9. 创建 IFC 文件 {#writing}

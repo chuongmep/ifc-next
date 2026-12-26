@@ -58,7 +58,7 @@ class ConvertTest < Minitest::Test
     assert_equal "exists", e.code
     r = Ifcnext.convert(FIXTURE, db, overwrite: true, tables: ["elements"], wide: true)
     assert_equal 1, r["tables"].size
-    assert_operator r["tables"][0]["columns"], :>, 11
+    assert_operator r["tables"][0]["columns"], :>, 12
   end
 
   def test_geometry_and_schedule

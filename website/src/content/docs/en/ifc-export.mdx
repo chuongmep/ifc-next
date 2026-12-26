@@ -49,7 +49,7 @@ updated: "2026-12-08"
 ## Using the writer from Rust
 
 ```rust
-use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.7"
+use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.8"
 
 let mut w = Writer::create("out.ifc", Options::default())?;
 let l1 = w.add_storey(&StoreyDef { name: "Level 1".into(), elevation: 0.0, ..Default::default() })?;

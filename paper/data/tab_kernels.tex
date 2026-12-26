@@ -1,0 +1,15 @@
+\begin{table}[t]
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
+\caption{Time to mesh all products with the kernels of IfcOpenShell on four threads, one run each. The number of products is given in parentheses where it differs from the default kernel.}\label{tab:kernels}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & \multicolumn{4}{c}{IfcOpenShell} & & \\ \cmidrule(lr){2-5}
+Model & Open CASCADE & CGAL & CGAL simple & Hybrid & IFClite & \nx{} \\ \midrule
+Schependomlaan & 9.94\,s & 9.90\,s & 2.32\,s (3{,}561) & 2.46\,s & 1.31\,s & 157\,ms \\
+Utilities & 7.67\,s & 5.86\,s & 1.26\,s & 1.25\,s & 642\,ms & 101\,ms \\
+Advanced Project & 101\,s & 86.0\,s & 8.43\,s (1{,}694) & 10.1\,s & 6.93\,s & 216\,ms \\
+Basic House & 52.7\,s & 36.3\,s & 7.73\,s (122) & 6.75\,s & 1.98\,s & 259\,ms \\
+Synthetic & 130\,s & 250\,s & 17.9\,s & 87.7\,s & 48.8\,s & 659\,ms \\
+\bottomrule
+\end{tabular}
+\end{table}

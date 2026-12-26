@@ -3,10 +3,12 @@ title: "Kotlin SDK 指南"
 badge: "草稿"
 description: "在 Kotlin 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "e24f193b27c7"
+source: "873a26197699"
 ---
 
 <p class="lead">在 Kotlin 中使用 ifcnext：支持命名参数，用 `use { }` 关闭模型，记录以序列形式返回。</p>
+
+<Video name="sdk-kotlin" />
 
 <Callout type="warn">
 
@@ -17,7 +19,7 @@ source: "e24f193b27c7"
 ## 1. 安装 {#1-install}
 
 ```kotlin
-implementation("io.github.chuongmep:ifcnext-kotlin:0.7.0")   // pulls io.github.chuongmep:ifcnext
+implementation("io.github.chuongmep:ifcnext-kotlin:0.8.0")   // pulls io.github.chuongmep:ifcnext
 ```
 
 基于 Java 包的 Kotlin 扩展；Java 包含适用于 Windows x64 和 ARM64、Linux x64 和 ARM64（glibc 2.17+）、macOS x64 和 ARM64 的原生库。需要 Java 22+；运行时加上 `--enable-native-access=ALL-UNNAMED`。
@@ -27,7 +29,7 @@ implementation("io.github.chuongmep:ifcnext-kotlin:0.7.0")   // pulls io.github.
 **尚未发布到 Maven Central** 在此之前，请从 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 下载文件（每次发布都会附上），并按如下方式安装：
 
 ```kotlin
-implementation(files("libs/ifcnext-0.7.0.jar", "libs/ifcnext-kotlin-0.7.0.jar"))
+implementation(files("libs/ifcnext-0.8.0.jar", "libs/ifcnext-kotlin-0.8.0.jar"))
 ```
 
 </Callout>
@@ -39,7 +41,7 @@ implementation(files("libs/ifcnext-0.7.0.jar", "libs/ifcnext-kotlin-0.7.0.jar"))
 示例打开一个模型，打印其 schema，统计墙的数量，流式读取墙和楼板的记录，按楼层分组， 并演示错误是如何返回的。后面的章节逐一解释各个部分。
 
 ```kotlin source="bindings/kotlin/src/Example.kt"
-// ifcnext from Kotlin/JVM (JDK 22+): the example used in the docs (site/docs/sdk-kotlin.html).
+// ifcnext from Kotlin/JVM (JDK 22+): the example used in the docs (ifcnext.org/docs/sdk-kotlin.html).
 // kotlinc -cp ../java/out src/Ifcnext.kt src/Example.kt -d out
 // java --enable-native-access=ALL-UNNAMED -cp "out;../java/out;<kotlin-stdlib.jar>" ExampleKt <model.ifc>
 import dev.ifcnext.kotlin.IfcException
@@ -242,8 +244,8 @@ println(IfcModel.diagnostics(recent = 200).json())    // attach this to bug repo
 | `IfcModel.validate(path, rules, options)` | ValidationReport | 校验文件而不保持其打开；`IfcModel.checkFormula(formula)` 编译公式 |
 | `m.call(request), m.stream(request)` | String, Sequence\<String\> | 任意操作 |
 | `IfcModel.version()` | String |   |
-| `m.units(fields)` | UnitsResult | [属性值与单位](#units) |
 | `IfcException` | Java 异常的 typealias | `.code` |
+| `m.units(fields)` | UnitsResult | [属性值与单位](#units) |
 | `m.tree()` | List\<TreeNode\> | [空间树](#tree) |
 
 ## 9. 创建 IFC 文件 {#writing}

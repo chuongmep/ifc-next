@@ -7,14 +7,15 @@ and MDX. Every page is a Markdown file; live 3D views of IFC files can sit insid
 website/
   src/content/docs/<lang>/<page>.mdx   the pages (en, vi, zh, ja); index.mdx is the home page
   src/data/nav.json                    the sidebar: groups and order (also Previous / Next)
+  src/data/videos.json                 the YouTube videos: id, length and title in each language
   src/data/i18n.json                   texts of the interface in each language
-  src/components/                      Tabs, Tab, Callout, Cards, Card, Steps, View3D, the layout parts
+  src/components/                      Tabs, Tab, Callout, Cards, Card, Steps, View3D, Video, the layout parts
   src/layouts/                         Base (head, top bar, footer), DocPage (sidebar, contents, page)
   src/plugins/                         heading ids, code block meta, table wrapping (Markdown pipeline)
   src/scripts/                         the browser side: theme, drawer, tabs, copy, search, View3D
   src/styles/global.css                the one stylesheet (light and dark tokens at the top)
   public/                              files served as they are (_headers, _redirects, assets/)
-  tools/                               copy-engine, check, verify, i18n, gen-sdk, convert, build-pages.sh
+  tools/                               copy-engine, check, verify, i18n, gen-sdk (sdk-pages, convert, snippets/), build-pages.sh
 ```
 
 ## Develop
@@ -103,6 +104,8 @@ $ curl -fsSL https://ifcnext.org/install.sh | sh
 `<View3D>` loads the engine only when it scrolls into view. Attributes: `src` (a file in
 `public/` or a URL), `height`, `caption`, `tools` for the viewer's full toolbar and panels, and `open` for a button (and drag and
 drop) that opens the reader's own `.ifc` file in the view.
+`<Video name="install-windows" />` shows a video of the YouTube channel; its id and titles are in
+`src/data/videos.json`.
 The page [Writing docs](src/content/docs/en/writing-docs.mdx) (`/docs/writing-docs.html`) shows
 every component, rendered.
 
@@ -121,6 +124,7 @@ bun run check --no-run       # without running the examples
 sidebar (or the sidebar names a missing page), a ```` ```sh verify ```` block's output differs
 from what the real binary prints (`…` matches anything), a `source=` block differs from its file,
 or an up-to-date translation lost the English page's code, heading ids or links.
+`.github/workflows/website.yml` runs it, and builds the site, on every pull request.
 
 ## Translations
 
@@ -138,9 +142,6 @@ A page with no translation is shown in English at the translated address, with a
 ## Generated pages
 
 `sdk-*.mdx` and `build-from-source.mdx` (English) are generated from the bindings' example files
-and expected output: edit `site/tools/gen-sdk.mjs`, then `bun run gen-sdk`. It writes the HTML
-pages with the old generator and converts them with `tools/convert.mjs`.
-
-`tools/convert.mjs` is the converter that moved the old hand-written HTML site (`site/`) to MDX.
-After the switch, the MDX files are the source; `bun run convert` would overwrite them from
-`site/` and is kept only for the generated pages above (`--only`).
+and expected output: edit `tools/sdk-pages.mjs` (the text) or `tools/snippets/` (the code of the
+clash and units sections), then `bun run gen-sdk`. `tools/convert.mjs` turns the HTML of the
+generator into MDX. The workflow fails when the pages in the repository are not what it writes.

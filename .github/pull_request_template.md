@@ -23,7 +23,7 @@
 - [ ] The pull request targets `dev`
 - [ ] My code follows the project's style guidelines (`cargo clippy --workspace --all-targets -- -D warnings` passes)
 - [ ] I have added or updated relevant tests (`cargo test --workspace` passes)
-- [ ] I have updated documentation if needed (`docs/`, `site/`; `node site/tools/gen-sdk.mjs` and `node site/tools/check.mjs` pass if the site changed)
+- [ ] I have updated documentation if needed (`docs/`, `website/`; `bun run gen-sdk` and `bun run check` in `website/` pass if the site changed)
 - [ ] User-visible changes are noted in `CHANGELOG.md` under "Unreleased"
 - [ ] No unintended changes or debug leftovers
 - [ ] Every commit is signed off (`git commit -s`); my contribution is under LGPL-3.0-or-later

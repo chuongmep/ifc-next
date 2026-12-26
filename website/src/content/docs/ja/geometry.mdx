@@ -2,7 +2,7 @@
 title: "ジオメトリと変換"
 description: "ifcnext で IFC ジオメトリを GLB、glTF、OBJ、STL、USD に変換する：オプション、座標系、対応範囲、性能。"
 updated: "2026-12-13"
-source: "85dc20a08291"
+source: "b5b12d33b8c9"
 ---
 
 <p class="lead">`ifcnext convert` は IFC モデルのプロダクトを三角形メッシュに変換し、 **GLB**（バイナリ glTF 2.0）、**glTF**、**OBJ**（+ MTL）、**STL**、**USD** として書き出します（テーブルやスケジュールも 書き出せます：[変換](convert.html)を参照）。開口は差し引かれ、すべてのメッシュは 外向きに揃えられます。出力はストリーミングされるので、非常に大きなモデルでも限られたメモリで変換できます。</p>
@@ -11,7 +11,7 @@ source: "85dc20a08291"
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
-19 products, 7060 triangles, 0 failed, 0 warnings
+19 products, 7056 triangles, 0 failed, 0 warnings
 … bytes in model.glb | parse …
 ```
 
@@ -52,7 +52,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no
 | STL | 1 つのバイナリの三角形の集まり | なし | 3D プリントやメッシュツール向け。三角形の数はストリームの最後に書き込まれる |
 | USD（`.usda`） | `/Model` の下にプロダクトごとに 1 つの `Xform`、色ごとに 1 つの `Mesh` | 属性 `ifc:globalId`、`ifc:class`、`ifc:name`、`ifc:id` | Omniverse、Reality Composer、USD パイプライン向け。`metersPerUnit = 1` |
 
-色は表現に付いたスタイル付きアイテム、次にマテリアルのスタイル、最後に型ごとのデフォルトの順で決まります。 たとえば窓はガラス風、スラブはグレーになります。
+色はフェースセットの面ごとの色（`IfcIndexedColourMap`）、次に表現に付いたスタイル付きアイテム、次にマテリアルのスタイル、最後に型ごとのデフォルトの順で決まります。 たとえば窓はガラス風、スラブはグレーになります。
 
 ## 単位と座標 {#units}
 
@@ -126,7 +126,7 @@ Console.WriteLine($"{report.Geometry!.Products} products, {report.Geometry.Faile
 | インスタンス化 | 一様・非一様の変換演算子によるマップドアイテム、ミラーリング |
 | 単位 | SI 接頭辞と換算ベースの単位（フィート、インチ、度） |
 
-未対応：`IfcIndexedColourMap`。 [ロードマップ](roadmap.html)を参照してください。
+未対応：`IfcSurfaceStyleWithTextures`。 [ロードマップ](roadmap.html)を参照してください。
 
 ## 堅牢性 {#robustness}
 

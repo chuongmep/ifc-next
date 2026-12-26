@@ -2,7 +2,7 @@
 title: "Hình học & chuyển đổi"
 description: "Chuyển hình học IFC sang GLB, glTF, OBJ, STL và USD bằng ifcnext: tùy chọn, hệ tọa độ, phạm vi hỗ trợ và hiệu năng."
 updated: "2026-12-13"
-source: "85dc20a08291"
+source: "b5b12d33b8c9"
 ---
 
 <p class="lead">`ifcnext convert` biến các product của mô hình IFC thành lưới (mesh) tam giác và ghi ra dạng **GLB** (glTF 2.0 nhị phân), **glTF**, **OBJ** (+ MTL), **STL** hoặc **USD**. (Lệnh này cũng ghi ra bảng và tiến độ: xem [Chuyển đổi](convert.html).) Lỗ mở được trừ đi và mọi mesh đều hướng ra ngoài. Kết quả được ghi dạng stream, nên kể cả mô hình rất lớn cũng chuyển đổi được với bộ nhớ có giới hạn.</p>
@@ -11,7 +11,7 @@ source: "85dc20a08291"
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
-19 products, 7060 triangles, 0 failed, 0 warnings
+19 products, 7056 triangles, 0 failed, 0 warnings
 … bytes in model.glb | parse …
 ```
 
@@ -52,7 +52,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no
 | STL | Một tập tam giác nhị phân không cấu trúc | Không có | Cho in 3D và công cụ xử lý mesh; số tam giác được ghi bù vào cuối stream |
 | USD (`.usda`) | Mỗi product một `Xform` dưới `/Model`, mỗi màu một `Mesh` | Thuộc tính `ifc:globalId`, `ifc:class`, `ifc:name`, `ifc:id` | Omniverse, Reality Composer, pipeline USD; `metersPerUnit = 1` |
 
-Màu lấy từ styled item trên representation, rồi từ style của vật liệu, rồi từ mặc định theo từng kiểu. Ví dụ, cửa sổ trông như kính còn sàn có màu xám.
+Màu lấy từ từng mặt của face set (`IfcIndexedColourMap`), rồi từ styled item trên representation, rồi từ style của vật liệu, rồi từ mặc định theo từng kiểu. Ví dụ, cửa sổ trông như kính còn sàn có màu xám.
 
 ## Đơn vị và tọa độ {#units}
 
@@ -126,7 +126,7 @@ Toán hạng boolean, đường cong và profile dùng chung chỉ được dự
 | Instancing | Mapped item với toán tử biến đổi đều và không đều, đối xứng gương |
 | Đơn vị | Tiền tố SI và đơn vị quy đổi (feet, inch, độ) |
 
-Chưa hỗ trợ: `IfcIndexedColourMap`. Xem [lộ trình](roadmap.html).
+Chưa hỗ trợ: `IfcSurfaceStyleWithTextures`. Xem [lộ trình](roadmap.html).
 
 ## Độ bền vững {#robustness}
 

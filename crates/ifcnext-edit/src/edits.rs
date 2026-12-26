@@ -1,12 +1,14 @@
 //! The edits: attributes, properties, quantities, deletes.
 
-use crate::attr::{NAME, NOMINAL_VALUE, PLACEMENT_RELATIVE_TO, PRODUCT_PLACEMENT, PRODUCT_SHAPE, QUANTITY_VALUE, REL_DEFS, REL_OBJECTS, REL_RELATED, REL_RELATING, ROOT_GUID, ROOT_NAME, ROOT_OWNER_HISTORY, SHAPE_REPRESENTATIONS, TYPE_PSETS};
+use crate::attr::{NAME, PLACEMENT_RELATIVE_TO, PRODUCT_PLACEMENT, PRODUCT_SHAPE, QUANTITY_VALUE, REL_DEFS, REL_OBJECTS, REL_RELATED, REL_RELATING, ROOT_GUID, ROOT_NAME, ROOT_OWNER_HISTORY, SHAPE_REPRESENTATIONS, TYPE_PSETS};
 use crate::indexes::type_psets;
 use crate::overlay::Operation;
+use crate::property::{Member, NewValue};
 use crate::{bail, raw, Editor, Error, Result};
+use ifcnext::common::is_product_shape;
 use ifcnext::Value;
 use ifcnext_write::schema::{self, AttrKind as Kind, Family, Schema};
-use ifcnext_write::{layout, step, PropValue, QuantityKind};
+use ifcnext_write::{layout, step, QuantityKind};
 use serde_json::Value as Json;
 use std::collections::HashSet;
 
@@ -63,19 +65,6 @@ impl SetKind {
     }
 }
 
-/// The entity a property is written as.
-const SINGLE_VALUE: &str = "IFCPROPERTYSINGLEVALUE";
-
-/// A property or quantity to write.
-struct Member {
-    /// Upper-case entity name.
-    entity: String,
-    args: String,
-    /// Where in `args` its value is, and that value (STEP).
-    value_at: usize,
-    value: String,
-}
-
 /// Whether an entity of the upper-case type `ty` can have property and
 /// quantity sets: objects and the project (by relationship) and type objects
 /// (in HasPropertySets).
@@ -95,12 +84,15 @@ pub struct Deleted {
     pub property_sets: u64,
     /// Relationships that lost some of their objects, or name another parent now.
     pub updated: u64,
+    /// Elements that stay but are in no storey, building or site any more:
+    /// only the project was left above them, and it cannot contain any.
+    pub without_place: Vec<u64>,
 }
 
 impl Editor {
-    /// Whether the first argument of `#id` is a GlobalId.
+    /// Whether the first argument of `#id` is a GlobalId, or should be one.
     pub(crate) fn rooted(&self, id: u64) -> bool {
-        self.type_and_args(id).is_some_and(|(_, r)| raw::guid_of(r).is_some())
+        self.type_and_args(id).is_some_and(|(ty, r)| raw::guid_of(r).is_some() || schema::tables::all().iter().any(|t| t.is_a(ty, "IFCROOT")))
     }
 
     /// Whether `#id` has the layout of an `IfcProduct`: eight attributes or
@@ -372,21 +364,15 @@ impl Editor {
         let values = props
             .iter()
             .map(|(name, v)| {
-                let pv = ifcnext_write::json::prop_value(v).map_err(|e| e.within(format!("property {name:?}")))?;
-                if let Some(p) = &pv {
-                    p.to_step().map_err(|e| e.within(format!("property {name:?}")))?;
-                }
-                Ok((name.as_str(), pv))
+                let new = NewValue::from_json(v).and_then(|n| n.as_ref().map_or(Ok(()), NewValue::check).map(|()| n));
+                Ok((name.as_str(), new.map_err(|e| e.within(format!("property {name:?}")))?))
             })
             .collect::<Result<Vec<_>>>()?;
         let schema = self.layouts();
         self.change_set(obj, SetKind::Properties, pset, values, |ed, name, value, old| {
-            let value = match old.filter(|&o| ed.type_of(o) == Some(SINGLE_VALUE)) {
-                Some(o) => keep_measure(ed.args(o)?.get(NOMINAL_VALUE), value, schema),
-                None => value,
-            };
-            let value = value.to_step_in(schema)?;
-            Ok(Member { entity: SINGLE_VALUE.into(), args: layout::property_single_value(name, &value), value_at: NOMINAL_VALUE, value })
+            let old_args = old.map(|o| ed.args(o)).transpose()?;
+            let old = old.and_then(|o| ed.type_of(o)).zip(old_args.as_deref());
+            value.member(name, old, schema)
         })
     }
 
@@ -416,7 +402,7 @@ impl Editor {
                 (None, None) => QuantityKind::guess(name).entity(),
             };
             let value = layout::quantity_value(entity, value, schema).map_err(|e| e.within(format!("quantity {name:?}")))?;
-            Ok(Member { entity: entity.into(), args: layout::quantity(name, &value, schema), value_at: QUANTITY_VALUE, value })
+            Ok(Member { entity: entity.into(), args: layout::quantity(name, &value, schema), changes: vec![(QUANTITY_VALUE, value)] })
         })
     }
 
@@ -456,11 +442,17 @@ impl Editor {
     /// Write `member` into `set`, in place of `old` if there is one.
     fn put_member(&mut self, set: u64, kind: SetKind, old: Option<u64>, member: Member) -> Result<()> {
         if let Some(o) = old {
-            // of the same type and listed by nobody else: only its value changes
-            if self.type_of(o) == Some(member.entity.as_str()) && self.member_uses(o) <= 1 {
-                let (_, args) = self.type_and_args(o).expect("exists");
-                let args = raw::replace_arg(args, member.value_at, member.value.as_bytes())?;
-                return self.put_args(o, args);
+            // of the same type: only its value changes, its unit and description stay
+            if self.type_of(o) == Some(member.entity.as_str()) {
+                let mut args = self.type_and_args(o).expect("exists").1.to_vec();
+                for (at, value) in &member.changes {
+                    args = raw::replace_arg(&args, *at, value.as_bytes())?;
+                }
+                if self.member_uses(o) <= 1 {
+                    return self.put_args(o, args);
+                }
+                let new = self.add(&member.entity, args);
+                return self.swap_member(set, kind, old, Some(new));
             }
         }
         let new = self.add(&member.entity, member.args);
@@ -513,7 +505,7 @@ impl Editor {
     /// aggregated parts, the features added to them (projections, surface
     /// features) and their ports. What a spatial element such as a storey holds
     /// stays and moves up to its parent (elements only when that is a spatial
-    /// element too: a project contains none). References in relationships (`IfcRel*`) are
+    /// element too: a project contains none, see [`Deleted::without_place`]). References in relationships (`IfcRel*`) are
     /// removed; a relationship whose list becomes empty, or whose single
     /// reference was deleted, is deleted too, and so are property sets no
     /// relationship uses any more, product shapes, their representations and
@@ -616,17 +608,20 @@ impl Editor {
             if self.spatial_family(holder) != Some(Family::Spatial) || held.iter().all(|h| gone.contains(h)) {
                 continue;
             }
-            let Some(parent) = self.parent_that_stays(holder, gone) else { continue };
+            let parent = self.parent_that_stays(holder, gone);
             // elements are contained in spatial elements only, not in a project
-            if holder_at == REL_DEFS && self.spatial_family(parent) != Some(Family::Spatial) {
+            if holder_at == REL_DEFS && parent.and_then(|p| self.spatial_family(p)) != Some(Family::Spatial) {
+                out.without_place.extend(held.into_iter().filter(|h| !gone.contains(h)));
                 continue;
             }
+            let Some(parent) = parent else { continue };
             let (_, args) = self.type_and_args(r).expect("exists");
             let args = raw::replace_arg(args, holder_at, format!("#{parent}").as_bytes())?;
             self.put_args(r, args)?;
             // (one that loses objects as well is counted when it does)
             out.updated += u64::from(!held.iter().any(|h| gone.contains(h)));
         }
+        out.without_place.sort_unstable();
         Ok(())
     }
 
@@ -702,11 +697,11 @@ impl Editor {
     /// shapes, representations and placements.
     fn remove_with_geometry(&mut self, gone: &HashSet<u64>) -> Result<Vec<u64>> {
         // product shapes: IFC needs every IfcProductDefinitionShape to have a product
-        let shapes = self.attribute_refs(gone, PRODUCT_SHAPE, "IFCPRODUCTDEFINITIONSHAPE");
+        let shapes = self.attribute_refs(gone, PRODUCT_SHAPE, is_product_shape);
         let shapes_kept = self.still_referenced(&shapes, gone, Placements::Skip);
         // object placements (IFC2X3: each places exactly one product), unless
         // a surviving placement is relative to them
-        let places = self.attribute_refs(gone, PRODUCT_PLACEMENT, "IFCLOCALPLACEMENT");
+        let places = self.attribute_refs(gone, PRODUCT_PLACEMENT, |t| t == "IFCLOCALPLACEMENT");
         let mut skip: HashSet<u64> = gone.clone();
         skip.extend(places.iter().copied());
         let mut places_kept = self.still_referenced(&places, &skip, Placements::Scan);
@@ -754,12 +749,12 @@ impl Editor {
         Ok(())
     }
 
-    /// The entities of type `ty` that argument `at` of `ids` refers to.
-    fn attribute_refs(&self, ids: &HashSet<u64>, at: usize, ty: &str) -> HashSet<u64> {
+    /// The entities of a `wanted` type that argument `at` of `ids` refers to.
+    fn attribute_refs(&self, ids: &HashSet<u64>, at: usize, wanted: impl Fn(&str) -> bool) -> HashSet<u64> {
         let mut found: HashSet<u64> = HashSet::new();
         for &e in ids {
             if let Some(r) = self.args(e).ok().and_then(|a| a.get(at).and_then(Value::as_ref)) {
-                if self.type_of(r) == Some(ty) {
+                if self.type_of(r).is_some_and(&wanted) {
                     found.insert(r);
                 }
             }
@@ -850,7 +845,7 @@ pub(crate) fn may_refer_to_objects(ty: &str) -> bool {
         "IFCSTYLEDITEM", "IFCTRIANGULATED", "IFCPOLYGONALFACESET", "IFCINDEXED", "IFCEXTRUDED", "IFCCOLOUR", "IFCSURFACESTYLE", "IFCPRESENTATIONSTYLE",
         "IFCREL", "IFCCLOSEDSHELL", "IFCOPENSHELL", "IFCFACETEDBREP", "IFCMAPPEDITEM", "IFCBOOLEAN", "IFCHALFSPACE", "IFCPOLYGONALBOUNDEDHALFSPACE",
         "IFCPLANE", "IFCCIRCLE", "IFCVECTOR", "IFCTRIMMEDCURVE", "IFCCOMPOSITECURVE", "IFCRECTANGLEPROFILEDEF", "IFCCIRCLEPROFILEDEF",
-        "IFCARBITRARY", "IFCMATERIAL", "IFCSIUNIT", "IFCPRODUCTDEFINITIONSHAPE", "IFCELEMENTQUANTITY", "IFCOWNERHISTORY",
+        "IFCARBITRARY", "IFCMATERIAL", "IFCSIUNIT", "IFCPRODUCTDEFINITIONSHAPE", "IFCPRODUCTREPRESENTATION", "IFCELEMENTQUANTITY", "IFCOWNERHISTORY",
     ];
     // not as a prefix: IFCLINEARELEMENT is a product
     ty != "IFCLINE" && !NEVER.iter().any(|prefix| ty.starts_with(prefix))
@@ -864,31 +859,6 @@ pub(crate) fn is_object_placement(ty: &str) -> bool {
 /// (an entity of the file with fewer is an error, not a panic).
 fn split_args(id: u64, args: &[u8], min_len: usize) -> Result<Vec<Vec<u8>>> {
     raw::split_owned_n(args, min_len).map_err(|e| e.within(format!("#{id} is malformed")))
-}
-
-/// Keep the measure type of the old value (`IFCLENGTHMEASURE(2.5)`) when the
-/// new value is of the same kind (number, text or boolean). An integer type
-/// does not keep a fraction: that value is written as a real.
-fn keep_measure(old: Option<&Value>, new: PropValue, schema: Schema) -> PropValue {
-    let Some(Value::Typed(t, inner)) = old else { return new };
-    if matches!(new, PropValue::Typed(..)) {
-        return new;
-    }
-    let ty = String::from_utf8_lossy(t).to_string();
-    if matches!(new, PropValue::Real(number) if number.fract() != 0.0) && schema::is_integer_in(&ty.to_ascii_uppercase(), schema) {
-        return new;
-    }
-    let same = matches!(
-        (inner.as_ref(), &new),
-        (Value::Int(_) | Value::Real(_), PropValue::Integer(_) | PropValue::Real(_))
-            | (Value::Str(_), PropValue::Label(_) | PropValue::Text(_))
-            | (Value::Enum(_), PropValue::Bool(_))
-    );
-    if same {
-        PropValue::Typed(ty, Box::new(new))
-    } else {
-        new
-    }
 }
 
 /// `text` (a reference or a list of references, maybe typed) with `#old` replaced by `#new`.

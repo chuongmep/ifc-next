@@ -2,6 +2,7 @@
 //! boundary representations, tessellated face sets and booleans.
 
 use super::surface::{Net, Surface};
+use super::csg::snap_to_faces;
 use super::{boolean, repair, tol, v3_from, zero_based, ArgsExt, ItemContext, Kernel, BooleanOp, Profile, Welded, TRIANGLES_MAX};
 use crate::math::{frame, unwrap_angle, unwrap_angles, v3, wrap_pi, Transform, V3};
 use crate::mesh::Mesh;
@@ -130,20 +131,25 @@ fn frames(path: &[V3], reference: Option<V3>) -> Vec<Transform> {
     out
 }
 
+/// The least cosine of half the turn of a mitred joint: the tip of a sharper
+/// one is more than four times as far out as the side of the profile.
+const MITRE_COS_MIN: f64 = 0.25;
+
 /// Sweep profiles along a 3D polyline with mitred joints. A path whose
 /// last point repeats the first is closed: it is swept all the way round,
 /// mitred at the seam too, without end caps.
 pub fn sweep(profiles: &[Profile], path: &[V3], reference: Option<V3>) -> Mesh {
-    sweep_between(profiles, path, reference, [None; 2])
+    sweep_between(profiles, path, reference, [None; 2], tol::PATH_POINT_EPS)
 }
 
 /// [`sweep`] with the directions `ends` of the path at its first and last
 /// point: the end faces are square to them instead of to the first and last
 /// segment, which differ from a curved path's direction by half a step.
-fn sweep_between(profiles: &[Profile], path: &[V3], reference: Option<V3>, ends: [Option<V3>; 2]) -> Mesh {
+/// Points closer than `eps` are one point: a tiny leg may point anywhere.
+fn sweep_between(profiles: &[Profile], path: &[V3], reference: Option<V3>, ends: [Option<V3>; 2], eps: f64) -> Mesh {
     let mut pts: Vec<V3> = Vec::with_capacity(path.len());
     for p in path {
-        if pts.last().is_none_or(|l: &V3| (*l - *p).len() > tol::PATH_POINT_EPS) {
+        if pts.last().is_none_or(|l: &V3| (*l - *p).len() > eps) {
             pts.push(*p);
         }
     }
@@ -151,7 +157,7 @@ fn sweep_between(profiles: &[Profile], path: &[V3], reference: Option<V3>, ends:
     if pts.len() < 2 {
         return m;
     }
-    let closed = pts.len() >= 4 && (pts[0] - pts[pts.len() - 1]).len() <= tol::PATH_POINT_EPS;
+    let closed = pts.len() >= 4 && (pts[0] - pts[pts.len() - 1]).len() <= eps;
     // a closed path has one frame per segment, the closing one included
     let fr = frames(&pts, reference);
     if closed {
@@ -159,39 +165,46 @@ fn sweep_between(profiles: &[Profile], path: &[V3], reference: Option<V3>, ends:
     }
     let (n, nf) = (pts.len(), fr.len());
     for p in profiles {
-        let sections: Vec<Vec<V3>> = (0..n)
-            .map(|i| {
-                // frames of the incoming and outgoing segments at vertex i
-                let (fin, fout) = if closed {
-                    (&fr[(i + nf - 1) % nf], Some(&fr[i]))
-                } else if i == 0 {
-                    (&fr[0], None)
-                } else {
-                    (&fr[i - 1], (i < n - 1).then(|| &fr[i]))
-                };
-                let base = pts[i];
+        let square = |base: V3, x: V3, y: V3| lift(p, |q| base + x * q[0] + y * q[1]);
+        let mut sections: Vec<Vec<V3>> = Vec::with_capacity(n);
+        for (i, &base) in pts.iter().enumerate() {
+            // frames of the incoming and outgoing segments at vertex i
+            let (fin, fout) = if closed {
+                (&fr[(i + nf - 1) % nf], Some(&fr[i]))
+            } else if i == 0 {
+                (&fr[0], None)
+            } else {
+                (&fr[i - 1], (i < n - 1).then(|| &fr[i]))
+            };
+            let Some(fout) = fout else {
                 // an open end: the frame of the segment, turned to the direction of the path
-                let (x, y) = match (fout, ends[(i > 0) as usize]) {
-                    (None, Some(t)) => {
-                        let turn = |v: V3| v - (fin.z + t) * (t.dot(v) / (1.0 + fin.z.dot(t)));
-                        (turn(fin.x), turn(fin.y))
-                    }
-                    _ => (fin.x, fin.y),
+                let turn = |v: V3| match ends[(i > 0) as usize].filter(|t| fin.z.dot(*t) > 0.0) {
+                    Some(t) => v - (fin.z + t) * (t.dot(v) / (1.0 + fin.z.dot(t))),
+                    None => v,
                 };
-                lift(p, |q| {
-                    let s = base + x * q[0] + y * q[1];
-                    // a joint: in its bisecting (mitre) plane
-                    let Some(fout) = fout else { return s };
-                    match (fin.z + fout.z).normalized() {
-                        Some(mn) => {
-                            let d = fin.z.dot(mn);
-                            if d.abs() < 1e-9 { s } else { s - fin.z * ((s - base).dot(mn) / d) }
-                        }
-                        None => s,
-                    }
-                })
-            })
-            .collect();
+                sections.push(square(base, turn(fin.x), turn(fin.y)));
+                continue;
+            };
+            let bisector = (fin.z + fout.z).normalized().filter(|b| fin.z.dot(*b) > MITRE_COS_MIN);
+            if let Some(b) = bisector {
+                // a joint in its bisecting (mitre) plane
+                let d = fin.z.dot(b);
+                sections.push(lift(p, |q| {
+                    let s = base + fin.x * q[0] + fin.y * q[1];
+                    s - fin.z * ((s - base).dot(b) / d)
+                }));
+            } else {
+                // a sharp turn: the profile turns on the spot
+                let axis = fin.z.cross(fout.z).normalized().unwrap_or(fin.x);
+                let steps = 8;
+                let angle = fin.z.dot(fout.z).clamp(-1.0, 1.0).acos() / steps as f64;
+                sections.extend((0..steps).map(|k| {
+                    let r = Transform::rotate(V3::ZERO, axis, angle * k as f64);
+                    square(base, r.direction(fin.x), r.direction(fin.y))
+                }));
+                sections.push(square(base, fout.x, fout.y));
+            }
+        }
         let mut s = loft(p, &sections, closed);
         if closed && !p.open {
             s.orient_outward();
@@ -439,7 +452,7 @@ fn outer_loop(loops: &[(Vec<V3>, bool)]) -> usize {
     })
 }
 
-fn ints(v: &Value) -> Vec<i64> {
+pub(super) fn ints(v: &Value) -> Vec<i64> {
     v.as_list().unwrap_or(&[]).iter().filter_map(|x| x.as_int()).collect()
 }
 
@@ -522,8 +535,8 @@ pub(crate) enum PostProcess {
 impl Kernel<'_> {
     /// Mesh of a solid / surface item; what had to be left out of it goes to
     /// `warnings`. With it whether it is closed, if it is welded with the
-    /// part tolerance already.
-    pub(crate) fn solid(&self, id: u64, warnings: &mut Vec<String>) -> Result<(Mesh, Option<bool>)> {
+    /// part tolerance already, and whether it is the result of a boolean of solids.
+    pub(crate) fn solid(&self, id: u64, warnings: &mut Vec<String>) -> Result<(Mesh, Option<bool>, bool)> {
         let mut cx = ItemContext::new(self.sampling());
         let (mut m, post) = self.solid_nested(id, 0, &mut cx)?;
         warnings.append(&mut cx.warnings);
@@ -533,7 +546,7 @@ impl Kernel<'_> {
         if cx.welded.is_some_and(|w| w.turned) {
             m.renumber();
         }
-        Ok((m, cx.welded.map(|w| w.closed)))
+        Ok((m, cx.welded.map(|w| w.closed), post == PostProcess::Repair && !cx.open_operand))
     }
 
     /// Angle in radians, guarding against degree values in radian models.
@@ -579,8 +592,8 @@ impl Kernel<'_> {
             | "IFCRECTANGULARTRIMMEDSURFACE"
             | "IFCCURVEBOUNDEDPLANE"
             | "IFCCURVEBOUNDEDSURFACE" => (self.surface_item(id, ty, &a, cx)?, PostProcess::None),
-            "IFCTRIANGULATEDFACESET" | "IFCTRIANGULATEDIRREGULARNETWORK" => self.triangulated_face_set(ty, &a)?,
-            "IFCPOLYGONALFACESET" => self.polygonal_face_set(&a)?,
+            "IFCTRIANGULATEDFACESET" | "IFCTRIANGULATEDIRREGULARNETWORK" => self.triangulated_face_set(ty, &a, None)?,
+            "IFCPOLYGONALFACESET" => self.polygonal_face_set(&a, None)?,
             "IFCHALFSPACESOLID" | "IFCPOLYGONALBOUNDEDHALFSPACE" | "IFCBOXEDHALFSPACE" => bail!("unbounded half space used outside a boolean"),
             _ => bail!("unsupported representation item {ty}"),
         };
@@ -725,7 +738,7 @@ impl Kernel<'_> {
         } else {
             self.end_directions(a.reference(0)?, sweep_param(a, 3), sweep_param(a, 4), &path)
         };
-        Ok((sweep_between(&profiles, &path, None, ends), PostProcess::None))
+        Ok((sweep_between(&profiles, &path, None, ends, self.eps), PostProcess::None))
     }
 
     /// Profiles swept along a directrix: IfcFixedReferenceSweptAreaSolid,
@@ -749,7 +762,7 @@ impl Kernel<'_> {
                 None => {
                     let path = r.points(from, to, cx.sampling);
                     check_sweep_size(&profiles, path.len())?;
-                    sweep_between(&profiles, &path, None, [Some(r.at(from, true).x), Some(r.at(to, false).x)])
+                    sweep_between(&profiles, &path, None, [Some(r.at(from, true).x), Some(r.at(to, false).x)], self.eps)
                 }
             };
             return Ok((m.transformed(&position), PostProcess::None));
@@ -757,7 +770,7 @@ impl Kernel<'_> {
         let path = self.directrix(a.reference(2)?, sweep_param(a, 3), sweep_param(a, 4), cx)?;
         check_sweep_size(&profiles, path.len())?;
         let ends = self.end_directions(a.reference(2)?, sweep_param(a, 3), sweep_param(a, 4), &path);
-        Ok((sweep_between(&profiles, &path, reference, ends).transformed(&position), PostProcess::None))
+        Ok((sweep_between(&profiles, &path, reference, ends, self.eps).transformed(&position), PostProcess::None))
     }
 
     /// CSG primitives: IfcBlock, IfcRectangularPyramid,
@@ -799,17 +812,22 @@ impl Kernel<'_> {
         // the first operand may be a chain of earlier booleans: it is
         // used as-is (T-junctions do not disturb the BSP) and the whole
         // chain is repaired once in `solid`
-        let (first, _) = self.solid_nested(a.reference(1)?, depth + 1, cx)?;
+        let (first, post) = self.solid_nested(a.reference(1)?, depth + 1, cx)?;
+        // faces as an exporter wrote them: everything else is a solid by its type
+        cx.open_operand |= post == PostProcess::Orient && !first.is_solid(tol::crack(tol::item_weld_eps(self.eps)));
         let second_id = a.reference(2)?;
         // what is taken away from a solid that is itself taken away is put back
         let outer = cx.subtracted;
         cx.subtracted ^= op == BooleanOp::Difference;
+        // whether the second operand has faces that are open, on its own
+        let open = std::mem::take(&mut cx.open_operand);
         let second = self.second_operand(second_id, &first, depth, cx);
+        cx.open_operand |= open;
         cx.subtracted = outer;
         let problem = match second {
             // an open cutter cannot be classified
-            Ok(m) if op == BooleanOp::Difference && !m.is_closed() => format!("#{id}: operand #{second_id} is not a closed solid; not subtracted"),
-            Ok(m) => return Ok((boolean(&first, &m, op), PostProcess::Repair)),
+            Ok((_, false)) if op == BooleanOp::Difference => format!("#{id}: operand #{second_id} is not a closed solid; not subtracted"),
+            Ok((m, _)) => return Ok((boolean(&first, &m, op), PostProcess::Repair)),
             // what both operands share is not known without one of them
             Err(e) if op == BooleanOp::Intersection => return Err(e),
             Err(e) => format!("#{id}: operand #{second_id} left out: {e}"),
@@ -823,8 +841,9 @@ impl Kernel<'_> {
         Ok((first, PostProcess::Repair))
     }
 
-    /// Second operand `id` of a boolean, ready to be combined with `first`.
-    fn second_operand(&self, id: u64, first: &Mesh, depth: usize, cx: &mut ItemContext) -> Result<Mesh> {
+    /// Second operand `id` of a boolean, ready to be combined with `first`,
+    /// and whether it is a solid.
+    fn second_operand(&self, id: u64, first: &Mesh, depth: usize, cx: &mut ItemContext) -> Result<(Mesh, bool)> {
         let (mut m, post) = if self.model.type_of(id).is_some_and(|t| t.contains("HALFSPACE")) {
             match first.bbox() {
                 Some(bb) => self.half_space(id, bb, cx)?,
@@ -838,7 +857,10 @@ impl Kernel<'_> {
         } else {
             m.weld(tol::item_weld_eps(self.eps));
         }
-        Ok(m)
+        snap_to_faces(&mut m, first, tol::snap(tol::item_weld_eps(self.eps)));
+        // a boolean of solids is one too, also where rounding left a hole in its skin
+        let solid = (post == PostProcess::Repair && !cx.open_operand) || m.is_solid(tol::crack(tol::item_weld_eps(self.eps)));
+        Ok((m, solid))
     }
 
     /// IfcFacetedBrep / IfcAdvancedBrep, with or without voids.
@@ -992,6 +1014,13 @@ impl Kernel<'_> {
         // the swept curve, in space
         let swept = |cx: &mut ItemContext| -> Result<(Vec<V3>, Transform)> {
             let tf = self.placement(a.at(1))?;
+            let (pty, profile) = self.type_and_args(a.reference(0)?)?;
+            // a line in space, which some programs (Revit) also write as a closed profile when it is not closed
+            if matches!(pty, "IFCARBITRARYOPENPROFILEDEF" | "IFCARBITRARYCLOSEDPROFILEDEF") && profile.at(0).as_enum() == Some("CURVE") {
+                let mut line: Vec<V3> = self.whole_curve(profile.reference(2)?, 0, cx)?.into_iter().map(|p| tf.point(p)).collect();
+                line.dedup_by(|a, b| (*a - *b).len() <= self.eps);
+                return Ok((line, tf));
+            }
             let p = self.profile(a.reference(0)?, cx)?.swap_remove(0);
             let mut line: Vec<V3> = p.outer.iter().map(|q| tf.point(v3(q[0], q[1], 0.0))).collect();
             if !p.open {
@@ -1053,7 +1082,8 @@ impl Kernel<'_> {
     }
 
     /// IfcTriangulatedFaceSet / IfcTriangulatedIrregularNetwork.
-    fn triangulated_face_set(&self, ty: &str, a: &[Value]) -> Result<(Mesh, PostProcess)> {
+    /// `face_of`: gets the face (0-based) each triangle comes from.
+    pub(super) fn triangulated_face_set(&self, ty: &str, a: &[Value], mut face_of: Option<&mut Vec<usize>>) -> Result<(Mesh, PostProcess)> {
         let pos = self.coords(a.reference(0)?)?;
         let pn = ints(a.at(4));
         let map = |i: i64| -> Option<u32> {
@@ -1062,11 +1092,14 @@ impl Kernel<'_> {
             (k < pos.len()).then_some(k as u32)
         };
         let mut tri = Vec::new();
-        for t in a.at(3).as_list().unwrap_or(&[]) {
+        for (f, t) in a.at(3).as_list().unwrap_or(&[]).iter().enumerate() {
             // malformed entries (empty, wrong arity, non-integers) are skipped
             if let [i, j, k] = ints(t)[..] {
                 if let (Some(x), Some(y), Some(z)) = (map(i), map(j), map(k)) {
                     tri.push([x, y, z]);
+                    if let Some(v) = face_of.as_mut() {
+                        v.push(f);
+                    }
                 }
             }
         }
@@ -1075,8 +1108,8 @@ impl Kernel<'_> {
         Ok((Mesh { pos, tri }, post))
     }
 
-    /// IfcPolygonalFaceSet.
-    fn polygonal_face_set(&self, a: &[Value]) -> Result<(Mesh, PostProcess)> {
+    /// IfcPolygonalFaceSet. `face_of`: gets the face (0-based) each triangle comes from.
+    pub(super) fn polygonal_face_set(&self, a: &[Value], mut face_of: Option<&mut Vec<usize>>) -> Result<(Mesh, PostProcess)> {
         let pts = self.coords(a.reference(0)?)?;
         let n = pts.len();
         let pn = ints(a.at(3));
@@ -1090,7 +1123,11 @@ impl Kernel<'_> {
         // they are (the unused ones go when the mesh is welded)
         let mut m = Mesh { pos: pts, tri: Vec::new() };
         let (mut idx, mut ring) = (Vec::new(), Vec::new());
-        for f in a.at(2).as_refs() {
+        for (nth, f) in a.at(2).as_refs().into_iter().enumerate() {
+            // the triangles of the faces before it are all there
+            if let Some(v) = face_of.as_mut() {
+                v.resize(m.tri.len(), nth.saturating_sub(1));
+            }
             // a plain face: its ring, read straight from its text
             if self.face_ring(f, &mut idx).is_some() {
                 ring.clear();
@@ -1103,6 +1140,10 @@ impl Kernel<'_> {
             let holes: Vec<Vec<V3>> = fa.at(1).as_list().unwrap_or(&[]).iter().map(points).collect();
             let outer = points(fa.at(0));
             tess::triangulate_face(&outer, &holes, &mut m);
+        }
+        if let Some(v) = face_of {
+            let last = a.at(2).as_refs().len().saturating_sub(1);
+            v.resize(m.tri.len(), last);
         }
         Ok((m, PostProcess::Orient))
     }
@@ -1189,8 +1230,10 @@ impl Kernel<'_> {
         }
     }
 
-    /// Half space as a large solid covering `bb` (in the operand's
-    /// coordinates). A polygonal bounded one is a boolean result itself.
+    /// Half space as a solid that covers its part of `bb` (in the operand's
+    /// coordinates), and little more: the origin of its plane may be far away,
+    /// and a solid that reaches there leaves few digits for the cut.
+    /// A polygonal bounded one is a boolean result itself.
     fn half_space(&self, id: u64, bb: (V3, V3), cx: &mut ItemContext) -> Result<(Mesh, PostProcess)> {
         let (ty, a) = self.type_and_args(id)?;
         let (pty, pa) = self.type_and_args(a.reference(0)?)?;
@@ -1203,22 +1246,20 @@ impl Kernel<'_> {
         let size = (bb.1 - bb.0).len() + 1.0;
         let inv = plane.inverse().unwrap_or(Transform::IDENTITY);
         let c = inv.point(centre);
-        let l = size + c.len();
         // AgreementFlag TRUE: material is on the side opposite the plane normal
-        let (z0, z1) = if agreement { (-l + c.z.min(0.0), 0.0) } else { (0.0, l + c.z.max(0.0)) };
-        let hs = Mesh::cuboid(v3(c.x - l, c.y - l, z0), v3(c.x + l, c.y + l, z1)).transformed(&plane);
+        let (z0, z1) = if agreement { (c.z.min(0.0) - size, (c.z + size).min(0.0)) } else { ((c.z - size).max(0.0), c.z.max(0.0) + size) };
+        let hs = Mesh::cuboid(v3(c.x - size, c.y - size, z0), v3(c.x + size, c.y + size, z1)).transformed(&plane);
         if ty != "IFCPOLYGONALBOUNDEDHALFSPACE" {
             return Ok((hs, PostProcess::None));
         }
         let pos = self.placement(a.at(2))?;
         let pinv = pos.inverse().unwrap_or(Transform::IDENTITY);
         let pc = pinv.point(centre);
-        let h = size + pc.z.abs() + l;
         let mut prof = Profile::new(self.curve(a.reference(3)?, cx)?.into_iter().map(|p| [p.x, p.y]).collect());
         if !prof.normalize(self.eps) {
             bail!("degenerate polygonal boundary");
         }
-        let prism = extrude(&[prof], v3(0., 0., 2.0 * h)).transformed(&pos.mul(&Transform::translate(v3(0., 0., -h))));
+        let prism = extrude(&[prof], v3(0., 0., 2.0 * size)).transformed(&pos.mul(&Transform::translate(v3(0., 0., pc.z - size))));
         Ok((boolean(&hs, &prism, BooleanOp::Intersection), PostProcess::Repair))
     }
 

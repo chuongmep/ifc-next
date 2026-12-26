@@ -1,0 +1,35 @@
+---
+// A video of the ifcnext YouTube channel, inside any MDX page:
+//
+//   <Video name="install-windows" />
+//
+// Names, YouTube ids, lengths and titles (in every language) are in src/data/videos.json. Only a
+// still picture is loaded with the page; the player comes from youtube-nocookie.com on a click.
+// Without JavaScript the picture is a link to YouTube.
+import Icon from "./Icon.astro";
+import videos from "../data/videos.json";
+import { langOf, t } from "../lib/site";
+interface Props { name: string }
+const { name } = Astro.props;
+const video = (videos as Record<string, { id: string; length: string; title: Record<string, string> }>)[name];
+if (!video) throw new Error(`Video: "${name}" is not in src/data/videos.json`);
+const lang = langOf(Astro.url.pathname);
+const title = video.title[lang] ?? video.title.en;
+const watch = `https://www.youtube.com/watch?v=${video.id}`;
+const note = t(lang, "videoEnglish");
+---
+<figure class="video" data-video={video.id} data-title={title} data-lang={lang}>
+  <a class="video-stage" href={watch} target="_blank" rel="noopener" aria-label={`${t(lang, "videoPlay")}: ${title} (${video.length})`}>
+    <img src={`https://i.ytimg.com/vi/${video.id}/hq720.jpg`} width="1280" height="720" alt="" loading="lazy" decoding="async" />
+    <span class="video-play"><Icon name="play" size={26} /></span>
+    <span class="video-length">{video.length}</span>
+  </a>
+  <figcaption>
+    <span class="video-title"><b>{title}</b>{lang !== "en" && <small>{note}</small>}</span>
+    <a class="video-link" href={watch} target="_blank" rel="noopener">YouTube <Icon name="external" size={14} /></a>
+  </figcaption>
+</figure>
+<script>
+  import { mountVideos } from "../scripts/video.js";
+  mountVideos();
+</script>

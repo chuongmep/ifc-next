@@ -13,7 +13,7 @@ Without a bundler, one classic script tag is enough, like jQuery (`ifcnext-embed
 viewer and three.js, then opens every element with `data-ifcnext`):
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.7"></script>
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.8"></script>
 <div data-ifcnext="model.ifc" style="height: 480px"></div>
 <script>
   // or: IfcNext.create("#app", { src: "model.ifc" }).then((viewer) => { ... });
@@ -188,7 +188,7 @@ write several files or need a program, so they are not offered here (`bad_reques
 `tables`, `wide`, `select`, `properties`, `activities`, `y_up`, `center`, ...);
 `report` is its report (`format`, `bytes`, `tables`, `geometry`, `warnings`).
 `IfcEngine` does it in its worker with `engine.exportModel(format, options)`,
-and the bytes are moved to the page, not copied. Details: `site/docs/convert.html`.
+and the bytes are moved to the page, not copied. Details: `ifcnext.org/docs/convert.html`.
 
 ### Logging and diagnostics
 
@@ -207,7 +207,7 @@ when the level asks). `load(src, { log, onLog })` forwards new records to `onLog
 (the console by default). `diagnostics()` returns the version, platform, log
 settings, recent records and the last error, with no model contents and no
 secrets. The log stays in memory: there is no file or stderr here. `IfcEngine`
-(`ifcnext-worker.js`) has no diagnostics yet. Details: `site/docs/logging.html`.
+(`ifcnext-worker.js`) has no diagnostics yet. Details: `ifcnext.org/docs/logging.html`.
 
 ## Large models: tiles, budgets, cache
 
@@ -231,7 +231,7 @@ renderer.setAnimationLoop(() => {
   fitClipPlanes(camera, view.box(), renderer);   // near and far follow the camera
   view.render(renderer, scene, camera);
 });
-await engine.open(fileOrUrl, {                    // File, Blob, ArrayBuffer or URL; .ifc.gz is unpacked
+await engine.open(fileOrUrl, {                    // File, Blob, ArrayBuffer or URL; .ifc.gz and .ifczip are unpacked
   onManifest: (m) => view.setManifest(m),         // every tile's box and size, before any geometry
   onTile: (i, chunk, meta) => view.addTile(i, chunk, meta),
 });
@@ -283,7 +283,9 @@ How it stays fast at any size:
   `DecompressionStream` while it downloads, straight into module memory. The
   unpacked size, read from the file's last 4 bytes (one small `Range` request
   for a URL), reserves that memory once. The cache keeps the packed bytes, so a
-  gzip model also takes a tenth of the disk.
+  gzip model also takes a tenth of the disk. Of a zip archive (`.ifczip`) the
+  first `.ifc` is opened once the download is complete, since the list of what
+  it holds is at its end.
 - **Indexed on the way.** The module indexes the bytes as they arrive (every
   8 MB), so a 1 GB model is ready about 0.3 s after its last byte instead of
   5 to 6 s.

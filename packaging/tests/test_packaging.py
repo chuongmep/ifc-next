@@ -267,6 +267,25 @@ class Version(unittest.TestCase):
         self.assertIn('serde = "1.0.0"', (self.root / "Cargo.toml").read_text())
         self.assertIn("[profile.release]", (self.root / "Cargo.toml").read_text())
 
+    def test_docs_follow_the_version_and_translations_stay_current(self):
+        docs = self.root / version.DOCS
+        page = 'IFCNEXT_VERSION=0.1.0, ifcnext-c-0.1.0-linux.zip, ifcnext = "0.1"\n\nSince 0.1.0 this is faster.\n'
+        texts = {"en": page, "vi": page.replace("Since", "Từ"), "ja": page}
+        for lang, text in texts.items():
+            (docs / lang).mkdir(parents=True)
+            source = "" if lang == "en" else f'source: "{version.docs_hash(page) if lang == "vi" else "stale"}"\n'
+            (docs / lang / "install.mdx").write_text(f'---\ntitle: "x"\n{source}---\n\n{text}', encoding="utf-8")
+        self.assertEqual(version.check(self.root), [])
+        version.set_version("0.2.0", self.root)
+        self.assertEqual(version.check(self.root), [])
+        out = {lang: (docs / lang / "install.mdx").read_text(encoding="utf-8") for lang in texts}
+        self.assertIn('IFCNEXT_VERSION=0.2.0, ifcnext-c-0.2.0-linux.zip, ifcnext = "0.2"', out["en"])
+        self.assertIn("Since 0.1.0", out["en"])
+        self.assertIn(f'source: "{version.docs_hash(out["en"])}"', out["vi"])
+        self.assertIn('source: "stale"', out["ja"])
+        (docs / "ja" / "install.mdx").write_text("ifcnext 0.1.0", encoding="utf-8")
+        self.assertTrue(any("ja/install.mdx" in p for p in version.check(self.root)))
+
     def test_set_rejects_non_semver(self):
         with self.assertRaises(SystemExit):
             version.set_version("1.4", self.root)

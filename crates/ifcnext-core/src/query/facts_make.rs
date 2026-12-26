@@ -43,6 +43,7 @@ fn encode(v: &FieldValue) -> (u32, Vec<u8>) {
         FieldValue::Null => (0, vec![]),
         FieldValue::Bool(b) => (1 + *b as u32, vec![]),
         FieldValue::Num(n) => (3, n.to_bits().to_le_bytes().to_vec()),
+        FieldValue::Int(i) => (6, i.to_le_bytes().to_vec()),
         FieldValue::Str(s) => (4, s.as_bytes().to_vec()),
         FieldValue::Json(s) => (5, s.as_bytes().to_vec()),
     }
@@ -265,7 +266,7 @@ mod tests {
         let mut d = String::from(
             "#1=IFCPROJECT('0aS3BCk291UvhgP2a6eflL',$,'P',$,$,$,$,$,$);\n#2=IFCBUILDINGSTOREY('1aS3BCk291UvhgP2a6eflL',$,'Level 1',$,$,$,$,$,.ELEMENT.,0.);\n#3=IFCBUILDINGSTOREY('2aS3BCk291UvhgP2a6eflL',$,$,$,$,$,$,$,.ELEMENT.,3.);\n\
 #4=IFCWALLTYPE('3aS3BCk291UvhgP2a6eflL',$,'Basic',$,$,(#6),$,$,$,.STANDARD.);\n#5=IFCPROPERTYSINGLEVALUE('A',$,IFCLABEL('of the type'),$);\n#6=IFCPROPERTYSET('4aS3BCk291UvhgP2a6eflL',$,'Set',$,(#5));\n\
-#7=IFCMATERIAL('Brick',$,$);\n#8=IFCMATERIAL('Paint',$,$);\n#9=IFCMATERIALLIST((#7,#8));\n",
+#7=IFCMATERIAL('Brick',$,$);\n#8=IFCMATERIAL('Paint',$,$);\n#9=IFCMATERIALLIST((#7,#8));\n#10=IFCCLASSIFICATIONREFERENCE($,'C1',$,$,$,$);\n#11=IFCCLASSIFICATIONREFERENCE($,'C2',$,$,$,$);\n#12=IFCRELASSOCIATESCLASSIFICATION('5aS3BCk291UvhgP2a6eflL',$,$,$,(#4,#100),#10);\n#13=IFCRELASSOCIATESCLASSIFICATION('6aS3BCk291UvhgP2a6eflL',$,$,$,(#100,#120),#11);\n",
         );
         for k in 0..rows {
             let i = 100 + 20 * k;
@@ -276,7 +277,7 @@ mod tests {
                 _ => format!("'W {}'", k % 7),
             };
             d += &format!("#{i}=IFCWALL('{}',$,{name},$,$,$,$,'T{k}',.STANDARD.);\n", guid(0));
-            d += &format!("#{}=IFCPROPERTYSINGLEVALUE('{}',$,{},$);\n", i + 1, ["A", "a", "B.c", "A"][k % 4], ["IFCREAL(0.1)", "IFCBOOLEAN(.T.)", "$", "IFCLABEL('0.1')", "IFCINTEGER(3)"][k % 5]);
+            d += &format!("#{}=IFCPROPERTYSINGLEVALUE('{}',$,{},$);\n", i + 1, ["A", "a", "B.c", "A"][k % 4], ["IFCREAL(0.1)", "IFCBOOLEAN(.T.)", "$", "IFCLABEL('0.1')", "IFCINTEGER(9007199254740993)"][k % 5]);
             d += &format!("#{}=IFCPROPERTYSET('{}',$,'{}',$,(#{}));\n", i + 2, guid(2), ["Set", "set", "Set.B"][k % 3], i + 1);
             d += &format!("#{}=IFCRELDEFINESBYPROPERTIES('{}',$,$,$,(#{i}),#{});\n", i + 3, guid(3), i + 2);
             d += &format!("#{}=IFCRELCONTAINEDINSPATIALSTRUCTURE('{}',$,$,$,(#{i}),#{});\n", i + 4, guid(4), 2 + k % 2);
@@ -353,10 +354,10 @@ mod tests {
         assert!(has_table(&kept));
         let filters = [
             "Set.A=0.1", "Set.A!=0.1", "set.a?", "!Set.a?", "SET.A=true", "Set.B.c?", "Set.B.C?", "Set.B.A>0", "Set.A>=3", "name=", "name?", "!name?", "name~w 3", "Name=W*", "storey=level 1", "storey?", "!storey?", "container!=x",
-            "type=ifcwall", "id>5000", "id=100", "type_name=basic", "material~paint", "tag=T7", "guid=*7", "nothing=1", "Nothing.at.all?", "!Nothing.at.all?", "props?", "description?", "object_type!=a",
+            "type=ifcwall", "id>5000", "id=100", "type_name=basic", "material~paint", "classification=C1", "tag=T7", "guid=*7", "nothing=1", "Nothing.at.all?", "!Nothing.at.all?", "props?", "description?", "object_type!=a",
         ];
         let types: [&[&str]; 5] = [&[], &["IfcWall"], &["IfcDoor", "ifcwall*"], &["IfcMaterial"], &["IfcNoSuch"]];
-        let selects: [Option<&[&str]>; 5] = [None, Some(&["id"]), Some(&["name", "Set.A"]), Some(&["storey", "material", "type_name"]), Some(&["props"])];
+        let selects: [Option<&[&str]>; 5] = [None, Some(&["id"]), Some(&["name", "Set.A"]), Some(&["storey", "material", "classification", "type_name"]), Some(&["props"])];
         for t in types {
             for (k, f) in filters.iter().enumerate() {
                 let two = [*f, filters[(k * 7 + 3) % filters.len()]];

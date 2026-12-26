@@ -3,10 +3,12 @@ title: "IFC ファイルの作成"
 badge: "new"
 description: "壁、ドア、窓、スラブ、スペース、柱、梁、家具を含む新しい IFC モデルを、任意の言語、CLI、または AI エージェント（MCP）から書き出します。"
 updated: "2026-12-08"
-source: "9a8c836312a0"
+source: "f3dc8aa0b98d"
 ---
 
 <p class="lead">建築家と同じ感覚で建物を記述すると（ドアと窓のある壁、床スラブ、部屋、柱、梁、家具）、ifcnext が有効な IFC4、IFC4X3 または IFC2X3 ファイルを書き出します。開口は壁を切り欠く本物の `IfcOpeningElement` で、ドアと窓がそこを埋めます。基本数量（`Qto_*`、開口控除後）と `Pset_WallCommon` も自動で設定されます。</p>
+
+<Video name="create" />
 
 同じ小さな操作言語がどこでも使えます。
 
@@ -195,7 +197,7 @@ ifcnext_close(w);
 <Tab label="Rust">
 
 ```rust
-// Cargo.toml: ifcnext = "0.7"
+// Cargo.toml: ifcnext = "0.8"
 let spec = serde_json::json!({
     "units": "mm",
     "ops": [

@@ -6,9 +6,11 @@ updated: "2026-12-11"
 
 <p class="lead">Use ifcnext from C++ with one header: models close themselves, records come in a range-for loop and errors are exceptions.</p>
 
+<Video name="sdk-cpp" />
+
 ## 1. Install
 
-Use the same archive as C: `ifcnext-c-0.7.0-<platform>.zip` from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) contains `include/ifcnext.hpp`, a header-only C++17 wrapper.
+Use the same archive as C: `ifcnext-c-0.8.0-<platform>.zip` from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) contains `include/ifcnext.hpp`, a header-only C++17 wrapper.
 
 <Tabs>
 <Tab label="Windows (PowerShell)">
@@ -35,7 +37,7 @@ Requirements: C++17 compiler.
 The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey and shows how an error arrives. The sections after it explain each part.
 
 ```cpp source="bindings/cpp/example.cpp"
-// ifcnext from C++17: the example used in the docs (site/docs/sdk-cpp.html).
+// ifcnext from C++17: the example used in the docs (ifcnext.org/docs/sdk-cpp.html).
 //
 // Build (MSVC): cl /EHsc /std:c++17 /I <repo>\crates\ifcnext-ffi\include /I <repo>\bindings\cpp example.cpp <repo>\target\release\ifcnext.dll.lib
 // Build (gcc):  c++ -std=c++17 -I <repo>/crates/ifcnext-ffi/include -I <repo>/bindings/cpp example.cpp -L <repo>/target/release -lifcnext

@@ -1,0 +1,240 @@
+[
+ {
+  "case": "Box extrusion",
+  "exact_m3": 2.4,
+  "curved": false,
+  "ifcnext": {
+   "volume": 2.400000035762787,
+   "error": 1.4901161193847656e-08,
+   "triangles": 12,
+   "closed": true
+  },
+  "ifcopenshell": {
+   "volume": 2.4,
+   "error": 0.0,
+   "triangles": 12,
+   "closed": true
+  }
+ },
+ {
+  "case": "Wall, two rectangular openings",
+  "exact_m3": 1.8059999999999998,
+  "curved": false,
+  "ifcnext": {
+   "volume": 1.8060000333488002,
+   "error": 1.8465559525893127e-08,
+   "triangles": 48,
+   "closed": true
+  },
+  "ifcopenshell": {
+   "volume": 1.8060000000000003,
+   "error": 2.220446049250313e-16,
+   "triangles": 48,
+   "closed": true
+  }
+ },
+ {
+  "case": "Wall, round opening",
+  "exact_m3": 2.2429203673205103,
+  "curved": true,
+  "ifcnext": {
+   "volume": 2.243302349442626,
+   "error": 0.00017030569951614893,
+   "triangles": 882,
+   "closed": true
+  },
+  "ifcopenshell": {
+   "volume": 2.243125314339717,
+   "error": 9.137507608070194e-05,
+   "triangles": 300,
+   "closed": true
+  }
+ },
+ {
+  "case": "Wall clipped by a sloping half space",
+  "exact_m3": 2.0,
+  "curved": false,
+  "ifcnext": {
+   "volume": 2.0000000585183377,
+   "error": 2.9259168865536367e-08,
+   "triangles": 34,
+   "closed": true
+  },
+  "ifcopenshell": {
+   "volume": 2.0,
+   "error": 0.0,
+   "triangles": 12,
+   "closed": true
+  }
+ },
+ {
+  "case": "I section, sharp corners",
+  "exact_m3": 0.0636,
+  "curved": false,
+  "ifcnext": {
+   "volume": 0.06360002554357091,
+   "error": 4.016284733676656e-07,
+   "triangles": 44,
+   "closed": true
+  },
+  "ifcopenshell": {
+   "volume": 0.06359999999999998,
+   "error": -4.440892098500626e-16,
+   "triangles": 44,
+   "closed": true
+  }
+ },
+ {
+  "case": "I section, filleted",
+  "exact_m3": 0.06475884991765378,
+  "curved": true,
+  "ifcnext": {
+   "volume": 0.06480715611636742,
+   "error": 0.000745939725227851,
+   "triangles": 140,
+   "closed": true
+  },
+  "ifcopenshell": {
+   "volume": 0.06479435434822566,
+   "error": 0.0005482560393987868,
+   "triangles": 156,
+   "closed": true
+  }
+ },
+ {
+  "case": "Rectangular hollow section",
+  "exact_m3": 0.027264000000000017,
+  "curved": false,
+  "ifcnext": {
+   "volume": 0.0272640046463013,
+   "error": 1.7041891431368583e-07,
+   "triangles": 32,
+   "closed": true
+  },
+  "ifcopenshell": {
+   "volume": 0.02726400000000001,
+   "error": -2.220446049250313e-16,
+   "triangles": 32,
+   "closed": true
+  }
+ },
+ {
+  "case": "Circular column",
+  "exact_m3": 0.5890486225480862,
+  "curved": true,
+  "ifcnext": {
+   "volume": 0.5860625933275392,
+   "error": -0.00506924064711356,
+   "triangles": 140,
+   "closed": true
+  },
+  "ifcopenshell": {
+   "volume": 0.5874995323326762,
+   "error": -0.002629817227496556,
+   "triangles": 196,
+   "closed": true
+  }
+ },
+ {
+  "case": "Circular hollow section",
+  "exact_m3": 0.03581415625092366,
+  "curved": true,
+  "ifcnext": {
+   "volume": 0.035406443797534326,
+   "error": -0.011384114441585269,
+   "triangles": 192,
+   "closed": true
+  },
+  "ifcopenshell": {
+   "volume": 0.035719086529336565,
+   "error": -0.0026545291454308506,
+   "triangles": 248,
+   "closed": true
+  }
+ },
+ {
+  "case": "Elliptical column",
+  "exact_m3": 0.7539822368615504,
+  "curved": true,
+  "ifcnext": {
+   "volume": 0.7518308701840715,
+   "error": -0.0028533386760329904,
+   "triangles": 188,
+   "closed": true
+  },
+  "ifcopenshell": {
+   "volume": 0.7522399275003835,
+   "error": -0.002310809560208349,
+   "triangles": 216,
+   "closed": true
+  }
+ },
+ {
+  "case": "Tapered extrusion",
+  "exact_m3": 0.42,
+  "curved": false,
+  "ifcnext": {
+   "volume": 0.4200000229477885,
+   "error": 5.4637591784256756e-08,
+   "triangles": 12,
+   "closed": true
+  },
+  "ifcopenshell": {
+   "volume": 0.33,
+   "error": -0.2142857142857142,
+   "triangles": 16,
+   "closed": false
+  }
+ },
+ {
+  "case": "Quarter revolution",
+  "exact_m3": 0.18849555921538758,
+  "curved": true,
+  "ifcnext": {
+   "volume": 0.18838093081303434,
+   "error": -0.0006081225617747821,
+   "triangles": 212,
+   "closed": true
+  },
+  "ifcopenshell": {
+   "volume": 0.1884513934999775,
+   "error": -0.00023430639742350046,
+   "triangles": 288,
+   "closed": true
+  }
+ },
+ {
+  "case": "Swept disk, bent bar",
+  "exact_m3": 0.0027106662108936216,
+  "curved": true,
+  "ifcnext": {
+   "volume": 0.002679251125094231,
+   "error": -0.011589433502782298,
+   "triangles": 428,
+   "closed": true
+  },
+  "ifcopenshell": {
+   "volume": 0.002683105695829554,
+   "error": -0.010167432254590159,
+   "triangles": 568,
+   "closed": true
+  }
+ },
+ {
+  "case": "Block minus sphere",
+  "exact_m3": 5.855339415149368,
+  "curved": true,
+  "ifcnext": {
+   "volume": 5.863938126104293,
+   "error": 0.0014685247677834745,
+   "triangles": 3980,
+   "closed": true
+  },
+  "ifcopenshell": {
+   "volume": 5.859251796714664,
+   "error": 0.0006681733180442517,
+   "triangles": 7976,
+   "closed": true
+  }
+ }
+]

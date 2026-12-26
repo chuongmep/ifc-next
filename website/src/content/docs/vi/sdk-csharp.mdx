@@ -2,10 +2,12 @@
 title: "Hướng dẫn SDK C# / .NET"
 description: "Dùng ifcnext từ C# / .NET: cài đặt, nạp thư viện, truy vấn phần tử, stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "ef83c085c2bf"
+source: "b9fafebe18c4"
 ---
 
 <p class="lead">Cài bằng `dotnet add package Ifcnext`. Một package duy nhất cho Windows, Linux và macOS, dùng được từ C#, F# và VB, kể cả add-in Revit, Navisworks và Tekla trên .NET 8.</p>
+
+<Video name="sdk-csharp" />
 
 ## 1. Cài đặt {#1-install}
 
@@ -22,7 +24,7 @@ Yêu cầu: .NET 8+.
 Ví dụ mở một mô hình, in schema, đếm số tường, stream các bản ghi tường và sàn, nhóm chúng theo tầng và cho thấy lỗi được trả về thế nào. Các phần sau giải thích từng đoạn.
 
 ```csharp source="bindings/dotnet/Example/Program.cs"
-// ifcnext from C#: the example used in the docs (site/docs/sdk-csharp.html).
+// ifcnext from C#: the example used in the docs (ifcnext.org/docs/sdk-csharp.html).
 // usage: dotnet run --project bindings/dotnet/Example -- <model.ifc>   (IFCNEXT_LIB=<library>)
 using System;
 using Ifcnext;

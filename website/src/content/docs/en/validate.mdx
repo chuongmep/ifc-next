@@ -66,6 +66,8 @@ In the SDKs, over HTTP and for MCP, give the text `"schema"` as the rules: `m.va
 
 A rule set is a JSON object with `rules` (or just the list). A rule is either a string `"TYPES: FORMULA"` or an object:
 
+<Video name="validate-rules" />
+
 ```json
 {
   "schema_version": 1,
@@ -268,7 +270,7 @@ ifcnext validate FILE --rule "IfcDoor: exists([Tag])"   # rules on the command l
 ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER]   # a formula's value on each element
 ifcnext validate --check FORMULA                         # compile only
 ifcnext validate FILE --schema                           # the IFC schema: attributes, types, WHERE rules
-ifcnext validate FILE                                    # syntax, duplicate ids, dangling references
+ifcnext validate FILE                                    # syntax, duplicate ids, dangling references, GlobalIds
 ```
 
 `--eval` is the way to try a formula before writing a rule:
@@ -372,6 +374,8 @@ Limits keep a rule set from using all the memory: 10,000 rules, 1 MiB for a text
 ## IDS files {#ids}
 
 A buildingSMART [Information Delivery Specification](https://technical.buildingsmart.org/projects/information-delivery-specification-ids/) (IDS 1.0, `.ids`) is a rule set too: pass it to `--rules`, or as the rules text in the SDKs. Each specification becomes a rule: its applicability gives the types and the `if`, its requirements the `check`. Each facet is checked by `ids_facet()`, a formula function that follows the IDS 1.0 rules exactly: on the 333 cases of buildingSMART's IDS test suite, all 333 give the expected result. `minOccurs` is 1 when the file leaves it out: a specification something must match (`minOccurs="1"`) or that nothing may match (`maxOccurs="0"`) also gets a model rule, `ID-applies`.
+
+<Video name="validate-ids" />
 
 ```sh
 ifcnext validate model.ifc --rules crates/ifcnext-validate/rules/basic.ids

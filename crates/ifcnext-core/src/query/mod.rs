@@ -3,8 +3,8 @@
 //! Every IFC object (an entity with a GlobalId that is not a relationship or
 //! a property definition) becomes a flat [`Record`]: built-in fields
 //! (`id`, `type`, `guid`, `name`, `description`, `object_type`, `tag`,
-//! `storey`, `container`, `type_name`, `material`) plus every property and
-//! quantity as `Pset.Property`. Records can be filtered (`--where`),
+//! `storey`, `container`, `type_name`, `material`, `classification`) plus every property
+//! and quantity as `Pset.Property`. Records can be filtered (`--where`),
 //! projected (`--select`) and grouped, and are produced in parallel
 //! batches so memory stays bounded on huge files.
 //!
@@ -43,7 +43,8 @@ pub fn object_types(m: &Model) -> Vec<String> {
         .filter(|(t, _)| {
             // the first readable instance decides, unless only its GlobalId is broken
             let Some(a) = m.by_type(t).find_map(|e| e.args().ok()) else { return false };
-            attr::has_global_id(&a) || (attr::looks_like_object(&a) && m.by_type(t).any(|e| e.args().is_ok_and(|a| attr::has_global_id(&a))))
+            attr::has_global_id(&a)
+                || (attr::looks_like_object(&a) && m.by_type(t).any(|e| e.args().is_ok_and(|a| attr::has_global_id(&a) || attr::looks_like_product(m, &a))))
         })
         .map(|(t, _)| t.to_string())
         .collect()
@@ -217,6 +218,14 @@ mod tests {
 #43=IFCMATERIALLAYER(#41,20.,$,$,$,$,$);
 #44=IFCMATERIALLAYERSET((#42,#43),'Wall 200',$);
 #45=IFCRELASSOCIATESMATERIAL('FaS3BCk291UvhgP2a6eflL',$,$,$,(#10),#44);
+#50=IFCCLASSIFICATION($,$,$,'Uniclass',$,$,$);
+#51=IFCCLASSIFICATIONREFERENCE($,'21.10','Walls',#50,$,$);
+#52=IFCCLASSIFICATIONREFERENCE($,'Ss_25','Wall systems',#50,$,$);
+#53=IFCCLASSIFICATIONREFERENCE($,$,'Doors',#50,$,$);
+#54=IFCRELASSOCIATESCLASSIFICATION('GaS3BCk291UvhgP2a6eflL',$,$,$,(#30),#51);
+#55=IFCRELASSOCIATESCLASSIFICATION('HaS3BCk291UvhgP2a6eflL',$,$,$,(#11),#52);
+#56=IFCRELASSOCIATESCLASSIFICATION('IaS3BCk291UvhgP2a6eflL',$,$,$,(#11),#51);
+#57=IFCRELASSOCIATESCLASSIFICATION('JaS3BCk291UvhgP2a6eflL',$,$,$,(#12),#53);
 "#;
         let f = format!("ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n{data}ENDSEC;\nEND-ISO-10303-21;\n");
         Model::from_bytes(f.into_bytes()).unwrap()

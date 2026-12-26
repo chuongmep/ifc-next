@@ -127,7 +127,7 @@ def readme(lang: str, install: str, usage: str) -> str:
 {usage}
 ```
 
-Documentation: {REPO_URL} (site/docs/sdk-*.html).
+Documentation: {REPO_URL} (ifcnext.org/docs/sdk-*.html).
 
 License: {LICENSE} (COPYING.LESSER and COPYING). The licenses of the third-party
 code in the native library are in THIRD-PARTY-LICENSES.txt.
@@ -329,7 +329,7 @@ def maven_artifact(out: Path, artifact: str, ver: str, classes: Path, sources: d
         zip_dir(javadoc, doc, licenses)
     else:  # Central accepts a placeholder when there is no generated documentation
         with zipfile.ZipFile(doc, "w", zipfile.ZIP_DEFLATED) as z:
-            z.writestr("README.md", f"API documentation: {REPO_URL} (site/docs/sdk-*.html)\n")
+            z.writestr("README.md", f"API documentation: {REPO_URL} (ifcnext.org/docs/sdk-*.html)\n")
             for name, data in licenses.items():
                 z.writestr(name, data)
     pom_file.write_text(pom(artifact, ver, "jar", deps), encoding="utf-8")

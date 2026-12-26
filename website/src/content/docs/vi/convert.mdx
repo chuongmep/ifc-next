@@ -2,7 +2,7 @@
 title: "Chuyển đổi: bảng, tiến độ, 3D"
 description: "Chuyển mô hình IFC sang CSV, Excel, SQLite, Parquet, DuckDB, JSON, Primavera P6 XER, GLB, glTF, OBJ, STL và USD bằng ifcnext, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt."
 updated: "2026-12-13"
-source: "17418a6168b7"
+source: "227e68dc03ba"
 ---
 
 <p class="lead">`ifcnext convert` ghi một mô hình IFC sang định dạng khác: **bảng** cho bảng tính và cơ sở dữ liệu, **tiến độ Primavera P6**, hoặc **3D** cho trình xem và game engine. Định dạng được xác định theo phần mở rộng của file đầu ra. Cùng phép chuyển đổi này có trong mọi SDK, qua HTTP, cho AI agent qua MCP, và trong trình duyệt.</p>
@@ -26,9 +26,11 @@ Mọi định dạng bảng đều chứa cùng các bảng (xem [Các bảng](#
 
 ## Bắt đầu nhanh {#quick-start}
 
+<Video name="convert-tables" />
+
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.xlsx
-elements: 7 rows, 14 columns
+elements: 7 rows, 15 columns
 properties: 3 rows, 6 columns
 tree: 6 rows, 6 columns
 model: 15 rows, 2 columns
@@ -51,7 +53,7 @@ Mọi định dạng bảng đều chứa cùng bốn bảng với cùng các c�
 
 | Bảng | Mỗi dòng là | Cột |
 |---|---|---|
-| `elements` | một đối tượng có GlobalId (không phải quan hệ hay định nghĩa thuộc tính) | `id`, `type`, `guid`, `name`, `description`, `object_type`, `tag`, `storey`, `container`, `type_name`, `material`; ở dạng rộng có thêm một cột cho mỗi thuộc tính, ví dụ `Pset_WallCommon.FireRating` |
+| `elements` | một đối tượng có GlobalId (không phải quan hệ hay định nghĩa thuộc tính) | `id`, `type`, `guid`, `name`, `description`, `object_type`, `tag`, `storey`, `container`, `type_name`, `material`, `classification`; ở dạng rộng có thêm một cột cho mỗi thuộc tính, ví dụ `Pset_WallCommon.FireRating` |
 | `properties` | một giá trị thuộc tính hoặc khối lượng | `element_id`, `pset`, `name`, `value` (văn bản), `number` (khi là số), `unit` |
 | `tree` | một nút của cấu trúc không gian | `id`, `parent_id`, `depth`, `type`, `name`, `guid` |
 | `model` | một thông tin về file | `key`, `value`: nguồn, schema, số entity, header, project và đơn vị |
@@ -68,7 +70,7 @@ Mọi định dạng bảng đều chứa cùng bốn bảng với cùng các c�
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc model.sqlite
-elements: 7 rows, 11 columns
+elements: 7 rows, 12 columns
 properties: 3 rows, 6 columns
 tree: 6 rows, 6 columns
 model: 15 rows, 2 columns
@@ -97,12 +99,15 @@ Mọi bộ ghi đều là một phần của ifcnext, không dựa trên thư vi
 
 ## Tiến độ: Primavera P6 XER {#schedules}
 
+<Video name="convert-schedule" />
+
 `.xer` ghi tiến độ 4D của mô hình thành các bảng `PROJECT`, `CALENDAR`, `PROJWBS`, `TASK` và `TASKPRED` của một file nhập P6:
 
 - Project là gốc của WBS, và mỗi tiến độ (`IfcWorkSchedule`, `IfcWorkPlan`) là một nút WBS bên dưới nó.
 - Task có task con là một nút WBS. Task không có task con là một activity, hoặc một milestone.
 - Ngày, thời lượng và tiến độ hoàn thành lấy từ `IfcTaskTime` (IFC4) hoặc `IfcScheduleTimeControl` (IFC2X3), còn các quan hệ cùng độ trễ (lag) lấy từ `IfcRelSequence` (FS, SS, FF, SF).
-- Thời lượng tính bằng giờ làm việc trên lịch 5 ngày, 8 giờ (08:00 đến 12:00 và 13:00 đến 17:00), đúng như cách P6 tính, và giờ trong ngày được giữ: 8 giờ bắt đầu từ 13:00 kết thúc lúc 12:00 ngày hôm sau. Thời lượng elapsed tính theo giờ đồng hồ.
+- Lịch làm việc (`IfcWorkCalendar`) trở thành một lịch P6 với giờ làm và ngày nghỉ của nó, dùng cho các task hoặc tiến độ được gán. Các task khác dùng lịch chuẩn của P6: 5 ngày, 08:00 đến 12:00 và 13:00 đến 17:00.
+- Thời lượng tính bằng giờ làm việc trên lịch của task, đúng như cách P6 tính, và giờ trong ngày được giữ: 8 giờ bắt đầu từ 13:00 kết thúc lúc 12:00 ngày hôm sau. Thời lượng elapsed tính theo giờ đồng hồ.
 - Những gì P6 từ chối được làm sạch, kèm cảnh báo: mã hoạt động bị trùng được thêm hậu tố (`-2`), còn liên kết của một task với chính nó, liên kết lặp lại và liên kết tạo vòng bị bỏ đi.
 
 Mô hình không có task thì không có tiến độ để ghi. Khi đó `--activities elements` tạo một activity cho mỗi element, nhóm theo công trình và tầng, làm điểm khởi đầu cho một kế hoạch 4D:
@@ -123,9 +128,11 @@ TASKPRED: 0 rows, 11 columns
 
 Các product được tạo mesh song song và ghi dạng stream vào file, nên mô hình cỡ nào cũng chuyển đổi được với bộ nhớ có giới hạn. Mặc định giống `IfcConvert` của IfcOpenShell: `IfcOpeningElement` và `IfcSpace` không được xuất, và lỗ mở được trừ khỏi tường và sàn.
 
+<Video name="convert-3d" />
+
 | Định dạng | Cấu trúc | Liên kết về element |
 |---|---|---|
-| GLB, glTF | Mỗi product một node, mesh dùng instancing cho các item lặp lại, vật liệu lấy từ style IFC. File `.gltf` có một file `.bin` bên cạnh, hoặc buffer nằm bên trong khi dùng `--embed`. | Tên node = GlobalId; `extras`: `id`, `type`, `name` |
+| GLB, glTF | Mỗi product một node, mesh dùng instancing cho các item lặp lại, vật liệu lấy từ style IFC, kèm tên và độ nhám. File `.gltf` có một file `.bin` bên cạnh, hoặc buffer nằm bên trong khi dùng `--embed`. | Tên node = GlobalId; `extras`: `id`, `type`, `name` |
 | OBJ + MTL | Mỗi product một group | Tên group = GlobalId |
 | STL | Một khối tam giác nhị phân duy nhất | không có |
 | USD | Mỗi product một `Xform` dưới `/Model`, mỗi màu một `Mesh` | `ifc:globalId`, `ifc:class`, `ifc:name`, `ifc:id` |
@@ -134,7 +141,7 @@ Tọa độ tính bằng mét ở mọi định dạng. GLB và glTF dùng trụ
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
-19 products, 7060 triangles, 0 failed, 0 warnings
+19 products, 7056 triangles, 0 failed, 0 warnings
 … bytes in model.usda | parse …
 ```
 

@@ -156,7 +156,7 @@ pub enum Cmd {
     Info {
         /// The IFC file
         ///
-        /// Also a .ifc.gz, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
+        /// Also a .ifc.gz or .ifczip, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
         /// az://account/container/blob. Credentials for these come from the environment (AWS_*, GCS_HMAC_*,
         /// AZURE_STORAGE_*).
         file: PathBuf,
@@ -166,9 +166,9 @@ pub enum Cmd {
     },
     /// Check a file for errors, or against your own rules
     ///
-    /// Without options: syntax, duplicate ids and references to nothing. With --rules or --rule every rule
-    /// runs on the elements it names, and those that fail are listed. The exit code is 1 when a problem is
-    /// found or a rule of severity error fails.
+    /// Without options: syntax, duplicate ids, references to nothing, and GlobalIds that are missing, not
+    /// valid or used twice. With --rules or --rule every rule runs on the elements it names, and those that
+    /// fail are listed. The exit code is 1 when a problem is found or a rule of severity error fails.
     #[command(after_help = "Examples:\n  ifcnext validate house.ifc\n  ifcnext validate house.ifc --rule \"IfcDoor: exists([Name])\"\n  ifcnext validate house.ifc --rules rules.ids")]
     Validate(ValidateArgs),
     /// Prepare a large file ahead of time (rarely needed)
@@ -181,7 +181,7 @@ pub enum Cmd {
     Index {
         /// The IFC file
         ///
-        /// Also a .ifc.gz, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
+        /// Also a .ifc.gz or .ifczip, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
         /// az://account/container/blob. Credentials for these come from the environment (AWS_*, GCS_HMAC_*,
         /// AZURE_STORAGE_*).
         file: PathBuf,
@@ -200,7 +200,7 @@ pub enum Cmd {
     Query {
         /// The IFC file
         ///
-        /// Also a .ifc.gz, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
+        /// Also a .ifc.gz or .ifczip, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
         /// az://account/container/blob. Credentials for these come from the environment (AWS_*, GCS_HMAC_*,
         /// AZURE_STORAGE_*).
         file: PathBuf,
@@ -216,7 +216,7 @@ pub enum Cmd {
     /// reads it gets all of them as plain text, with tabs between the fields. -f chooses.
     ///
     /// Fields: id, type, guid, name, description, object_type, tag, storey, container, type_name, material,
-    /// props, and any property or quantity as SET.NAME, e.g. Pset_WallCommon.FireRating.
+    /// classification, props, and any property or quantity as SET.NAME, e.g. Pset_WallCommon.FireRating.
     #[command(alias = "select")]
     #[command(after_help = "Examples:\n  ifcnext elements house.ifc -t IfcDoor --count\n  ifcnext elements house.ifc -t IfcWall -s name,storey\n  ifcnext elements house.ifc -w \"storey=Level 1\"\n  ifcnext elements house.ifc -g storey\n  ifcnext elements house.ifc -f csv")]
     Elements(ElementsArgs),
@@ -230,7 +230,7 @@ pub enum Cmd {
     Tree {
         /// The IFC file
         ///
-        /// Also a .ifc.gz, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
+        /// Also a .ifc.gz or .ifczip, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
         /// az://account/container/blob. Credentials for these come from the environment (AWS_*, GCS_HMAC_*,
         /// AZURE_STORAGE_*).
         file: PathBuf,
@@ -240,7 +240,7 @@ pub enum Cmd {
     Props {
         /// The IFC file
         ///
-        /// Also a .ifc.gz, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
+        /// Also a .ifc.gz or .ifczip, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
         /// az://account/container/blob. Credentials for these come from the environment (AWS_*, GCS_HMAC_*,
         /// AZURE_STORAGE_*).
         file: PathBuf,
@@ -300,7 +300,7 @@ pub enum Cmd {
     Edit {
         /// The IFC file
         ///
-        /// Also a .ifc.gz, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
+        /// Also a .ifc.gz or .ifczip, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
         /// az://account/container/blob. Credentials for these come from the environment (AWS_*, GCS_HMAC_*,
         /// AZURE_STORAGE_*).
         file: PathBuf,
@@ -356,7 +356,7 @@ pub enum Cmd {
     Doctor {
         /// The IFC file
         ///
-        /// Also a .ifc.gz, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
+        /// Also a .ifc.gz or .ifczip, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
         /// az://account/container/blob. Credentials for these come from the environment (AWS_*, GCS_HMAC_*,
         /// AZURE_STORAGE_*).
         file: Option<PathBuf>,
@@ -410,7 +410,7 @@ pub struct CacheArgs {
 pub struct FieldsArgs {
     /// The IFC file
     ///
-    /// Also a .ifc.gz, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
+    /// Also a .ifc.gz or .ifczip, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
     /// az://account/container/blob. Credentials for these come from the environment (AWS_*, GCS_HMAC_*,
     /// AZURE_STORAGE_*).
     pub file: PathBuf,
@@ -430,7 +430,7 @@ pub struct FieldsArgs {
 pub struct ElementsArgs {
     /// The IFC file
     ///
-    /// Also a .ifc.gz, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
+    /// Also a .ifc.gz or .ifczip, `-` for standard input, or a location: https://, s3://bucket/key, gs://bucket/key,
     /// az://account/container/blob. Credentials for these come from the environment (AWS_*, GCS_HMAC_*,
     /// AZURE_STORAGE_*).
     pub file: PathBuf,
@@ -677,7 +677,7 @@ pub struct McpArgs {
     pub read_only: bool,
     /// Largest model to load, in MB (0: no limit)
     ///
-    /// For a .ifc.gz, once unpacked, and models from https://, s3:// and the like; at most half of
+    /// For a .ifc.gz or .ifczip, once unpacked, and models from https://, s3:// and the like; at most half of
     /// --memory-mb.
     #[arg(long, env = "IFCNEXT_MAX_MODEL_MB", default_value_t = DEFAULT_MAX_MODEL_MB, value_name = "MB", help_heading = "Limits", hide_env = true)]
     pub max_model_mb: u64,
@@ -755,7 +755,7 @@ pub struct ServeArgs {
     pub max_upload_mb: u64,
     /// Largest model to load, in MB (0: no limit)
     ///
-    /// For a .ifc.gz, once unpacked, and models from cloud storage; at most half of --memory-mb. Plain
+    /// For a .ifc.gz or .ifczip, once unpacked, and models from cloud storage; at most half of --memory-mb. Plain
     /// files in a local folder are not limited.
     #[arg(long, env = "IFCNEXT_MAX_MODEL_MB", default_value_t = DEFAULT_MAX_MODEL_MB, value_name = "MB", help_heading = "Limits", hide_env = true)]
     pub max_model_mb: u64,

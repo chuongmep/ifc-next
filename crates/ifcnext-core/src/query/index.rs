@@ -1,6 +1,6 @@
 //! [`RecordBuilder`]: the relationships of a model, and the [`Record`]s built from them.
 
-use super::record::{Record, FieldValue, FIELDS};
+use super::record::{Record, FieldValue, CODE_SEPARATOR, FIELDS};
 use crate::attr::{self, RelSpec};
 use crate::pset::PropValue;
 use crate::types::is_spatial;
@@ -21,12 +21,14 @@ pub struct NeededFields {
     pub types: bool,
     /// Material associations (`material`).
     pub material: bool,
+    /// Classification references (`classification`).
+    pub classification: bool,
 }
 
 impl NeededFields {
     /// Every index.
     pub fn all() -> NeededFields {
-        NeededFields { attrs: true, props: true, spatial: true, types: true, material: true }
+        NeededFields { attrs: true, props: true, spatial: true, types: true, material: true, classification: true }
     }
     /// From the fields a query touches (`None` = full records).
     pub fn for_fields<'a>(fields: Option<impl IntoIterator<Item = &'a str>>) -> NeededFields {
@@ -38,6 +40,7 @@ impl NeededFields {
                 "storey" | "container" => n.spatial = true,
                 "type_name" => n.types = true,
                 "material" => n.material = true,
+                "classification" => n.classification = true,
                 "props" => n.props = true,
                 f if f.contains('.') => n.props = true,
                 "id" | "type" => {}
@@ -57,6 +60,8 @@ pub struct RecordBuilder<'m> {
     contained: FxMap<u64, u64>,
     types: FxMap<u64, u64>,
     material: FxMap<u64, u64>,
+    /// An object may have a code of several systems.
+    classes: FxMap<u64, Vec<u64>>,
     /// Values with a unit of their own are given in these.
     project_units: Option<Units>,
 }
@@ -82,7 +87,7 @@ const MAX_SPATIAL_DEPTH: usize = 64;
 impl<'m> RecordBuilder<'m> {
     /// Build the indices that `need` asks for.
     pub fn new(m: &'m Model, need: NeededFields) -> RecordBuilder<'m> {
-        let mut ix = RecordBuilder { m, need, psets: FxMap::default(), parent: FxMap::default(), contained: FxMap::default(), types: FxMap::default(), material: FxMap::default(), project_units: None };
+        let mut ix = RecordBuilder { m, need, psets: FxMap::default(), parent: FxMap::default(), contained: FxMap::default(), types: FxMap::default(), material: FxMap::default(), classes: FxMap::default(), project_units: None };
         if need.props {
             ix.psets = crate::meta::pset_index(m);
         }
@@ -92,11 +97,17 @@ impl<'m> RecordBuilder<'m> {
                 map.extend(rel_pairs(m, rel));
             }
         }
-        if need.types {
+        // an object has the classification of its type when it has none itself
+        if need.types || need.classification {
             ix.types.extend(rel_pairs(m, attr::DEFINES_BY_TYPE));
         }
         if need.material {
             ix.material.extend(rel_pairs(m, attr::ASSOCIATES_MATERIAL));
+        }
+        if need.classification {
+            for (object, class) in rel_pairs(m, attr::ASSOCIATES_CLASSIFICATION) {
+                ix.classes.entry(object).or_default().push(class);
+            }
         }
         ix
     }
@@ -134,6 +145,29 @@ impl<'m> RecordBuilder<'m> {
             cur = n;
         }
         (container, None)
+    }
+
+    /// The classification codes of an object, or those of its type, each once.
+    fn class_codes(&self, id: u64) -> Vec<String> {
+        let own = self.classes.get(&id).or_else(|| self.classes.get(self.types.get(&id)?));
+        let mut codes = Vec::new();
+        for code in own.into_iter().flatten().filter_map(|&c| self.class_code(c)) {
+            if !codes.contains(&code) {
+                codes.push(code);
+            }
+        }
+        codes
+    }
+
+    /// The code of a classification reference; its name, or that of a whole
+    /// classification, when there is none.
+    fn class_code(&self, class: u64) -> Option<String> {
+        let e = self.m.get(class)?;
+        let a = e.args().ok()?;
+        match e.type_name() {
+            "IFCCLASSIFICATIONREFERENCE" => attr::text(&a, attr::REFERENCE_CODE).filter(|c| !c.trim().is_empty()).or_else(|| attr::text(&a, attr::REFERENCE_NAME)),
+            _ => attr::text(&a, attr::CLASSIFICATION_NAME),
+        }
     }
 
     /// Record for one object (no check that it *is* an object).
@@ -174,6 +208,10 @@ impl<'m> RecordBuilder<'m> {
         if self.need.material {
             let names = self.material.get(&id).map(|&mt| crate::common::material_names(self.m, mt)).unwrap_or_default();
             fields.push(("material", if names.is_empty() { FieldValue::Null } else { FieldValue::Str(names.join(" / ")) }));
+        }
+        if self.need.classification {
+            let codes = self.class_codes(id);
+            fields.push(("classification", if codes.is_empty() { FieldValue::Null } else { FieldValue::Str(codes.join(CODE_SEPARATOR)) }));
         }
         let mut props = Vec::new();
         if self.need.props {
@@ -278,7 +316,7 @@ pub(super) fn is_non_product(upper: &str) -> bool {
 fn prop_val(v: PropValue<'_>) -> FieldValue {
     match v {
         PropValue::One(v) => FieldValue::from_value(&v),
-        PropValue::Bounded { upper, lower, set_point } => FieldValue::Json(crate::pset::bounded_json(upper, lower, set_point, |v| FieldValue::from_value(v).to_json())),
+        v => FieldValue::Json(v.to_json(|v| FieldValue::from_value(v).to_json())),
     }
 }
 
@@ -298,6 +336,7 @@ mod tests {
         assert_eq!(r.get("container"), Some(&FieldValue::Str("Level 1".into())));
         assert_eq!(r.get("type_name"), Some(&FieldValue::Str("Basic 200".into())));
         assert_eq!(r.get("material"), Some(&FieldValue::Str("Concrete / Plaster".into())));
+        assert_eq!(r.get("classification"), Some(&FieldValue::Str("21.10".into())), "from its type");
         assert_eq!(r.get("Pset_WallCommon.IsExternal"), Some(&FieldValue::Bool(true)));
         assert_eq!(r.get("pset_wallcommon.firerating"), Some(&FieldValue::Str("EI30".into())));
         assert_eq!(r.get("Qto_WallBaseQuantities.NetVolume"), Some(&FieldValue::Num(2.5)));

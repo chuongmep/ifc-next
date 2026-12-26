@@ -6,7 +6,7 @@ browser: ifcnext runs as WebAssembly, so nothing is uploaded or converted.
 Built on the viewer framework of `bindings/web` (`ifcnext-viewer.js`): the page
 itself is a header and one call to `Viewer.create`.
 
-- Drag and drop a file, use **Open .ifc**, or pass `?file=<url>`; `?group=level` (or `category`, `type_name`, `material`, `Pset_WallCommon.FireRating`) groups the structure tree that way
+- Drag and drop a file, use **Open .ifc**, or pass `?file=<url>`; `?group=level` (or `category`, `type_name`, `material`, `classification`, `Pset_WallCommon.FireRating`) groups the structure tree that way
 - A loading card, a progress bar and a status pill while the geometry streams in
 - Model structure (project, site, building, storeys, spaces, elements): select,
   hide, isolate or zoom to any branch; clicking in 3D opens the tree at the element
@@ -41,7 +41,7 @@ node examples/web-viewer/serve.mjs 8000    # serves the page with the headers th
 ```
 
 Open <http://localhost:8000/> and click **Open the sample apartment**, or drop
-your own file (`.ifc` or `.ifc.gz`).
+your own file (`.ifc`, `.ifc.gz` or `.ifczip`).
 
 Working on the viewer itself? Build the repository's `bindings/web` first
 (`bindings/web/build.ps1`, or `sh bindings/web/build.sh`): `serve.mjs` then serves
@@ -72,7 +72,7 @@ await viewer.load(file);
 ```
 
 Themes, texts, the toolbar, panels, the context menu and your own extensions:
-see the [web viewer guide](../../site/docs/web-viewer.html).
+see the [web viewer guide](https://ifcnext.org/docs/web-viewer.html).
 
 ### A model of an `ifcnext serve` with a token
 
@@ -86,7 +86,7 @@ const r = await fetch(`${server}/api/v1/projects/hospital/models/ARC.ifc/link`, 
 await viewer.load((await r.json()).url);
 ```
 
-See [For a viewer](../../site/docs/http-api.html#links).
+See [For a viewer](https://ifcnext.org/docs/http-api.html#links).
 
 Or, with your own UI, use the engine and the tile scene directly:
 

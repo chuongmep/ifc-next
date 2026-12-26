@@ -2,7 +2,7 @@
 //! spatial relationships it follows. They are identical in IFC2X3, IFC4 and
 //! IFC4X3.
 
-use crate::Value;
+use crate::{Model, Value};
 
 // ------------------------------------------------------------ rooted objects
 
@@ -16,6 +16,8 @@ pub(crate) const DESCRIPTION: usize = 3;
 pub(crate) const OBJECT_TYPE: usize = 4;
 /// `IfcProduct.ObjectPlacement`.
 pub(crate) const OBJECT_PLACEMENT: usize = 5;
+/// `IfcProduct.Representation`.
+pub(crate) const REPRESENTATION: usize = 6;
 /// `IfcElement.Tag` (`LongName` on spatial elements).
 pub(crate) const TAG: usize = 7;
 /// `IfcProxy.Tag` (after `ProxyType`).
@@ -39,6 +41,16 @@ pub(crate) fn has_global_id(a: &[Value]) -> bool {
 pub(crate) fn looks_like_object(a: &[Value]) -> bool {
     let text = |v: &Value| v.is_null() || v.as_str().is_some();
     a.len() >= 5 && text(&a[GLOBAL_ID]) && (a[1].is_null() || a[1].as_ref().is_some()) && text(&a[NAME]) && text(&a[DESCRIPTION])
+}
+
+/// Whether the arguments `a` are those of a product (`IfcProduct`), its
+/// GlobalId valid or not: laid out like an object, with an object placement
+/// or a product shape where products have them.
+pub(crate) fn looks_like_product(m: &Model, a: &[Value]) -> bool {
+    let refers = |i: usize, wanted: fn(&str) -> bool| a.get(i).and_then(|v| v.as_ref()).and_then(|r| m.type_of(r)).is_some_and(wanted);
+    looks_like_object(a)
+        && a.len() > REPRESENTATION
+        && (refers(OBJECT_PLACEMENT, |t| t.ends_with("PLACEMENT") && !t.starts_with("IFCAXIS")) || refers(REPRESENTATION, |t| matches!(t, "IFCPRODUCTDEFINITIONSHAPE" | "IFCPRODUCTREPRESENTATION")))
 }
 
 // ------------------------------------------------------------- relationships
@@ -79,6 +91,8 @@ pub(crate) const DEFINES_BY_TYPE: RelSpec = RelSpec { ty: "IFCRELDEFINESBYTYPE",
 pub(crate) const DEFINES_BY_PROPERTIES: RelSpec = RelSpec { ty: "IFCRELDEFINESBYPROPERTIES", parent: REL_RELATING, children: REL_RELATED };
 /// `IfcRelAssociatesMaterial`: material selection and objects.
 pub(crate) const ASSOCIATES_MATERIAL: RelSpec = RelSpec { ty: "IFCRELASSOCIATESMATERIAL", parent: REL_RELATING, children: REL_RELATED };
+/// `IfcRelAssociatesClassification`: classification (reference) and objects.
+pub(crate) const ASSOCIATES_CLASSIFICATION: RelSpec = RelSpec { ty: "IFCRELASSOCIATESCLASSIFICATION", parent: REL_RELATING, children: REL_RELATED };
 
 /// Relationships that build the spatial / decomposition tree.
 pub(crate) const SPATIAL_RELS: [RelSpec; 3] = [AGGREGATES, NESTS, CONTAINED];
@@ -102,10 +116,23 @@ pub(crate) const BOUNDED_UPPER: usize = 2;
 pub(crate) const BOUNDED_LOWER: usize = 3;
 /// `IfcPropertyBoundedValue.SetPointValue` (IFC4 on).
 pub(crate) const BOUNDED_SET_POINT: usize = 5;
+/// `IfcPropertyTableValue.DefinedValues`.
+pub(crate) const TABLE_DEFINED: usize = 3;
+/// `IfcPropertyReferenceValue.PropertyReference`.
+pub(crate) const PROP_REFERENCE: usize = 3;
+/// How many attributes `IfcRoot` has: those of its subtypes follow them.
+pub(crate) const ROOT_ATTRIBUTES: usize = 4;
 /// The value of an `IfcQuantity*` (after `Unit`).
 pub(crate) const QUANTITY_VALUE: usize = 3;
 
 // --------------------------------------------------------------- materials
+
+/// `IfcClassificationReference.Identification` (IFC2X3: `ItemReference`).
+pub(crate) const REFERENCE_CODE: usize = 1;
+/// `IfcClassificationReference.Name`.
+pub(crate) const REFERENCE_NAME: usize = 2;
+/// `IfcClassification.Name`.
+pub(crate) const CLASSIFICATION_NAME: usize = 3;
 
 /// `IfcMaterial.Name`.
 pub(crate) const MATERIAL_NAME: usize = 0;

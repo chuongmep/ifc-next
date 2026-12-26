@@ -49,10 +49,13 @@ An occurrence without a type object, or with another one, is not selected: ask f
 
 Each `-w` adds one condition. A record must satisfy all of them (logical AND). Quote filters in your shell, because `<`, `>` and `!` have special meanings there.
 
+<Video name="filter" />
+
 | Syntax | Meaning | Example |
 |---|---|---|
 | `FIELD=VALUE` | Equal. Numbers compare numerically, text case-insensitively. `*` and `?` are wildcards. | `Pset_WallCommon.FireRating=REI*` |
 | `FIELD!=VALUE` | Not equal | `storey!=Level 1` |
+| `classification=CODE` | Equal to one of the classification codes | `classification=Ss_25*` |
 | `FIELD~TEXT` | Contains (case-insensitive) | `material~concrete` |
 | `FIELD>N`, `>=`, `<`, `<=` | Ordered comparison: numeric when both sides are numbers, else text | `Qto_WallBaseQuantities.Length>=3000` |
 | `FIELD?` | The field is present (has a value) | `Pset_DoorCommon.FireRating?` |
@@ -101,6 +104,8 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t 
 ## Grouping, counting and sums
 
 `-g` groups by one or more fields and counts each group. `--sum` adds the numeric totals of other fields. This works like SQL's `GROUP BY … COUNT(*), SUM(…)`:
+
+<Video name="quantities" />
 
 ```sh verify
 $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -g storey --sum Qto_WallBaseQuantities.Length

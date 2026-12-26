@@ -5,7 +5,7 @@
 //!
 //! * [`Kind::Hard`]: the elements' solids overlap by more than `tolerance`.
 //! * [`Kind::Clearance`]: they come closer than `tolerance` (overlaps included).
-//! * [`Kind::Duplicate`]: they have the same box and volume, within `tolerance`.
+//! * [`Kind::Duplicate`]: they have the same shape in the same place, within `tolerance`.
 //!
 //! Each side selects elements by model, type (with `*` wildcards) and the same
 //! filters as `ifcnext elements -w` (`Pset_WallCommon.IsExternal=true`,

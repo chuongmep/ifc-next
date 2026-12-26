@@ -8,7 +8,6 @@
     "build": "bun tools/copy-engine.mjs && bunx --bun astro build",
     "preview": "bunx --bun astro preview",
     "check": "bun tools/check.mjs",
-    "convert": "bun tools/convert.mjs",
     "gen-sdk": "bun tools/gen-sdk.mjs"
   },
   "dependencies": {
@@ -18,5 +17,10 @@
   },
   "devDependencies": {
     "parse5": "^8.1.1"
+  },
+  "overrides": {
+    "css-select": "^7.0.0",
+    "css-what": "^8.1.0",
+    "domutils": "^4.1.2"
   }
 }

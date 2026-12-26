@@ -2,7 +2,7 @@
 title: "ソースからビルド"
 description: "コントリビューター向け: リポジトリから ifcnext のコマンドラインとネイティブライブラリをビルドし、チェックアウトから各言語のバインディングを使います。"
 updated: "2026-12-11"
-source: "bffc77e959f0"
+source: "bfea430dafa7"
 ---
 
 <p class="lead">コントリビューター向け、およびビルド済みパッケージのないプラットフォーム向けです。リポジトリからコマンドラインとネイティブ ライブラリをビルドし、チェックアウトから各言語のバインディングを直接使います。</p>
@@ -463,13 +463,13 @@ java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out Exampl
 
 ### リポジトリのバインディングを使う {#use-the-binding-from-the-repository}
 
-リリースごとにモジュールにタグが付きます（`bindings/go/v0.7.0`）:
+リリースごとにモジュールにタグが付きます（`bindings/go/v0.8.0`）:
 
 ```sh
-go get github.com/chuongmep/ifc-next/bindings/go@v0.7.0
+go get github.com/chuongmep/ifc-next/bindings/go@v0.8.0
 ```
 
-モジュールには C ヘッダー（`ifcnext.h`）は含まれますが、ネイティブライブラリは含まれません。[GitHub Releases](https://github.com/chuongmep/ifc-next/releases) から `ifcnext-c-0.7.0-<platform>.zip` を展開し、下の例のように cgo にその `lib/` フォルダーを指定してください （`CGO_LDFLAGS="-L<lib dir>"`）。
+モジュールには C ヘッダー（`ifcnext.h`）は含まれますが、ネイティブライブラリは含まれません。[GitHub Releases](https://github.com/chuongmep/ifc-next/releases) から `ifcnext-c-0.8.0-<platform>.zip` を展開し、下の例のように cgo にその `lib/` フォルダーを指定してください （`CGO_LDFLAGS="-L<lib dir>"`）。
 
 ### ライブラリの検索方法 {#how-the-library-is-found}
 
@@ -505,7 +505,7 @@ cd bindings/go && go run ./example ./model.ifc
 
 ### リポジトリのバインディングを使う {#use-the-binding-from-the-repository}
 
-SwiftPM はリポジトリのサブフォルダーにあるパッケージを扱えないため、リリースのソースをダウンロードし （`git clone --depth 1 --branch v0.7.0 https://github.com/chuongmep/ifc-next`、または [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) のソースアーカイブ）、`Package.swift` で `bindings/swift` をローカル依存として追加します:
+SwiftPM はリポジトリのサブフォルダーにあるパッケージを扱えないため、リリースのソースをダウンロードし （`git clone --depth 1 --branch v0.8.0 https://github.com/chuongmep/ifc-next`、または [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) のソースアーカイブ）、`Package.swift` で `bindings/swift` をローカル依存として追加します:
 
 ```swift
 .package(path: "../ifc-next/bindings/swift"),

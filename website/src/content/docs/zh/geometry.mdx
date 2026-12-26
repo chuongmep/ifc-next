@@ -2,7 +2,7 @@
 title: "几何与转换"
 description: "用 ifcnext 将 IFC 几何转换为 GLB、glTF、OBJ、STL 和 USD：选项、坐标系、支持范围与性能。"
 updated: "2026-12-13"
-source: "85dc20a08291"
+source: "b5b12d33b8c9"
 ---
 
 <p class="lead">`ifcnext convert` 把 IFC 模型中的产品转换为三角网格，并写出为 **GLB**（二进制 glTF 2.0）、**glTF**、**OBJ**（+ MTL）、**STL** 或 **USD**。（它也能写出表格和 进度计划：见 [转换](convert.html)。）洞口会被扣减，所有网格的法向 朝外。输出以流式写出，因此即使是非常大的模型，转换时的内存占用也有上限。</p>
@@ -11,7 +11,7 @@ source: "85dc20a08291"
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
-19 products, 7060 triangles, 0 failed, 0 warnings
+19 products, 7056 triangles, 0 failed, 0 warnings
 … bytes in model.glb | parse …
 ```
 
@@ -52,7 +52,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no
 | STL | 一个二进制三角形集合 | 无 | 用于 3D 打印和网格工具；三角形数量在流的末尾回填 |
 | USD (`.usda`) | `/Model` 下每个产品一个 `Xform`，每种颜色一个 `Mesh` | 属性 `ifc:globalId`、`ifc:class`、`ifc:name`、`ifc:id` | Omniverse、Reality Composer、USD 管线；`metersPerUnit = 1` |
 
-颜色依次取自表示上的样式项、材质样式和按类型设定的默认值。例如， 窗呈玻璃质感，楼板为灰色。
+颜色依次取自面集的逐面颜色（`IfcIndexedColourMap`）、表示上的样式项、材质样式和按类型设定的默认值。例如， 窗呈玻璃质感，楼板为灰色。
 
 ## 单位与坐标 {#units}
 
@@ -126,7 +126,7 @@ Console.WriteLine($"{report.Geometry!.Products} products, {report.Geometry.Faile
 | 实例化 | 带均匀和非均匀变换算子的映射项、镜像 |
 | 单位 | SI 词头和基于换算的单位（英尺、英寸、度） |
 
-尚不支持：`IfcIndexedColourMap`。详见 [路线图](roadmap.html)。
+尚不支持：`IfcSurfaceStyleWithTextures`。详见 [路线图](roadmap.html)。
 
 ## 健壮性 {#robustness}
 

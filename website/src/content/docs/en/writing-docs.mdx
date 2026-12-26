@@ -154,6 +154,18 @@ The engine and three.js load only when the view comes near the screen, so a page
 
 To show your own model, put the file in `website/public/samples/` (keep it small: it is downloaded by every reader who scrolls to it), or list it in `SAMPLES` in `website/tools/copy-engine.mjs` when it already lives in the repository.
 
+## A video {#video}
+
+`<Video>` shows a video of the [ifcnext YouTube channel](https://www.youtube.com/@ifcnext) by its name:
+
+```md
+<Video name="overview" />
+```
+
+<Video name="overview" />
+
+The names are in `website/src/data/videos.json`, each with the YouTube id, the length and a title in every language. To add a video, add it there and put `<Video>` in the English page and its translations. The page loads only a still picture; the player loads when the reader clicks it.
+
 ## Translations
 
 A translation is the same file under `website/src/content/docs/vi/`, `zh/` or `ja/`, with the same code, ids and links; only the prose changes. Its `source` field records the English page it follows: after updating a translation, run `bun tools/i18n.mjs stamp vi my-page` (from `website/`). A page that has no translation yet is shown in English, with a note.
@@ -166,6 +178,7 @@ A translation is the same file under `website/src/content/docs/vi/`, `zh/` or `j
 - a page is missing from the sidebar, or the sidebar names a page that does not exist;
 - a `verify` block's output differs from what the `ifcnext` binary prints (it needs `cargo build --release`, or `IFCNEXT_BIN`; `bun run check -- --no-run` skips this);
 - a `source` block differs from its file;
-- a translation that is up to date lost code, heading ids or links of the English page.
+- a translation that is up to date lost code, heading ids, links or videos of the English page;
+- a `<Video>` is not in `videos.json`, or a video there is on no page.
 
-The SDK guides (`sdk-*.mdx`) and `build-from-source.mdx` are generated: change `site/tools/gen-sdk.mjs`, then run `bun run gen-sdk`.
+The SDK guides (`sdk-*.mdx`) and `build-from-source.mdx` are generated: change `website/tools/sdk-pages.mjs`, then run `bun run gen-sdk`.

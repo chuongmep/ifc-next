@@ -450,6 +450,124 @@ impl Mesh {
         }
         Edges::new(self.pos.len(), self.tri.iter()).is_some_and(|e| e.all_sewn())
     }
+    /// Remove the triangles thinner than `eps` that no other triangle is sewn
+    /// to: they cover nothing, but show as a line, for example across a doorway.
+    pub(crate) fn drop_loose_needles(&mut self, eps: f64) {
+        let pos = &self.pos;
+        let wide = |t: &[u32; 3]| {
+            let [a, b, c] = t.map(|i| pos[i as usize]);
+            let longest = (b - a).len().max((c - b).len()).max((a - c).len());
+            (b - a).cross(c - a).len() > eps * longest
+        };
+        // most meshes have none, and need no edges
+        if self.tri.iter().all(wide) {
+            return;
+        }
+        let Some(edges) = Edges::new(self.pos.len(), self.tri.iter()).filter(|e| !e.all_sewn()) else { return };
+        self.tri.retain(|t| {
+            let loose = [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])].iter().all(|&(a, b)| edges.is_open(a, b));
+            !loose || wide(t)
+        });
+    }
+    /// Remove pairs of triangles on the same three vertices, one the reverse of
+    /// the other: a flap without a thickness, which shows as a line. A mesh
+    /// that is nothing else is a sheet with two sides, and stays.
+    pub(crate) fn drop_flaps(&mut self) {
+        // the vertices from the smallest on, and whether the other two are swapped
+        let key = |t: &[u32; 3]| {
+            let mut t = *t;
+            let least = (0..3).min_by_key(|&i| t[i]).unwrap_or(0);
+            t.rotate_left(least);
+            (t[0], t[1].min(t[2]), t[1].max(t[2]), t[1] > t[2])
+        };
+        // most meshes have none: sorting shows that faster than counting
+        let mut keys: Vec<_> = self.tri.iter().map(key).collect();
+        keys.sort_unstable();
+        if !keys.windows(2).any(|w| (w[0].0, w[0].1, w[0].2) == (w[1].0, w[1].1, w[1].2) && w[0].3 != w[1].3) {
+            return;
+        }
+        let mut count: crate::FxMap<_, u32> = crate::FxMap::default();
+        for t in &self.tri {
+            *count.entry(key(t)).or_default() += 1;
+        }
+        // of each kind, as many go as there are of its reverse
+        let mut extra: crate::FxMap<_, u32> = count.iter().filter_map(|(&(a, b, c, r), &n)| count.get(&(a, b, c, !r)).map(|&m| ((a, b, c, r), n.min(m)))).collect();
+        if extra.is_empty() || extra.values().sum::<u32>() as usize == self.tri.len() {
+            return;
+        }
+        self.tri.retain(|t| match extra.get_mut(&key(t)) {
+            Some(n) if *n > 0 => {
+                *n -= 1;
+                false
+            }
+            _ => true,
+        });
+    }
+    /// The parts of a welded mesh that share no vertex, in the order of their first triangle.
+    pub(crate) fn pieces(&self) -> Vec<Mesh> {
+        // each vertex leads to another of its piece, the first one to itself
+        let mut lead: Vec<u32> = (0..self.pos.len() as u32).collect();
+        fn first(lead: &mut [u32], mut v: u32) -> u32 {
+            while lead[v as usize] != v {
+                lead[v as usize] = lead[lead[v as usize] as usize];
+                v = lead[v as usize];
+            }
+            v
+        }
+        for t in &self.tri {
+            let a = first(&mut lead, t[0]);
+            for &v in &t[1..] {
+                let b = first(&mut lead, v);
+                lead[b as usize] = a;
+            }
+        }
+        let mut place = crate::FxMap::default();
+        let mut pieces: Vec<Mesh> = Vec::new();
+        // where each vertex is in its piece: it belongs to one only
+        let mut index = vec![NONE; self.pos.len()];
+        for t in &self.tri {
+            let at = *place.entry(first(&mut lead, t[0])).or_insert(pieces.len());
+            if at == pieces.len() {
+                pieces.push(Mesh::default());
+            }
+            let piece = &mut pieces[at];
+            let tri = t.map(|v| {
+                let i = &mut index[v as usize];
+                if *i == NONE {
+                    *i = piece.pos.len() as u32;
+                    piece.pos.push(self.pos[v as usize]);
+                }
+                *i
+            });
+            piece.tri.push(tri);
+        }
+        pieces
+    }
+    /// Whether the mesh is the skin of a solid: closed, or open only along
+    /// cracks no wider than `gap`, as a boolean of faces that nearly touch
+    /// leaves them. An open surface, such as terrain, is not.
+    pub(crate) fn is_solid(&self, gap: f64) -> bool {
+        if self.is_closed() {
+            return true;
+        }
+        let Some(edges) = Edges::new(self.pos.len(), self.tri.iter()).filter(|_| !self.tri.is_empty()) else { return false };
+        // the open edges, each in the direction of the triangle it belongs to
+        let mut open: Vec<(V3, V3)> = Vec::new();
+        for a in 0..self.pos.len() {
+            for &(b, way) in edges.of(a).iter().filter(|e| e.1 != 0) {
+                let (p, q) = (self.pos[a], self.pos[b as usize]);
+                open.push(if way > 0 { (p, q - p) } else { (q, p - q) });
+            }
+        }
+        // all along each of them there must be one that runs the other way
+        let across = |p: V3, d: V3| {
+            open.iter().any(|&(q, e)| {
+                let along = ((p - q).dot(e) / e.dot(e).max(f64::MIN_POSITIVE)).clamp(0.0, 1.0);
+                (q + e * along - p).len() <= gap && d.dot(e) < 0.0
+            })
+        };
+        open.iter().all(|&(p, d)| d.len() <= gap || [0.1, 0.3, 0.5, 0.7, 0.9].iter().all(|&k| across(p + d * k, d)))
+    }
     /// The mesh with only the first of the triangles that have the same three
     /// vertices; `None` when there are no such triangles.
     pub(crate) fn without_repeats(&self) -> Option<Mesh> {
@@ -582,6 +700,55 @@ mod tests {
     use crate::math::v3;
     use crate::FxMap;
 
+    #[test]
+    fn pieces_share_no_vertex() {
+        let mut m = Mesh::cuboid(V3::ZERO, v3(2., 3., 4.));
+        let n = m.pos.len() as u32;
+        let far = Mesh::cuboid(v3(5., 0., 0.), v3(6., 1., 1.));
+        m.pos.extend(&far.pos);
+        m.tri.extend(far.tri.iter().map(|t| t.map(|v| v + n)));
+        m.tri.pop();
+        let pieces = m.pieces();
+        assert_eq!(pieces.len(), 2);
+        assert!(pieces[0].is_closed() && !pieces[1].is_closed());
+        assert!((pieces[0].volume() - 24.0).abs() < 1e-12);
+        assert_eq!(pieces[1].tri.len(), 11);
+        assert!(Mesh::default().pieces().is_empty());
+    }
+
+    #[test]
+    fn only_loose_needles_are_dropped() {
+        let mut m = Mesh::cuboid(V3::ZERO, v3(2., 3., 4.));
+        let add = |m: &mut Mesh, height: f64| {
+            let n = m.pos.len() as u32;
+            m.pos.extend([v3(5., 0., 0.), v3(6., 0., 0.), v3(5.5, height, 0.)]);
+            m.tri.push([n, n + 1, n + 2]);
+        };
+        add(&mut m, 1e-7);
+        add(&mut m, 1e-3);
+        m.drop_loose_needles(1e-6);
+        assert_eq!(m.tri.len(), 13);
+        assert_eq!(m.tri[12], [11, 12, 13]);
+    }
+
+    #[test]
+    fn flaps_are_dropped() {
+        let cube = Mesh::cuboid(V3::ZERO, v3(1., 1., 1.));
+        let mut m = cube.clone();
+        // a flap that hangs on an edge of the cube, wound from different vertices
+        let far = m.add_vertex(v3(2., 2., 0.));
+        m.tri.insert(3, [0, 1, far]);
+        m.tri.push([far, 1, 0]);
+        // one side of a flap alone stays, and so does a triangle that is there twice
+        let other = m.add_vertex(v3(3., 3., 0.));
+        m.tri.extend([[0, 1, other], [1, other, 0]]);
+        m.drop_flaps();
+        assert_eq!(m.tri[..12], cube.tri[..]);
+        assert_eq!(m.tri[12..], [[0, 1, other], [1, other, 0]]);
+        let mut sheet = Mesh { tri: vec![[0, 1, 2], [1, 0, 2]], ..cube };
+        sheet.drop_flaps();
+        assert_eq!(sheet.tri.len(), 2);
+    }
     #[test]
     fn cuboid_properties() {
         let m = Mesh::cuboid(V3::ZERO, v3(2., 3., 4.));
@@ -792,5 +959,29 @@ mod tests {
         let mut m = Mesh::cuboid(V3::ZERO, v3(1., 1., 1.));
         m.pos.pop();
         assert!(!m.is_closed());
+    }
+
+    #[test]
+    fn a_crack_does_not_open_a_solid() {
+        // the lid of a box, moved up by `gap`, and without a lid
+        let lid = |gap: f64| {
+            let mut m = Mesh::cuboid(V3::ZERO, v3(2.0, 1.0, 1.0));
+            let up = |m: &Mesh, t: &[u32; 3]| t.iter().all(|&i| m.pos[i as usize].z == 1.0);
+            let (top, rest): (Vec<_>, Vec<_>) = m.tri.iter().partition(|t| up(&m, t));
+            m.tri = rest;
+            for t in top {
+                let c = t.map(|i| m.pos[i as usize] + v3(0.0, 0.0, gap)).map(|p| m.add_vertex(p));
+                m.tri.push(c);
+            }
+            m.weld(1e-9);
+            m
+        };
+        assert!(lid(0.0).is_closed());
+        assert!(!lid(5e-4).is_closed() && lid(5e-4).is_solid(1e-3));
+        assert!(!lid(5e-3).is_solid(1e-3));
+        let mut open = lid(0.0);
+        open.tri.truncate(10);
+        assert!(!open.is_solid(1e-3));
+        assert!(!Mesh::default().is_solid(1e-3));
     }
 }

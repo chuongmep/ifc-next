@@ -22,6 +22,8 @@ updated: "2026-12-13"
 
 ## Connect a client
 
+<Video name="mcp-ask" />
+
 <Tabs>
 <Tab label="Claude Code">
 
@@ -80,6 +82,8 @@ HTTP: POST JSON-RPC messages to `https://HOST/mcp` with `Authorization: Bearer T
 
 The query tools are read-only (`readOnlyHint`) and work on the files under `--root`. `ifc_create` writes new files there, `ifc_edit` changes existing ones (in place, or into a new file) and `ifc_convert` writes converted copies. They write only with `--allow-write`: text inside a model could otherwise steer an agent into changing files.
 
+<Video name="mcp-write" />
+
 ### Dry runs {#dry-run}
 
 Without `--allow-write`, `ifcnext mcp` offers these three tools as **dry runs**. The call is checked and carried out in memory, and the reply says what would change: how many entities, and the first 50 statements before and after. Nothing is written, and the agent cannot switch writing on. Look at the result, then start the server with `--allow-write` when you want it saved.
@@ -109,8 +113,8 @@ An MCP session is plain JSON-RPC, so you can drive the stdio server with `printf
 
 ```sh verify
 $ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"wall_opening.ifc","types":["IfcWall"]}}}' | ifcnext mcp --root crates/ifcnext-core/tests/data
-ifcnext 0.7.0 MCP server on stdio, serving …
-{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.7.0"}}}
+ifcnext 0.8.0 MCP server on stdio, serving …
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.8.0"}}}
 {"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}
 ```
 

@@ -3,7 +3,7 @@ title: "从 S3、Azure Blob 或 HTTP 读取 IFC"
 badge: "新"
 description: "在每个 SDK 和 CLI 中，从内存或任意流（Amazon S3、Azure Blob Storage、Google Cloud Storage、HTTP、你自己的服务器）打开 IFC 文件，支持普通文件和 gzip，无需写入磁盘。"
 updated: "2026-12-11"
-source: "91695726871d"
+source: "4f877ab7b3f4"
 ---
 
 <p class="lead">IFC 文件放在哪里存储最便宜就放在哪里：对象存储（Amazon S3、Azure Blob Storage、Google Cloud Storage、MinIO、Cloudflare R2）、普通 Web 服务器或数据库。每个 SDK 都能从字节或流中逐块打开模型， 无需临时文件，也无需单独处理下载步骤。Gzip 文件（`.ifc.gz`）边到达边解压。</p>
@@ -322,4 +322,4 @@ ifcnext_call(m, "{\"op\":\"count\",\"types\":[\"IfcWall\"]}", NULL, 0, &json, &b
 - 对于不受你控制的数据，要限制这部分内存，可向 `open.stream` 传入 `max_bytes`（在浏览器中为 `maxBytes`）；`ifcnext serve` 和 `ifcnext mcp` 使用 `--max-model-mb`。对 gzip 按解压后的字节计数，因此解压后达数 GB 的小文件会在达到上限时立即以 `too_large` 失败。
 - 已保存的索引（`.ifcx`，见[大型模型](large-models.html)）只用于按路径打开的文件。来自流的模型在字节到达时 就在所有核心上并行建立索引，`finish` 只需为最后几 MB 建索引。
 - 写入器和编辑器仍然基于文件工作：先写入或保存到本地路径，再上传结果。
-- 暂不支持读取 `.ifczip`（zip 压缩包）；请先解压，或改为存储 `.ifc.gz`。
+- 也支持读取 `.ifczip`（zip 压缩包）：读取其中第一个 `.ifc` 文件。解压前整个压缩包会保存在内存中，因此大模型更适合用 `.ifc.gz`。

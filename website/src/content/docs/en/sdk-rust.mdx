@@ -6,13 +6,15 @@ updated: "2026-12-11"
 
 <p class="lead">Open IFC models from Rust, count and filter elements, read properties and write new files. Install with `cargo add ifcnext`.</p>
 
+<Video name="sdk-rust" />
+
 ## 1. Install
 
 ```sh
 cargo add ifcnext
 ```
 
-One crate with no native dependencies: nothing else to install. It holds the reader, queries and geometry at its root, and `ifcnext::write` (new files), `ifcnext::edit` (existing files), `ifcnext::clash` (clash detection), `ifcnext::convert` (other formats) and `ifcnext::validate` (data checks) as modules, each a feature that is on by default. Only the reader: `ifcnext = { version = "0.7", default-features = false }`. Each part is also published on its own (`ifcnext-core`, `ifcnext-write`, `ifcnext-edit`, `ifcnext-clash`, `ifcnext-convert`, `ifcnext-validate`), and the command line with `cargo install ifcnext-cli`.
+One crate with no native dependencies: nothing else to install. It holds the reader, queries and geometry at its root, and `ifcnext::write` (new files), `ifcnext::edit` (existing files), `ifcnext::clash` (clash detection), `ifcnext::convert` (other formats) and `ifcnext::validate` (data checks) as modules, each a feature that is on by default. Only the reader: `ifcnext = { version = "0.8", default-features = false }`. Each part is also published on its own (`ifcnext-core`, `ifcnext-write`, `ifcnext-edit`, `ifcnext-clash`, `ifcnext-convert`, `ifcnext-validate`), and the command line with `cargo install ifcnext-cli`.
 
 Requirements: Rust 1.88+.
 
@@ -21,7 +23,7 @@ Requirements: Rust 1.88+.
 The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey and shows how an error arrives. The sections after it explain each part.
 
 ```rust source="bindings/rust/example.rs"
-//! ifcnext from Rust: the example used in the docs (site/docs/sdk-rust.html).
+//! ifcnext from Rust: the example used in the docs (ifcnext.org/docs/sdk-rust.html).
 //!
 //! Rust needs no binding. In Cargo.toml:  ifcnext = { path = "<repo>/crates/ifcnext" }
 //! Run: cargo run --manifest-path bindings/rust/Cargo.toml --bin example -- <model.ifc>

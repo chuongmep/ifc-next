@@ -109,6 +109,26 @@ regressions that upstream fixed; they are kept as regression tests here.
 | [#9294](https://github.com/IfcOpenShell/IfcOpenShell/issues/9294) (open) | An IfcProjectLibrary breaks unit detection, so a mm model comes out 1000× too large. | already correct | `project_library_does_not_hide_project_units` |
 | [#9278](https://github.com/IfcOpenShell/IfcOpenShell/issues/9278) (closed) | The SI prefix is applied linearly to VOLUMEUNIT and AREAUNIT. | not applicable: the kernel only reads length and plane-angle units, and those prefixes are linear | — |
 
+## Second study, 2026-12-25
+
+All issues that were opened, closed or updated in the 12 months before this
+date were read, not only those about geometry. The cases that apply to ifcnext
+are kept as tests, so that nobody has to write them again:
+
+- geometry: `crates/ifcnext-core/tests/ifcopenshell_issues.rs`
+- properties, filters, edits, colours, clashes, schedules, validation and IDS:
+  `crates/ifcnext-cli/tests/ifcopenshell_issues.rs`
+- fixtures, written by hand: `crates/ifcnext-core/tests/fixtures/ifcopenshell/`
+
+The name of a test starts with the number of its issue. A test marked
+`#[ignore = "known bug: ..."]` or `"missing feature: ..."` describes the right
+result and fails today. The change that fixes the bug removes that line. To run
+them:
+
+```
+cargo test -p ifcnext-core -p ifcnext-cli --test ifcopenshell_issues -- --ignored
+```
+
 ## Not fixed
 
 These upstream bugs are in areas the kernel does not cover yet:

@@ -3,7 +3,7 @@ title: "Xuất IFC từ mọi ứng dụng"
 badge: "beta"
 description: "Bộ ghi IFC của ifcnext và các exporter cho Revit, ArchiCAD, Blender, SketchUp, Rhino, Tekla và mọi nguồn glTF/OBJ."
 updated: "2026-12-08"
-source: "f40dcbb6c279"
+source: "7d161dc864ea"
 ---
 
 <p class="lead">ifcnext có sẵn bộ ghi IFC dạng stream của riêng mình. Một exporter lấy hình học và dữ liệu từ API của ứng dụng chủ rồi chuyển cho bộ ghi. Bộ ghi được gọi qua C ABI, nên có thể dùng từ C# (Revit, Tekla), Python (ArchiCAD, Blender, Rhino), Ruby (SketchUp) hay bất kỳ ngôn ngữ nào khác.</p>
@@ -50,7 +50,7 @@ source: "f40dcbb6c279"
 ## Dùng bộ ghi từ Rust {#using-the-writer-from-rust}
 
 ```rust
-use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.7"
+use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.8"
 
 let mut w = Writer::create("out.ifc", Options::default())?;
 let l1 = w.add_storey(&StoreyDef { name: "Level 1".into(), elevation: 0.0, ..Default::default() })?;

@@ -42,5 +42,5 @@ In scope: everything in this repository, in particular
 Out of scope: problems that need an attacker who already has the server token, write access to
 the served folder or control of the machine; denial of service against a server exposed without
 the reverse proxy limits described in the
-[self-hosting guide](site/docs/self-hosting.html#https-with-a-reverse-proxy); and vulnerabilities
+[self-hosting guide](https://ifcnext.org/docs/self-hosting.html#https-with-a-reverse-proxy); and vulnerabilities
 in third-party dependencies that do not affect ifcnext (report those upstream).

@@ -2,7 +2,7 @@
 title: "要素のクエリ"
 description: "ifcnext elements で IFC オブジェクトをフィルター、選択、グループ化、合計、カウントします。"
 updated: "2026-12-08"
-source: "71669787ab51"
+source: "e03775134c61"
 ---
 
 <p class="lead">`ifcnext elements`（別名 `select`）は、IFC モデル内のオブジェクトを対象とした小さなクエリエンジンです。 型を選び、任意のフィールドやプロパティでフィルターし、出力するフィールドを選んでから、グループ化、合計、カウントを行います。 どのクエリもコマンドライン 1 行で、出力はスプレッドシート、データベース、AI エージェントにそのまま渡せます。</p>
@@ -50,10 +50,13 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/mep_ifc2x3.ifc -t If
 
 `-w` ごとに条件が 1 つ加わります。レコードはそのすべてを満たす必要があります（論理 AND）。シェルでは `<`、`>`、`!` に特別な意味があるので、フィルターは引用符で囲んでください。
 
+<Video name="filter" />
+
 | 構文 | 意味 | 例 |
 |---|---|---|
 | `FIELD=VALUE` | 等しい。数値は数値として、テキストは大文字・小文字を区別せずに比較します。`*` と `?` はワイルドカードです。 | `Pset_WallCommon.FireRating=REI*` |
 | `FIELD!=VALUE` | 等しくない | `storey!=Level 1` |
+| `classification=CODE` | 分類コードのいずれかと等しい | `classification=Ss_25*` |
 | `FIELD~TEXT` | 含む（大文字・小文字を区別しない） | `material~concrete` |
 | `FIELD>N`、`>=`、`<`、`<=` | 大小比較：両辺が数値なら数値として、それ以外はテキストとして比較 | `Qto_WallBaseQuantities.Length>=3000` |
 | `FIELD?` | フィールドが存在する（値がある） | `Pset_DoorCommon.FireRating?` |
@@ -102,6 +105,8 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t 
 ## グループ化、カウント、合計 {#grouping-counting-and-sums}
 
 `-g` は 1 つ以上のフィールドでグループ化し、各グループの件数を数えます。`--sum` はほかのフィールドの数値合計を加えます。 SQL の `GROUP BY … COUNT(*), SUM(…)` と同じように動作します。
+
+<Video name="quantities" />
 
 ```sh verify
 $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall -g storey --sum Qto_WallBaseQuantities.Length

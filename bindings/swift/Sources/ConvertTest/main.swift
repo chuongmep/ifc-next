@@ -79,7 +79,7 @@ do {
     eq(Data("SQLite format 3\u{0}".utf8), head(out("w.sqlite"), 16), "SQLite header")
     eq("exists", code { _ = try convert(path: file, output: out("w.sqlite")) }, "existing file kept")
     r = try convert(path: file, output: out("w.sqlite"), options: ["overwrite": true, "tables": ["elements"], "wide": true])
-    verify(r.tables.count == 1 && r.tables[0].columns > 11, "wide elements")
+    verify(r.tables.count == 1 && r.tables[0].columns > 12, "wide elements")
 
     // geometry and schedule
     r = try m.convert(out("w.glb"), options: ["center": true])

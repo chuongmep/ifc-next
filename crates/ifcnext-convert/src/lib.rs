@@ -18,7 +18,8 @@
 //! Data formats hold up to four tables, the same in every format:
 //!
 //! * `elements`: one row per object (`id`, `type`, `guid`, `name`, `description`,
-//!   `object_type`, `tag`, `storey`, `container`, `type_name`, `material`); in the
+//!   `object_type`, `tag`, `storey`, `container`, `type_name`, `material`,
+//!   `classification`); in the
 //!   wide layout also one column per property (`Pset_WallCommon.FireRating`).
 //! * `properties`: one row per property or quantity value (`element_id`, `pset`,
 //!   `name`, `value`, `number`, `unit`).

@@ -2,10 +2,12 @@
 title: "Hướng dẫn JavaScript / TypeScript SDK"
 description: "Dùng ifcnext từ JavaScript / TypeScript: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "28c03efb1479"
+source: "7e7ac83777ef"
 ---
 
 <p class="lead">Cài đặt bằng `npm install @chuongmep/ifcnext`. Một package cho Windows, Linux và macOS, có sẵn kiểu TypeScript, chạy trên Node.js và Bun.</p>
+
+<Video name="sdk-javascript" />
 
 ## 1. Cài đặt {#1-install}
 
@@ -27,7 +29,7 @@ Yêu cầu: Node.js 18+ hoặc Bun 1.1+; không cần trình biên dịch.
 Ví dụ mở một mô hình, in schema, đếm số tường, đọc dạng stream các bản ghi tường và sàn, nhóm chúng theo tầng và cho thấy lỗi được trả về thế nào. Các phần sau giải thích từng bước.
 
 ```js source="bindings/node/example.js"
-// ifcnext from Node.js / Bun: the example used in the docs (site/docs/sdk-javascript.html).
+// ifcnext from Node.js / Bun: the example used in the docs (ifcnext.org/docs/sdk-javascript.html).
 // usage: IFCNEXT_LIB=<path to ifcnext library> node example.js <model.ifc>
 "use strict";
 const ifcnext = require("@chuongmep/ifcnext"); // npm install @chuongmep/ifcnext

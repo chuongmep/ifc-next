@@ -29,7 +29,7 @@ For an agent on the same computer, you don't need a server: `ifcnext mcp --root 
 
 ## Docker
 
-Every release publishes an image for `linux/amd64` and `linux/arm64` to GitHub Container Registry, tagged with the version (such as `0.7.0`), its minor version and `latest`:
+Every release publishes an image for `linux/amd64` and `linux/arm64` to GitHub Container Registry, tagged with the version (such as `0.8.0`), its minor version and `latest`:
 
 ```sh
 docker pull ghcr.io/chuongmep/ifc-next:latest
@@ -343,6 +343,8 @@ A model is memory-mapped from a file on disk: a plain `.ifc` where it is, and a 
 The disk holds the store's compressed files and the unpacked copies in the cache: give the cache folder room for the models open at once, plus `cache_max_mb`.
 
 ## HTTPS on your domain {#your-domain}
+
+<Video name="share-models" />
 
 <Steps>
 

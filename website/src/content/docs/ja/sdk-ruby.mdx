@@ -3,10 +3,12 @@ title: "Ruby SDK ガイド"
 badge: "ドラフト"
 description: "Ruby から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
 updated: "2026-12-11"
-source: "2f4d1b04fb68"
+source: "c384a804d73e"
 ---
 
 <p class="lead">`gem install ifcnext` でインストールします。ブロックがモデルを自動で閉じ、レコードは通常の Enumerable と同じように扱えます。</p>
+
+<Video name="sdk-ruby" />
 
 <Callout type="warn">
 
@@ -34,7 +36,7 @@ require "ifcnext"
 
 ```ruby source="bindings/ruby/example.rb"
 # ifcnext from Ruby (3.1+, Fiddle from the standard library): the example used in the docs
-# (site/docs/sdk-ruby.html).
+# (ifcnext.org/docs/sdk-ruby.html).
 # usage: ruby example.rb <model.ifc>   (from source: ruby -I bindings/ruby, with IFCNEXT_LIB=<library>)
 require "ifcnext"                                       # gem install ifcnext
 

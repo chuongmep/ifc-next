@@ -1,6 +1,7 @@
-//! Opening a model from a path or a reader: plain or gzip, with a size limit.
+//! Opening a model from a path or a reader: plain, gzip or zip, with a size limit.
 
 use super::stream_open::Loading;
+use super::zipped::ZIP_MAGIC;
 use super::ModelObj;
 use crate::ops::arg_str;
 use crate::{ErrorCode, Object, OpError, OpResult};
@@ -16,15 +17,15 @@ pub fn open(req: &Json) -> OpResult<Arc<dyn Object>> {
 }
 
 /// The model of the file at `path`: mapped, or unpacked into memory when it
-/// is gzip (`.ifc.gz`, told by its first bytes). With `max_bytes`, a model
+/// is gzip (`.ifc.gz`) or a zip archive (`.ifczip`), told by its first bytes. With `max_bytes`, a model
 /// larger than that (the file, or the data unpacked from it) fails with
 /// [`ErrorCode::TooLarge`] before much more than that is held in memory: a
-/// small gzip file can unpack to many gigabytes.
+/// small packed file can unpack to many gigabytes.
 pub fn open_model(path: &str, max_bytes: Option<u64>) -> OpResult<Model> {
-    if is_gzip_file(path) {
+    if is_packed_file(path) {
         let f = std::fs::File::open(path).map_err(|e| OpError::io(format!("{path}: {e}"), &e))?;
         let packed = f.metadata().map(|m| m.len()).unwrap_or(0);
-        crate::log::record(log::Level::Debug, "ifcnext::open", format_args!("{path}: gzip ({packed} bytes), unpacked into memory{}", max_bytes.map(|m| format!(" (at most {m} bytes)")).unwrap_or_default()));
+        crate::log::record(log::Level::Debug, "ifcnext::open", format_args!("{path}: {packed} bytes, unpacked into memory{}", max_bytes.map(|m| format!(" (at most {m} bytes)")).unwrap_or_default()));
         return read_model_max(f, max_bytes).map_err(|e| OpError { message: format!("{path}: {}", e.message), ..e });
     }
     if let Some(max) = max_bytes {
@@ -39,7 +40,7 @@ pub fn open_model(path: &str, max_bytes: Option<u64>) -> OpResult<Model> {
 }
 
 /// The optional `max_bytes` of a request: the largest model (in bytes, after
-/// unpacking gzip) to load. Absent, `null` or 0: no limit.
+/// unpacking) to load. Absent, `null` or 0: no limit.
 pub fn max_bytes(req: &Json) -> OpResult<Option<u64>> {
     match req.get("max_bytes") {
         None | Some(Json::Null) => Ok(None),
@@ -54,13 +55,13 @@ pub(super) fn too_large(max: u64) -> OpError {
 pub(super) const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
 
 /// Read a whole model from `r` (a pipe, a socket, a download, ...): plain or
-/// gzip (told by its first bytes), held in memory once.
+/// gzip or a zip archive (told by its first bytes), held in memory once.
 pub fn read_model(r: impl std::io::Read) -> OpResult<Model> {
     read_model_max(r, None)
 }
 
 /// [`read_model`], failing with [`ErrorCode::TooLarge`] as soon as the model
-/// (the bytes read, or the data unpacked from them when gzip) grows past
+/// (the bytes read, or the data unpacked from them) grows past
 /// `max_bytes`: for an upload or a download from an untrusted source.
 pub fn read_model_max(mut r: impl std::io::Read, max_bytes: Option<u64>) -> OpResult<Model> {
     let mut l = Loading::Empty { size: 0, max: max_bytes };
@@ -77,10 +78,10 @@ pub fn read_model_max(mut r: impl std::io::Read, max_bytes: Option<u64>) -> OpRe
     Ok(ix.finish(buf)?)
 }
 
-/// Whether the file at `path` starts with the gzip magic bytes.
-pub fn is_gzip_file(path: impl AsRef<std::path::Path>) -> bool {
-    let mut head = [0u8; 2];
-    std::fs::File::open(path).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head)).is_ok() && head == GZIP_MAGIC
+/// Whether the file at `path` starts like a gzip file or a zip archive.
+pub fn is_packed_file(path: impl AsRef<std::path::Path>) -> bool {
+    let mut head = [0u8; 4];
+    std::fs::File::open(path).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head)).is_ok() && (head.starts_with(&GZIP_MAGIC) || head == ZIP_MAGIC)
 }
 
 #[cfg(test)]

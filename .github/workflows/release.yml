@@ -12,7 +12,7 @@
 #
 # All publish jobs (github-release and every registry) use the "release" environment.
 # Without protection rules it is created on first use and does not stop anything, so
-# configure it once (see site/docs/releasing.html, "Release approval"): Settings > Environments > release >
+# configure it once (see https://ifcnext.org/docs/releasing.html, "Release approval"): Settings > Environments > release >
 # Required reviewers, plus Deployment branches and tags = tag v*.*.* and branch main
 # (main for manual dry runs, which also wait for approval), and
 # move the registry secrets into the environment so only approved jobs can read them.

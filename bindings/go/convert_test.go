@@ -83,7 +83,7 @@ func TestConvert(t *testing.T) {
 		t.Fatalf("existing file: %v", err)
 	}
 	r, err = Convert(f, out("w.sqlite"), map[string]any{"overwrite": true, "tables": []string{"elements"}, "wide": true})
-	if err != nil || len(r.Tables) != 1 || r.Tables[0].Columns <= 11 {
+	if err != nil || len(r.Tables) != 1 || r.Tables[0].Columns <= 12 {
 		t.Fatalf("wide: %+v %v", r, err)
 	}
 

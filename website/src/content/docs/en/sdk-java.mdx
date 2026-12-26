@@ -7,6 +7,8 @@ updated: "2026-12-11"
 
 <p class="lead">Use ifcnext from Java 22+: one class, nothing to compile on the native side. Results are JSON text for the JSON library you already use.</p>
 
+<Video name="sdk-java" />
+
 <Callout type="warn">
 
 **New SDK** The Java SDK is new and has had less use than the others. If something does not work, [open an issue](https://github.com/chuongmep/ifc-next/issues/new/choose).
@@ -19,12 +21,12 @@ updated: "2026-12-11"
 <dependency>
   <groupId>io.github.chuongmep</groupId>
   <artifactId>ifcnext</artifactId>
-  <version>0.7.0</version>
+  <version>0.8.0</version>
 </dependency>
 ```
 
 ```kotlin
-implementation("io.github.chuongmep:ifcnext:0.7.0")   // Gradle
+implementation("io.github.chuongmep:ifcnext:0.8.0")   // Gradle
 ```
 
 One jar with the native library for Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64, extracted to a temporary file on first use. Java 22+ (the Foreign Function & Memory API); run with `--enable-native-access=ALL-UNNAMED`.
@@ -34,8 +36,8 @@ One jar with the native library for Windows x64 and ARM64, Linux x64 and ARM64 (
 **Not on Maven Central yet** Until it is, download the files from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) (every release attaches them) and install them like this:
 
 ```sh
-mvn install:install-file -Dfile=ifcnext-0.7.0.jar -DpomFile=ifcnext-0.7.0.pom
-# Gradle without Maven: implementation(files("libs/ifcnext-0.7.0.jar"))
+mvn install:install-file -Dfile=ifcnext-0.8.0.jar -DpomFile=ifcnext-0.8.0.pom
+# Gradle without Maven: implementation(files("libs/ifcnext-0.8.0.jar"))
 ```
 
 </Callout>
@@ -47,7 +49,7 @@ Requirements: JDK 22+.
 The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey and shows how an error arrives. The sections after it explain each part.
 
 ```java source="bindings/java/src/Example.java"
-// ifcnext from Java (JDK 22+): the example used in the docs (site/docs/sdk-java.html).
+// ifcnext from Java (JDK 22+): the example used in the docs (ifcnext.org/docs/sdk-java.html).
 // javac -d out src/dev/ifcnext/Ifcnext.java src/Example.java
 // java --enable-native-access=ALL-UNNAMED -cp out Example <model.ifc>      (IFCNEXT_LIB=<library>)
 import dev.ifcnext.Ifcnext;
@@ -87,16 +89,16 @@ public class Example {
 <Tab label="Windows (PowerShell)">
 
 ```powershell
-javac -cp ifcnext-0.7.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.7.0.jar;." Example C:\models\model.ifc
+javac -cp ifcnext-0.8.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.8.0.jar;." Example C:\models\model.ifc
 ```
 
 </Tab>
 <Tab label="Linux / macOS">
 
 ```sh
-javac -cp ifcnext-0.7.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.7.0.jar:. Example ./model.ifc
+javac -cp ifcnext-0.8.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.8.0.jar:. Example ./model.ifc
 ```
 
 </Tab>

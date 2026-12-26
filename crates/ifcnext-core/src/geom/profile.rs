@@ -196,9 +196,7 @@ impl Kernel<'_> {
     pub(crate) fn profile(&self, id: u64, cx: &mut ItemContext) -> Result<Vec<Profile>> {
         let mut v: Vec<Profile> = self.profile_nested(id, 0, cx)?.into_iter().flat_map(|p| p.split(self.eps)).collect();
         v.retain_mut(|p| p.normalize(self.eps));
-        if v.iter().any(|p| !p.holes.is_empty()) {
-            v = v.into_iter().flat_map(|p| resolve(p, self.eps)).collect();
-        }
+        v = v.into_iter().flat_map(|p| resolve(p, self.eps)).collect();
         if v.is_empty() {
             bail!("profile #{id} is empty or degenerate");
         }
@@ -424,7 +422,9 @@ impl Kernel<'_> {
             "IFCTRAPEZIUMPROFILEDEF" => {
                 let (bx, tx, y, off) = (a.number(3)?, a.number(4)?, a.number(5)?, a.opt_number(6).unwrap_or(0.0));
                 let (b2, y2) = (bx / 2.0, y / 2.0);
-                Profile::new(vec![[-b2, -y2], [b2, -y2], [-b2 + off + tx, y2], [-b2 + off, y2]])
+                // the middle of its bounding box, not of its bottom line, is at the origin
+                let middle = ((-b2).min(-b2 + off) + b2.max(-b2 + off + tx)) / 2.0;
+                Profile::new([[-b2, -y2], [b2, -y2], [-b2 + off + tx, y2], [-b2 + off, y2]].map(|p| [p[0] - middle, p[1]]).to_vec())
             }
             "IFCOPENCROSSPROFILEDEF" => return Ok(vec![Profile { outer: self.cross_profile(&a)?, holes: vec![], open: true }]),
             // IFC2X3: rails as in DIN 536, the head rounded at the top

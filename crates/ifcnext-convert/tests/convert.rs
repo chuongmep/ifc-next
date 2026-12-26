@@ -123,16 +123,16 @@ fn csv_holds_the_wide_elements_table() {
     let (b, r) = convert_bytes(&wall(), &Options { format: Some(Format::Csv), ..opts() }).unwrap();
     let rows = csv_rows(&String::from_utf8(b).unwrap());
     let h = &rows[0];
-    assert_eq!(&h[..11], ["id", "type", "guid", "name", "description", "object_type", "tag", "storey", "container", "type_name", "material"]);
-    assert_eq!(&h[11..], ["Pset_WallCommon.FireRating", "Pset_WallCommon.IsExternal", "Qto_WallBaseQuantities.Length"]);
+    assert_eq!(&h[..12], ["id", "type", "guid", "name", "description", "object_type", "tag", "storey", "container", "type_name", "material", "classification"]);
+    assert_eq!(&h[12..], ["Pset_WallCommon.FireRating", "Pset_WallCommon.IsExternal", "Qto_WallBaseQuantities.Length"]);
     let wall = rows.iter().find(|r| r[0] == "100").unwrap();
     assert_eq!(wall[1], "IFCWALL");
     assert_eq!(wall[3], "Wall 'A'");
     assert_eq!(wall[7], "Level 1");
-    assert_eq!(&wall[11..], ["REI60", "true", "4000"]);
+    assert_eq!(&wall[12..], ["REI60", "true", "4000"]);
     let slab = rows.iter().find(|r| r[0] == "300").unwrap();
     assert_eq!(slab[10], "Concrete");
-    assert_eq!(&slab[11..], ["", "", ""]);
+    assert_eq!(&slab[11..], ["", "", "", ""]);
     assert_eq!(r.tables[0].rows as usize, rows.len() - 1);
     assert_eq!(r.tables[0].columns, h.len());
 }
@@ -188,7 +188,7 @@ fn for_excel_marks_the_encoding_and_keeps_formulas_as_text() {
 fn tsv_line_count() {
     let tsv = String::from_utf8(convert_bytes(&wall(), &Options { format: Some(Format::Tsv), ..opts() }).unwrap().0).unwrap();
     assert_eq!(tsv.lines().count(), 8); // header + 7 objects
-    assert!(tsv.lines().all(|l| l.split('\t').count() == 14));
+    assert!(tsv.lines().all(|l| l.split('\t').count() == 15));
 }
 
 #[test]
@@ -197,7 +197,7 @@ fn tables_layouts_and_selection() {
     // relational formats: narrow elements, all four tables
     let (_, r) = convert_bytes(&m, &Options { format: Some(Format::Sqlite), ..opts() }).unwrap();
     let names: Vec<_> = r.tables.iter().map(|t| (t.name.as_str(), t.rows, t.columns)).collect();
-    assert_eq!(names, [("elements", 7, 11), ("properties", 3, 6), ("tree", 6, 6), ("model", 14, 2)]);
+    assert_eq!(names, [("elements", 7, 12), ("properties", 3, 6), ("tree", 6, 6), ("model", 14, 2)]);
     // one table of a multi-table format
     let (_, r) = convert_bytes(&m, &Options { format: Some(Format::Xlsx), tables: Some(vec![Table::Tree]), ..opts() }).unwrap();
     assert_eq!(r.tables.len(), 1);
@@ -236,9 +236,9 @@ fn tables_layouts_and_selection() {
     let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Csv), filters: vec!["Pset_WallCommon.IsExternal=true".into()], properties: false, ..opts() }).unwrap();
     let rows = csv_rows(&String::from_utf8(b).unwrap());
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].len(), 11);
+    assert_eq!(rows[0].len(), 12);
     let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Csv), wide: Some(false), ..opts() }).unwrap();
-    assert_eq!(csv_rows(&String::from_utf8(b).unwrap())[0].len(), 11);
+    assert_eq!(csv_rows(&String::from_utf8(b).unwrap())[0].len(), 12);
     // bad options fail before anything is written
     for o in [Options { filters: vec!["name~".into(), "=x".into()], ..opts() }, Options { select: Some(vec!["props".into()]), ..opts() }, Options { select: Some(vec![]), ..opts() }] {
         assert_eq!(convert_bytes(&m, &Options { format: Some(Format::Csv), ..o }).unwrap_err().kind, ErrorKind::Option);
@@ -265,7 +265,7 @@ fn property_columns_are_exact_and_unique() {
     let rows = csv_rows(&String::from_utf8(b).unwrap());
     let w = rows.iter().find(|r| r[0] == "100").unwrap();
     let col = |name: &str| w[rows[0].iter().position(|h| h == name).unwrap_or_else(|| panic!("{name} in {:?}", rows[0]))].clone();
-    assert_eq!(&rows[0][11..], ["My.Set.Rating", "Pset.X", "pset.x_2"]);
+    assert_eq!(&rows[0][12..], ["My.Set.Rating", "Pset.X", "pset.x_2"]);
     assert_eq!((col("Pset.X"), col("pset.x_2"), col("My.Set.Rating")), ("upper".into(), "lower".into(), "dotted".into()));
     // a selected property with a dotted set; a field asked twice is one column
     let sel = Options { format: Some(Format::Csv), select: Some(vec!["name".into(), "Name".into(), "My.Set.Rating".into(), "pset.x".into()]), ..opts() };
@@ -315,7 +315,7 @@ fn sqlite_writes_valid_pages() {
         assert_eq!(pages * 4096, b.len());
         assert_eq!(r.tables[0].rows, 3002); // walls, project, storey
         assert_eq!(r.tables[1].rows, 50 * 300);
-        assert_eq!(r.tables[0].columns, if wide { 311 } else { 11 });
+        assert_eq!(r.tables[0].columns, if wide { 312 } else { 12 });
         if let Some(py) = readers_python() {
             let d = scratch(&format!("sqlite-{wide}"));
             std::fs::write(d.join("t.sqlite"), &b).unwrap();
@@ -340,7 +340,7 @@ fn sqlite_writes_valid_pages() {
     assert!(e.message.contains("2000"));
     convert_bytes(&m, &Options { format: Some(Format::Sqlite), ..opts() }).unwrap();
     let (_, r) = convert_bytes(&m, &Options { format: Some(Format::Xlsx), ..opts() }).unwrap();
-    assert_eq!(r.tables[0].columns, 2111);
+    assert_eq!(r.tables[0].columns, 2112);
 }
 
 #[test]
@@ -380,7 +380,7 @@ fn parquet_footer_and_row_groups() {
     }
     // the wide elements table: one column of 70 000 properties would be too many for nothing; use a few
     let (b, r) = convert_bytes(&wall(), &Options { format: Some(Format::Parquet), ..opts() }).unwrap();
-    assert_eq!(r.tables[0].columns, 14);
+    assert_eq!(r.tables[0].columns, 15);
     let s = String::from_utf8_lossy(&b);
     assert!(s.contains("ifcnext.units") && s.contains("Qto_WallBaseQuantities.Length"));
 }
@@ -603,6 +603,14 @@ fn geometry_options() {
     let (b, _) = convert_bytes(&m, &Options { format: Some(Format::Gltf), types: vec!["IfcWall".into()], ..opts() }).unwrap();
     let (lo, hi) = bounds(&serde_json::from_slice(&b).unwrap());
     assert!((hi[1] - lo[1] - 3.0).abs() < 1e-4, "{lo:?} {hi:?}");
+    // far from the origin: the numbers of a GLB are too coarse there, unless it is centred
+    let far = String::from_utf8(m.bytes().to_vec()).unwrap().replace("IFCCARTESIANPOINT((0.,0.,0.))", "IFCCARTESIANPOINT((500000.,5800000.,0.))");
+    let far = Model::from_bytes(far.into_bytes()).unwrap();
+    for (center, told) in [(false, 1), (true, 0)] {
+        let (_, r) = convert_bytes(&far, &Options { format: Some(Format::Glb), center, ..opts() }).unwrap();
+        assert_eq!(r.warnings.iter().filter(|w| w.contains("from the origin")).count(), told, "{:?}", r.warnings);
+    }
+    assert!(convert_bytes(&m, &Options { format: Some(Format::Glb), ..opts() }).unwrap().1.warnings.is_empty());
     // a .gltf on disk has its buffer next to it
     let r = convert_file(&m, &d.join("m.gltf"), &opts()).unwrap();
     assert_eq!(r.files, [d.join("m.gltf"), d.join("m.bin")]);
@@ -843,6 +851,40 @@ fn xer_date_only_finish_is_the_end_of_the_day() {
     let m = ifc("#31=IFCTASK('0000000000000000000031',$,'Done',$,$,'M',$,$,$,.T.,$,#41,.CONSTRUCTION.);\n#41=IFCTASKTIME($,$,$,$,$,'2024-03-04','2024-03-04',$,$,$,$,$,$,$,$,$,$,$,$,$);\n");
     let t = xer_tables(&m, opts());
     assert_eq!((t["TASK"][0]["target_start_date"].as_str(), t["TASK"][0]["target_end_date"].as_str()), ("2024-03-04 08:00", "2024-03-04 08:00"));
+}
+
+/// Work calendars: a night shift, holidays of every year, a calendar of one task; what P6 cannot say is a warning.
+#[test]
+fn xer_work_calendars() {
+    let m = ifc("\
+#31=IFCTASK('0000000000000000000031',$,'Night',$,$,'N',$,$,$,.F.,$,#41,.CONSTRUCTION.);\n#41=IFCTASKTIME($,$,$,.WORKTIME.,'P2D','2024-12-23T22:00:00',$,$,$,$,$,$,$,$,$,$,$,$,$,$);\n\
+#32=IFCTASK('0000000000000000000032',$,'Day',$,$,'D',$,$,$,.F.,$,#42,.CONSTRUCTION.);\n#42=IFCTASKTIME($,$,$,.WORKTIME.,'P1W','2024-12-23',$,$,$,$,$,$,$,$,$,$,$,$,$,$);\n\
+#33=IFCRELSEQUENCE('0000000000000000000033',$,$,$,#31,#32,#34,.FINISH_START.,$);\n#34=IFCLAGTIME($,$,$,IFCDURATION('P1D'),.WORKTIME.);\n\
+#50=IFCWORKCALENDAR('0000000000000000000050',$,'Night shift',$,$,$,(#51),(#60,#61,#62,#63),.THIRDSHIFT.);\n\
+#51=IFCWORKTIME($,$,$,#52,$,$);\n#52=IFCRECURRENCEPATTERN(.WEEKLY.,$,(1,2,3,4,5),$,$,$,$,(#53));\n#53=IFCTIMEPERIOD('22:00:00','06:00:00');\n\
+#60=IFCWORKTIME('Christmas',$,$,#64,$,$);\n#64=IFCRECURRENCEPATTERN(.YEARLY_BY_DAY_OF_MONTH.,(25,26),$,(12),$,$,$,$);\n\
+#61=IFCWORKTIME('First Monday in May',$,$,#65,'2025-01-01','2025-12-31');\n#65=IFCRECURRENCEPATTERN(.YEARLY_BY_POSITION.,$,(1),(5),1,$,$,$);\n\
+#62=IFCWORKTIME('Short night',$,$,#66,'2024-12-31','2024-12-31');\n#66=IFCRECURRENCEPATTERN(.DAILY.,$,$,$,$,$,$,(#67));\n#67=IFCTIMEPERIOD('23:00:00','24:00:00');\n\
+#63=IFCWORKTIME('Every third month',$,$,#68,$,$);\n#68=IFCRECURRENCEPATTERN(.MONTHLY_BY_DAY_OF_MONTH.,(1),$,$,$,3,$,$);\n\
+#54=IFCRELASSIGNSTOCONTROL('0000000000000000000054',$,$,$,(#31),$,#50);\n\
+#55=IFCWORKCALENDAR('0000000000000000000055',$,'Nobody',$,$,$,(#51),$,$);\n");
+    let (b, r) = convert_bytes(&m, &Options { format: Some(Format::Xer), ..opts() }).unwrap();
+    let t = xer(&String::from_utf8(b).unwrap());
+    let night = &t["CALENDAR"][1];
+    assert_eq!((night["clndr_name"].as_str(), night["week_hr_cnt"].as_str(), night["default_flag"].as_str()), ("Night shift", "40", "N"));
+    let data = &night["clndr_data"];
+    assert!(data.contains("(0||2()( (0||0(s|22:00|f|00:00)())))"), "Monday starts at 22:00: {data}");
+    assert!(data.contains("(0||7()( (0||0(s|00:00|f|06:00)())))"), "Friday's shift ends on Saturday: {data}");
+    // 25 and 26 December of 2024 to 2026, the first Monday of May 2025 and New Year's Eve
+    let exceptions = data.split("Exceptions").nth(1).unwrap();
+    assert_eq!(exceptions.matches("(d|").count(), 3 * 2 + 1 + 1, "{data}");
+    let task = |code: &str| t["TASK"].iter().find(|x| x["task_code"] == code).unwrap();
+    assert_eq!((task("N")["clndr_id"].as_str(), task("D")["clndr_id"].as_str()), ("2", "1"));
+    assert_eq!(task("N")["target_end_date"], "2024-12-27 06:00");
+    assert_eq!((task("D")["target_drtn_hr_cnt"].as_str(), task("D")["target_end_date"].as_str()), ("40", "2024-12-27 17:00"));
+    assert_eq!(t["PROJECT"][0]["clndr_id"], "1");
+    assert!(r.warnings.iter().any(|w| w.starts_with("1 exception times")), "{:?}", r.warnings);
+    assert!(r.warnings.iter().any(|w| w.starts_with("1 work calendars were left out: they are assigned to no task")), "{:?}", r.warnings);
 }
 
 /// Storeys that share a name stay apart when they are in different buildings.
@@ -1104,5 +1146,19 @@ fn ifc4_classes_select_ifc2x3_stand_ins() {
         let rows = csv_rows(&std::fs::read_to_string(d.join(format!("{f}.csv"))).unwrap());
         let tags: Vec<&str> = rows[1..].iter().map(|r| r[rows[0].iter().position(|c| c == "tag").unwrap()].as_str()).collect();
         assert_eq!(tags, ["SA-01", "SA-02"], "{f}");
+    }
+}
+
+/// A property with integers that a real would round is a text column.
+#[test]
+fn long_integers_keep_their_digits() {
+    let m = ifc("#100=IFCWALL('0000000000000000000100',$,'W',$,$,$,$,$,$);\n\
+#40=IFCPROPERTYSINGLEVALUE('Code',$,IFCINTEGER(9007199254740993),$);\n\
+#41=IFCPROPERTYSET('0000000000000000000041',$,'S',$,(#40));\n\
+#42=IFCRELDEFINESBYPROPERTIES('0000000000000000000042',$,$,$,(#100),#41);\n");
+    for format in [Format::Csv, Format::Json] {
+        let (b, _) = convert_bytes(&m, &Options { format: Some(format), ..opts() }).unwrap();
+        let text = String::from_utf8(b).unwrap();
+        assert!(text.contains("9007199254740993"), "{format:?}: {text}");
     }
 }

@@ -10,7 +10,7 @@ updated: "2026-12-13"
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
-19 products, 7060 triangles, 0 failed, 0 warnings
+19 products, 7056 triangles, 0 failed, 0 warnings
 … bytes in model.glb | parse …
 ```
 
@@ -51,7 +51,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no
 | STL | One binary triangle soup | None | For 3D printing and mesh tools; the triangle count is patched at the end of the stream |
 | USD (`.usda`) | One `Xform` per product under `/Model`, a `Mesh` per colour | Attributes `ifc:globalId`, `ifc:class`, `ifc:name`, `ifc:id` | Omniverse, Reality Composer, USD pipelines; `metersPerUnit = 1` |
 
-Colours come from styled items on the representation, then from material styles, then from per-type defaults. For example, windows are glass-like and slabs are grey.
+Colours come from the faces of a face set (`IfcIndexedColourMap`), then from styled items on the representation, then from material styles, then from per-type defaults. For example, windows are glass-like and slabs are grey.
 
 ## Units and coordinates {#units}
 
@@ -125,7 +125,7 @@ Shared boolean operands, curves and profiles are built once per representation i
 | Instancing | Mapped items with uniform and non-uniform transformation operators, mirroring |
 | Units | SI prefixes and conversion-based units (feet, inches, degrees) |
 
-Not yet supported: `IfcIndexedColourMap`. See the [roadmap](roadmap.html).
+Not yet supported: `IfcSurfaceStyleWithTextures`. See the [roadmap](roadmap.html).
 
 ## Robustness
 

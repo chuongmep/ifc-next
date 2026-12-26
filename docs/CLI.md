@@ -124,7 +124,7 @@ ifcnext convert --formats
   (`IfcRepresentationMap`) once and places it with node transforms, instead of a copy per product.
   The file is smaller (often half) and draws the same geometry. 0 (the default) writes a copy per product.
 
-Text output (stderr) is one line per table (`elements: 7 rows, 11 columns`), or the geometry counts,
+Text output (stderr) is one line per table (`elements: 7 rows, 12 columns`), or the geometry counts,
 then `BYTES bytes in FILES | parse S, convert S`. With `-f json` the report goes to stdout:
 `{"format","files","bytes","tables","geometry"?,"warnings","seconds","parse_seconds"}`.
 `-vv` also logs the per-product geometry warnings.
@@ -171,7 +171,7 @@ Nothing is logged by default, and standard output never changes. `-v`, `-vv`,
 global options, so `convert -v` is the same `-v`. `serve -v` logs one line per
 request (`GET /api/v1/count 200 1.2 ms 345 bytes`: no query, no headers, no token).
 The log never contains model contents, environment values, tokens or URL queries;
-see `site/docs/logging.html`.
+see `ifcnext.org/docs/logging.html`.
 
 ## Element records
 
@@ -179,7 +179,7 @@ Every object (IfcRoot with a GlobalId, not a relationship or property definition
 is a record with these fields:
 
 `id`, `type`, `guid`, `name`, `description`, `object_type`, `tag`, `storey`,
-`container`, `type_name`, `material`, `props`, and any property or quantity as
+`container`, `type_name`, `material`, `classification`, `props`, and any property or quantity as
 `PsetName.PropName` (case-insensitive fallback).
 
 Only what a query touches is computed: `--count` and `-g type` without filters are
@@ -192,6 +192,7 @@ materials are indexed only when a field or filter needs them.
 |---|---|
 | `FIELD=VALUE` | equal: numbers numerically, text case-insensitively, `*` / `?` wildcards |
 | `FIELD!=VALUE` | not equal |
+| `classification=CODE` | equal to one of the codes of an element with several |
 | `FIELD~TEXT` | contains (case-insensitive) |
 | `FIELD>N`, `>=`, `<`, `<=` | ordered comparison (numbers, else text) |
 | `FIELD?` / `!FIELD?` | present / absent |
@@ -342,7 +343,7 @@ let only the proxy reach ifcnext's port, and always set a token. `serve` prints
 a warning when `--bind` is not a loopback address. The server has bounds of its
 own (request and header lines of 8 KiB, 100 headers, 30 seconds to send them),
 but no TLS.
-See `site/docs/self-hosting.html`.
+See `ifcnext.org/docs/self-hosting.html`.
 
 Uploads are atomic: a version is recorded only for a complete body. A body
 shorter than its `Content-Length` (or a broken chunked body; without a length

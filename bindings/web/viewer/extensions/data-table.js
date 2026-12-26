@@ -608,7 +608,7 @@ export class DataTableExtension extends PanelExtension {
 
   /** Save the rows shown as a CSV file. */
   download(name) {
-    name ??= `${String(this.viewer.info?.name || "model").replace(/\.ifc(\.gz)?$/i, "")}-data.csv`;
+    name ??= `${String(this.viewer.info?.name || "model").replace(/\.ifc(\.gz|zip)?$/i, "")}-data.csv`;
     const url = URL.createObjectURL(new Blob(["﻿" + this.toCSV()], { type: "text/csv;charset=utf-8" }));
     const a = el("a", { href: url, download: name });
     document.body.append(a);

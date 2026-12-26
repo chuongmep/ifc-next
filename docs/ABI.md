@@ -88,7 +88,10 @@ Entity record: `{"id":12,"type":"IFCWALL","args":[...]}`. References are strings
 
 Property values (`properties`, `elements`, the JSON formats of `convert`): text, numbers and booleans as
 they are; lists as arrays; an `IfcPropertyBoundedValue` as `{"upper":3,"lower":1,"set_point":2}`, where a
-missing bound is null and `set_point` is there only when the property has one.
+missing bound is null and `set_point` is there only when the property has one; an `IfcPropertyTableValue` as
+`{"defining":[1,2],"defined":[3,4]}`; an `IfcPropertyReferenceValue` as the entity it names (`"#81"`); an
+unknown `IfcLogical` as `"UNKNOWN"`. The attributes of the predefined sets (`IfcDoorLiningProperties`,
+`IfcWindowPanelProperties`, ...) are listed as properties of a set of that name.
 
 `max_bytes` (`open`, `open.stream`, and the static `validate`, `clash` and `convert`): the largest model to accept, in bytes. For gzip it counts
 the unpacked data, so a small `.ifc.gz` that unpacks to gigabytes is refused as soon as that many
@@ -176,7 +179,7 @@ the ABI version (still 1). Neither is offered over HTTP `/api/v1` or MCP.
 - `IFCNEXT_LOG` (`off` ... `trace`, to stderr) and `IFCNEXT_LOG_FILE` (append to a
   file, at `info` unless `IFCNEXT_LOG` says otherwise) set the log at start-up.
   Nothing is printed by default. What is logged and never logged:
-  `site/docs/logging.html`.
+  `ifcnext.org/docs/logging.html`.
 
 ## Conversion
 
@@ -464,7 +467,7 @@ ifcnext_close(h)   // unsaved edits are dropped
 | `set_attribute` | call | `id` (or `element`), `attribute` (name or 0-based index), `value`; or `attributes` `{name: value}` | `{"id","set":{name: index}}` |
 | `set_property` | call | `element`, `pset`, `name` + `value`, or `properties` `{name: value}` | `{"element","pset","created"}` |
 | `set_quantity` | call | `element`, `qto`, `name` + `value` + `kind`?, or `quantities` `{name: value or {"type","value"}}` | `{"element","qto","created"}` |
-| `delete_element` | call | `id` or `ids` | `{"deleted":[ids],"relationships","property_sets","updated"}` |
+| `delete_element` | call | `id` or `ids` | `{"deleted":[ids],"relationships","property_sets","updated"}`, and `"without_place":[ids]` when elements stay that are in no storey, building or site any more |
 | `storey`, `material`, `type`, `mesh`, `extrusion`, `element`, `opening`, `pset`, `wall`, `slab`, `space`, `column`, `beam`, `box` | call | as for [writers](#writer) | as for writers |
 | `get` | call | `ids` | entity records after the edits (`null` for deleted ids) |
 | `status` | call | | `{"path","schema","entities","changed","added","deleted","next_id","warnings"}` |
@@ -490,6 +493,11 @@ Values and conventions:
   Enumerations are upper-cased (`"floor"` → `.FLOOR.`); a GlobalId must be valid and
   must not be the GlobalId of another object of the file (`duplicate GlobalId`). New
   elements (writer operations) cannot repeat a GlobalId of the file either.
+- **Values of `set_property`.** A list (`[1, 2, 3]`, or `{"type":"IfcLengthMeasure","value":[1,2]}`)
+  is written as an `IfcPropertyListValue`; `{"lower":1,"upper":5,"set_point":3}`, with a `type` if
+  need be, as an `IfcPropertyBoundedValue` (a part that is not given stays, `null` takes it away).
+  A property keeps its kind: an enumerated one stays enumerated, a list stays a list. A value that
+  does not fit the kind (one number for a bounded or table value) is refused.
 - **Atomic operations.** An operation that fails changes nothing: `set_attribute`
   with several `attributes`, `set_property` with several `properties` (values are
   checked first, so a bad `{"type"}` creates no empty set), a `box` whose property

@@ -6,9 +6,11 @@ updated: "2026-12-11"
 
 <p class="lead">Use ifcnext from C: download one archive with the header and the library, link it, and send JSON requests.</p>
 
+<Video name="sdk-cpp" />
+
 ## 1. Install
 
-Download `ifcnext-c-0.7.0-<platform>.zip` for your platform (`win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`) from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) and unzip it:
+Download `ifcnext-c-0.8.0-<platform>.zip` for your platform (`win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`) from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) and unzip it:
 
 ```text
 include/ifcnext.h      the C API
@@ -41,7 +43,7 @@ Requirements: Any C99 compiler (MSVC, gcc, clang).
 The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey and shows how an error arrives. The sections after it explain each part.
 
 ```c source="bindings/c/example.c"
-/* ifcnext from C: the example used in the docs (site/docs/sdk-c.html).
+/* ifcnext from C: the example used in the docs (ifcnext.org/docs/sdk-c.html).
  *
  * Build (MSVC): cl /I <repo>\crates\ifcnext-ffi\include example.c <repo>\target\release\ifcnext.dll.lib
  * Build (gcc):  cc -I <repo>/crates/ifcnext-ffi/include example.c -L <repo>/target/release -lifcnext

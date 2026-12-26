@@ -7,6 +7,8 @@ updated: "2026-12-08"
 
 <p class="lead">Describe a building the way an architect would (walls with doors and windows, floor slabs, rooms, columns, beams, furniture) and ifcnext writes a valid IFC4, IFC4X3 or IFC2X3 file. Openings are real `IfcOpeningElement`s that cut the wall, doors and windows fill them, and base quantities (`Qto_*`, net of openings) and `Pset_WallCommon` are filled in for you.</p>
 
+<Video name="create" />
+
 The same small operation language works everywhere:
 
 - **SDKs**: a `Writer` object (one method per operation) and a one-call `create(path, ops)` in all 12 languages.
@@ -194,7 +196,7 @@ ifcnext_close(w);
 <Tab label="Rust">
 
 ```rust
-// Cargo.toml: ifcnext = "0.7"
+// Cargo.toml: ifcnext = "0.8"
 let spec = serde_json::json!({
     "units": "mm",
     "ops": [

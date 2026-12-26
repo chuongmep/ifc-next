@@ -3,7 +3,7 @@ title: "AI エージェント向け MCP サーバー"
 badge: "新機能"
 description: "ifcnext の Model Context Protocol サーバーを使い、stdio または HTTP 経由で Claude などの AI エージェントに IFC モデルの読み取りアクセスを提供します。"
 updated: "2026-12-13"
-source: "ae0b6230800c"
+source: "93eb2b19a4ff"
 ---
 
 <p class="lead">ifcnext には [Model Context Protocol](https://modelcontextprotocol.io) サーバーが含まれています。Claude などの MCP クライアントは、IFC モデルの要素を直接一覧・集計・グループ化・読み取りできます。回答はインデックスから得られるため、エージェントはサンプルから推測するのではなく、1 GB のモデルでも数ミリ秒で正確な合計を得られます。</p>
@@ -22,6 +22,8 @@ source: "ae0b6230800c"
 | Streamable HTTP | `ifcnext serve --root DIR`、エンドポイント `/mcp` | モデルが[セルフホスト](self-hosting.html)したサーバー上にあり、チームやリモートのエージェントで共有する場合。[HTTP API](http-api.html) も同じポートで動きます。 |
 
 ## クライアントを接続する {#connect-a-client}
+
+<Video name="mcp-ask" />
 
 <Tabs>
 <Tab label="Claude Code">
@@ -81,6 +83,8 @@ HTTP：`Authorization: Bearer TOKEN` を付けて JSON-RPC メッセージを `h
 
 クエリ用のツールは読み取り専用（`readOnlyHint`）で、`--root` 以下のファイルを対象にします。 `ifc_create` はそこに新しいファイルを書き込み、`ifc_edit` は既存のファイルを変更し（その場で、または新しいファイルに）、`ifc_convert` は変換したコピーを書き込みます。これらが書き込むのは `--allow-write` を指定したときだけです。そうしないと、モデル内のテキストがエージェントを誘導してファイルを変更させかねないためです。
 
+<Video name="mcp-write" />
+
 ### ドライラン {#dry-run}
 
 `--allow-write` がないとき、`ifcnext mcp` はこの 3 つのツールを**ドライラン**として提供します。呼び出しは検査されてメモリ上で実行され、何が変わるかが返ります：エンティティの数と、最初の 50 個のステートメントの変更前と変更後です。何も書き込まれず、エージェントが書き込みを有効にすることもできません。結果を確認し、保存したいときにサーバーを `--allow-write` 付きで起動してください。
@@ -110,8 +114,8 @@ MCP のセッションはただの JSON-RPC なので、`printf` で stdio サ�
 
 ```sh verify
 $ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1"}}}' '{"jsonrpc":"2.0","method":"notifications/initialized"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"ifc_count","arguments":{"model":"wall_opening.ifc","types":["IfcWall"]}}}' | ifcnext mcp --root crates/ifcnext-core/tests/data
-ifcnext 0.7.0 MCP server on stdio, serving …
-{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.7.0"}}}
+ifcnext 0.8.0 MCP server on stdio, serving …
+{"id":1,"jsonrpc":"2.0","result":{"capabilities":{"tools":{"listChanged":false}},"instructions":"…","protocolVersion":"2025-06-18","serverInfo":{"name":"ifcnext","title":"ifcnext IFC query server","version":"0.8.0"}}}
 {"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"count\":1}","type":"text"}],"isError":false,"structuredContent":{"count":1}}}
 ```
 

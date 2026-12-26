@@ -2,10 +2,12 @@
 title: "C# / .NET SDK 指南"
 description: "在 C# / .NET 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "ef83c085c2bf"
+source: "b9fafebe18c4"
 ---
 
 <p class="lead">使用 `dotnet add package Ifcnext` 安装。一个包同时支持 Windows、Linux 和 macOS，可在 C#、F# 和 VB 中使用，包括基于 .NET 8 的 Revit、Navisworks 和 Tekla 插件。</p>
+
+<Video name="sdk-csharp" />
 
 ## 1. 安装 {#1-install}
 
@@ -22,7 +24,7 @@ dotnet add package Ifcnext
 示例打开一个模型，打印其 schema，统计墙的数量，流式读取墙和楼板的记录，按楼层分组， 并演示错误是如何返回的。后面的章节逐一解释各个部分。
 
 ```csharp source="bindings/dotnet/Example/Program.cs"
-// ifcnext from C#: the example used in the docs (site/docs/sdk-csharp.html).
+// ifcnext from C#: the example used in the docs (ifcnext.org/docs/sdk-csharp.html).
 // usage: dotnet run --project bindings/dotnet/Example -- <model.ifc>   (IFCNEXT_LIB=<library>)
 using System;
 using Ifcnext;

@@ -3,7 +3,7 @@ title: "S3、Azure Blob、HTTP から IFC を読む"
 badge: "new"
 description: "メモリや任意のストリーム（Amazon S3、Azure Blob Storage、Google Cloud Storage、HTTP、自前のサーバー）から、非圧縮でも gzip でも、ディスクに書き出さずに IFC ファイルを開けます。すべての SDK と CLI に対応しています。"
 updated: "2026-12-11"
-source: "91695726871d"
+source: "4f877ab7b3f4"
 ---
 
 <p class="lead">IFC ファイルは、ストレージが最も安い場所に置いておけます。オブジェクトストレージ（Amazon S3、Azure Blob Storage、Google Cloud Storage、MinIO、Cloudflare R2）、普通の Web サーバー、データベースのどれでも構いません。どの SDK もバイト列やストリームから少しずつモデルを開くので、 一時ファイルやダウンロード処理を管理する必要はありません。gzip ファイル（`.ifc.gz`）は届いた端から展開されます。</p>
@@ -322,4 +322,4 @@ ifcnext_call(m, "{\"op\":\"count\",\"types\":[\"IfcWall\"]}", NULL, 0, &json, &b
 - 管理下にないデータでこのメモリに上限を設けるには、`open.stream` に `max_bytes` を渡します（ブラウザーでは `maxBytes`）。`ifcnext serve` と `ifcnext mcp` では `--max-model-mb` を使います。gzip では展開後のバイト数で数えるので、展開すると数 GB になる小さなファイルは上限に達した時点で `too_large` で失敗します。
 - 保存済みインデックス（`.ifcx`、[大規模モデル](large-models.html)を参照）が使われるのは、パスで開いたファイルだけです。 ストリームからのモデルは、バイト列の到着とともに全コアで並列にインデックスが作られ、`finish` は最後の数 MB をインデックスするだけです。
 - ライターとエディターは引き続きファイルを扱います。ローカルのパスに書き出すか保存し、その結果をアップロードしてください。
-- `.ifczip`（zip アーカイブ）はまだ読めません。先に解凍するか、`.ifc.gz` で保存してください。
+- `.ifczip`（zip アーカイブ）も読めます。中の最初の `.ifc` ファイルが対象です。展開する前に全体をメモリに保持するため、大きなモデルには `.ifc.gz` が向いています。

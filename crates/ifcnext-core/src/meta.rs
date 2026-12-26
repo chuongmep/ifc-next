@@ -1,7 +1,6 @@
 //! Non-geometric data: spatial decomposition tree and property sets.
 
 use rayon::prelude::*;
-use crate::pset::PropValue;
 use crate::{attr, FxMap, FxSet, Model, Value};
 
 use std::fmt::Write;
@@ -37,6 +36,8 @@ pub fn value_json(v: &Value) -> String {
         Value::Str(_) => json_str(&v.as_str().unwrap_or_default()),
         Value::Enum(_) => match v.as_bool() {
             Some(b) => b.to_string(),
+            // an unknown logical
+            None if v.as_enum() == Some("U") => json_str("UNKNOWN"),
             None => json_str(v.as_enum().unwrap_or("")),
         },
         Value::Binary(b) => json_str(&String::from_utf8_lossy(b)),
@@ -186,10 +187,7 @@ pub fn pset_index(m: &Model) -> FxMap<u64, Vec<u64>> {
 
 /// JSON object `{"Pset": {"Prop": value}}` for one object.
 pub fn properties_json(m: &Model, index: &FxMap<u64, Vec<u64>>, id: u64) -> String {
-    let sets = crate::pset::merged(m, &crate::pset::sets_of(m, index, id), |v| match v {
-        PropValue::One(v) => value_json(&v),
-        PropValue::Bounded { upper, lower, set_point } => crate::pset::bounded_json(upper, lower, set_point, value_json),
-    });
+    let sets = crate::pset::merged(m, &crate::pset::sets_of(m, index, id), |v| v.to_json(value_json));
     let body: Vec<String> = sets
         .iter()
         .map(|(n, p)| format!("{}:{{{}}}", json_str(n), p.iter().map(|(k, v)| format!("{}:{}", json_str(k), v)).collect::<Vec<_>>().join(",")))
@@ -227,7 +225,7 @@ pub fn field_units(m: &Model, units: &crate::units::Units, fields: &[String]) ->
         }
     }
     let mut found: Vec<Option<Option<String>>> = vec![None; fields.len()];
-    for t in ["IFCELEMENTQUANTITY", "IFCPROPERTYSET"] {
+    for t in ["IFCELEMENTQUANTITY", "IFCPROPERTYSET"].into_iter().chain(crate::pset::PREDEFINED) {
         let sets: Vec<u64> = m.by_type(t).map(|e| e.id()).collect();
         for sets in sets.chunks(BATCH) {
             if (0..fields.len()).all(|i| found[i].is_some() || !fields[i].contains('.')) {

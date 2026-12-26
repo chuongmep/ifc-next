@@ -8,6 +8,76 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-25
+
+### Added
+
+- The docs show the 38 videos of the [YouTube channel](https://www.youtube.com/@ifcnext) next to the guides they explain.
+- A research article about the engine in `paper/`, with its experiments, raw measurements and known defects.
+- `.ifczip` files are read by every command, the server and the SDKs.
+- The web viewer and `bindings/web` open `.ifczip` files, from the disk and from a URL.
+- Face sets are drawn in the colours of their faces (`IfcIndexedColourMap`), also where openings cut them.
+- Records have the field `classification`: the codes of an element, or those of its type. Tables written by
+  `convert` have one more column after `material`.
+- Materials in GLB and glTF have the name and the roughness of their `IfcSurfaceStyle`. Two styles of one
+  colour are two materials.
+- A warning when a 3D file is written so far from the origin (16 km) that its 32-bit numbers distort shapes.
+
+### Changed
+
+- `ifcnext validate FILE` gives exit code 1 for GlobalIds that are missing, not valid or used twice, and
+  `validate --rules` exit code 2 for an IDS file that no model could meet: a script that ran without errors
+  with 0.7.0 may stop on the same file (see "Fixed").
+- Rust, breaking: `geom::Part` has the fields `finish` and `faces`; `query::NeededFields` has `classification`;
+  `FieldValue` has the value `Int`; `is_gzip_file` of `ifcnext-ops` is now `is_packed_file`.
+- Cutting openings and booleans cleans its result more thoroughly, which costs time: up to 13 % for a
+  model of nothing but plain walls with openings, nothing measurable for the real models of the benchmarks.
+
+### Fixed
+
+- Products of IFC2X3 files whose shape is an `IfcProductRepresentation` (AutoCAD Architecture 2010) are drawn,
+  and deleting one takes its shape along. They were left out without a warning.
+- Products without a valid GlobalId (`$`, or not 22 characters) are listed, queried, validated and drawn
+  like the others. When no product of their type had a valid one, they were left out without a warning.
+- A cut by a half space whose plane has its origin very far away keeps its precision. It gave bodies of
+  absurd size.
+- Swept disks (reinforcing bars, pipes) no longer have spikes where their centre line turns back.
+- Openings in walls that were cut before (by a roof, another wall) are cut out in full, with their inner
+  faces, also where rounding left a crack in the wall. A body with a tiny crack can be subtracted too.
+- No more sheets without a thickness where a body is cut a few hundredths of a millimetre beside a face.
+- The walls of large cylinders in advanced breps no longer cave in (up to half of the volume was missing).
+- `set_property` keeps the kind of a property (enumerated, list, bounded), its unit and its description, and
+  takes lists and `{"lower", "upper", "set_point"}`. A value that does not fit the kind is refused.
+- Table and reference values, and the attributes of the predefined sets (`IfcDoorLiningProperties`,
+  `IfcWindowPanelProperties`, ...), are read as properties. An unknown `IfcLogical` reads as `"UNKNOWN"`, not null.
+- An element without a colour and a material takes the colour of the material of its type.
+- IDS: a classification reference also stands for the references it is a part of.
+- `validate` refuses IDS files that no model could meet (an empty name, an attribute the class does not have, a
+  value of the wrong type, ...) with exit code 2. It reported every element as failed.
+- Schedules for Primavera P6 (`.xer`) keep the work calendars of the model: working hours, holidays, and dates
+  and durations counted on them. Every task was on the standard calendar.
+- `ifcnext validate FILE` reports GlobalIds that are missing, not valid or used twice, and gives exit code 1 for
+  them. Only `--schema` did.
+- An outline that crosses itself (a bow tie) gives a closed body of all its parts. It gave an open one.
+- A product whose body is only points and curves is no longer counted as a failure.
+- `IfcTrapeziumProfileDef` is centred on its bounding box, not on its bottom line.
+- A face on a surface of revolution whose profile is a line that is not closed, as Revit writes it, is curved.
+  It was drawn flat.
+- An opening of several bodies is cut with those that are closed, and a warning counts the others. One open
+  body made all of them be skipped.
+- A boolean whose operand is itself a boolean with a crack from rounding is computed. The operand was skipped,
+  with a warning. No more flat flaps of two triangles on cut bodies.
+- Bodies in a representation context named `Plan` are drawn when the product has no other.
+- `IfcOpeningStandardCase` is left out of 3D files like other openings.
+- Integers above 2^53 keep all their digits in records and tables (`FieldValue::Int` in Rust).
+- Strings with an alphabet of their own (`\PB\` to `\PI\` before `\S\`) give the right letters.
+- `install.ps1` leaves variables such as `%USERPROFILE%` in the user PATH as they are.
+- A server whose projects are in a bucket reads their records 32 at a time when it starts, not one by one.
+- `clash` no longer reports two bodies with the same box and volume as duplicates when their shapes differ,
+  such as two halves of a mirrored pair.
+- Deleting a spatial element tells which elements are left without a place (`without_place`).
+- Rules compare long integers with all their digits.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added

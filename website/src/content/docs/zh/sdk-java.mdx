@@ -3,10 +3,12 @@ title: "Java SDK 指南"
 badge: "草稿"
 description: "在 Java 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "33250d084d9d"
+source: "cf472b930160"
 ---
 
 <p class="lead">在 Java 22+ 中使用 ifcnext：只有一个类，原生部分无需编译。结果是 JSON 文本，交给你已在用的 JSON 库即可。</p>
+
+<Video name="sdk-java" />
 
 <Callout type="warn">
 
@@ -20,12 +22,12 @@ source: "33250d084d9d"
 <dependency>
   <groupId>io.github.chuongmep</groupId>
   <artifactId>ifcnext</artifactId>
-  <version>0.7.0</version>
+  <version>0.8.0</version>
 </dependency>
 ```
 
 ```kotlin
-implementation("io.github.chuongmep:ifcnext:0.7.0")   // Gradle
+implementation("io.github.chuongmep:ifcnext:0.8.0")   // Gradle
 ```
 
 一个 jar 包含适用于 Windows x64 和 ARM64、Linux x64 和 ARM64（glibc 2.17+）、macOS x64 和 ARM64 的原生库，首次使用时解压到临时文件。需要 Java 22+（ Foreign Function & Memory API）；运行时加上 `--enable-native-access=ALL-UNNAMED`。
@@ -35,8 +37,8 @@ implementation("io.github.chuongmep:ifcnext:0.7.0")   // Gradle
 **尚未发布到 Maven Central** 在此之前，请从 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 下载文件（每次发布都会附上），并按如下方式安装：
 
 ```sh
-mvn install:install-file -Dfile=ifcnext-0.7.0.jar -DpomFile=ifcnext-0.7.0.pom
-# Gradle without Maven: implementation(files("libs/ifcnext-0.7.0.jar"))
+mvn install:install-file -Dfile=ifcnext-0.8.0.jar -DpomFile=ifcnext-0.8.0.pom
+# Gradle without Maven: implementation(files("libs/ifcnext-0.8.0.jar"))
 ```
 
 </Callout>
@@ -48,7 +50,7 @@ mvn install:install-file -Dfile=ifcnext-0.7.0.jar -DpomFile=ifcnext-0.7.0.pom
 示例打开一个模型，打印其 schema，统计墙的数量，流式读取墙和楼板的记录，按楼层分组， 并演示错误是如何返回的。后面的章节逐一解释各个部分。
 
 ```java source="bindings/java/src/Example.java"
-// ifcnext from Java (JDK 22+): the example used in the docs (site/docs/sdk-java.html).
+// ifcnext from Java (JDK 22+): the example used in the docs (ifcnext.org/docs/sdk-java.html).
 // javac -d out src/dev/ifcnext/Ifcnext.java src/Example.java
 // java --enable-native-access=ALL-UNNAMED -cp out Example <model.ifc>      (IFCNEXT_LIB=<library>)
 import dev.ifcnext.Ifcnext;
@@ -88,16 +90,16 @@ public class Example {
 <Tab label="Windows (PowerShell)">
 
 ```powershell
-javac -cp ifcnext-0.7.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.7.0.jar;." Example C:\models\model.ifc
+javac -cp ifcnext-0.8.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.8.0.jar;." Example C:\models\model.ifc
 ```
 
 </Tab>
 <Tab label="Linux / macOS">
 
 ```sh
-javac -cp ifcnext-0.7.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.7.0.jar:. Example ./model.ifc
+javac -cp ifcnext-0.8.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.8.0.jar:. Example ./model.ifc
 ```
 
 </Tab>
@@ -256,8 +258,8 @@ System.out.println(Ifcnext.diagnostics(200).json()); // attach this to bug repor
 | `Ifcnext.validate(path, rules, options)` | ValidationReport | 校验文件而不保持其打开；`Ifcnext.checkFormula(formula)` 编译公式 |
 | `m.call(requestJson), m.stream(requestJson)` | String, Records | 任意操作 |
 | `Ifcnext.version(), Ifcnext.call(requestJson)` | String | 无状态操作 |
-| `m.units(fields)` | Ifcnext.UnitsResult | [属性值与单位](#units) |
 | `Ifcnext.IfcException` | RuntimeException | `.code` 字段 |
+| `m.units(fields)` | Ifcnext.UnitsResult | [属性值与单位](#units) |
 | `m.tree()` | List\<Ifcnext.TreeNode\> | [空间树](#tree) |
 
 ## 9. 创建 IFC 文件 {#writing}

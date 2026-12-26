@@ -7,6 +7,8 @@ updated: "2026-12-11"
 
 <p class="lead">Use ifcnext from PHP 8.1+: named arguments, records from a generator and errors as exceptions.</p>
 
+<Video name="sdk-php" />
+
 <Callout type="warn">
 
 **New SDK** The PHP SDK is new and has had less use than the others. If something does not work, [open an issue](https://github.com/chuongmep/ifc-next/issues/new/choose).
@@ -15,12 +17,12 @@ updated: "2026-12-11"
 
 ## 1. Install
 
-`ifcnext-php-0.7.0.zip` from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) is a Composer package with the native library for Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64. Put it in a folder and point Composer at it:
+`ifcnext-php-0.8.0.zip` from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) is a Composer package with the native library for Windows x64 and ARM64, Linux x64 and ARM64 (glibc 2.17+), macOS x64 and ARM64. Put it in a folder and point Composer at it:
 
 ```json
 {
   "repositories": [{ "type": "artifact", "url": "packages/" }],
-  "require": { "ifcnext/ifcnext": "0.7.0" }
+  "require": { "ifcnext/ifcnext": "0.8.0" }
 }
 ```
 
@@ -38,7 +40,7 @@ The example opens a model, prints its schema, counts walls, streams wall and sla
 
 ```php source="bindings/php/example.php"
 <?php
-// ifcnext from PHP (8.1+, FFI extension): the example used in the docs (site/docs/sdk-php.html).
+// ifcnext from PHP (8.1+, FFI extension): the example used in the docs (ifcnext.org/docs/sdk-php.html).
 // usage: IFCNEXT_LIB=<library> php -d ffi.enable=1 example.php <model.ifc>
 declare(strict_types=1);
 require __DIR__ . '/Ifcnext.php';
