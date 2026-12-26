@@ -217,6 +217,8 @@ ifcnext tree FILE
 
 Prints the spatial decomposition, following `IfcRelAggregates`, `IfcRelNests` and `IfcRelContainedInSpatialStructure`. In JSON, each node is `{"id", "type", "guid", "name", "children": [..]}`.
 
+Elements that are in no storey or other place are not in the tree: a warning on standard error names them, and in JSON the first root has them as `unplaced`.
+
 ```sh verify
 $ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
 IFCPROJECT #1 "Demo École"
@@ -254,6 +256,8 @@ ifcnext convert --formats
 ```
 
 Writes the model in the format of the output's extension (or `--to`): tables, a Primavera P6 schedule or 3D. An existing output is replaced unless `-n` is given, and the file appears only when complete. The summary goes to stderr. With `-f json` the report goes to stdout. The tables, every option and the formats are on [Convert](convert.html), and the 3D options on [Geometry](geometry.html).
+
+The exit code is 1 when every element failed and the 3D file is empty. Warnings name elements without a solid or surface, and say why a 3D file is empty.
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb

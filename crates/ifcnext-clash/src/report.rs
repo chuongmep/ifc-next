@@ -57,7 +57,8 @@ pub struct Report {
     /// Elements whose geometry failed: `(model, id, message)`. A test that was
     /// not run because too many elements are near each other is here too, with id 0.
     pub errors: Vec<(usize, u64, String)>,
-    /// What to know about the result: how models with different places on the map were compared.
+    /// What to know about the result: how models with different places on the map were
+    /// compared, and the tests that had nothing to check.
     pub warnings: Vec<String>,
     pub mesh_ms: f64,
     pub triangles: usize,

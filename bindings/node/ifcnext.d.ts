@@ -133,6 +133,8 @@ export interface TreeNode {
   guid: string;
   /** What the node aggregates, nests or contains, sorted by id (empty for a leaf). */
   children: TreeNode[];
+  /** Only on the first root: the elements that are in no storey or other place. */
+  unplaced?: { id: number; type: string; name: string; guid: string }[];
 }
 
 /** Reply of {@link Model.units}. */

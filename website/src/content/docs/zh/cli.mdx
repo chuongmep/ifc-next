@@ -2,7 +2,7 @@
 title: "CLI 参考"
 description: "ifcnext 命令行完整参考：全局选项、所有命令、参数、输出结构和示例。"
 updated: "2026-12-13"
-source: "1cfc9933318f"
+source: "bda0a9af02cf"
 ---
 
 <p class="lead">这是 `ifcnext` 命令的完整参考。要从程序本身获取相同信息，可运行 `ifcnext --help`、`ifcnext <command> --help`，或用 `ifcnext describe` 获取 JSON。</p>
@@ -218,6 +218,8 @@ ifcnext tree FILE
 
 打印空间分解结构，依据 `IfcRelAggregates`、`IfcRelNests` 和 `IfcRelContainedInSpatialStructure`。在 JSON 中，每个节点为 `{"id", "type", "guid", "name", "children": [..]}`。
 
+不属于任何楼层或其他位置的构件不在树中：标准错误中的警告会列出它们，在 JSON 中第一个根节点的 `unplaced` 会包含它们。
+
 ```sh verify
 $ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
 IFCPROJECT #1 "Demo École"
@@ -255,6 +257,8 @@ ifcnext convert --formats
 ```
 
 按输出文件的扩展名（或 `--to`）指定的格式写出模型：表格、Primavera P6 进度计划或 3D。 已存在的输出文件会被替换，除非给出 `-n`；文件只在写完后才出现。摘要输出到 stderr。 使用 `-f json` 时报告输出到 stdout。表格、所有选项和格式见 [转换](convert.html)，3D 选项见 [几何](geometry.html)。
+
+如果所有构件都失败、三维文件为空，退出码为 1。警告会列出没有实体或表面的构件，并说明三维文件为空的原因。
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb

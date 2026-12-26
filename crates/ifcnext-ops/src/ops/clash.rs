@@ -11,8 +11,10 @@
 //! all have one, `"model"` by their own coordinates.
 
 use crate::{ErrorCode, OpError, OpResult};
+use ifcnext::query::Query;
 use ifcnext::Model;
-use ifcnext_clash::Coordinates;
+use ifcnext_clash::{Coordinates, Report};
+use ifcnext_write::names::unknown_keys;
 use serde_json::Value as Json;
 
 fn bad(e: String) -> OpError {
@@ -28,7 +30,74 @@ pub fn tests(req: &Json) -> OpResult<Vec<ifcnext_clash::Test>> {
 /// Run the tests of `req` over `models`; the report as JSON.
 pub fn run(models: &[(&str, &Model)], req: &Json) -> OpResult<Json> {
     let tests = tests(req)?;
-    Ok(ifcnext_clash::run_in(models, &tests, coordinates(req, Coordinates::Map)?).to_json())
+    let mut report = ifcnext_clash::run_in(models, &tests, coordinates(req, Coordinates::Map)?);
+    add_hints(&mut report, models, req);
+    Ok(report.to_json())
+}
+
+/// Add to the warnings of `report` what in the tests of `req` changes nothing or selects
+/// nothing by mistake: keys that are not known, and models, classes and fields that none
+/// of the `models` has. Without this such a test ends with 0 clashes like a good building.
+pub fn add_hints(report: &mut Report, models: &[(&str, &Model)], req: &Json) {
+    let mut hints = req.get("tests").map(unknown_test_keys).unwrap_or_default();
+    for r in &report.tests {
+        let (t, found) = (&r.test, !r.clashes.is_empty());
+        for (side, s) in [("a", Some(&t.a)), ("b", t.b.as_ref())].into_iter().filter_map(|(n, s)| Some((n, s?))) {
+            let place = format!("test {:?}, {side}", t.name);
+            for name in s.models.iter().filter(|n| !models.iter().any(|(m, _)| m.eq_ignore_ascii_case(n))) {
+                let names: Vec<&str> = models.iter().map(|m| m.0).collect();
+                hints.push(format!("{place}: there is no model {name:?} (models: {})", names.join(", ")));
+            }
+            let chosen: Vec<&Model> = models.iter().filter(|(m, _)| s.models.is_empty() || s.models.iter().any(|n| n.eq_ignore_ascii_case(m))).map(|m| m.1).collect();
+            let names = [
+                s.types.iter().map(|t| Query { types: vec![t.clone()], ..Query::default() }).collect::<Vec<_>>(),
+                s.filters.iter().map(|f| Query { filters: vec![f.clone()], ..Query::default() }).collect(),
+            ];
+            hints.extend(names.iter().flatten().filter_map(|q| in_no_model(&chosen, q, &[], found)).map(|h| format!("{place}: {h}")));
+        }
+        for field in &t.ignore.same {
+            let all: Vec<&Model> = models.iter().map(|m| m.1).collect();
+            hints.extend(in_no_model(&all, &Query::default(), std::slice::from_ref(field), true).map(|h| format!("test {:?}, ignore.same: {h}", t.name)));
+        }
+    }
+    for h in hints {
+        if !report.warnings.contains(&h) {
+            report.warnings.push(h);
+        }
+    }
+}
+
+/// A warning for each key of the tests in `v` that [`ifcnext_clash::tests_from_json`] does not read: a
+/// test with `type` in place of `kind` runs as a hard one.
+fn unknown_test_keys(v: &Json) -> Vec<String> {
+    let mut out = vec![];
+    let mut check = |place: &str, v: Option<&Json>, known: &[&str]| {
+        if let Some(Json::Object(o)) = v {
+            out.extend(unknown_keys(place, o.keys().map(String::as_str), known));
+        }
+    };
+    let list = v.get("tests").unwrap_or(v);
+    let tests = list.as_array().map_or(std::slice::from_ref(list), Vec::as_slice);
+    for (i, t) in tests.iter().enumerate() {
+        let place = format!("test {}", i + 1);
+        check(&place, Some(t), &["name", "kind", "tolerance", "a", "b", "ignore", "limit"]);
+        for side in ["a", "b"] {
+            check(&format!("{place}, {side}"), t.get(side), &["models", "types", "where"]);
+        }
+        check(&format!("{place}, ignore"), t.get("ignore"), &["same", "related", "same_model"]);
+    }
+    out
+}
+
+/// The hint on the one name in `q` or `fields`, when every model has one: a class that
+/// one of them has is no mistake. The first that knows what was meant, else the first.
+fn in_no_model(models: &[&Model], q: &Query, fields: &[String], found: bool) -> Option<String> {
+    let mut hints = Vec::new();
+    for m in models {
+        hints.push(super::model::name_hints(m, q, fields, found).into_iter().next()?);
+    }
+    let best = hints.iter().position(|h| h.contains("Did you mean")).unwrap_or(0);
+    (!hints.is_empty()).then(|| hints.swap_remove(best))
 }
 
 /// The `coordinates` of `req`: how models with a place on the map are compared.
@@ -87,7 +156,9 @@ pub fn run_files(req: &Json) -> OpResult<Json> {
         opened.push((name, super::model::open_model(&path, max_bytes)?));
     }
     let models: Vec<(&str, &Model)> = opened.iter().map(|(n, m)| (n.as_str(), m)).collect();
-    Ok(ifcnext_clash::run_in(&models, &tests, coordinates).to_json())
+    let mut report = ifcnext_clash::run_in(&models, &tests, coordinates);
+    add_hints(&mut report, &models, req);
+    Ok(report.to_json())
 }
 
 #[cfg(test)]
