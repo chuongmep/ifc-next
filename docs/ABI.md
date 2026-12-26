@@ -21,7 +21,8 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
   optional request fields or new result fields. Removing or renaming an operation or a field
   counts as a breaking change.
 - **Ignore what you do not know.** Clients must ignore result fields they do not recognise;
-  the library ignores unknown request fields.
+  the library ignores unknown request fields. Where a misspelt one would change the result
+  (tests of `clash`, `convert`, the writer and the editor), `warnings` names it.
 
 ## Functions
 
@@ -66,14 +67,14 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | — | `diagnostics` | call | a report for bug reports: see [Logging and diagnostics](#logging-and-diagnostics) |
 | model | `open` | new | `{"path","max_bytes"?}`; a gzip file (`.ifc.gz`) is unpacked into memory; see `max_bytes` below |
 | model | `open.stream` | new | `{"size"?,"name"?,"max_bytes"?}`: a model read from bytes, see [Opening from bytes](#opening-from-bytes) |
-| model | `info` | call | `{"top"?}` → `{"schema","entities","bytes","duplicates","type_count","types":{TYPE: n}}` (`top`: the n most frequent types; default all) |
+| model | `info` | call | `{"top"?}` → `{"schema","entities","bytes","duplicates","type_count","types":{TYPE: n},"map_position"?,"warnings"?}` (`top`: the n most frequent types; default all). `map_position`: `{"crs","east","north","height","rotation","scale"?,"source","id"}`, where the model's origin is on the map in metres and the angle from east to its x axis in degrees, when the file says so (`IfcMapConversion`, `IfcRigidOperation`, or `ePSet_MapConversion` in IFC2X3) |
 | model | `get` | call | `{"ids":[1,2]}` → array of entity records |
 | model | `entities` | stream | `{"type"?}` → one record per entity |
 | model | `count` | call | `{"types"?,"where"?}` → `{"count":n}` (index only when no filters) |
 | model | `group` | call | `{"types"?,"where"?,"by":[..],"sum"?:[..]}` → rows of keys, count, sums |
-| model | `tree` | call | `{}` → `[{"id","type","name","guid","children":[..]}]`: the spatial structure, one root per `IfcProject` (aggregated, nested and contained objects, each once) |
+| model | `tree` | call | `{}` → `[{"id","type","name","guid","children":[..]}]`: the spatial structure, one root per `IfcProject` (aggregated, nested and contained objects, each once). The first root also has `"unplaced":[{"id","type","name","guid"}]` when elements are in no storey or other place |
 | model | `clash` | call | `{"tests":[..],"name"?}`: clash tests on this model (see the static `clash`) |
-| — | `clash` | call | `{"models":[{"path","name"?}\|path,..],"tests":[..]}`: opens the files and checks them together; a test is `{"name"?,"kind":"hard"\|"clearance"\|"duplicate","tolerance"?,"a"?,"b"?,"ignore"?,"limit"?}`. At most 1000 tests; one with over 20 million pairs of elements near each other is not run, and `errors` then has an entry with id 0 |
+| — | `clash` | call | `{"models":[{"path","name"?}\|path,..],"tests":[..],"coordinates"?:"map"\|"model"}`: opens the files and checks them together, by their places on the map when all have one in the same coordinate reference system (`map`, the default: points are then in the coordinates of the first model) or in their own coordinates (`model`); `warnings` in the report says when the places differ and what was done, and names tests that select nothing and models, classes, fields and keys that are not known; a test is `{"name"?,"kind":"hard"\|"clearance"\|"duplicate","tolerance"?,"a"?,"b"?,"ignore"?,"limit"?}`. At most 1000 tests; one with over 20 million pairs of elements near each other is not run, and `errors` then has an entry with id 0 |
 | model | `convert` | call | `{"output"?,"format"?,"overwrite"?,"types"?,"where"?,"tables"?,"wide"?,"select"?,"properties"?,"source"?,"exclude"?,"openings"?,"segments"?,"y_up"?,"center"?,"split_mb"?,"embed"?,"for_excel"?,"activities"?,"duckdb"?}`: convert to tables, a schedule or 3D, see [Conversion](#conversion). With `output`: the report; without: the report, and the file in the binary reply |
 | — | `convert` | call | `{"path", ..}` as the model's `convert`, opening the file; `{"formats":true}` → `{"formats":[{"name","extensions","kind","multi_table","bytes","description"}]}` |
 | model | `validate` | call | `{"rules","max_failures"?,"values"?,"ids"?,"only"?,"severity"?,"format"?}`: check the data against rules, see [Validation](#validation) |
@@ -207,7 +208,8 @@ the `ifcnext-convert` crate: its README describes the tables, the formats and ev
   `splitMb`) is a `bad_request`, so a misspelt option is never ignored without a word.
 
 The report: `{"format","files":[..],"bytes","tables":[{"name","rows","columns"}],"geometry"?:
-{"products","triangles","failed","warnings","errors":[{"id","error"}]},"warnings":[..],"seconds"}`.
+{"products","triangles","failed","warnings","errors":[{"id","error"}]},"warnings":[..],"seconds"}`. `warnings` says so when elements have no solid or surface, when the file is
+empty and why, and when an option or an excluded class is not known.
 `geometry` is there for 3D formats. `files` is empty for bytes.
 
 Errors: `bad_request` for an unknown format, a bad option or a model the format cannot hold (an

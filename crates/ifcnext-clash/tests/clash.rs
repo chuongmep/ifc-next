@@ -517,3 +517,52 @@ fn ifc4_classes_select_ifc2x3_stand_ins() {
     let r = run(&[("m", &old)], &[test(json!({"kind": "duplicate", "a": {"types": ["IfcDuctSegment"]}}))]);
     assert!(r.tests[0].clashes.is_empty());
 }
+
+/// Lines that put a model on the map: east, north and height of its origin, and the angle its
+/// x axis turns to the north, in degrees.
+fn on_map(crs: &str, [east, north, height]: [f64; 3], angle: f64) -> String {
+    let (sin, cos) = angle.to_radians().sin_cos();
+    format!("#90=IFCPROJECTEDCRS('{crs}',$,$,$,$,$,#11);\n#91=IFCMAPCONVERSION(#20,#90,{east:?},{north:?},{height:?},{cos:?},{sin:?},$);\n")
+}
+
+#[test]
+fn models_are_compared_by_their_places_on_the_map() {
+    use ifcnext_clash::{run_in, Coordinates};
+    let wall = |at: [f64; 3], extra: &str| ifc(&[b("IFCWALL", "wall", at, [4., 0.2, 3.])], extra);
+    let pipe = |at: [f64; 3], extra: &str| ifc(&[b("IFCPIPESEGMENT", "pipe", at, [0.1, 2., 0.1])], extra);
+    let tests = [test(json!({"kind": "hard"}))];
+    let count = |a: &Model, c: &Model, how: Coordinates| {
+        let r = run_in(&[("arch", a), ("mep", c)], &tests, how);
+        (r.tests[0].clashes.len(), r.warnings.join("\n"), r)
+    };
+    let utm = "EPSG:25832";
+    // the pipe goes through the wall on the map only: its origin is 100 m east and 50 m north
+    let a = wall([0., 0., 0.], &on_map(utm, [600_000., 5_300_000., 500.], 0.));
+    let c = pipe([-98., -51., 1.], &on_map(utm, [600_100., 5_300_050., 500.], 0.));
+    let (n, w, r) = count(&a, &c, Coordinates::Map);
+    assert_eq!(n, 1, "{w}");
+    assert!(w.contains("mep has another place on the map than arch (111.803 m") && w.contains("it was moved there"), "{w}");
+    // the point is in the coordinates of the first model
+    let p = r.tests[0].clashes[0].point;
+    assert!((p.x - 2.05).abs() < 1e-6 && (p.y - 0.1).abs() < 1e-6 && (p.z - 1.05).abs() < 1e-6, "{p:?}");
+    let (n, w, _) = count(&a, &c, Coordinates::Model);
+    assert_eq!(n, 0);
+    assert!(w.contains("compared in their own coordinates"), "{w}");
+    // turned by 90 degrees about the same origin: the pipe runs along y in its file, across the wall on the map
+    let turned = pipe([-1., 1., 1.], &on_map(utm, [600_000., 5_300_000., 500.], 90.));
+    let (n, w, _) = count(&a, &turned, Coordinates::Map);
+    // on the map it lies along x from -3 to -1, at y -1 to -0.9: beside the wall
+    assert_eq!(n, 0, "{w}");
+    assert!(w.contains("turned by 90.000"), "{w}");
+    // the same place, a place at 0, 0 (nobody set it) and none at all: nothing to say
+    let same = pipe([2., -1., 1.], &on_map("epsg: 25832", [600_000., 5_300_000., 500.], 0.));
+    assert_eq!(count(&a, &same, Coordinates::Map).0, 1);
+    assert_eq!(count(&a, &same, Coordinates::Map).1, "");
+    let (plain, unset) = (wall([0., 0., 0.], ""), pipe([2., -1., 1.], &on_map(utm, [0., 0., 0.], 0.)));
+    assert_eq!((count(&plain, &unset, Coordinates::Map).0, count(&plain, &unset, Coordinates::Map).1), (1, String::new()));
+    // only one has a place, or the systems differ: as they are, and it says so
+    let (n, w, _) = count(&a, &unset, Coordinates::Map);
+    assert!(n == 1 && w.contains("only some models") && w.contains("(arch do, mep do not)"), "{w}");
+    let (n, w, _) = count(&a, &pipe([2., -1., 1.], &on_map("EPSG:25833", [600_100., 5_300_050., 500.], 0.)), Coordinates::Map);
+    assert!(n == 1 && w.contains("EPSG:25832 and EPSG:25833"), "{w}");
+}

@@ -499,6 +499,13 @@ pub struct ClashArgs {
     /// Only pairs from different files
     #[arg(long)]
     pub cross: bool,
+    /// Compare by the place on the "map" (default) or in "model" axes
+    ///
+    /// map: when all files say where they are on the map (IfcMapConversion, IfcRigidOperation,
+    /// ePSet_MapConversion) in the same coordinate reference system, each is moved to its place next to the
+    /// first. model: every file in its own coordinates.
+    #[arg(long, value_parser = ["map", "model"], value_name = "WHICH", hide_possible_values = true)]
+    pub coordinates: Option<String>,
     /// Show at most N clashes per test
     #[arg(short, long, value_name = "N")]
     pub limit: Option<usize>,

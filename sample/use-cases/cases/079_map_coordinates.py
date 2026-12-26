@@ -22,6 +22,6 @@ for name in ["Building-Architecture.ifc", "Infra-Road.ifc"]:
         middle = [(a + b) / 2 for a, b in zip(marker.low, marker.high)]
         place[name] = to_map(m, middle)
     print(f"{name:26} model {[round(x, 2) for x in middle]}  map {[round(x, 2) for x in place[name]]}")
-limit("`convert` and `clash` ignore the map conversion", False)
+limit("`convert` ignores the map conversion", False)
 
 check(place["Building-Architecture.ifc"], place["Infra-Road.ifc"], 0.1)

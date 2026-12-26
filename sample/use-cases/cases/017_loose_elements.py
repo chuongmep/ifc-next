@@ -2,9 +2,8 @@
 
 Need: Elements without a storey cannot be filtered by floor, and many programs never show them.
 From: [MEP IFC does not show location data](https://community.trimble.com/question/mep-ifc-does-not-show-location-data)
-Limit: `tree()` leaves such elements out without a warning, and a plain `validate` does not name them.
 """
-from usecase import check, limit, model
+from usecase import check, model
 import ifcnext
 
 with ifcnext.open(model("questions/element-without-storey.ifc")) as m:
@@ -12,14 +11,7 @@ with ifcnext.open(model("questions/element-without-storey.ifc")) as m:
     for r in lost:
         print(r)
 
-    names = []
+    unplaced = m.tree()[0].get("unplaced", [])  # tree() names them too
+print("not in the tree:", [n["name"] for n in unplaced])
 
-    def walk(nodes):
-        for n in nodes:
-            names.append(n["name"])
-            walk(n["children"])
-
-    walk(m.tree())
-    limit("the loose element is not in tree(): use the filter !container?", "Loose" in names)
-
-check([r["name"] for r in lost], ["Loose"])
+check([[r["name"] for r in lost], [n["name"] for n in unplaced]], [["Loose"], ["Loose"]])

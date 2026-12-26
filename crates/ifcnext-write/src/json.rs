@@ -679,12 +679,27 @@ impl<W: Write> Session<W> {
         self.check_failed()?;
         let before = self.w.as_ref().map(|w| w.next_id());
         let res = self.run_op(op, req, bin);
+        if res.is_ok() {
+            self.warn_all(crate::keys::unread(op, req));
+        }
         if let Err(e) = &res {
             if self.w.as_ref().map(|w| w.next_id()) != before || e.kind == ErrorKind::Io {
                 self.failed = Some(format!("{op}: {e}"));
             }
         }
         res
+    }
+
+    fn warn_all(&mut self, warnings: Vec<String>) {
+        if let Some(w) = &mut self.w {
+            warnings.into_iter().for_each(|x| w.warn(x));
+        }
+    }
+
+    /// Warn, in the summary, of the keys of `req` (`writer.new`, or a whole spec) that
+    /// are no options of a file: [`options`] leaves them out.
+    pub fn check_options(&mut self, req: &Json) {
+        self.warn_all(crate::keys::unread_options(req));
     }
 
     /// `Level N` for a storey given no name: the next number not in use.
@@ -823,6 +838,7 @@ pub fn build<W: Write>(out: W, spec: &Json) -> Result<Json> {
     }
     let ops = spec.get("ops").and_then(Json::as_array).ok_or_else(|| Error::refused("the spec needs \"ops\": [{\"op\": \"storey\", ...}, ...]"))?;
     let mut s = Session::new(out, options(spec)?)?;
+    s.check_options(spec);
     let mut results = Vec::with_capacity(ops.len());
     for (i, o) in ops.iter().enumerate() {
         let op = o.get("op").and_then(Json::as_str).ok_or_else(|| Error::refused(format!("ops[{i}] has no \"op\"")))?;

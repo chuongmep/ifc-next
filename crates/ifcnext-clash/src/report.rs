@@ -57,6 +57,9 @@ pub struct Report {
     /// Elements whose geometry failed: `(model, id, message)`. A test that was
     /// not run because too many elements are near each other is here too, with id 0.
     pub errors: Vec<(usize, u64, String)>,
+    /// What to know about the result: how models with different places on the map were
+    /// compared, and the tests that had nothing to check.
+    pub warnings: Vec<String>,
     pub mesh_ms: f64,
     pub triangles: usize,
 }
@@ -84,14 +87,18 @@ impl Report {
         })
     }
 
-    /// `{"units":"m","models","mesh_ms","elements","triangles","errors","tests":[..]}`.
+    /// `{"units":"m","models","mesh_ms","elements","triangles","errors","tests":[..],"warnings"?}`.
     pub fn to_json(&self) -> Json {
-        json!({
+        let mut out = json!({
             "units": "m", "models": self.models, "elements": self.items.len(), "triangles": self.triangles,
             "mesh_ms": round_tenth(self.mesh_ms),
             "errors": self.errors.iter().map(|(m, id, e)| json!({"model": self.models[*m], "id": id, "error": e})).collect::<Vec<_>>(),
             "tests": self.tests.iter().map(|t| self.test_json(t)).collect::<Vec<_>>(),
-        })
+        });
+        if !self.warnings.is_empty() {
+            out["warnings"] = json!(self.warnings);
+        }
+        out
     }
 }
 
