@@ -180,7 +180,7 @@ export class Viewer extends Emitter {
    * 3) and grouped by the viewer's language (`plain`: not grouped), booleans
    * as yes / no, lists joined; `unit` appended when units are shown.
    */
-  formatValue(value, { unit = null, digits = 3, plain = false } = {}) {
+  formatValue(value, { unit = null, digits, plain = false } = {}) {
     return formatValue(value, { unit: this.showUnits ? unit : null, digits, plain, locale: this.locale, yes: this.t("props.yes"), no: this.t("props.no") });
   }
 

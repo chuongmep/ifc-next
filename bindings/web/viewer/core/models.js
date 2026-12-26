@@ -85,10 +85,12 @@ function treeOf(nodes, m) {
   return nodes.map((n) => ({ ...n, id: globalId(m, n.id), model: m, children: treeOf(n.children ?? [], m) }));
 }
 
-/** Rows of `group()` from several models, merged by their keys. */
-function mergeGroups(results, by) {
+/**
+ * Rows of `group()` from several models, merged by their keys. A sum is null
+ * where `apart` says that its values are in another unit in each model.
+ */
+function mergeGroups(results, by, apart = []) {
   const rows = new Map();
-  let sum = null;
   for (const g of results) {
     for (const r of g.rows ?? []) {
       const k = JSON.stringify(r.keys);
@@ -99,10 +101,10 @@ function mergeGroups(results, by) {
         (r.sums ?? []).forEach((s, i) => (have.sums[i] = (have.sums[i] ?? 0) + (s ?? 0)));
       }
     }
-    if (g.sum?.length) sum = sum ? sum.map((s, i) => s + (g.sum[i] ?? 0)) : [...g.sum];
   }
   const out = [...rows.values()].sort((a, b) => JSON.stringify(a.keys).localeCompare(JSON.stringify(b.keys)));
-  return { by, rows: out, sum: sum ?? [] };
+  if (apart.some(Boolean)) for (const r of out) r.sums = r.sums.map((s, i) => (apart[i] ? null : s));
+  return { by, rows: out, sum: results[0]?.sum ?? [] };
 }
 
 /**
@@ -112,6 +114,7 @@ function mergeGroups(results, by) {
  * records carry `model` (its name) and the viewer's ids, counts add up, the
  * structure has one root per model, and `units` gives a field's unit only
  * when every model agrees (null when they differ; `models` lists each one's).
+ * A sum of a field whose unit differs is null: 5 m and 5000 mm are not 5005.
  */
 export class ModelData {
   constructor(viewer) {
@@ -156,7 +159,11 @@ export class ModelData {
   async group(query = {}) {
     const one = this._one();
     if (one) return one.group(query);
-    return mergeGroups(await Promise.all(this._list.map((m) => m.engine.group(query))), query.by ?? []);
+    const fields = [query.sum ?? []].flat().flatMap((f) => f.split(",")).map((f) => f.trim());
+    const units = fields.length ? await this.units(fields) : null;
+    // an attribute (`elevation`, no set) is a length
+    const apart = fields.map((f) => (f.includes(".") ? units.fields[f] : units.project.LENGTHUNIT) === null);
+    return mergeGroups(await Promise.all(this._list.map((m) => m.engine.group(query))), query.by ?? [], apart);
   }
 
   /** The spatial structure; with several models, each model's projects under a node of its own (`{model, name, type: "", children}`). */
@@ -186,7 +193,7 @@ export class ModelData {
   async units(fields = []) {
     const one = this._one();
     if (one) return one.units(fields);
-    const all = await Promise.all(this._list.map(async (m) => ({ name: m.name, ...(await m.engine.units(fields)) })));
+    const all = await Promise.all(this._list.map(async (m) => ({ name: m.name, model: m.index, ...(await m.engine.units(fields)) })));
     const agree = (pick) => {
       const keys = new Set(all.flatMap((u) => Object.keys(pick(u) ?? {})));
       return Object.fromEntries([...keys].map((k) => {
