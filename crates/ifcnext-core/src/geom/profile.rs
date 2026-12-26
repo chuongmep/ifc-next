@@ -129,6 +129,44 @@ fn container(ring: &[P2], outers: &[Vec<P2>], eps: f64) -> Option<usize> {
     outers.iter().position(|o| ring.iter().any(|&p| !on(p, o) && inside(p, o)))
 }
 
+/// `all`, closed profiles as they are written, without the points that every one of
+/// them can do without. `None` if they do not have the same number of points.
+fn join_rings(mut all: Vec<Profile>, eps: f64) -> Option<Vec<Profile>> {
+    let (count, profiles) = (all.first()?.rings().count(), all.len());
+    for i in 0..count {
+        let mut rings: Vec<&mut Vec<P2>> = all.iter_mut().filter_map(|p| if i == 0 { Some(&mut p.outer) } else { p.holes.get_mut(i - 1) }).collect();
+        let mut corner: Vec<bool> = vec![];
+        for r in &mut rings {
+            // the closing point
+            while r.len() > 1 && (r[0][0] - r[r.len() - 1][0]).hypot(r[0][1] - r[r.len() - 1][1]) <= eps {
+                r.pop();
+            }
+            corner.resize(corner.len().max(r.len()), false);
+            // what cleaning leaves is in the same order
+            let clean = clean_ring(r, eps);
+            let mut left = clean.iter().peekable();
+            for (q, c) in r.iter().zip(&mut corner) {
+                *c |= left.next_if_eq(&q).is_some();
+            }
+            if left.next().is_some() {
+                return None;
+            }
+        }
+        if rings.len() != profiles || rings.iter().any(|r| r.len() != corner.len()) {
+            return None;
+        }
+        for r in rings {
+            let mut keep = corner.iter();
+            r.retain(|_| *keep.next().unwrap_or(&true));
+            // outlines run counter-clockwise, holes clockwise
+            if (twice_signed_area(r) < 0.0) == (i == 0) {
+                r.reverse();
+            }
+        }
+    }
+    Some(all)
+}
+
 impl Profile {
     /// Split self-touching rings; may turn one profile into several.
     fn split(self, eps: f64) -> Vec<Profile> {
@@ -201,6 +239,22 @@ impl Kernel<'_> {
             bail!("profile #{id} is empty or degenerate");
         }
         Ok(v)
+    }
+
+    /// The profiles `ids`, to be joined point by point. A point on a straight line
+    /// is left out of an outline, but here only where it is on one in all of them:
+    /// a corner of one section may be on a straight line of the next.
+    pub(super) fn profiles_to_join(&self, ids: &[u64], cx: &mut ItemContext) -> Result<Vec<Vec<Profile>>> {
+        let all = ids.iter().map(|id| self.profile(*id, cx)).collect::<Result<Vec<_>>>()?;
+        // as they are written: one outline each, that was only cleaned
+        let mut written = vec![];
+        for (id, clean) in ids.iter().zip(&all) {
+            match (self.profile_nested(*id, 0, cx)?.as_mut_slice(), clean.as_slice()) {
+                ([p], [c]) if !p.open && p.holes.len() == c.holes.len() && (p.area() - c.area()).abs() <= 1e-6 * c.area() => written.push(std::mem::take(p)),
+                _ => return Ok(all),
+            }
+        }
+        Ok(join_rings(written, self.eps).map_or(all, |v| v.into_iter().map(|p| vec![p]).collect()))
     }
 
     fn curve2d(&self, id: u64, cx: &mut ItemContext) -> Result<Vec<P2>> {

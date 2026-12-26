@@ -155,7 +155,8 @@ viewer in one HTML file.
 Each library answers the same question, and a time only counts if the answers match. The numbers
 are the median of 3 fresh processes on Windows 11 with 20 threads; for IfcOpenShell and IFClite, the
 fastest of several sessions. IFClite runs as WebAssembly in Node.js, the others as native code. The
-full report is in [bench/COMPARISON.md](bench/COMPARISON.md), and `bench/compare/` reproduces it.
+full report is in [bench/COMPARISON.md](bench/COMPARISON.md), and `bench/compare/` reproduces it. It also has
+[web-ifc](https://github.com/ThatOpen/engine_web-ifc), on public models that everybody can download.
 
 ## How it compares
 

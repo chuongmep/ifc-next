@@ -3,7 +3,7 @@ title: "Java SDK 指南"
 badge: "草稿"
 description: "在 Java 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附带完整示例和预期输出。"
 updated: "2026-12-11"
-source: "f40cc6f9e394"
+source: "5f31a56b69a2"
 ---
 
 <p class="lead">在 Java 22+ 中使用 ifcnext：只有一个类，原生部分无需编译。结果是 JSON 文本，交给你已在用的 JSON 库即可。</p>
@@ -22,12 +22,12 @@ source: "f40cc6f9e394"
 <dependency>
   <groupId>io.github.chuongmep</groupId>
   <artifactId>ifcnext</artifactId>
-  <version>0.8.0</version>
+  <version>0.9.0</version>
 </dependency>
 ```
 
 ```kotlin
-implementation("io.github.chuongmep:ifcnext:0.8.0")   // Gradle
+implementation("io.github.chuongmep:ifcnext:0.9.0")   // Gradle
 ```
 
 一个 jar 包含适用于 Windows x64 和 ARM64、Linux x64 和 ARM64（glibc 2.17+）、macOS x64 和 ARM64 的原生库，首次使用时解压到临时文件。需要 Java 22+（ Foreign Function & Memory API）；运行时加上 `--enable-native-access=ALL-UNNAMED`。
@@ -37,8 +37,8 @@ implementation("io.github.chuongmep:ifcnext:0.8.0")   // Gradle
 **尚未发布到 Maven Central** 在此之前，请从 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 下载文件（每次发布都会附上），并按如下方式安装：
 
 ```sh
-mvn install:install-file -Dfile=ifcnext-0.8.0.jar -DpomFile=ifcnext-0.8.0.pom
-# Gradle without Maven: implementation(files("libs/ifcnext-0.8.0.jar"))
+mvn install:install-file -Dfile=ifcnext-0.9.0.jar -DpomFile=ifcnext-0.9.0.pom
+# Gradle without Maven: implementation(files("libs/ifcnext-0.9.0.jar"))
 ```
 
 </Callout>
@@ -90,16 +90,16 @@ public class Example {
 <Tab label="Windows (PowerShell)">
 
 ```powershell
-javac -cp ifcnext-0.8.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.8.0.jar;." Example C:\models\model.ifc
+javac -cp ifcnext-0.9.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.9.0.jar;." Example C:\models\model.ifc
 ```
 
 </Tab>
 <Tab label="Linux / macOS">
 
 ```sh
-javac -cp ifcnext-0.8.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.8.0.jar:. Example ./model.ifc
+javac -cp ifcnext-0.9.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.9.0.jar:. Example ./model.ifc
 ```
 
 </Tab>
