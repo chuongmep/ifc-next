@@ -106,7 +106,7 @@ fn main() -> ExitCode {
         _ => ifcnext::cache::leave_tables(),
     }
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match cli.cmd {
-        Cmd::Info { file, top } => cmd::info::run(&cx, &file, top),
+        Cmd::Info { file, top, points } => cmd::info::run(&cx, &file, top, &points),
         Cmd::Validate(a) => cmd::validate::run(&cx, a),
         Cmd::Index { file, output } => cmd::index::run(&cx, &file, output),
         Cmd::MakeTable { file } => Ok(later::make_table(&file)),

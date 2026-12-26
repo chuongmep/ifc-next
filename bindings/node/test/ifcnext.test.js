@@ -236,6 +236,8 @@ describe("editor", () => {
     assert.deepEqual([brick.elements, brick.created], [[slab], true]);
     assert.equal(e.setMaterial([slab], null).material, null);
     assert.equal(e.delete(wall).deleted.length, 3);
+    assert.ok(e.removeUnused().types.IFCEXTRUDEDAREASOLID >= 1);
+    assert.equal(e.setMapPosition("EPSG:25832", { east: 691000.5, north: 5334000.25, height: 512, rotation: 90 }).crs, "EPSG:25832");
     const w2 = e.wall([0, 4], [5, 4], 0.2, 3, { storey: "L1", name: "W2" }).id;
     assert.equal(e.get([wall])[0], null);
     assert.throws(() => e.delete(wall), (x) => x.code === "not_found");

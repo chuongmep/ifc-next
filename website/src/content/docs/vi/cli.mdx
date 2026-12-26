@@ -2,7 +2,7 @@
 title: "Tham chiếu CLI"
 description: "Tham chiếu đầy đủ cho công cụ dòng lệnh ifcnext: tùy chọn toàn cục, mọi lệnh, đối số, dạng đầu ra và ví dụ."
 updated: "2026-12-13"
-source: "bda0a9af02cf"
+source: "53197871a001"
 ---
 
 <p class="lead">Đây là tham chiếu đầy đủ của lệnh `ifcnext`. Để lấy cùng thông tin đó từ chính file thực thi, hãy chạy `ifcnext --help`, `ifcnext <command> --help`, hoặc `ifcnext describe` để có JSON.</p>
@@ -78,10 +78,10 @@ Tùy chọn toàn cục có thể đặt trước hoặc sau tên lệnh.
 ## info
 
 ```sh
-ifcnext info FILE [--top N]
+ifcnext info FILE [--top N] [--point X,Y,Z ...]
 ```
 
-In header (mô tả, tên, thời điểm, tác giả, tổ chức, ứng dụng), schema, đơn vị chiều dài và góc, số entity, trạng thái chỉ mục, thời gian mở và các loại entity phổ biến nhất. `--top N` đặt số loại được liệt kê (mặc định 20, `0` = tất cả). Khi file cho biết vị trí trên bản đồ, `map_position` nêu hệ tọa độ, vị trí gốc của mô hình theo mét và góc từ hướng đông đến trục x của mô hình (ngược chiều kim đồng hồ).
+In header (mô tả, tên, thời điểm, tác giả, tổ chức, ứng dụng), schema, đơn vị chiều dài và góc, số entity, trạng thái chỉ mục, thời gian mở và các loại entity phổ biến nhất. `--top N` đặt số loại được liệt kê (mặc định 20, `0` = tất cả). Khi file cho biết vị trí trên bản đồ, `map_position` nêu hệ tọa độ, vị trí gốc của mô hình theo mét và góc từ hướng đông đến trục x của mô hình (ngược chiều kim đồng hồ). `--point X,Y,Z` (dùng được nhiều lần) cho biết một điểm của mô hình, tính bằng mét, nằm ở đâu trên bản đồ.
 
 ```sh verify
 $ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3

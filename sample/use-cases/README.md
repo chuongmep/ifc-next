@@ -211,10 +211,7 @@ its case fails with `FIXED`, so that it gets updated.
 |---|---|
 | [004](cases/004_who_made_it.py) | The Python SDK does not give the file header (author, time, description). The command `ifcnext info` does. |
 | [077](cases/077_product_library.py) | The shape of a type without an occurrence is not converted. A warning says so. |
-| [079](cases/079_map_coordinates.py) | No option applies the map conversion. The case does the calculation itself. |
-| [094](cases/094_one_storey_as_ifc.py) | The shapes of deleted elements stay in the file, so it does not get as small as it could. |
 | [099](cases/099_merge_two_files.py) | There is no merge. The models can be read, clashed and exported side by side. |
-| [100](cases/100_georeference_a_model.py) | Neither the writer nor the editor has an operation for the map conversion. The case adds the two lines as text. |
 
 <!-- end of limits -->
 

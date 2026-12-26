@@ -67,7 +67,7 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | — | `diagnostics` | call | a report for bug reports: see [Logging and diagnostics](#logging-and-diagnostics) |
 | model | `open` | new | `{"path","max_bytes"?}`; a gzip file (`.ifc.gz`) is unpacked into memory; see `max_bytes` below |
 | model | `open.stream` | new | `{"size"?,"name"?,"max_bytes"?}`: a model read from bytes, see [Opening from bytes](#opening-from-bytes) |
-| model | `info` | call | `{"top"?}` → `{"schema","entities","bytes","duplicates","type_count","types":{TYPE: n},"map_position"?,"warnings"?}` (`top`: the n most frequent types; default all). `map_position`: `{"crs","east","north","height","rotation","scale"?,"source","id"}`, where the model's origin is on the map in metres and the angle from east to its x axis in degrees, when the file says so (`IfcMapConversion`, `IfcRigidOperation`, or `ePSet_MapConversion` in IFC2X3) |
+| model | `info` | call | `{"top"?,"points"?}` → `{"schema","entities","bytes","duplicates","type_count","types":{TYPE: n},"map_position"?,"warnings"?}` (`top`: the n most frequent types; default all). `map_position`: `{"crs","east","north","height","rotation","scale"?,"source","id"}`, where the model's origin is on the map in metres and the angle from east to its x axis in degrees, when the file says so (`IfcMapConversion`, `IfcRigidOperation`, or `ePSet_MapConversion` in IFC2X3). `points`: `[[x, y, z], ..]` of the model in metres (or text, `"0,0,0; 1.5,2,0"`); `map_position.points` gives each as `[east, north, height]`, and a file without a place is refused |
 | model | `get` | call | `{"ids":[1,2]}` → array of entity records |
 | model | `entities` | stream | `{"type"?}` → one record per entity |
 | model | `count` | call | `{"types"?,"where"?}` → `{"count":n}` (index only when no filters) |
@@ -480,6 +480,8 @@ ifcnext_close(h)   // unsaved edits are dropped
 | `set_property` | call | `element`, `pset`, `name` + `value`, or `properties` `{name: value}` | `{"element","pset","created"}` |
 | `set_quantity` | call | `element`, `qto`, `name` + `value` + `kind`?, or `quantities` `{name: value or {"type","value"}}` | `{"element","qto","created"}` |
 | `set_material` | call | `element` or `elements`, `material` (a name, added when the file has none of that name; the id of a material, layer set, ...; or null, or `remove`: true, to take it off), `category`? | `{"elements":[ids],"material","created"}` |
+| `set_map_position` | call | `crs` (`"EPSG:25832"`), `east`, `north`, `height`?, `rotation`? | `{"ids":[..],"crs"}` |
+| `remove_unused` | call | | `{"removed","types":{TYPE: n}}` |
 | `delete_element` | call | `id` or `ids` | `{"deleted":[ids],"relationships","property_sets","updated"}`, and `"without_place":[ids]` when elements stay that are in no storey, building or site any more |
 | `storey`, `material`, `type`, `mesh`, `extrusion`, `element`, `opening`, `pset`, `wall`, `slab`, `space`, `column`, `beam`, `box` | call | as for [writers](#writer) | as for writers |
 | `get` | call | `ids` | entity records after the edits (`null` for deleted ids) |
@@ -518,6 +520,13 @@ Values and conventions:
   quantity that has a `Unit` of its own keeps it: the number is converted to it (3000 in a millimetre project
   is written as 3 where the unit is the metre), and `warnings` (of `status`, and `saved` of `edit`) says so.
   Without a known size of one of the two units the number is written as given.
+- **The place on the map.** `set_map_position` takes metres, and the angle in degrees from east to the x axis of
+  the model, counter-clockwise, as `info` gives them. It replaces the place that the file had, and writes an
+  `IfcMapConversion` with an `IfcProjectedCRS` in metres; in IFC2X3 `ePSet_MapConversion` and `ePSet_ProjectedCRS`
+  of the site. No coordinate of the model changes.
+- **What nothing uses.** `remove_unused` takes out shapes, profiles, placements and styles that no object, type or
+  material leads to, such as those of deleted elements, and the layers that are empty then. Objects, types,
+  materials and properties stay, used or not.
 - **Atomic operations.** An operation that fails changes nothing: `set_attribute`
   with several `attributes`, `set_property` with several `properties` (values are
   checked first, so a bad `{"type"}` creates no empty set), a `box` whose property

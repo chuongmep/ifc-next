@@ -19,6 +19,10 @@ when the minor version goes up, and each one is listed here.
   quantities, or from the shape of elements that state none.
 - Editing: `set_material` gives elements or types a material by name, or a layer set by id, in place of the one they had
   (`Editor.set_material()` in Python, `setMaterial()` in Node, `ifcnext edit` and MCP).
+- Editing: `set_map_position` says where the model is on the map (`IfcMapConversion`, in IFC2X3 the property sets of the
+  site), and `remove_unused` takes out shapes, profiles, placements and styles that nothing uses, such as those of
+  deleted elements.
+- `info` puts points of the model on the map: `points` (`--point X,Y,Z`, `Model.to_map()` in Python, `toMap()` in Node).
 - `sample/use-cases`: 22 more cases, on quantity takeoff, units and materials, 122 in all.
 - `info` tells where the model is on the map (`map_position`): the coordinate reference system, east, north and height of its
   origin in metres, and the angle from east to its x axis.
@@ -55,6 +59,15 @@ when the minor version goes up, and each one is listed here.
 - A record of a material shows its name. Before, `name` was the category and `guid` the name of an `IfcMaterial`. The
   properties of materials (density, strength, ...) can be read: by `props` with the id of the material, by
   `elements`, and in rules, as `[Materials].[Pset_MaterialCommon.MassDensity]`. Before, only IDS files found them.
+- Pipes and round columns cut at an angle keep their whole shape. Before, a cylindrical face with slanted ends was cut
+  straight through, and up to half of the volume was missing, without a warning.
+- An element cut or joined by a boolean has the colour of the solid it starts from, when the boolean has none of its own.
+- Each shell of a surface model is drawn in its own colour.
+- A comment without an end is an error that names its line. Before, all that follows it was missing without a word, and
+  `validate` found no problem.
+- Emoji and other characters past U+FFFF are written as `\X4\`. Other programs lost them in the form used before.
+- Elements of only lines or points no longer count as failed. They are still not drawn, and `convert` still names them.
+- 102 tests from the issues of web-ifc.
 
 ## [0.9.0] - 2026-12-26
 

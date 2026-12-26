@@ -525,7 +525,7 @@ fn read_commands_match_the_operations() {
     let f = data("wall_opening.ifc");
     let m = ifcnext::Model::open(&f).unwrap();
     let cli = json(&run(&["--no-index", "-f", "json", "info", &f, "--top", "0"]));
-    let op = model::info(&m, &serde_json::json!({}));
+    let op = model::info(&m, &serde_json::json!({})).unwrap();
     for (k, v) in op.as_object().unwrap() {
         assert_eq!(&cli[k], v, "info.{k}");
     }

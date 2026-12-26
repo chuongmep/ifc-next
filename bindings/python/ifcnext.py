@@ -627,6 +627,24 @@ class QtoResult(TypedDict):
     """True when the set was created by this call."""
 
 
+class MapPositionResult(TypedDict):
+    """Reply of `Editor.set_map_position()`."""
+
+    ids: List[int]
+    """What holds the place: the ``IfcMapConversion``, or in IFC2X3 the property set of the site."""
+    crs: str
+    """The coordinate reference system."""
+
+
+class UnusedResult(TypedDict):
+    """Reply of `Editor.remove_unused()`."""
+
+    removed: int
+    """The number of entities."""
+    types: Dict[str, int]
+    """How many of each type."""
+
+
 class MaterialResult(TypedDict):
     """Reply of `Editor.set_material()`."""
 
@@ -1474,6 +1492,21 @@ class Model(Handle):
         """
         return self.call("info")
 
+    def to_map(self, points: Sequence[Sequence[float]]) -> list[list[float]]:
+        """Where points of the model are on the map.
+
+        Args:
+            points: ``[x, y, z]`` of each, in metres, as in the meshes and 3D files.
+
+        Returns:
+            ``[east, north, height]`` of each, in metres, in the coordinate reference system
+            that ``info()["map_position"]["crs"]`` names.
+
+        Raises:
+            Error: Code "bad_request" when the file does not say where it is on the map.
+        """
+        return self.call("info", top=1, points=[list(p) for p in points])["map_position"]["points"]
+
     def count(self, types: list[str] | None = None, where: list[str] | None = None) -> int:
         """Counts elements; answered from the index when there are no filters.
 
@@ -2261,6 +2294,33 @@ class Editor(_Building, Handle):
         # `call` leaves None out: say it with `remove`
         remove = True if material is None else None
         return self.call("set_material", elements=ids, material=material, category=category, remove=remove)
+
+    def set_map_position(
+        self, crs: str, east: float, north: float, height: float = 0.0, rotation: float = 0.0
+    ) -> MapPositionResult:
+        """Says where the model is on the map, in place of what the file said. No coordinate of the
+        model changes.
+
+        Args:
+            crs: Name of the coordinate reference system, e.g. "EPSG:25832".
+            east: East coordinate of the model's origin, in metres.
+            north: North coordinate, in metres.
+            height: Height, in metres.
+            rotation: Angle from east to the model's x axis, counter-clockwise, in degrees.
+
+        Returns:
+            A `MapPositionResult` dict: ids, crs.
+        """
+        return self.call("set_map_position", crs=crs, east=east, north=north, height=height, rotation=rotation)
+
+    def remove_unused(self) -> UnusedResult:
+        """Removes shapes, profiles, placements and styles that nothing in the file uses, such as those of
+        deleted elements. Objects, types, materials and properties stay.
+
+        Returns:
+            An `UnusedResult` dict: removed, types.
+        """
+        return self.call("remove_unused")
 
     def delete(self, ids: Ref | Sequence[Ref]) -> DeleteResult:
         """Deletes elements (ids or GlobalIds) with their openings, fillings and parts, and cleans

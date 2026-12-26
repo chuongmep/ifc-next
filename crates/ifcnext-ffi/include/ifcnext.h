@@ -139,6 +139,10 @@ typedef struct ifcnext_bytes {
 #define IFCNEXT_OP_SET_QUANTITY "set_quantity"
 /** {"element" or "elements","material":name, id or null} -> {"elements","material","created"}. */
 #define IFCNEXT_OP_SET_MATERIAL "set_material"
+/** {"crs","east","north","height"?,"rotation"?} -> {"ids","crs"}: metres, degrees. */
+#define IFCNEXT_OP_SET_MAP_POSITION "set_map_position"
+/** {} -> {"removed","types"}: shapes, profiles and styles that nothing uses. */
+#define IFCNEXT_OP_REMOVE_UNUSED "remove_unused"
 /** {"ids":[..]} -> {"deleted":[..],"relationships","property_sets","updated"}. */
 #define IFCNEXT_OP_DELETE_ELEMENT "delete_element"
 /** {} -> {"path","schema","entities","added","changed","deleted","next_id","warnings"}. */

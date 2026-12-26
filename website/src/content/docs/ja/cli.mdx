@@ -2,7 +2,7 @@
 title: "CLI リファレンス"
 description: "ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。"
 updated: "2026-12-13"
-source: "bda0a9af02cf"
+source: "53197871a001"
 ---
 
 <p class="lead">`ifcnext` コマンドの完全なリファレンスです。同じ情報はバイナリからも得られます。 `ifcnext --help`、`ifcnext <command> --help`、JSON なら `ifcnext describe` を実行してください。</p>
@@ -78,10 +78,10 @@ $ curl -fsSL https://ifcnext.org/install.sh | sh
 ## info
 
 ```sh
-ifcnext info FILE [--top N]
+ifcnext info FILE [--top N] [--point X,Y,Z ...]
 ```
 
-ヘッダー（説明、名前、タイムスタンプ、作成者、組織、アプリケーション）、スキーマ、長さと角度の単位、 エンティティ数、インデックスの状態、開くのにかかった時間、最も多いエンティティタイプを表示します。`--top N` で表示する タイプの数を指定します（既定 20、`0` = すべて）。ファイルが地図上の位置を持っている場合、`map_position` に座標参照系、モデル原点の位置（メートル）、東からモデルの x 軸までの角度（反時計回り）が入ります。
+ヘッダー（説明、名前、タイムスタンプ、作成者、組織、アプリケーション）、スキーマ、長さと角度の単位、 エンティティ数、インデックスの状態、開くのにかかった時間、最も多いエンティティタイプを表示します。`--top N` で表示する タイプの数を指定します（既定 20、`0` = すべて）。ファイルが地図上の位置を持っている場合、`map_position` に座標参照系、モデル原点の位置（メートル）、東からモデルの x 軸までの角度（反時計回り）が入ります。 `--point X,Y,Z`（複数回指定可）は、モデルの点（メートル）が地図上のどこにあるかを示します。
 
 ```sh verify
 $ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3

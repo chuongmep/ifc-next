@@ -39,7 +39,7 @@ pub struct Finish {
 /// How a part is drawn.
 #[derive(Clone, Debug)]
 pub(super) struct Look {
-    color: Rgba,
+    pub(super) color: Rgba,
     finish: Option<Arc<Finish>>,
 }
 
@@ -105,6 +105,27 @@ impl Kernel<'_> {
             "IFCSTYLEDITEM" => a.at(1).as_refs().into_iter().find_map(|s| self.colour_of_style(s, depth + 1, seen)),
             _ => None,
         }
+    }
+
+    /// The style of item `id`. A boolean or CSG solid without one has that of the
+    /// solid it starts from, its first operand.
+    pub(super) fn look_of(&self, mut id: u64) -> Option<&Look> {
+        if self.styles.is_empty() {
+            return None;
+        }
+        // as deep as solids are built: a solid may name itself
+        for _ in 0..=128 {
+            if let Some(look) = self.styles.get(&id) {
+                return Some(look);
+            }
+            let (ty, a) = self.type_and_args(id).ok()?;
+            id = match ty {
+                "IFCBOOLEANRESULT" | "IFCBOOLEANCLIPPINGRESULT" => a.opt_reference(1)?,
+                "IFCCSGSOLID" => a.opt_reference(0)?,
+                _ => return None,
+            };
+        }
+        None
     }
 
     pub(super) fn read_styles(&mut self) {

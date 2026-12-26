@@ -1063,7 +1063,6 @@ const MITRED_PIPE: &str = "#70=IFCADVANCEDBREP(#100);
 /// Seen in the file of issue 1695: its rails and bicycle stands lose up to half
 /// of their volume.
 #[test]
-#[ignore = "known bug: triangles of a cylindrical face cut through the pipe when its edges have different numbers of points"]
 fn issues_1254_1695_pipe_with_a_mitred_end() {
     let m = mesh(MITRED_PIPE);
     assert!(m.is_closed());
@@ -1087,9 +1086,16 @@ fn shortened_wall() -> String {
 
 /// The style is that of the solid which is cut, not of the boolean.
 #[test]
-#[ignore = "known bug: the colour of the first operand of a boolean is lost"]
 fn issue_73_colour_of_the_first_operand() {
-    close(painted(&model(&(shortened_wall() + &style(100, 71, RED))), 60, RED), 19.6, 1e-6, "red");
+    let red = shortened_wall() + &style(100, 71, RED);
+    close(painted(&model(&red), 60, RED), 19.6, 1e-6, "red");
+    // under two booleans and a CSG solid
+    let deeper = red.replace("#70=", "#75=") + "#70=IFCCSGSOLID(#76);\n#76=IFCBOOLEANRESULT(.DIFFERENCE.,#75,#72);\n";
+    close(painted(&model(&deeper), 60, RED), 19.6, 1e-6, "red, deeper");
+    // a style of the boolean itself wins, and one of what is cut away does not count
+    let both = red.clone() + &style(110, 70, BLUE);
+    close(painted(&model(&both), 60, BLUE), 19.6, 1e-6, "blue");
+    assert_eq!(painted(&model(&(shortened_wall() + &style(100, 72, RED))), 60, RED), 0.0);
 }
 
 /// Three layers, one of them red, and a window through all.
@@ -1129,11 +1135,26 @@ fn issue_2235_colour_of_the_material_of_the_type() {
 
 /// The styled item names the shell, not the model of the shell.
 #[test]
-#[ignore = "known bug: the colour of a shell in an IfcShellBasedSurfaceModel is lost"]
 fn issue_1004_colour_of_a_shell() {
     let square = shell("IFCOPENSHELL", 100, &[[0.0; 3], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]], &[vec![vec![0, 1, 2, 3]]]);
     let lines = "#70=IFCSHELLBASEDSURFACEMODEL((#100));\n".to_string() + &square + &style(300, 100, RED);
     close(painted(&model(&lines), 60, RED), 1.0, 1e-6, "red");
+    // two shells: each has its own colour, and one without a style that of the model
+    let triangle = shell("IFCOPENSHELL", 200, &[[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 1.0]], &[vec![vec![0, 1, 2]]]);
+    let two = lines.replace("((#100))", "((#100,#200))") + &triangle;
+    for item in [200, 70] {
+        let m = model(&(two.clone() + &style(400, item, BLUE)));
+        close(painted(&m, 60, RED), 1.0, 1e-6, "red of two");
+        close(painted(&m, 60, BLUE), 0.5, 1e-6, "blue of two");
+    }
+    // a door and a window on a wall, which is split where the door touches its edge: no colour runs over
+    let on_the_wall = |[x, y]: [f64; 2], [w, h]: [f64; 2]| vec![[x, y, 0.0], [x + w, y, 0.0], [x + w, y + h, 0.0], [x, y + h, 0.0]];
+    let wall = shell("IFCOPENSHELL", 100, &on_the_wall([0.0; 2], [4.0, 2.5]), &[vec![vec![0, 1, 2, 3]]]);
+    let corners = [on_the_wall([1.5, 0.0], [0.9, 2.0]), on_the_wall([2.9, 1.0], [0.7, 0.8])].concat();
+    let door_and_window = shell("IFCOPENSHELL", 200, &corners, &[vec![vec![0, 1, 2, 3]], vec![vec![4, 5, 6, 7]]]);
+    let m = model(&("#70=IFCSHELLBASEDSURFACEMODEL((#100,#200));\n".to_string() + &wall + &door_and_window + &style(300, 100, RED) + &style(400, 200, BLUE)));
+    close(painted(&m, 60, RED), 10.0, 1e-6, "wall");
+    close(painted(&m, 60, BLUE), 1.8 + 0.56, 1e-6, "door and window");
 }
 
 /// IFC4 has a transparency in the plain style too; IFC2X3 wraps styles.
@@ -1180,11 +1201,15 @@ fn issue_920_large_entity_numbers() {
 /// Lines and points are shapes that this engine does not draw: axes of
 /// tracks, structural members, grid axes. They are no failures.
 #[test]
-#[ignore = "missing feature: curves and points are not drawn, and counted as failures"]
 fn issues_386_496_533_948_984_curves_and_points() {
     for item in ["#70=IFCINDEXEDPOLYCURVE(#71,$,$);\n#71=IFCCARTESIANPOINTLIST3D(((1779.6,150.,11.7),(1779.6,150.,10.3)),$);\n", "#70=IFCPOLYLINE((#7,#71));\n#71=IFCCARTESIANPOINT((1.,0.,0.));\n", "#70=IFCCARTESIANPOINT((1.,0.,0.));\n"] {
         let m = model(&("#62=IFCSHAPEREPRESENTATION(#2,'Body','Curve3D',(#70));\n".to_string() + item));
         let (_, failed) = Kernel::new(&m, fine()).shapes();
         assert_eq!(failed, vec![], "{item}");
+        // beside a solid they leave it as it is, without a warning
+        let m = model(&("#62=IFCSHAPEREPRESENTATION(#2,'Body','SweptSolid',(#70,#80));\n".to_string() + item + &block(80, [0.0; 3], [1.0; 3])));
+        let (mesh, warnings) = shape(&m, 60).unwrap();
+        close(mesh.volume(), 1.0, 1e-9, "volume");
+        assert_eq!(warnings, Vec::<String>::new(), "{item}");
     }
 }

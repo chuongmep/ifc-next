@@ -295,7 +295,7 @@ impl Kernel<'_> {
             bail!("mapped item nesting too deep");
         }
         let (ty, a) = self.type_and_args(id)?;
-        let look = self.styles.get(&id).or(look);
+        let look = self.look_of(id).or(look);
         if ty == "IFCMAPPEDITEM" {
             let (_, ma) = self.type_and_args(a.reference(0)?)?;
             let origin = self.placement(ma.at(0))?;
@@ -341,7 +341,7 @@ impl Kernel<'_> {
             }
             return Ok(());
         }
-        if ty == "IFCGEOMETRICCURVESET" {
+        if ty == "IFCGEOMETRICCURVESET" || is_curve_or_point(ty) {
             return Ok(());
         }
         if ty == "IFCGEOMETRICSET" {
@@ -389,6 +389,20 @@ impl Kernel<'_> {
         }
         Ok(parts)
     }
+}
+
+/// Whether `ty` is an IfcCurve, a piece of one or an IfcPoint: such an item has
+/// no surface to draw, which is no failure.
+fn is_curve_or_point(ty: &str) -> bool {
+    matches!(
+        ty,
+        "IFCPOLYLINE" | "IFCINDEXEDPOLYCURVE" | "IFCCOMPOSITECURVE" | "IFCCOMPOSITECURVEONSURFACE" | "IFC2DCOMPOSITECURVE" | "IFCBOUNDARYCURVE" | "IFCOUTERBOUNDARYCURVE" | "IFCTRIMMEDCURVE"
+            | "IFCLINE" | "IFCCIRCLE" | "IFCELLIPSE" | "IFCBSPLINECURVEWITHKNOTS" | "IFCRATIONALBSPLINECURVEWITHKNOTS" | "IFCBEZIERCURVE" | "IFCRATIONALBEZIERCURVE"
+            | "IFCSURFACECURVE" | "IFCINTERSECTIONCURVE" | "IFCSEAMCURVE" | "IFCPCURVE" | "IFCOFFSETCURVE2D" | "IFCOFFSETCURVE3D" | "IFCOFFSETCURVEBYDISTANCES"
+            | "IFCGRADIENTCURVE" | "IFCSEGMENTEDREFERENCECURVE" | "IFCCURVESEGMENT" | "IFCPOLYNOMIALCURVE" | "IFCCLOTHOID" | "IFCCOSINESPIRAL" | "IFCSINESPIRAL"
+            | "IFCSECONDORDERPOLYNOMIALSPIRAL" | "IFCTHIRDORDERPOLYNOMIALSPIRAL" | "IFCSEVENTHORDERPOLYNOMIALSPIRAL"
+            | "IFCCARTESIANPOINT" | "IFCPOINTONCURVE" | "IFCPOINTONSURFACE" | "IFCPOINTBYDISTANCEEXPRESSION"
+    )
 }
 
 /// Whether `t` moves and turns (or mirrors) without scaling: a mesh cleaned

@@ -77,10 +77,10 @@ Global options can appear before or after the command name.
 ## info
 
 ```sh
-ifcnext info FILE [--top N]
+ifcnext info FILE [--top N] [--point X,Y,Z ...]
 ```
 
-Prints the header (description, name, timestamp, author, organisation, application), the schema, the length and angle units, the entity count, the index status, the open time and the most common entity types. `--top N` sets how many types are listed (default 20, `0` = all). When the file says where it is on the map, `map_position` tells the coordinate reference system, the place of the model's origin in metres and the angle from east to its x axis, counter-clockwise.
+Prints the header (description, name, timestamp, author, organisation, application), the schema, the length and angle units, the entity count, the index status, the open time and the most common entity types. `--top N` sets how many types are listed (default 20, `0` = all). When the file says where it is on the map, `map_position` tells the coordinate reference system, the place of the model's origin in metres and the angle from east to its x axis, counter-clockwise. `--point X,Y,Z` (repeatable) puts a point of the model, in metres, on the map.
 
 ```sh verify
 $ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
