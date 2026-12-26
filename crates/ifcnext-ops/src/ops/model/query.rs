@@ -63,8 +63,8 @@ fn incomplete_warning(m: &Model) -> Option<String> {
 
 /// `units`: `{"fields"?: ["Pset.Prop", ..]}` → `{"project": {"LENGTHUNIT": "mm", ..},
 /// "fields": {"Pset.Prop": "mm", ..}}`: the project's units by unit type, and the unit of
-/// each property field that has one (as the file states it: on the property, else the
-/// project's unit of the value's kind). Fields without a unit are left out.
+/// each property field that has one, the one `elements` and `group` give its values in (the
+/// project's unit of the value's kind; a unit named on the property is converted to it). Fields without a unit are left out.
 pub fn units(m: &Model, req: &Json) -> OpResult<Json> {
     let u = ifcnext::units::Units::of(m);
     let fields = str_list(req, "fields")?.unwrap_or_default();
