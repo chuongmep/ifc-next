@@ -3,7 +3,7 @@ title: "从任意应用导出 IFC"
 badge: "beta"
 description: "ifcnext IFC 写入器，以及面向 Revit、ArchiCAD、Blender、SketchUp、Rhino、Tekla 和任意 glTF/OBJ 来源的导出器。"
 updated: "2026-12-08"
-source: "7d161dc864ea"
+source: "195020e76d47"
 ---
 
 <p class="lead">ifcnext 自带流式 IFC 写入器。导出器从宿主应用的 API 获取几何和数据，再交给写入器。写入器通过 C ABI 调用，因此可以从 C#（Revit、Tekla）、Python（ArchiCAD、Blender、Rhino）、Ruby（SketchUp）或任何其他语言调用。</p>
@@ -50,7 +50,7 @@ source: "7d161dc864ea"
 ## 在 Rust 中使用写入器 {#using-the-writer-from-rust}
 
 ```rust
-use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.8"
+use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.9"
 
 let mut w = Writer::create("out.ifc", Options::default())?;
 let l1 = w.add_storey(&StoreyDef { name: "Level 1".into(), elevation: 0.0, ..Default::default() })?;
