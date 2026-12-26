@@ -2,7 +2,7 @@
 title: "CLI リファレンス"
 description: "ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。"
 updated: "2026-12-13"
-source: "d7430ae06bf0"
+source: "650a6f8ccf67"
 ---
 
 <p class="lead">`ifcnext` コマンドの完全なリファレンスです。同じ情報はバイナリからも得られます。 `ifcnext --help`、`ifcnext <command> --help`、JSON なら `ifcnext describe` を実行してください。</p>
@@ -136,7 +136,7 @@ $ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
 ifcnext validate FILE [--max N]
 ```
 
-すべてのエンティティをデコードし、構文エラー、重複 id、存在しない id への参照、および欠落・無効・重複した GlobalId を報告します。問題は最大 `--max` 件（既定 1000）まで一覧表示します。問題が 1 つでもあれば終了コード **1** で終了します。メモリ使用量はファイルサイズに かかわらず小さく抑えられます（35.8 GB で 88 MB、加えて GlobalId ごとに 16 バイト）。
+すべてのエンティティをデコードし、構文エラー、重複 id、存在しない id への参照、および欠落・無効・重複した GlobalId を報告します。`END-ISO-10303-21;` で終わらないファイルは途中で切れている可能性があり（コピー、書き込み、ダウンロードの途中など）、これも問題として数えます。問題は最大 `--max` 件（既定 1000）まで一覧表示します。問題が 1 つでもあれば終了コード **1** で終了します。メモリ使用量はファイルサイズに かかわらず小さく抑えられます（35.8 GB で 88 MB、加えて GlobalId ごとに 16 バイト）。
 
 ```sh verify
 $ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc

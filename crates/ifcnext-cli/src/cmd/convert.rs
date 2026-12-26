@@ -83,7 +83,7 @@ pub fn run(cx: &Ctx, a: ConvertArgs) -> CommandResult {
     let (m, parse) = cx.load(input)?;
     let mut r = ifcnext_convert::convert_file(&m, output, &o).map_err(fail)?;
     let asked = json!({"types": a.types, "where": a.filters, "select": a.select});
-    r.warnings.extend(ifcnext_ops::ops::convert::name_warnings(&m, &asked, &r).map_err(op_fail)?);
+    r.warnings.extend(ifcnext_ops::ops::convert::model_warnings(&m, &asked, &r).map_err(op_fail)?);
     summary(cx.fmt, &r, parse)?;
     Ok(ExitCode::SUCCESS)
 }

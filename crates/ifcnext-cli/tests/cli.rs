@@ -50,6 +50,22 @@ fn validate() {
     assert!(s.contains("3 problem(s)"), "{s}");
 }
 
+/// IFClite issue 5532: a file cut off after a whole statement had no problem.
+#[test]
+fn a_cut_off_file_is_a_problem() {
+    let whole = std::fs::read_to_string(data("wall_opening.ifc")).unwrap();
+    let cut = tmp("cut_off.ifc");
+    std::fs::write(&cut, &whole[..whole.rfind("\n#").unwrap()]).unwrap();
+    let cut = cut.to_str().unwrap();
+    let o = run(&["validate", cut]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stdout(&o).starts_with("the file does not end with END-ISO-10303-21;"), "{}", stdout(&o));
+    let o = run(&["validate", cut, "--rule", "IfcProject: exists([Name])"]);
+    assert!(String::from_utf8_lossy(&o.stderr).contains("may be cut off"));
+    let o = run(&["convert", cut, tmp("cut_off.csv").to_str().unwrap()]);
+    assert!(o.status.success() && String::from_utf8_lossy(&o.stderr).contains("may be cut off"), "{}", String::from_utf8_lossy(&o.stderr));
+}
+
 #[test]
 fn validate_rules() {
     let f = data("wall_opening.ifc");

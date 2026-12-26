@@ -39,24 +39,27 @@ pub fn run(m: &Model, path: &str, req: &Json) -> OpResult<Out> {
     match req.get("output") {
         None | Some(Json::Null) => {
             let (bytes, mut report) = ifcnext_convert::convert_bytes(m, &o).map_err(op_err)?;
-            report.warnings.extend(name_warnings(m, req, &report)?);
+            report.warnings.extend(model_warnings(m, req, &report)?);
             Ok(Out { json: report.to_json().to_string().into_bytes(), bin: bytes })
         }
         Some(Json::String(out)) => {
             let mut report = ifcnext_convert::convert_file(m, Path::new(out), &o).map_err(op_err)?;
-            report.warnings.extend(name_warnings(m, req, &report)?);
+            report.warnings.extend(model_warnings(m, req, &report)?);
             Ok(Out::json(report.to_json()))
         }
         Some(_) => Err(OpError::new(ErrorCode::BadRequest, "\"output\" must be a path")),
     }
 }
 
-/// Names in `types`, `where` and `select` that the model does not have (see
-/// [`super::model::name_hints`]).
-pub fn name_warnings(m: &Model, req: &Json, report: &Report) -> OpResult<Vec<String>> {
+/// What to know about the model the report is of: that its file is cut off
+/// (see [`super::model::incomplete_warning`]), and the names in `types`,
+/// `where` and `select` that it does not have (see [`super::model::name_hints`]).
+pub fn model_warnings(m: &Model, req: &Json, report: &Report) -> OpResult<Vec<String>> {
     let q = super::model::element_query(req)?;
     let empty = report.tables.iter().any(|t| t.name == "elements" && t.rows == 0) || report.geometry.as_ref().is_some_and(|g| g.products == 0);
-    Ok(super::model::name_hints(m, &q, q.select.as_deref().unwrap_or_default(), !empty))
+    let mut warnings: Vec<String> = super::model::incomplete_warning(m).into_iter().collect();
+    warnings.extend(super::model::name_hints(m, &q, q.select.as_deref().unwrap_or_default(), !empty));
+    Ok(warnings)
 }
 
 /// The static `convert`: open `path`, then [`run`]. `{"formats": true}` lists
@@ -77,6 +80,19 @@ mod tests {
     use super::*;
 
     const WALL: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ifcnext-core/tests/data/wall_opening.ifc");
+
+    #[test]
+    fn a_cut_off_file_is_said() {
+        let whole = std::fs::read_to_string(WALL).unwrap();
+        let cut = &whole[..whole.rfind("\n#").unwrap()];
+        let warnings = |text: &str| {
+            let m = Model::from_bytes(text.as_bytes().to_vec()).unwrap();
+            let report: Json = serde_json::from_slice(&run(&m, "", &json!({"format": "csv"})).unwrap().json).unwrap();
+            report["warnings"].to_string()
+        };
+        assert!(warnings(cut).contains("may be cut off"), "{}", warnings(cut));
+        assert!(!warnings(&whole).contains("cut off"));
+    }
 
     #[test]
     fn bytes_files_and_errors() {
