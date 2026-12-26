@@ -343,6 +343,7 @@ fn mistakes_that_do_not_stop_the_check_are_notes() {
         (entity("IFCWALL", ""), property("Pset_Mine", "A", ""), "Pset_Mine is no standard set of IFC4: Pset_ and Qto_ are reserved for them"),
         (entity("IFCWALL", ""), property("Pset_WallCommon", "IsExternal", r#"dataType="IFCLABEL""#), "Pset_WallCommon.IsExternal is an IFCBOOLEAN, not an IFCLABEL"),
         (entity("IFCWALL", ""), property("Qto_WallBaseQuantities", "Height", r#"dataType="IFCAREAMEASURE""#), "Qto_WallBaseQuantities.Height is an IFCLENGTHMEASURE, not an IFCAREAMEASURE"),
+        (entity("IFCREINFORCINGBAR", ""), property("Pset_ReinforcingBarCommon", "BendingParameters", r#"dataType="IFCVALUE""#), "the dataType IFCVALUE is a choice of types: write the one the values have, such as IFCLABEL"),
         (entity("IFCWALL", predefined), String::new(), "IFCWALL has no PredefinedType solidwall in IFC4 (did you mean SOLIDWALL?): only a user-defined type can match"),
         (entity("IFCBRIDGE", ""), String::new(), "there is no class IFCBRIDGE in IFC4"),
         (entity("IFCBUILDINGELEMENT", ""), String::new(), "IFCBUILDINGELEMENT is abstract: no element has this class, and a subclass does not count"),

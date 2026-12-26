@@ -102,7 +102,9 @@ pub(super) struct Misuse {
 /// The closest of `names`, for "did you mean".
 pub(crate) fn near<'a>(name: &str, names: impl Iterator<Item = &'a str>) -> String {
     let lower = name.to_ascii_lowercase();
-    match names.map(|n| (distance(&lower, &n.to_ascii_lowercase()), n)).min() {
+    let len = name.chars().count();
+    // a name more than 2 longer or shorter is more than 2 away
+    match names.filter(|n| n.chars().count().abs_diff(len) <= 2).map(|n| (distance(&lower, &n.to_ascii_lowercase()), n)).min() {
         Some((d, n)) if d <= 2 && d < name.len() => format!(" (did you mean {n:?}?)"),
         _ => String::new(),
     }
