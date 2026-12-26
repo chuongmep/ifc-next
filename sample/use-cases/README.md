@@ -186,8 +186,6 @@ its case fails with `FIXED`, so that it gets updated.
 | [082](cases/082_room_for_insulation.py) | A key that ifcnext does not know, such as a misspelt option, is ignored without a message. |
 | [085](cases/085_clash_with_two_origins.py) | `clash` compares model coordinates and does not say that the map conversions differ. |
 | [094](cases/094_one_storey_as_ifc.py) | The shapes of deleted elements stay in the file, so it does not get as small as it could. |
-| [096](cases/096_wall_with_window.py) | With `extend_start` or `extend_end` the quantities of the wall leave out the extra length. |
-| [098](cases/098_same_guids_every_time.py) | A `seed` given as a number has no effect, and nothing says so. Give it as text. |
 | [099](cases/099_merge_two_files.py) | There is no merge. The models can be read, clashed and exported side by side. |
 | [100](cases/100_georeference_a_model.py) | Neither the writer nor the editor has an operation for the map conversion. The case adds the two lines as text. |
 
