@@ -398,6 +398,8 @@ fn ids_reads_a_property_in_its_own_unit() {
     assert_eq!(check("IFCPROPERTYLISTVALUE('P',$,(IFCLENGTHMEASURE(1.),IFCLENGTHMEASURE(3.)),#20)"), pass);
     assert_eq!(check("IFCPROPERTYBOUNDEDVALUE('P',$,IFCLENGTHMEASURE(3.),IFCLENGTHMEASURE(1.),#20,$)"), pass);
     assert_eq!(check("IFCPROPERTYTABLEVALUE('P',$,(IFCREAL(1.)),(IFCLENGTHMEASURE(3.)),$,$,#20,$)"), pass);
+    // the unit of an enumerated value is that of its enumeration
+    assert_eq!(check("IFCPROPERTYENUMERATEDVALUE('P',$,(IFCLENGTHMEASURE(3.)),#900);\n#900=IFCPROPERTYENUMERATION('Lengths',(IFCLENGTHMEASURE(1.),IFCLENGTHMEASURE(3.)),#20)"), pass);
     let (passed, errors, message) = check("IFCPROPERTYSINGLEVALUE('P',$,IFCLENGTHMEASURE(3000.),#20)");
     assert_eq!((passed, errors, message.as_str()), (0, 0, "Set.P (IFCLENGTHMEASURE) must be '3' (is 3000 m)"), "3 km is not 3 m");
     let (passed, errors, message) = check("IFCPROPERTYSINGLEVALUE('P',$,IFCLENGTHMEASURE(3.),#25)");

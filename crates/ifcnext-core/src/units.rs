@@ -190,6 +190,21 @@ pub(crate) fn value_unit_type(v: &Value) -> Option<String> {
     }
 }
 
+/// The unit entity named on a property or quantity of type `ty` with the
+/// attributes `a` (its `Unit`), the unit that its numbers are in. An enumerated
+/// value has the one of its `IfcPropertyEnumeration`. A table value has two, one
+/// for each column: not given here.
+pub fn own_unit(m: &Model, ty: &str, a: &[Value]) -> Option<u64> {
+    let at = match ty {
+        "IFCPROPERTYSINGLEVALUE" | "IFCPROPERTYLISTVALUE" => 3,
+        "IFCPROPERTYBOUNDEDVALUE" => 4,
+        "IFCPROPERTYENUMERATEDVALUE" => return m.get(a.get(3)?.as_ref()?).filter(|e| e.is("IFCPROPERTYENUMERATION"))?.args().ok()?.get(2)?.as_ref(),
+        t if t.starts_with("IFCQUANTITY") => 2,
+        _ => return None,
+    };
+    a.get(at)?.as_ref()
+}
+
 /// The unit type of a quantity entity (`IFCQUANTITYAREA` → `AREAUNIT`).
 pub(crate) fn quantity_unit_type(entity_type: &str) -> Option<&'static str> {
     Some(match entity_type {

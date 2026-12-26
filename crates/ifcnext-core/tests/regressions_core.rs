@@ -443,3 +443,37 @@ fn long_integers_keep_their_digits() {
     assert_eq!(ids(&m, &["S.Code=9007199254740992"]), [0u64; 0]);
     assert_eq!(ids(&m, &["S.Code>9007199254740992"]), [10]);
 }
+
+/// The unit of an enumerated value is that of its enumeration; the columns of a table
+/// have one each, so none is given for the table.
+#[test]
+fn enumerated_values_have_the_unit_of_their_enumeration() {
+    let m = model(
+        "#1=IFCPROJECT('0aS3BCk291UvhgP2a6eflL',$,'P',$,$,$,$,$,#2);
+#2=IFCUNITASSIGNMENT((#3));
+#3=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);
+#4=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);
+#5=IFCPROPERTYENUMERATION('Lengths',(IFCLENGTHMEASURE(1.),IFCLENGTHMEASURE(2.)),#4);
+#6=IFCPROPERTYENUMERATION('Lengths',(IFCLENGTHMEASURE(1.),IFCLENGTHMEASURE(2.)),$);
+#10=IFCWALL('4aS3BCk291UvhgP2a6eflL',$,'W1',$,$,$,$,$,$);
+#20=IFCPROPERTYENUMERATEDVALUE('One',$,(IFCLENGTHMEASURE(1.)),#5);
+#21=IFCPROPERTYENUMERATEDVALUE('Two',$,(IFCLENGTHMEASURE(1.),IFCLENGTHMEASURE(2.)),#5);
+#22=IFCPROPERTYENUMERATEDVALUE('Plain',$,(IFCLENGTHMEASURE(1.)),#6);
+#23=IFCPROPERTYENUMERATEDVALUE('None',$,(IFCLENGTHMEASURE(1.)),$);
+#24=IFCPROPERTYTABLEVALUE('Table',$,(IFCLENGTHMEASURE(1.)),(IFCREAL(7.)),$,#4,$,$);
+#30=IFCPROPERTYSET('1aS3BCk291UvhgP2a6eflL',$,'S',$,(#20,#21,#22,#23,#24));
+#40=IFCRELDEFINESBYPROPERTIES('5aS3BCk291UvhgP2a6eflL',$,$,$,(#10),#30);",
+    );
+    let fields: Vec<String> = ["One", "Two", "Plain", "None", "Table"].iter().map(|p| format!("S.{p}")).collect();
+    let q = Query { types: vec!["IfcWall".into()], select: Some(fields.clone()), ..Query::default() };
+    let mut json = String::new();
+    q.run(&m, |r| {
+        json = r.to_json(q.select.as_deref());
+        true
+    })
+    .unwrap();
+    assert_eq!(json, r#"{"S.One":1000,"S.Two":[1000,2000],"S.Plain":1,"S.None":1,"S.Table":{"defining":[1],"defined":[7]}}"#);
+    let units = ifcnext_core::units::Units::of(&m);
+    let mm = |p: &str| (format!("S.{p}"), "mm".to_string());
+    assert_eq!(ifcnext_core::meta::field_units(&m, &units, &fields), [mm("One"), mm("Two"), mm("Plain"), mm("None")]);
+}
