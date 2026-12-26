@@ -2,7 +2,7 @@
 title: "要素のクエリ"
 description: "ifcnext elements で IFC オブジェクトをフィルター、選択、グループ化、合計、カウントします。"
 updated: "2026-12-08"
-source: "235266d83ac4"
+source: "a9123a1b49ba"
 ---
 
 <p class="lead">`ifcnext elements`（別名 `select`）は、IFC モデル内のオブジェクトを対象とした小さなクエリエンジンです。 型を選び、任意のフィールドやプロパティでフィルターし、出力するフィールドを選んでから、グループ化、合計、カウントを行います。 どのクエリもコマンドライン 1 行で、出力はスプレッドシート、データベース、AI エージェントにそのまま渡せます。</p>
@@ -58,7 +58,7 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/mep_ifc2x3.ifc -t If
 | `FIELD!=VALUE` | 等しくない | `storey!=Level 1` |
 | `classification=CODE` | 分類コードのいずれかと等しい | `classification=Ss_25*` |
 | `FIELD~TEXT` | 含む（大文字・小文字を区別しない） | `material~concrete` |
-| `FIELD>N`、`>=`、`<`、`<=` | 大小比較：両辺が数値なら数値として、それ以外はテキストとして比較 | `Qto_WallBaseQuantities.Length>=3000` |
+| `FIELD>N`、`>=`、`<`、`<=` | 大小比較。数値と比べる場合、数値の値だけが一致します（空欄やその他のテキストは一致しません）。それ以外はテキストの順序で比較 | `Qto_WallBaseQuantities.Length>=3000` |
 | `FIELD?` | フィールドが存在する（値がある） | `Pset_DoorCommon.FireRating?` |
 | `!FIELD?` | フィールドがない | `!Pset_DoorCommon.FireRating?` |
 

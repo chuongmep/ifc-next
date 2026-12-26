@@ -42,7 +42,8 @@ pub enum FilterOp {
 
 /// `field OP value`: `=`, `!=`, `~` (contains, case-insensitive), `>`, `>=`,
 /// `<`, `<=`; `field?` (exists) and `!field?` (missing). Values compare as
-/// numbers when both sides are numeric, otherwise as case-insensitive text;
+/// numbers when both sides are numeric, otherwise as case-insensitive text,
+/// but a blank or other text is never more or less than a number;
 /// `*` in a `=`/`!=` value is a wildcard. An object with several
 /// classifications equals each of its codes.
 #[derive(Clone, Debug)]
@@ -142,6 +143,8 @@ impl Filter {
         };
         let ord = || match num_cmp(v, rhs) {
             Some(o) => o,
+            // blank or "n/a" is neither below 5 nor above it
+            None if rhs.num.is_some() => None,
             None => Some(text().cmp(&rhs.lower)),
         };
         match self.op {
@@ -228,6 +231,22 @@ mod tests {
         assert!(f.matches(&r));
         f.op = FilterOp::Lt;
         assert!(!f.matches(&r));
+    }
+
+    /// IFClite issue 12128: a property left blank passed `<5`.
+    #[test]
+    fn text_is_not_more_or_less_than_a_number() {
+        let passes = |filter: &str, v: &FieldValue| Filter::parse(&format!("P.T{filter}")).unwrap().matches_value(Some(v));
+        let text = |s: &str| FieldValue::Str(s.into());
+        for filter in ["<5", "<=5", ">5", ">=5", ">-1", "<'5'"] {
+            for v in [text(""), text("  "), text("n/a"), text("5 m"), FieldValue::Json("[1,2]".into())] {
+                assert!(!passes(filter, &v), "{v:?} {filter}");
+            }
+        }
+        assert!(passes("<5", &text("4.5")) && passes("<5", &FieldValue::Num(4.0)) && !passes("<5", &text("10")));
+        // equality and an order of texts are as before
+        assert!(passes("!=5", &text("")) && passes("=5*", &text("5 m")));
+        assert!(passes("<b", &text("A")) && passes(">=2024-05-01", &text("2024-06-30")) && passes("<EI30", &text("")));
     }
 
     #[test]

@@ -57,7 +57,7 @@ Each `-w` adds one condition. A record must satisfy all of them (logical AND). Q
 | `FIELD!=VALUE` | Not equal | `storey!=Level 1` |
 | `classification=CODE` | Equal to one of the classification codes | `classification=Ss_25*` |
 | `FIELD~TEXT` | Contains (case-insensitive) | `material~concrete` |
-| `FIELD>N`, `>=`, `<`, `<=` | Ordered comparison: numeric when both sides are numbers, else text | `Qto_WallBaseQuantities.Length>=3000` |
+| `FIELD>N`, `>=`, `<`, `<=` | Ordered comparison. With a number, only values that are numbers can match (never a blank or other text); otherwise in text order | `Qto_WallBaseQuantities.Length>=3000` |
 | `FIELD?` | The field is present (has a value) | `Pset_DoorCommon.FireRating?` |
 | `!FIELD?` | The field is missing | `!Pset_DoorCommon.FireRating?` |
 
