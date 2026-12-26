@@ -1482,8 +1482,8 @@ class Model(Handle):
 
         Args:
             fields: "Pset.Property" names, as for `elements(select=...)`. The unit is the
-                one named on the property, else the project's unit of the value's kind
-                (a length in the project's length unit, ...).
+                project's for the value's kind (a length in the project's length unit, ...):
+                `elements` converts values with a unit of their own to it.
 
         Returns:
             A `UnitsResult` dict: project (unit type to symbol), fields (field to symbol).

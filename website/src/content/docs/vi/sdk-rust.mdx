@@ -2,7 +2,7 @@
 title: "Hướng dẫn Rust SDK"
 description: "Dùng ifcnext từ Rust: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "f5f1a6dbcedb"
+source: "4dee9e3dc16d"
 ---
 
 <p class="lead">Mở mô hình IFC từ Rust, đếm và lọc phần tử, đọc thuộc tính và ghi file mới. Cài đặt bằng `cargo add ifcnext`.</p>
@@ -114,7 +114,7 @@ Các operation chưa có hàm hỗ trợ riêng được gọi qua lời gọi c
 
 ### Giá trị thuộc tính, có và không có đơn vị {#units}
 
-Giá trị của property và quantity trả về dạng thô: số theo đơn vị của chính file, chữ và true/false. Chọn `props` để lấy mọi property set của một phần tử, hoặc một trường dạng `Pset.Property`. Muốn hiện số kèm đơn vị, gọi `ifcnext::meta::field_units(&m, &units, &fields)`: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị ghi trên property, nếu không có thì là đơn vị của dự án cho loại giá trị đó). Chữ, true/false và số đếm không có đơn vị. `ifcnext::units::Units::of(&m)` cho biết đơn vị của dự án.
+Giá trị của property và quantity trả về dạng thô: số theo đơn vị của dự án, chữ và true/false. Chọn `props` để lấy mọi property set của một phần tử, hoặc một trường dạng `Pset.Property`. Muốn hiện số kèm đơn vị, gọi `ifcnext::meta::field_units(&m, &units, &fields)`: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị của dự án cho loại giá trị đó: giá trị có đơn vị riêng được quy đổi sang đơn vị này). Chữ, true/false và số đếm không có đơn vị. `ifcnext::units::Units::of(&m)` cho biết đơn vị của dự án.
 
 ```rust
 use ifcnext::query::{Query, FieldValue};
@@ -150,7 +150,7 @@ Wall 'A' Pset_WallCommon.FireRating = REI60
 length unit: mm
 ```
 
-Giá trị không được quy đổi: chiều dài trong mô hình tính bằng milimét thì vẫn là milimét. Xem [Giá trị và đơn vị](querying.html#units) để biết bộ lọc so sánh giá trị thế nào.
+Chiều dài trong mô hình tính bằng milimét là milimét. Xem [Giá trị và đơn vị](querying.html#units) để biết bộ lọc so sánh giá trị thế nào.
 
 ## 4. Cây không gian {#tree}
 

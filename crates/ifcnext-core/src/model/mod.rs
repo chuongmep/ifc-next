@@ -105,10 +105,12 @@ impl Model {
     /// error but holds only part of the model, so counts over it are short:
     /// callers should say so. Looks at the last few KB only.
     pub fn is_complete(&self) -> bool {
-        const TRAILER: &[u8] = b"END-ISO-10303-21;";
+        const TRAILER: &[u8] = b"END-ISO-10303-21";
         let tail = &self.buf[self.buf.len().saturating_sub(4096)..];
         let Some(at) = tail.windows(TRAILER.len()).rposition(|w| w.eq_ignore_ascii_case(TRAILER)) else { return false };
-        let rest = tail[at + TRAILER.len()..].trim_ascii_start();
+        // white space and comments may stand before the `;`
+        let semicolon = crate::step::skip_ws(tail, at + TRAILER.len(), tail.len());
+        let Some(rest) = tail[semicolon..].strip_prefix(b";").map(<[u8]>::trim_ascii_start) else { return false };
         rest.is_empty() || rest.starts_with(b"/*") || rest.iter().all(|&b| b == 0)
     }
     /// The file contents (memory-mapped: the OS pages it in on demand).
@@ -246,6 +248,17 @@ mod tests {
             "ISO-10303-21;\nHEADER;FILE_DESCRIPTION((''),'2;1');FILE_NAME('','',(''),(''),'','','');FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n{data}\nENDSEC;\nEND-ISO-10303-21;\n"
         )
         .into_bytes()
+    }
+
+    #[test]
+    fn a_file_with_its_last_line_is_complete() {
+        let ends = |end: &str| Model::from_bytes(String::from_utf8(file("#1=A(1);")).unwrap().replace("END-ISO-10303-21;\n", end).into_bytes()).unwrap().is_complete();
+        for end in ["END-ISO-10303-21;", "end-iso-10303-21;\r\n", "END-ISO-10303-21 ;\n", "END-ISO-10303-21/* the end */\n;\n/* by me */"] {
+            assert!(ends(end), "{end:?}");
+        }
+        for end in ["", "END-ISO", "END-ISO-10303-21", "END-ISO-10303-21 x;", "END-ISO-10303-21; #2=A(2);"] {
+            assert!(!ends(end), "{end:?}");
+        }
     }
 
     #[test]

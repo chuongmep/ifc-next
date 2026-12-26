@@ -6,6 +6,7 @@ use crate::args::str_list;
 use crate::{ErrorCode, OpError, OpResult};
 use ifcnext::meta::json_str;
 use ifcnext::query::{self, Filter, Query};
+use ifcnext::units::Units;
 use ifcnext::{Entity, FxMap, Model, Value};
 use serde_json::{json, Value as Json};
 
@@ -69,7 +70,7 @@ pub fn incomplete_warning(m: &Model) -> Option<String> {
 /// each property field that has one, the one `elements` and `group` give its values in (the
 /// project's unit of the value's kind; a unit named on the property is converted to it). Fields without a unit are left out.
 pub fn units(m: &Model, req: &Json) -> OpResult<Json> {
-    let u = ifcnext::units::Units::of(m);
+    let u = Units::of(m);
     let fields = str_list(req, "fields")?.unwrap_or_default();
     let project: serde_json::Map<String, Json> = u.all().map(|(k, v)| (k.to_string(), json!(v))).collect();
     let by_field: serde_json::Map<String, Json> = ifcnext::meta::field_units(m, &u, &fields).into_iter().map(|(k, v)| (k, json!(v))).collect();
@@ -93,11 +94,14 @@ pub struct ObjectProps {
     pub name: Option<String>,
     /// `{"Pset": {"Prop": value}}`, as JSON text.
     pub properties: String,
+    /// `{"Pset": {"Prop": "mm"}}`, as JSON text: the values that are not in the unit of
+    /// the project because they have one of their own (`{}`: none).
+    pub own_units: String,
 }
 
 impl ObjectProps {
-    /// `args`: the arguments of `e`; `psets`: the `pset_index` of the model.
-    pub fn new(m: &Model, psets: &FxMap<u64, Vec<u64>>, e: &Entity, args: &[Value]) -> ObjectProps {
+    /// `args`: the arguments of `e`; `psets`: the `pset_index` of the model; `units`: its units.
+    pub fn new(m: &Model, psets: &FxMap<u64, Vec<u64>>, units: &Units, e: &Entity, args: &[Value]) -> ObjectProps {
         let text = |i: usize| args.get(i).and_then(|v| v.as_str()).map(|s| s.into_owned());
         ObjectProps {
             id: e.id(),
@@ -106,13 +110,16 @@ impl ObjectProps {
             guid: text(0),
             name: text(2),
             properties: ifcnext::meta::properties_json(m, psets, e.id()),
+            own_units: ifcnext::meta::own_units_json(m, psets, units, e.id()),
         }
     }
 
-    /// `{"id","type","guid","name","properties"}`; a missing GlobalId or name is `null`.
+    /// `{"id","type","guid","name","properties","own_units"?}`; a missing GlobalId or name is
+    /// `null`, `own_units` is left out when there are none.
     pub fn to_json(&self) -> String {
         let text = |v: &Option<String>| v.as_deref().map_or_else(|| "null".to_string(), json_str);
-        format!(r#"{{"id":{},"type":{},"guid":{},"name":{},"properties":{}}}"#, self.id, json_str(&self.type_name), text(&self.guid), text(&self.name), self.properties)
+        let own_units = if self.own_units == "{}" { String::new() } else { format!(r#","own_units":{}"#, self.own_units) };
+        format!(r#"{{"id":{},"type":{},"guid":{},"name":{},"properties":{}{own_units}}}"#, self.id, json_str(&self.type_name), text(&self.guid), text(&self.name), self.properties)
     }
 }
 
@@ -124,7 +131,9 @@ pub const PROPS_MAX: usize = 1000;
 /// the object's own over them), as `ifcnext props` prints them. The objects:
 /// `{"ids":[..]}`, or `{"types"?,"where"?,"limit"?}` (100 by default, at
 /// most 1000) → `[{"id","type","guid","name","properties":{"Pset":{"Prop":
-/// value}}} or null, ...]` (pre-serialised; null: no such entity).
+/// value}},"own_units"?:{"Pset":{"Prop":"mm"}}} or null, ...]` (pre-serialised; null: no
+/// such entity). Values are as the file has them: in the unit that `units` gives,
+/// but for those in `own_units`.
 pub fn props(m: &Model, req: &Json) -> OpResult<String> {
     let too_many = |n: usize| OpError::new(ErrorCode::BadRequest, format!("props answers at most {PROPS_MAX} objects a call ({n} asked): page with ids, or narrow types and where"));
     let wanted: Vec<u64> = if req.get("ids").is_some() {
@@ -148,11 +157,12 @@ pub fn props(m: &Model, req: &Json) -> OpResult<String> {
         return Err(too_many(wanted.len()));
     }
     let idx = ifcnext::meta::pset_index(m);
+    let units = Units::of(m);
     let rows: Vec<String> = wanted
         .iter()
         .map(|&id| {
             let Some(e) = m.get(id) else { return "null".to_string() };
-            ObjectProps::new(m, &idx, &e, &e.args().unwrap_or_default()).to_json()
+            ObjectProps::new(m, &idx, &units, &e, &e.args().unwrap_or_default()).to_json()
         })
         .collect();
     Ok(format!("[{}]", rows.join(",")))
@@ -325,6 +335,27 @@ mod tests {
         assert_eq!(u["fields"], json!({"Qto_WallBaseQuantities.Length": "mm", "qto_wallbasequantities.length": "mm"}), "{u}");
         assert_eq!(units(&m, &json!({})).unwrap()["fields"], json!({}));
         assert!(units(&m, &json!({"fields": 5})).is_err());
+    }
+
+    /// `props` gives values as the file has them, `units` the unit that `elements` gives
+    /// them in: a value with a unit of its own has it next to it.
+    #[test]
+    fn props_name_the_units_that_are_not_the_ones_of_the_project() {
+        let m = Model::from_bytes(
+            b"ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n#1=IFCPROJECT('0aS3BCk291UvhgP2a6eflL',$,'P',$,$,$,$,$,#2);\n#2=IFCUNITASSIGNMENT((#3,#4));\n\
+              #3=IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.);\n#4=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n#5=IFCSIUNIT(*,.AREAUNIT.,.MILLI.,.SQUARE_METRE.);\n\
+              #10=IFCWALL('1aS3BCk291UvhgP2a6eflL',$,'A',$,$,$,$,$,$);\n#11=IFCWALL('2aS3BCk291UvhgP2a6eflL',$,'B',$,$,$,$,$,$);\n\
+              #20=IFCQUANTITYAREA('Area',$,#5,5000000.,$);\n#21=IFCQUANTITYAREA('Same',$,#3,5.,$);\n#22=IFCQUANTITYLENGTH('Length',$,$,4000.,$);\n#23=IFCELEMENTQUANTITY('3aS3BCk291UvhgP2a6eflL',$,'Q',$,$,(#20,#21,#22));\n\
+              #24=IFCQUANTITYAREA('Area',$,$,5.,$);\n#25=IFCELEMENTQUANTITY('4aS3BCk291UvhgP2a6eflL',$,'Q',$,$,(#24));\n\
+              #30=IFCRELDEFINESBYPROPERTIES('5aS3BCk291UvhgP2a6eflL',$,$,$,(#10),#23);\n#31=IFCRELDEFINESBYPROPERTIES('6aS3BCk291UvhgP2a6eflL',$,$,$,(#11),#25);\nENDSEC;\nEND-ISO-10303-21;\n"
+                .to_vec(),
+        )
+        .unwrap();
+        let p: Json = serde_json::from_str(&props(&m, &json!({"ids": [10, 11]})).unwrap()).unwrap();
+        assert_eq!(p[0]["properties"], json!({"Q": {"Area": 5000000, "Same": 5, "Length": 4000}}));
+        assert_eq!(p[0]["own_units"], json!({"Q": {"Area": "mm²"}}));
+        assert_eq!((&p[1]["properties"], p[1].get("own_units")), (&json!({"Q": {"Area": 5}}), None));
+        assert_eq!(units(&m, &json!({"fields": ["Q.Area"]})).unwrap()["fields"], json!({"Q.Area": "m²"}));
     }
 
     #[test]

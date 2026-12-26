@@ -19,6 +19,9 @@ when the minor version goes up, and each one is listed here.
 - `info` and the conversion to 3D formats warn when a unit has a prefix that no version of IFC has (`.MILI.`), and when a
   file has a second `IfcProject` with other units than the first. The JSON of `info` has the text in `warnings`.
 - The docs show how to connect ChatGPT and VS Code to the MCP server, next to Claude.
+- `ifcnext props` and the operation `props` name the unit of a value that has one of its own (`own_units`), when it is not the
+  one of the project: they give values as the file has them, while `units` names the unit that `elements` uses. The docs
+  of all languages say which of the two a value is in.
 - The 426 public IDS files of buildingSMART are in `testdata/buildingsmart` and run as tests: the conformance suite
   (334 pairs of an IDS and a model), the examples and the files of the audit tool.
 
@@ -42,11 +45,17 @@ when the minor version goes up, and each one is listed here.
   the model was lost. A `--log-file` that is a model is refused too.
 - The profile of an `IfcSurfaceCurveSweptAreaSolid` is turned with the normal of its reference surface when that is
   curved. Before, it came out on the wrong side of the curve.
+- A file with keywords in lower case (`endsec;`) can be edited, uploaded to the server and is refused as a `--log-file`, as
+  others are. When only the header was in capitals, `edit` wrote the new entities into the header and the file could not
+  be opened again. White space or a comment before the last `;` no longer makes `validate` call a file cut off, and
+  `--log-file` with a named pipe does not wait for ever.
 - A face with several outer bounds is drawn as separate pieces. Before, it got a wrong shape and pieces were missing.
 - A sweep along an `IfcCompositeCurve` follows `StartParam` and `EndParam`. Before, the whole curve was swept.
 - Cuts near the end of long sections with round corners leave no spikes and no open edges behind.
 - An `IfcEarthworksCut` that is taken out of an element is a hole like an opening: it is not drawn, and never a clash.
 - A text with `\S\'` (the sign §) no longer hides the statements after it.
+- A header entry that ends with a path in single backslashes (`'C:\S\');`) no longer makes the file unreadable, and a crafted
+  string of many `\S\'` is read in no time (1.5 MB took 8 seconds).
 - Files with a form feed or a vertical tab between statements are read, and header keywords in lower case are understood.
 - An enumerated value (`IfcPropertyEnumeratedValue`) is read in the unit of its `IfcPropertyEnumeration`, in queries, exports,
   IDS checks and the warning of `edit`. Before, 1 m counted as 1 mm in a millimetre project. A table value, whose two

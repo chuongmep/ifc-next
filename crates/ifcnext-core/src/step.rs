@@ -734,7 +734,7 @@ fn skip_ws_or_open_comment(buf: &[u8], mut i: usize, end: usize) -> std::result:
 /// Skip whitespace and comments in `buf[i..end]` (`end` if a comment is
 /// still open there).
 #[inline]
-fn skip_ws(buf: &[u8], i: usize, end: usize) -> usize {
+pub(crate) fn skip_ws(buf: &[u8], i: usize, end: usize) -> usize {
     skip_ws_or_open_comment(buf, i, end).unwrap_or(end)
 }
 
@@ -779,9 +779,14 @@ fn opens_escape(text: &[u8]) -> bool {
 }
 
 /// Whether the text at `i` can follow a value that just ended: `)` or a comma
-/// and the start of another value, up to the end of the statement.
+/// and the start of another value, up to the end of the statement and the next one.
+/// Told from the next [`LOOK_AHEAD`] bytes: no if they do not tell.
 #[cold]
 fn value_ends(s: &[u8], mut i: usize) -> bool {
+    // a string of nothing but `\S\'` and open comments asks this at every one
+    const LOOK_AHEAD: usize = 1 << 10;
+    let cut = s.len() - i > LOOK_AHEAD;
+    let s = if cut { &s[..i + LOOK_AHEAD] } else { s };
     let mut closed = false;
     loop {
         i = skip_ws(s, i, s.len());
@@ -796,11 +801,22 @@ fn value_ends(s: &[u8], mut i: usize) -> bool {
                     None => false,
                 };
             }
-            Some(b';') if closed => return matches!(s.get(skip_ws(s, i + 1, s.len())), None | Some(b'#' | b'E')),
+            Some(b';') if closed => return statement_starts(&s[skip_ws(s, i + 1, s.len())..], cut),
             Some(_) => return false,
-            None => return true,
+            None => return !cut,
         }
         i += 1;
+    }
+}
+
+/// Whether `s`, what follows a `;`, is empty (and not `cut`), an entity, or a keyword:
+/// `ENDSEC;`, or an entry of the header such as `FILE_SCHEMA(`.
+fn statement_starts(s: &[u8], cut: bool) -> bool {
+    let word = s.iter().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'!')).count();
+    match s.first() {
+        None => !cut,
+        Some(b'#') => true,
+        _ => word > 0 && matches!(s.get(skip_ws(s, word, s.len())), Some(b'(' | b';')),
     }
 }
 
@@ -1150,8 +1166,27 @@ mod tests {
         for (text, want) in [(r"#1=IFCWALL('\S\''); ENDSEC;", 18), (r"#1=IFCWALL('C:\S\');", 19), (r"#1=IFCWALL(('\S\''),$);", 22)] {
             assert_eq!(stmt_end(text.as_bytes(), 0, text.len()), Some(want), "{text}");
         }
+        // the last value of a header entry, and of a section that ends in lower case
+        for (text, want) in [
+            (r"FILE_NAME('C:\S\');FILE_SCHEMA(('IFC4'));", 18),
+            ("FILE_NAME('C:\\S\\');\n/* x */ file_schema (('IFC4'));", 18),
+            (r"FILE_NAME('C:\S\');!X('a');", 18),
+            (r"#1=IFCWALL('C:\S\');endsec;", 19),
+            (r"#1=IFCWALL('see (\S\'); then 5','b');", 36),
+        ] {
+            assert_eq!(stmt_end(text.as_bytes(), 0, text.len()), Some(want), "{text}");
+        }
         assert_eq!(string_end(b"'open", 1, 5), None);
         assert_eq!(string_end(b"'", 1, 1), None);
+    }
+
+    /// Looking at what follows each `\S\'` must not read the rest of the string every time.
+    #[test]
+    fn a_long_string_of_escapes_is_read_in_one_go() {
+        let text = format!("'{}*/x')", r"\S\'/*".repeat(200_000));
+        let t = std::time::Instant::now();
+        assert_eq!(string_end(text.as_bytes(), 1, text.len()), Some(text.len() - 2));
+        assert!(t.elapsed().as_secs_f64() < 2.0, "{:?}", t.elapsed());
     }
 
     #[test]

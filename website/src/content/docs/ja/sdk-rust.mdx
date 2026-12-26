@@ -2,7 +2,7 @@
 title: "Rust SDK ガイド"
 description: "Rust から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
 updated: "2026-12-11"
-source: "f5f1a6dbcedb"
+source: "4dee9e3dc16d"
 ---
 
 <p class="lead">Rust から IFC モデルを開き、要素を数えてフィルターし、プロパティを読み、新しいファイルを書き出します。インストールは `cargo add ifcnext` です。</p>
@@ -114,7 +114,7 @@ error: filter "bad filter": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or 
 
 ### プロパティ値：単位あり・単位なし {#units}
 
-プロパティと数量（quantity）の値はそのまま返ります：数値はファイル自身の単位、ほかにテキストと真偽値です。 `props` を選ぶと要素のすべてのプロパティセットを、`Pset.Property` で 1 つのフィールドを取得できます。数値を 単位付きで表示するには `ifcnext::meta::field_units(&m, &units, &fields)` を使います：単位を持つ各フィールドの単位を返します（プロパティに指定された単位、なければ その種類の値に対するプロジェクトの単位）。テキスト、真偽値、個数には単位がありません。`ifcnext::units::Units::of(&m)` はプロジェクトの単位を返します。
+プロパティと数量（quantity）の値はそのまま返ります：数値はプロジェクトの単位、ほかにテキストと真偽値です。 `props` を選ぶと要素のすべてのプロパティセットを、`Pset.Property` で 1 つのフィールドを取得できます。数値を 単位付きで表示するには `ifcnext::meta::field_units(&m, &units, &fields)` を使います：単位を持つ各フィールドの単位を返します（その種類の値に対するプロジェクトの単位。独自の単位を持つ値はこの単位に換算されます）。テキスト、真偽値、個数には単位がありません。`ifcnext::units::Units::of(&m)` はプロジェクトの単位を返します。
 
 ```rust
 use ifcnext::query::{Query, FieldValue};
@@ -150,7 +150,7 @@ Wall 'A' Pset_WallCommon.FireRating = REI60
 length unit: mm
 ```
 
-値は換算されません：ミリメートル単位のモデルでは長さはミリメートルのままです。フィルターが値をどう比較するかは [値と単位](querying.html#units)を参照してください。
+ミリメートル単位のモデルでは長さはミリメートルです。フィルターが値をどう比較するかは [値と単位](querying.html#units)を参照してください。
 
 ## 4. 空間ツリー {#tree}
 

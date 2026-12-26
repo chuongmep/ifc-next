@@ -2,7 +2,7 @@
 title: "C SDK 指南"
 description: "在 C 中使用 ifcnext：安装、加载库、查询构件、流式读取、处理错误。附完整示例及预期输出。"
 updated: "2026-12-11"
-source: "37fee56f3451"
+source: "ae48abce0a88"
 ---
 
 <p class="lead">在 C 中使用 ifcnext：下载一个包含头文件和库的压缩包，链接它，然后发送 JSON 请求。</p>
@@ -174,7 +174,7 @@ error: bad_request
 
 ### 属性值：带单位与不带单位 {#units}
 
-属性（property）和工程量（quantity）的值按原样返回：数字采用文件自身的单位，另有文本和布尔值。选择 `props` 可获得构件的所有属性集，也可以用 `Pset.Property` 选择单个字段。要把数字和 单位一起显示，调用 `{"op":"units","fields":[…]}`：它返回每个有单位的字段的单位（优先使用属性上声明的单位，否则使用项目中 该类数值的单位）。文本、布尔值和计数没有单位。不传字段时只返回项目的单位。
+属性（property）和工程量（quantity）的值按原样返回：数字采用项目的单位，另有文本和布尔值。选择 `props` 可获得构件的所有属性集，也可以用 `Pset.Property` 选择单个字段。要把数字和 单位一起显示，调用 `{"op":"units","fields":[…]}`：它返回每个有单位的字段的单位（项目中该类数值的单位；自带单位的值会换算为该单位）。文本、布尔值和计数没有单位。不传字段时只返回项目的单位。
 
 ```c
 /* element records carry the values as they are in the file; "units" names their units */
@@ -192,7 +192,7 @@ ifcnext_free(bin);
 {"fields":{"Qto_WallBaseQuantities.Length":"mm"},"project":{"LENGTHUNIT":"mm","PLANEANGLEUNIT":"rad"}}
 ```
 
-数值不会被换算：以毫米为单位的模型中，长度仍是毫米。过滤器如何比较数值，见 [数值与单位](querying.html#units)。
+以毫米为单位的模型中，长度就是毫米。过滤器如何比较数值，见 [数值与单位](querying.html#units)。
 
 ## 4. 空间树 {#tree}
 
