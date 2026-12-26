@@ -124,6 +124,13 @@ impl Units {
         Some(from.convert(value, to))
     }
 
+    /// The value in the unit entity `own` that [`Units::in_project_unit`] gives `value` for.
+    pub fn from_project_unit(&self, m: &Model, own: u64, value: f64) -> Option<f64> {
+        let (own, project, _) = self.shown(m, own)?;
+        // the digits that the conversion adds are not given ones
+        if own == project { Some(value) } else { format!("{:.14e}", project.convert(value, own)).parse().ok() }
+    }
+
     /// How values in the unit entity `own` are shown next to those without a unit
     /// of their own, so that they can be compared and added: the unit, the one of
     /// the project for the same kind (the SI unit when it has none), and its symbol.
