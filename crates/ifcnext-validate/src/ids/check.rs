@@ -648,7 +648,7 @@ impl Eval<'_, '_> {
         let quantity = |ty: &str| PropertyValue::List(vec![TypedValue { state: a.get(3).map(|v| value_in(self.cx, v, Some(Kind::Real), Some(ty), unit(2))).unwrap_or(ValueState::Absent), ty: Some(ty.to_string()) }]);
         let pv = match e.type_name() {
             "IFCPROPERTYSINGLEVALUE" => PropertyValue::List(vec![self.typed_value(a.get(2), unit(3))]),
-            "IFCPROPERTYENUMERATEDVALUE" => PropertyValue::List(self.typed_values(a.get(2), None)),
+            "IFCPROPERTYENUMERATEDVALUE" => PropertyValue::List(self.typed_values(a.get(2), ifcnext::units::own_unit(self.model, e.type_name(), &a))),
             "IFCPROPERTYLISTVALUE" => PropertyValue::List(self.typed_values(a.get(2), unit(3))),
             "IFCPROPERTYTABLEVALUE" => PropertyValue::List(self.typed_values(a.get(2), unit(5)).into_iter().chain(self.typed_values(a.get(3), unit(6))).collect()),
             "IFCPROPERTYBOUNDEDVALUE" => PropertyValue::Bounded { upper: self.typed_value(a.get(2), unit(4)), lower: self.typed_value(a.get(3), unit(4)), set: self.typed_value(a.get(5), unit(4)) },

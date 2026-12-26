@@ -20,7 +20,7 @@
 //! * Later sets override earlier ones property by property (occurrence over
 //!   type), keeping the order in which sets and properties first appear.
 
-use crate::units::{quantity_unit_type, value_unit_type, UnitOf};
+use crate::units::{own_unit, quantity_unit_type, value_unit_type, UnitOf};
 use crate::{attr, Model, Value};
 
 /// The value of one property.
@@ -234,7 +234,7 @@ fn read_props<'a>(m: &'a Model, refs: &[u64], prefix: &str, walk: &mut Walk, pro
             }
             continue;
         }
-        let unit = unit_of(pe.type_name(), &pa);
+        let unit = unit_of(m, pe.type_name(), &pa);
         if let Some(value) = take_value(pe.type_name(), &mut pa) {
             props.push((pname, value, unit));
         }
@@ -243,15 +243,11 @@ fn read_props<'a>(m: &'a Model, refs: &[u64], prefix: &str, walk: &mut Walk, pro
 
 /// Where the unit of a property or quantity of type `ty` comes from: named on
 /// it (its Unit attribute), else the kind of the value.
-fn unit_of(ty: &str, a: &[Value]) -> UnitOf {
-    let unit_at = match ty {
-        "IFCPROPERTYSINGLEVALUE" | "IFCPROPERTYLISTVALUE" => Some(3),
-        "IFCPROPERTYBOUNDEDVALUE" => Some(4),
-        t if t.starts_with("IFCQUANTITY") => Some(2),
-        _ => None,
-    };
-    match unit_at.and_then(|i| a.get(i)).and_then(|v| v.as_ref()) {
+fn unit_of(m: &Model, ty: &str, a: &[Value]) -> UnitOf {
+    match own_unit(m, ty, a) {
         Some(id) => UnitOf::Explicit(id),
+        // the two columns of a table measure different things: no one unit is right for both
+        None if ty == "IFCPROPERTYTABLEVALUE" => UnitOf::None,
         None if ty.starts_with("IFCQUANTITY") => quantity_unit_type(ty).map_or(UnitOf::None, |t| UnitOf::Type(t.into())),
         None => [attr::PROP_VALUE, attr::BOUNDED_LOWER, attr::BOUNDED_SET_POINT]
             .iter()

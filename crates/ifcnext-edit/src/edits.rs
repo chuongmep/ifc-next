@@ -6,7 +6,7 @@ use crate::overlay::Operation;
 use crate::property::{Member, NewValue};
 use crate::{bail, raw, Editor, Error, Result};
 use ifcnext::common::is_product_shape;
-use ifcnext::units::{unit_symbol, Units};
+use ifcnext::units::{own_unit, unit_symbol, Units};
 use ifcnext::Value;
 use ifcnext_write::schema::{self, AttrKind as Kind, Family, Schema};
 use ifcnext_write::{layout, step, QuantityKind};
@@ -486,7 +486,7 @@ impl Editor {
                 for (at, value) in &member.changes {
                     args = raw::replace_arg(&args, *at, value.as_bytes())?;
                 }
-                self.note_own_unit(set, kind, &args, &member)?;
+                self.note_own_unit(set, &args, &member)?;
                 if self.member_uses(o) <= 1 {
                     return self.put_args(o, args);
                 }
@@ -500,19 +500,13 @@ impl Editor {
 
     /// A number written into a member with a unit of its own is in that unit, but
     /// queries and tables show it in the project's: say so when the two differ.
-    fn note_own_unit(&mut self, set: u64, kind: SetKind, args: &[u8], member: &Member) -> Result<()> {
+    fn note_own_unit(&mut self, set: u64, args: &[u8], member: &Member) -> Result<()> {
         let args = ifcnext::parse_args(args).map_err(|e| Error::refused(format!("#{set}: {}", e.0)))?;
         let is_number = |v: &Value| v.as_f64().is_some() || v.as_f64s().is_some_and(|l| !l.is_empty());
         if !member.changes.iter().any(|(at, _)| args.get(*at).is_some_and(is_number)) {
             return Ok(());
         }
-        let unit_at = match member.entity.as_str() {
-            "IFCPROPERTYSINGLEVALUE" | "IFCPROPERTYLISTVALUE" => 3,
-            "IFCPROPERTYBOUNDEDVALUE" => 4,
-            _ if kind == SetKind::Quantities => 2,
-            _ => return Ok(()),
-        };
-        let Some(own) = args.get(unit_at).and_then(Value::as_ref) else { return Ok(()) };
+        let Some(own) = own_unit(&self.model, &member.entity, &args) else { return Ok(()) };
         let units = Units::of(&self.model);
         let differs = |x: f64| units.in_project_unit(&self.model, own, x).is_some_and(|y| (y - x).abs() > 1e-9);
         if !differs(0.0) && !differs(1.0) {

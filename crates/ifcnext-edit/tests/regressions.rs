@@ -959,7 +959,9 @@ fn an_edit_in_a_unit_of_its_own_is_told() {
 #64=IFCPROPERTYSINGLEVALUE('none',$,IFCLENGTHMEASURE(30.),$);
 #65=IFCPROPERTYLISTVALUE('list',$,(IFCLENGTHMEASURE(30.)),#60);
 #66=IFCPROPERTYBOUNDEDVALUE('bounds',$,IFCLENGTHMEASURE(30.),$,#60,$);
-#67=IFCPROPERTYSET('1aiFkWFuXTUBRCLPUq1M3r',#5,'P',$,(#62,#63,#64,#65,#66));
+#67=IFCPROPERTYSET('1aiFkWFuXTUBRCLPUq1M3r',#5,'P',$,(#62,#63,#64,#65,#66,#73));
+#73=IFCPROPERTYENUMERATEDVALUE('step',$,(IFCLENGTHMEASURE(30.)),#74);
+#74=IFCPROPERTYENUMERATION('Steps',(IFCLENGTHMEASURE(30.),IFCLENGTHMEASURE(60.)),#60);
 #68=IFCQUANTITYLENGTH('Length',$,#60,30.,$);
 #69=IFCELEMENTQUANTITY('1biFkWFuXTUBRCLPUq1M3r',#5,'Q',$,$,(#68));
 #70=IFCWALL('1ciFkWFuXTUBRCLPUq1M3r',#5,$,$,$,$,$,$,$);
@@ -976,6 +978,7 @@ fn an_edit_in_a_unit_of_its_own_is_told() {
     assert_eq!(told(json!({"gap": 31})), ["P.gap has a unit of its own: the value was written in mm, while queries and tables show it in the project's unit"]);
     assert_eq!(told(json!({"same": 31, "none": 31, "new": 31, "gap": null})), Vec::<String>::new());
     assert_eq!(told(json!({"list": {"type": "IfcLengthMeasure", "value": [1, 2]}, "bounds": {"upper": 31}})).len(), 2);
+    assert_eq!(told(json!({"step": {"type": "IfcLengthMeasure", "value": 60}})).len(), 1, "an enumerated value has the unit of its enumeration");
     assert_eq!(told(json!({"gap": "about 31"})), Vec::<String>::new(), "a text has no unit");
 
     let mut ed = base_with(MORE);
