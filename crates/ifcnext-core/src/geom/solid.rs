@@ -452,6 +452,42 @@ fn outer_loop(loops: &[(Vec<V3>, bool)]) -> usize {
     })
 }
 
+/// The parts of a face with several outer bounds, each with the holes in it: IFC
+/// allows one outer bound, but some programs write separate pieces of a plane as one
+/// face. An outer bound inside another one is a hole of it, as in the faces of
+/// programs that mark every bound as an outer one.
+fn face_parts(loops: Vec<(Vec<V3>, bool)>) -> Vec<(Vec<V3>, Vec<Vec<V3>>)> {
+    let largest = |a: &&(Vec<V3>, bool), b: &&(Vec<V3>, bool)| tess::polygon_normal(&a.0).len().total_cmp(&tess::polygon_normal(&b.0).len());
+    let Some(n) = loops.iter().filter(|l| l.1).max_by(largest).and_then(|l| tess::polygon_normal(&l.0).normalized()) else { return vec![] };
+    let u = n.any_perp();
+    let v = n.cross(u);
+    // seen on the plane of the largest one: the ring, its area and a point inside it
+    let flat: Vec<(Vec<P2>, f64, Option<P2>)> = loops
+        .iter()
+        .map(|(l, _)| {
+            let ring: Vec<P2> = l.iter().map(|p| [p.dot(u), p.dot(v)]).collect();
+            let of = |t: &[u32; 3]| t.map(|i| ring[i as usize]);
+            let widest = triangulate(&ring, &[]).iter().map(of).max_by(|a, b| tess::twice_signed_area(a).abs().total_cmp(&tess::twice_signed_area(b).abs()));
+            let within = widest.map(|t| [(t[0][0] + t[1][0] + t[2][0]) / 3.0, (t[0][1] + t[1][1] + t[2][1]) / 3.0]);
+            let area = tess::twice_signed_area(&ring).abs();
+            (ring, area, within)
+        })
+        .collect();
+    // (of two bounds that are the same the first holds the other)
+    let holds = |i: usize, j: usize| i != j && (flat[i].1, j) > (flat[j].1, i) && flat[j].2.is_some_and(|p| super::region::inside(p, &flat[i].0));
+    let is_part = |j: usize| loops[j].1 && (0..loops.len()).filter(|&i| loops[i].1 && holds(i, j)).count() % 2 == 0;
+    let parts: Vec<usize> = (0..loops.len()).filter(|&j| is_part(j)).collect();
+    let mut out: Vec<(Vec<V3>, Vec<Vec<V3>>)> = parts.iter().map(|&i| (loops[i].0.clone(), vec![])).collect();
+    for (j, (hole, _)) in loops.into_iter().enumerate().filter(|(j, _)| !parts.contains(j)) {
+        // the smallest part around it
+        let around = (0..parts.len()).filter(|&k| holds(parts[k], j)).min_by(|&a, &b| flat[parts[a]].1.total_cmp(&flat[parts[b]].1));
+        if let Some(part) = out.get_mut(around.unwrap_or(0)) {
+            part.1.push(hole);
+        }
+    }
+    out
+}
+
 pub(super) fn ints(v: &Value) -> Vec<i64> {
     v.as_list().unwrap_or(&[]).iter().filter_map(|x| x.as_int()).collect()
 }
@@ -1402,6 +1438,10 @@ impl Kernel<'_> {
             }
         }
         if loops.is_empty() {
+            return Ok(());
+        }
+        if loops.iter().filter(|l| l.1).count() > 1 {
+            face_parts(loops).iter().for_each(|(outer, holes)| tess::triangulate_face(outer, holes, out));
             return Ok(());
         }
         let outer = loops.swap_remove(outer_loop(&loops)).0;
