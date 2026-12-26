@@ -66,6 +66,11 @@ impl Units {
             .next()
             .and_then(|p| p.args().ok()?.get(8)?.as_ref())
             .or_else(|| m.by_type("IFCUNITASSIGNMENT").next().map(|e| e.id()));
+        Units::of_assignment(m, assignment)
+    }
+
+    /// The units an `IfcUnitAssignment` lists.
+    fn of_assignment(m: &Model, assignment: Option<u64>) -> Units {
         let mut by_type: FxMap<String, String> = FxMap::default();
         let mut si = FxMap::default();
         if let Some(a) = assignment.and_then(|id| m.get(id)).filter(|e| e.is("IFCUNITASSIGNMENT")) {
@@ -312,7 +317,8 @@ pub(crate) fn enum_of(a: &[Value], i: usize) -> Option<String> {
 }
 
 /// What to know about the units of `m` before using its sizes: an SI unit
-/// whose prefix no version of IFC has (`.MILI.`) is read as if it had none.
+/// whose prefix no version of IFC has (`.MILI.`) is read as if it had none, and
+/// the units of the first project are used for all of a file with several.
 pub fn unit_warnings(m: &Model) -> Vec<String> {
     let unknown = m.by_type("IFCSIUNIT").filter_map(|e| {
         let a = e.args().ok()?;
@@ -320,7 +326,22 @@ pub fn unit_warnings(m: &Model) -> Vec<String> {
         let name = si_name(&enum_of(&a, 3)?);
         Some(format!("#{}: the unit prefix .{prefix}. is unknown, so the unit is read as {name}: values in it may be wrong by a power of ten", e.id()))
     });
-    unknown.collect()
+    unknown.chain(other_projects(m)).collect()
+}
+
+/// The projects after the first whose units are not those of the first.
+fn other_projects(m: &Model) -> Vec<String> {
+    let projects: Vec<(u64, Units)> = m.by_type("IFCPROJECT").map(|p| (p.id(), Units::of_assignment(m, p.args().ok().and_then(|a| a.get(8)?.as_ref())))).collect();
+    let Some(((first, units), others)) = projects.split_first() else { return vec![] };
+    let differ = |other: &Units| {
+        let mut kinds: Vec<_> = other.by_type.iter().filter(|(kind, symbol)| units.symbol(kind).is_some_and(|s| s != symbol.as_str())).collect();
+        kinds.sort();
+        // sizes first: they are what goes wrong
+        kinds.sort_by_key(|(kind, _)| *kind != "LENGTHUNIT");
+        kinds.iter().map(|(kind, symbol)| format!("{symbol}, not {}", units.symbol(kind).unwrap_or_default())).collect::<Vec<_>>().join("; ")
+    };
+    let differing = others.iter().map(|(id, other)| (id, differ(other))).filter(|(_, d)| !d.is_empty());
+    differing.map(|(id, d)| format!("the project #{id} has other units than the first one, #{first} ({d}): the units of #{first} are used for the whole file, so sizes and values of #{id} may be wrong")).collect()
 }
 
 /// The number in a value, typed or not.
@@ -629,6 +650,22 @@ mod tests {
         assert_eq!(u.resolve(&m, &UnitOf::Explicit(10)).as_deref(), Some("m"));
         assert_eq!(u.resolve(&m, &UnitOf::Type("VOLUMEUNIT".into())), None);
         assert_eq!(u.resolve(&m, &UnitOf::None), None);
+    }
+
+    /// IFClite issue 14566: a file merged from two projects is read with the
+    /// units of the first, and nothing said that the second had others.
+    #[test]
+    fn a_second_project_with_other_units_is_said() {
+        let of = |second: &str| {
+            let s = format!(
+                "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n\
+                #1=IFCPROJECT('p',$,'P',$,$,$,$,$,#2);\n#2=IFCUNITASSIGNMENT((#3,#4));\n#3=IFCSIUNIT(*,.LENGTHUNIT.,.MILLI.,.METRE.);\n#4=IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.);\n\
+                #5=IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.);\n#6=IFCUNITASSIGNMENT((#4,#5));\n#7=IFCPROJECT('q',$,'Q',$,$,$,$,$,{second});\nENDSEC;\nEND-ISO-10303-21;\n"
+            );
+            unit_warnings(&Model::from_bytes(s.into_bytes()).unwrap())
+        };
+        assert_eq!(of("#6"), ["the project #7 has other units than the first one, #1 (m, not mm): the units of #1 are used for the whole file, so sizes and values of #7 may be wrong"]);
+        assert_eq!((of("#2"), of("$")), (vec![], vec![]), "the same units, or none");
     }
 
     #[test]
