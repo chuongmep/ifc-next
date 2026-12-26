@@ -338,11 +338,63 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: BooleanOp) -> Mesh {
     if !overlaps(ba, bb, eps) {
         return disjoint(a, b, op);
     }
-    if a.tri.len() + b.tri.len() >= CUT_FROM {
+    let by_cut = || {
         let mut res = cut::boolean(a, b, op, eps);
         res.weld(tol::bsp_weld_eps(eps));
-        return res;
+        res
+    };
+    if a.tri.len() + b.tri.len() >= CUT_FROM {
+        return by_cut();
     }
+    let res = by_bsp(a, b, bb, op, eps);
+    // An operand whose faces cross each other has no inside that a tree could
+    // tell: parts of the result can be missing, or reach far beyond both.
+    let gap = open_gap(&res);
+    if gap > GAP_MAX {
+        let other = by_cut();
+        // operands that are open leave a gap either way
+        if open_gap(&other) < 0.5 * gap {
+            return other;
+        }
+    }
+    res
+}
+
+/// Largest [`open_gap`] of a result that misses no face: what rounding and
+/// welding leave is far below it.
+const GAP_MAX: f64 = 1e-5;
+
+/// How far the faces of `m` are from enclosing a volume, as a share of its
+/// size: 0 for a closed surface, also for one with T-junctions, whose edges do
+/// not pair up. The area vectors of a closed surface add up to nothing, and
+/// weighted with the places of the faces to its volume along each axis and to
+/// nothing across the axes.
+fn open_gap(m: &Mesh) -> f64 {
+    let Some((lo, hi)) = m.bbox() else { return 0.0 };
+    let (mid, size) = ((lo + hi) * 0.5, (hi - lo).len());
+    let (mut sum, mut area) = (V3::ZERO, 0.0);
+    let mut by_axis = [V3::ZERO; 3];
+    for t in &m.tri {
+        let [p, q, r] = t.map(|i| m.pos[i as usize] - mid);
+        let n = (q - p).cross(r - p) * 0.5;
+        let c = (p + q + r) * (1.0 / 3.0);
+        sum += n;
+        area += n.len();
+        for (row, at) in by_axis.iter_mut().zip([c.x, c.y, c.z]) {
+            *row += n * at;
+        }
+    }
+    if area * size <= 0.0 {
+        return 0.0;
+    }
+    let [x, y, z] = by_axis;
+    let across = [x.y, x.z, y.x, y.z, z.x, z.y, x.x - y.y, y.y - z.z];
+    across.iter().fold(sum.len() * size, |g, v| g.max(v.abs())) / (area * size)
+}
+
+/// Boolean by dividing the faces of each operand with a tree of the planes of
+/// the other one. `bb`: the box of `b`.
+fn by_bsp(a: &Mesh, b: &Mesh, bb: (V3, V3), op: BooleanOp, eps: f64) -> Mesh {
     // Polygons of A away from B's box are unaffected by B.
     let (mut near, mut far) = (Vec::new(), Vec::new());
     for p in polys(a) {
