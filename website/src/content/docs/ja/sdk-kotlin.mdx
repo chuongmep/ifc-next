@@ -3,7 +3,7 @@ title: "Kotlin SDK ガイド"
 badge: "ドラフト"
 description: "Kotlin から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
 updated: "2026-12-11"
-source: "873a26197699"
+source: "e433d3eb3947"
 ---
 
 <p class="lead">名前付き引数を使って Kotlin から ifcnext を使います。モデルは `use { }` で閉じ、レコードはシーケンスで受け取ります。</p>
@@ -19,7 +19,7 @@ source: "873a26197699"
 ## 1. インストール {#1-install}
 
 ```kotlin
-implementation("io.github.chuongmep:ifcnext-kotlin:0.8.0")   // pulls io.github.chuongmep:ifcnext
+implementation("io.github.chuongmep:ifcnext-kotlin:0.9.0")   // pulls io.github.chuongmep:ifcnext
 ```
 
 Java パッケージに対する Kotlin 拡張です。Java パッケージには Windows x64・ARM64、Linux x64・ARM64（glibc 2.17+）、macOS x64・ARM64 用のネイティブライブラリが含まれます。Java 22+ が必要で、 `--enable-native-access=ALL-UNNAMED` を付けて実行します。
@@ -29,7 +29,7 @@ Java パッケージに対する Kotlin 拡張です。Java パッケージに�
 **Maven Central にはまだありません** 公開されるまでは、[GitHub Releases](https://github.com/chuongmep/ifc-next/releases)（毎リリースに添付されています）からファイルをダウンロードし、次のようにインストールしてください。
 
 ```kotlin
-implementation(files("libs/ifcnext-0.8.0.jar", "libs/ifcnext-kotlin-0.8.0.jar"))
+implementation(files("libs/ifcnext-0.9.0.jar", "libs/ifcnext-kotlin-0.9.0.jar"))
 ```
 
 </Callout>

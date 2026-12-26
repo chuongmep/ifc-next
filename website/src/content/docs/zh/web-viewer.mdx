@@ -3,7 +3,7 @@ title: "Web 查看器与 UI 框架"
 badge: "新"
 description: "基于 ifcnext WebAssembly 的现成浏览器 IFC 查看器：工具栏、面板、右键菜单、导航立方体、属性、剖切、设置、流式几何的加载界面、主题、多语言和扩展系统。"
 updated: "2026-12-26"
-source: "370ce391c62c"
+source: "a960ed3aa960"
 ---
 
 <p class="lead">`ifcnext-viewer.js` 只需一次调用就能在浏览器中得到完整的 IFC 查看器：支持环绕、平移和缩放的 3D 视图、工具栏、浮动面板、右键菜单、导航立方体、模型结构树、构件类型、属性、剖切面、剖切框、设置，以及在几何流式到达时即时显示的加载界面。每个部分都可替换：颜色和尺寸是 CSS token，文本是可翻译的表，功能则是可以移除、配置或自行编写的扩展。</p>
@@ -69,7 +69,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 
 <script type="importmap">
 { "imports": {
-  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.8.0/ifcnext-viewer.js",
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.9.0/ifcnext-viewer.js",
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
 } }
 </script>
@@ -84,7 +84,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 <p id="embed">也可以像 jQuery 一样，只用一个普通的 `<script>` 标签：不需要 import map，也不需要 `type="module"`。 `ifcnext-embed.js` 从自身所在位置加载查看器，从 jsDelivr 加载 three.js，然后打开所有带 `data-ifcnext` 的元素；`IfcNext.create(container, options)` 接受 `Viewer.create` 的选项以及要打开的模型 `src`，并返回查看器的 promise：</p>
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.8"></script>
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.9"></script>
 
 <!-- opened on its own -->
 <div data-ifcnext="models/house.ifc" style="height: 480px"></div>

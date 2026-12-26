@@ -2,7 +2,7 @@
 title: "Rust SDK ガイド"
 description: "Rust から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
 updated: "2026-12-11"
-source: "f5f1a6dbcedb"
+source: "c0c113857a7c"
 ---
 
 <p class="lead">Rust から IFC モデルを開き、要素を数えてフィルターし、プロパティを読み、新しいファイルを書き出します。インストールは `cargo add ifcnext` です。</p>
@@ -15,7 +15,7 @@ source: "f5f1a6dbcedb"
 cargo add ifcnext
 ```
 
-ネイティブ依存のない 1 つのクレートで、ほかにインストールするものはありません。ルートにリーダー、クエリ、ジオメトリがあり、 `ifcnext::write`（新規ファイル）、`ifcnext::edit`（既存ファイル）、`ifcnext::clash` （干渉チェック）、`ifcnext::convert`（ほかの形式）、`ifcnext::validate`（データチェック）がモジュールとして入っています。それぞれデフォルトで有効な feature です。リーダーだけにするには `ifcnext = { version = "0.8", default-features = false }` とします。各部分は個別にも公開されており （`ifcnext-core`、`ifcnext-write`、`ifcnext-edit`、`ifcnext-clash`、`ifcnext-convert`、`ifcnext-validate`）、コマンド ラインは `cargo install ifcnext-cli` で入ります。
+ネイティブ依存のない 1 つのクレートで、ほかにインストールするものはありません。ルートにリーダー、クエリ、ジオメトリがあり、 `ifcnext::write`（新規ファイル）、`ifcnext::edit`（既存ファイル）、`ifcnext::clash` （干渉チェック）、`ifcnext::convert`（ほかの形式）、`ifcnext::validate`（データチェック）がモジュールとして入っています。それぞれデフォルトで有効な feature です。リーダーだけにするには `ifcnext = { version = "0.9", default-features = false }` とします。各部分は個別にも公開されており （`ifcnext-core`、`ifcnext-write`、`ifcnext-edit`、`ifcnext-clash`、`ifcnext-convert`、`ifcnext-validate`）、コマンド ラインは `cargo install ifcnext-cli` で入ります。
 
 要件：Rust 1.88+。
 

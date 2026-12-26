@@ -3,7 +3,7 @@ title: "Web ビューアーと UI フレームワーク"
 badge: "new"
 description: "ifcnext WebAssembly で作られた、ブラウザー用の既製 IFC ビューアー。ツールバー、パネル、コンテキストメニュー、ナビゲーションキューブ、プロパティ、断面、設定、ストリーミングされるジオメトリの読み込み UI、テーマ、言語、拡張機能の仕組みを備えています。"
 updated: "2026-12-26"
-source: "370ce391c62c"
+source: "a960ed3aa960"
 ---
 
 <p class="lead">`ifcnext-viewer.js` は、1 回の呼び出しで使えるブラウザー用の完全な IFC ビューアーです。オービット・パン・ズームができる 3D ビュー、ツールバー、フローティングパネル、コンテキストメニュー、ナビゲーションキューブ、モデルの空間ツリー、要素タイプ、 プロパティ、断面、セクションボックス、設定、そしてストリーミング中のジオメトリを表示する読み込み UI を備えています。どの部分も差し替えられます。色やサイズは CSS トークン、テキストは翻訳できるテーブル、機能は削除・設定・自作できる拡張機能です。</p>
@@ -69,7 +69,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 
 <script type="importmap">
 { "imports": {
-  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.8.0/ifcnext-viewer.js",
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.9.0/ifcnext-viewer.js",
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
 } }
 </script>
@@ -84,7 +84,7 @@ await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer
 <p id="embed">jQuery のように、普通の `<script>` タグ 1 つでも使えます。import map も `type="module"` も不要です。 `ifcnext-embed.js` は自分と同じ場所からビューアーを、jsDelivr から three.js を読み込み、 `data-ifcnext` を持つすべての要素を開きます。`IfcNext.create(container, options)` は `Viewer.create` のオプションに加えて、開くモデル `src` を受け取り、ビューアーの promise を返します:</p>
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.8"></script>
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.9"></script>
 
 <!-- opened on its own -->
 <div data-ifcnext="models/house.ifc" style="height: 480px"></div>

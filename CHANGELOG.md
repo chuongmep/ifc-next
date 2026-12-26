@@ -8,6 +8,8 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-26
+
 ### Added
 
 - Mistakes in an IDS file that do not stop the check are told as notes (`note:` in the text, `hints` in JSON), in
@@ -34,6 +36,8 @@ when the minor version goes up, and each one is listed here.
 - In an IDS pattern `^` and `$` are ordinary characters, as XML Schema defines them. A note tells to leave them out.
 - 3D views in the docs no longer catch the mouse wheel: it scrolls the page, and zooms with Ctrl (⌘ on a Mac) held.
 - The home page of the docs has no 3D view any more; it stays in "Open a model in your browser".
+- Rust, breaking: `RuleSet` of `ifcnext-validate` has the field `hints`; `name_warnings` of `ifcnext-ops` is now
+  `model_warnings`.
 
 ### Fixed
 

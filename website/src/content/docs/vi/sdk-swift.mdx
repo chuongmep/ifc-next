@@ -3,7 +3,7 @@ title: "Hướng dẫn Swift SDK"
 badge: "bản nháp"
 description: "Dùng ifcnext từ Swift: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "7c84e64c150c"
+source: "092023825741"
 ---
 
 <p class="lead">Dùng ifcnext từ Swift: lỗi được throw và bản ghi đến dưới dạng một sequence để bạn lặp qua.</p>
@@ -18,7 +18,7 @@ source: "7c84e64c150c"
 
 ## 1. Cài đặt {#1-install}
 
-SwiftPM không lấy được package từ thư mục con của một repository, nên hãy tải mã nguồn của release (`git clone --depth 1 --branch v0.8.0 https://github.com/chuongmep/ifc-next`, hoặc gói mã nguồn trên [GitHub Releases](https://github.com/chuongmep/ifc-next/releases)) rồi thêm `bindings/swift` làm phụ thuộc cục bộ trong `Package.swift`:
+SwiftPM không lấy được package từ thư mục con của một repository, nên hãy tải mã nguồn của release (`git clone --depth 1 --branch v0.9.0 https://github.com/chuongmep/ifc-next`, hoặc gói mã nguồn trên [GitHub Releases](https://github.com/chuongmep/ifc-next/releases)) rồi thêm `bindings/swift` làm phụ thuộc cục bộ trong `Package.swift`:
 
 ```swift
 .package(path: "../ifc-next/bindings/swift"),
@@ -78,7 +78,7 @@ do {
 <Tab label="Windows (PowerShell)">
 
 ```powershell
-# ifcnext-c-0.8.0-win-x64.zip unzipped to C:\ifcnext-c
+# ifcnext-c-0.9.0-win-x64.zip unzipped to C:\ifcnext-c
 $env:PATH = "C:\ifcnext-c\lib;$env:PATH"
 swift run -Xlinker -LC:\ifcnext-c\lib Example C:\models\model.ifc
 ```
@@ -87,7 +87,7 @@ swift run -Xlinker -LC:\ifcnext-c\lib Example C:\models\model.ifc
 <Tab label="Linux / macOS">
 
 ```sh
-# ifcnext-c-0.8.0-<platform>.zip unzipped to ~/ifcnext-c
+# ifcnext-c-0.9.0-<platform>.zip unzipped to ~/ifcnext-c
 export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
 swift run -Xlinker -L$HOME/ifcnext-c/lib Example ./model.ifc
 ```
