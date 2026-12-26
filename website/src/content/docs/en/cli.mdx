@@ -135,7 +135,7 @@ $ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
 ifcnext validate FILE [--max N]
 ```
 
-Decodes every entity and reports syntax errors, duplicate ids and references to ids that do not exist, and GlobalIds that are missing, not valid or used twice. Lists up to `--max` problems (default 1000). Exits with code **1** if there is any problem. Memory use is small at any file size (88 MB on 35.8 GB, plus 16 bytes for each GlobalId).
+Decodes every entity and reports syntax errors, duplicate ids and references to ids that do not exist, and GlobalIds that are missing, not valid or used twice. A file that does not end with `END-ISO-10303-21;` may be cut off (still being copied, written or downloaded) and counts as a problem too. Lists up to `--max` problems (default 1000). Exits with code **1** if there is any problem. Memory use is small at any file size (88 MB on 35.8 GB, plus 16 bytes for each GlobalId).
 
 ```sh verify
 $ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc

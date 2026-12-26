@@ -56,8 +56,9 @@ pub fn info(m: &Model, req: &Json) -> Json {
 }
 
 /// The warning for a file without its `END-ISO-10303-21;` trailer (see
-/// [`Model::is_complete`]): `info`, `count` and `group` carry it.
-fn incomplete_warning(m: &Model) -> Option<String> {
+/// [`Model::is_complete`]): `info`, `count`, `group`,
+/// `convert` and `validate` carry it.
+pub fn incomplete_warning(m: &Model) -> Option<String> {
     (!m.is_complete()).then(|| {
         "the file does not end with END-ISO-10303-21;: it may be cut off (still being copied, written or downloaded), so it may hold only part of the model and counts may be short".to_string()
     })

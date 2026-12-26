@@ -2,7 +2,7 @@
 title: "Tham chiếu CLI"
 description: "Tham chiếu đầy đủ cho công cụ dòng lệnh ifcnext: tùy chọn toàn cục, mọi lệnh, đối số, dạng đầu ra và ví dụ."
 updated: "2026-12-13"
-source: "d7430ae06bf0"
+source: "650a6f8ccf67"
 ---
 
 <p class="lead">Đây là tham chiếu đầy đủ của lệnh `ifcnext`. Để lấy cùng thông tin đó từ chính file thực thi, hãy chạy `ifcnext --help`, `ifcnext <command> --help`, hoặc `ifcnext describe` để có JSON.</p>
@@ -136,7 +136,7 @@ $ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
 ifcnext validate FILE [--max N]
 ```
 
-Giải mã mọi entity và báo lỗi cú pháp, id trùng lặp và tham chiếu tới id không tồn tại, cùng các GlobalId bị thiếu, không hợp lệ hoặc dùng hai lần. Liệt kê tối đa `--max` vấn đề (mặc định 1000). Thoát với mã **1** nếu có bất kỳ vấn đề nào. Bộ nhớ sử dụng nhỏ với mọi kích thước file (88 MB với file 35.8 GB, cộng 16 byte cho mỗi GlobalId).
+Giải mã mọi entity và báo lỗi cú pháp, id trùng lặp và tham chiếu tới id không tồn tại, cùng các GlobalId bị thiếu, không hợp lệ hoặc dùng hai lần. File không kết thúc bằng `END-ISO-10303-21;` có thể đã bị cắt cụt (đang được chép, ghi hoặc tải dở) và cũng tính là một vấn đề. Liệt kê tối đa `--max` vấn đề (mặc định 1000). Thoát với mã **1** nếu có bất kỳ vấn đề nào. Bộ nhớ sử dụng nhỏ với mọi kích thước file (88 MB với file 35.8 GB, cộng 16 byte cho mỗi GlobalId).
 
 ```sh verify
 $ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc

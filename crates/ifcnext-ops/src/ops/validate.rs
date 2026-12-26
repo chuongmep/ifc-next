@@ -8,6 +8,7 @@
 //! tables).
 //! `"rules": "schema"` checks the model against its IFC schema instead, with
 //! the same report.
+//! A file that is cut off (no `END-ISO-10303-21;`) is said in `"warnings"`.
 //! `"format": "csv"` or `"text"` returns `{"text": ..}` in place of the
 //! JSON report.
 //!
@@ -64,7 +65,13 @@ pub fn run(m: &Model, req: &Json) -> OpResult<Json> {
         ifcnext_validate::validate(m, &rule_set(req)?, &o)
     };
     match req.get("format").and_then(Json::as_str).unwrap_or("json") {
-        "json" => Ok(report.to_json()),
+        "json" => {
+            let mut out = report.to_json();
+            if let Some(w) = super::model::incomplete_warning(m) {
+                out["warnings"] = json!([w]);
+            }
+            Ok(out)
+        }
         "csv" => Ok(json!({"ok": report.ok(), "text": report.to_csv()})),
         "text" => Ok(json!({"ok": report.ok(), "text": report.to_text(o.max_failures.unwrap_or(10))})),
         f => Err(bad(format!("format is \"json\", \"csv\" or \"text\", not {f:?}"))),
@@ -144,6 +151,15 @@ mod tests {
         assert!(e.message.starts_with("bad rules:"), "{}", e.message);
         assert!(run(&m, &json!({})).is_err());
         assert!(run(&m, &json!({"rules": [], "rules_file": "x"})).is_err());
+    }
+
+    #[test]
+    fn a_cut_off_file_is_said() {
+        let cut = Model::from_bytes(DATA.split("ENDSEC;END-ISO").next().unwrap().as_bytes().to_vec()).unwrap();
+        let req = json!({"rules": ["IfcDoor: exists([Name])"]});
+        let r = run(&cut, &req).unwrap();
+        assert!(r["ok"] == true && r["warnings"][0].as_str().unwrap().contains("may be cut off"), "{r}");
+        assert!(run(&model(), &req).unwrap().get("warnings").is_none());
     }
 
     #[test]
