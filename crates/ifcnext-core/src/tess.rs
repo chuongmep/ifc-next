@@ -107,6 +107,16 @@ fn is_convex(n: usize, p: impl Fn(usize) -> P2) -> bool {
     (0..n).all(|i| cross(p(i), p((i + 1) % n), p((i + 2) % n)) > 0.0)
 }
 
+/// Whether `ring` turns to the same side at every corner, and round only once.
+pub(crate) fn is_convex_ring(ring: &[P2]) -> bool {
+    let n = ring.len();
+    let side = twice_signed_area(ring);
+    let turns = |i: usize| cross(ring[i], ring[(i + 1) % n], ring[(i + 2) % n]) * side > 0.0;
+    // a ring that goes round once goes up once
+    let up = |i: usize| ring[(i + 1) % n][1] > ring[i][1];
+    (0..n).all(turns) && (0..n).filter(|&i| up(i) && !up((i + 1) % n)).count() <= 1
+}
+
 /// Triangulate a polygon with holes. Points are indexed as `outer ++ holes`
 /// (concatenated in order). Orientation of the input rings is normalised
 /// internally; output triangles are counter-clockwise.
