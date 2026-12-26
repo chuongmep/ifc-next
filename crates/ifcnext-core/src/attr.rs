@@ -4,6 +4,18 @@
 
 use crate::{Model, Value};
 
+/// Where an entity of the type `ty` has its GlobalId, Name and Description:
+/// those of `IfcRoot`, but materials have no GlobalId and begin with their name.
+pub(crate) fn identity(ty: &str) -> (Option<usize>, Option<usize>, Option<usize>) {
+    match ty {
+        "IFCMATERIAL" | "IFCMATERIALCONSTITUENT" | "IFCMATERIALCONSTITUENTSET" | "IFCMATERIALPROFILE" | "IFCMATERIALPROFILEWITHOFFSETS" | "IFCMATERIALPROFILESET" => (None, Some(0), Some(1)),
+        "IFCMATERIALLAYERSET" => (None, Some(1), Some(2)),
+        "IFCMATERIALLAYER" | "IFCMATERIALLAYERWITHOFFSETS" => (None, Some(3), Some(4)),
+        "IFCMATERIALLIST" | "IFCMATERIALLAYERSETUSAGE" | "IFCMATERIALPROFILESETUSAGE" | "IFCMATERIALPROFILESETUSAGETAPERING" => (None, None, None),
+        _ => (Some(GLOBAL_ID), Some(NAME), Some(DESCRIPTION)),
+    }
+}
+
 // ------------------------------------------------------------ rooted objects
 
 /// `IfcRoot.GlobalId`.

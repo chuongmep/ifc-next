@@ -2,7 +2,7 @@
 title: "校验：用规则检查数据"
 description: "用 ifcnext 按规则检查 IFC 模型数据：基于特性、属性和关系的公式，正则表达式，聚合，严重级别和消息，可通过命令行、SDK、HTTP、MCP 或浏览器完成。"
 updated: "2026-12-24"
-source: "c04459c79691"
+source: "f4fc12e433f6"
 ---
 
 <p class="lead">`ifcnext validate` 按**规则**检查模型的数据。规则是一个基于构件的特性、属性和关系的公式， 可以使用正则表达式；引擎在一次并行遍历中运行整个规则集，并为每条规则列出不通过的构件及其读取到的值。 同样的规则在每个 SDK 中都可运行，也可以通过 HTTP、通过 MCP 提供给 AI 智能体，或在浏览器中运行。</p>
@@ -257,6 +257,7 @@ rule M-04, row 11, Property: the formula does not compile: 1:1: unknown function
 | 门的防火等级不低于所在墙 | `rank(capture([Pset_DoorCommon.FireRating], '(\d+)'), '30,60,90,120') >= rank(capture([Host].[Pset_WallCommon.FireRating], '(\d+)'), '30,60,90,120')` |
 | 风管属于某个系统，且没有未连接的端口 | `exists([System]) and count([Ports], count([ConnectedTo]) == 0) == 0` |
 | 墙具有材料和分类 | `count([Materials]) > 0 and count([Classifications]) > 0` |
+| 每种材料都给出密度 | `all([Materials], [Pset_MaterialCommon.MassDensity] > 0)` |
 | 外门保温 | `[Pset_DoorCommon.IsExternal] implies [Pset_DoorCommon.ThermalTransmittance] <= 1.8` |
 | 空间编号不重复 | `exists([LongName]) and is_unique([Name])` |
 | 门宽至少 0.9 m | `convert([OverallWidth], 'm') >= 0.9` |

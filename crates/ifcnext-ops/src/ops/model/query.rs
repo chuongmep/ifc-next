@@ -102,13 +102,12 @@ pub struct ObjectProps {
 impl ObjectProps {
     /// `args`: the arguments of `e`; `psets`: the `pset_index` of the model; `units`: its units.
     pub fn new(m: &Model, psets: &FxMap<u64, Vec<u64>>, units: &Units, e: &Entity, args: &[Value]) -> ObjectProps {
-        let text = |i: usize| args.get(i).and_then(|v| v.as_str()).map(|s| s.into_owned());
+        let (guid, name) = ifcnext::meta::guid_and_name(e.type_name(), args);
         ObjectProps {
             id: e.id(),
             type_name: e.type_name().to_string(),
-            // IfcRoot.GlobalId and IfcRoot.Name
-            guid: text(0),
-            name: text(2),
+            guid,
+            name,
             properties: ifcnext::meta::properties_json(m, psets, e.id()),
             own_units: ifcnext::meta::own_units_json(m, psets, units, e.id()),
         }
