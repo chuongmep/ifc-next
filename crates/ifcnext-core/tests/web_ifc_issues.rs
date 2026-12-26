@@ -1186,11 +1186,15 @@ fn issue_920_large_entity_numbers() {
 /// Lines and points are shapes that this engine does not draw: axes of
 /// tracks, structural members, grid axes. They are no failures.
 #[test]
-#[ignore = "missing feature: curves and points are not drawn, and counted as failures"]
 fn issues_386_496_533_948_984_curves_and_points() {
     for item in ["#70=IFCINDEXEDPOLYCURVE(#71,$,$);\n#71=IFCCARTESIANPOINTLIST3D(((1779.6,150.,11.7),(1779.6,150.,10.3)),$);\n", "#70=IFCPOLYLINE((#7,#71));\n#71=IFCCARTESIANPOINT((1.,0.,0.));\n", "#70=IFCCARTESIANPOINT((1.,0.,0.));\n"] {
         let m = model(&("#62=IFCSHAPEREPRESENTATION(#2,'Body','Curve3D',(#70));\n".to_string() + item));
         let (_, failed) = Kernel::new(&m, fine()).shapes();
         assert_eq!(failed, vec![], "{item}");
+        // beside a solid they leave it as it is, without a warning
+        let m = model(&("#62=IFCSHAPEREPRESENTATION(#2,'Body','SweptSolid',(#70,#80));\n".to_string() + item + &block(80, [0.0; 3], [1.0; 3])));
+        let (mesh, warnings) = shape(&m, 60).unwrap();
+        close(mesh.volume(), 1.0, 1e-9, "volume");
+        assert_eq!(warnings, Vec::<String>::new(), "{item}");
     }
 }
