@@ -39,7 +39,7 @@ A **product** is an object with geometry. It has a GlobalId, an `ObjectPlacement
 | `container` | Name of the nearest spatial container | `IfcRelContainedInSpatialStructure` |
 | `storey` | Name of the storey above the object | containment, then `IfcRelAggregates` / `IfcRelNests` upwards |
 | `type_name` | Name of the type object (for example "Basic Wall: 200mm") | `IfcRelDefinesByType` |
-| `material` | Material name(s), through layer, profile and constituent sets | `IfcRelAssociatesMaterial` |
+| `material` | Material name(s), through layer, profile and constituent sets, or those of the type when the element has none | `IfcRelAssociatesMaterial` |
 | `classification` | Codes of the classification references, or those of the type when the element has none (`Ss_25_10 / 21.10`); `classification=CODE` finds each of them | `IfcRelAssociatesClassification` |
 | `props` | All property sets and quantity sets as a nested object | `IfcRelDefinesByProperties`, type properties |
 | `Pset.Prop` | Any single property or quantity, for example `Pset_WallCommon.FireRating` | same as `props`; names are matched case-insensitively as a fallback |
