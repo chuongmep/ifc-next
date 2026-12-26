@@ -293,6 +293,11 @@ impl Editor {
         Ok(())
     }
 
+    /// Associate `objects` with the material `#material`.
+    pub(crate) fn relate_material(&mut self, material: u64, objects: &[u64], owner_history: &str) {
+        self.add_to_relationship(&OF_MATERIAL, material, objects, owner_history);
+    }
+
     /// Add `items` to the relationship of this `kind` that has `relating`, or
     /// create one.
     fn add_to_relationship(&mut self, kind: &RelationKind, relating: u64, items: &[u64], owner_history: &str) {

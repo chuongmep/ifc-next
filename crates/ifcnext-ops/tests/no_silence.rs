@@ -118,8 +118,8 @@ fn the_writer_and_the_editor_name_keys_they_do_not_read() {
         json!(["options: \"unit\" is not known and was ignored. Did you mean units?", "wall.openings: \"sil\" is not known and was ignored. Did you mean sill?"])
     );
     let wall_id = r["results"][1]["id"].clone();
-    let ops = json!([{"op": "set_property", "element": wall_id, "pset": "Pset_X", "name": "A", "value": 1, "unit": "mm"}, {"op": "box", "min": [0, 0, 0], "max": [1, 1, 1], "colour": "#ffffff"}]);
+    let ops = json!([{"op": "set_property", "element": wall_id, "pset": "Pset_X", "name": "A", "value": 1, "unit": "mm"}, {"op": "set_material", "element": wall_id, "material": "Brick", "categry": "brick"}, {"op": "box", "min": [0, 0, 0], "max": [1, 1, 1], "colour": "#ffffff"}]);
     let r = edit::edit_at(Path::new(&path), None, &json!({"ops": ops}), true).unwrap();
-    assert_eq!(r["saved"]["warnings"], json!(["set_property: \"unit\" is not known and was ignored.", "box: \"colour\" is not known and was ignored. Did you mean color?"]));
+    assert_eq!(r["saved"]["warnings"], json!(["set_property: \"unit\" is not known and was ignored.", "set_material: \"categry\" is not known and was ignored. Did you mean category?", "box: \"colour\" is not known and was ignored. Did you mean color?"]));
     std::fs::remove_dir_all(&d).unwrap();
 }

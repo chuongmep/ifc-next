@@ -352,6 +352,11 @@ class Editor extends Building {
     return this.call("set_quantity", { element, qto, quantities: { [name]: v } });
   }
   setQuantities(element, qto, quantities) { return this.call("set_quantity", { element, qto, quantities }); }
+  /** Give elements or types a material: a name (added when new), the id of a material or layer set, or null to take it off. */
+  setMaterial(elements, material, category) {
+    // null fields are left out of a request: say it with `remove`
+    return this.call("set_material", { elements: Array.isArray(elements) ? elements : [elements], material, category, remove: material === null ? true : undefined });
+  }
   /** Delete elements with their openings, fillings and parts. */
   delete(ids) { return this.call("delete_element", { ids: Array.isArray(ids) ? ids : [ids] }); }
   get(ids) { return this.call("get", { ids: Array.from(ids) }); }

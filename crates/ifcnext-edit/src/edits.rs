@@ -121,6 +121,19 @@ pub(crate) fn can_have_sets(ty: &str, rooted: bool) -> bool {
     matches!(schema::family(ty, rooted, true), Family::Object | Family::Context | Family::Spatial | Family::Element | Family::TypeObject)
 }
 
+/// Whether IFC lets an `IfcRelAssociatesMaterial` name an entity of this type.
+fn can_have_material(ty: &str) -> bool {
+    let is = |sup: &str| schema::tables::all().iter().any(|t| t.is_a(ty, sup));
+    let some = ["IFCELEMENT", "IFCELEMENTTYPE", "IFCDOORSTYLE", "IFCWINDOWSTYLE", "IFCSTRUCTURALMEMBER", "IFCPORT"].iter().any(|t| is(t));
+    some && !is("IFCFEATUREELEMENTSUBTRACTION")
+}
+
+/// Whether an entity of this type is an `IfcMaterialSelect`.
+fn is_material(ty: &str) -> bool {
+    let is = |sup: &str| schema::tables::all().iter().any(|t| t.is_a(ty, sup));
+    ["IFCMATERIAL", "IFCMATERIALDEFINITION", "IFCMATERIALLIST", "IFCMATERIALLAYER", "IFCMATERIALLAYERSET", "IFCMATERIALUSAGEDEFINITION", "IFCMATERIALLAYERSETUSAGE"].iter().any(|t| is(t))
+}
+
 /// What [`Editor::delete`] removed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Deleted {
@@ -948,6 +961,65 @@ impl Editor {
             out.relationships += 1;
         }
         Ok((orphan_sets, orphan_usages))
+    }
+
+    /// Give `objects` this material (an `IfcMaterial`, layer set, layer set
+    /// usage, ...) in place of what they had; `None` takes theirs off, so that
+    /// an element has the one of its type again. Other objects of the
+    /// relationships keep their material.
+    pub fn set_material(&mut self, objects: &[u64], material: Option<u64>) -> Result<()> {
+        self.atomic(Operation::Edit, |ed| ed.set_material_unguarded(objects, material))
+    }
+
+    fn set_material_unguarded(&mut self, objects: &[u64], material: Option<u64>) -> Result<()> {
+        for &id in objects {
+            let ty = self.type_of(id).ok_or_else(|| Error::not_found(format!("#{id} does not exist")))?;
+            if !can_have_material(ty) {
+                bail!("#{id} is an {ty}: only elements (but openings) and their types have a material");
+            }
+        }
+        if let Some(m) = material {
+            let ty = self.type_of(m).ok_or_else(|| Error::not_found(format!("#{m} does not exist")))?;
+            if !is_material(ty) {
+                bail!("#{m} is an {ty}, not a material, layer set, profile set or constituent set");
+            }
+        }
+        let mut missing: HashSet<u64> = objects.iter().copied().collect();
+        let mut usages: HashSet<u64> = HashSet::new();
+        self.index_referrers();
+        for rel in self.maybe_referring(&missing) {
+            if self.type_of(rel) != Some("IFCRELASSOCIATESMATERIAL") {
+                continue;
+            }
+            let args = self.args(rel)?;
+            let current = args.get(REL_DEFS).and_then(Value::as_ref);
+            let here: HashSet<u64> = args.get(REL_OBJECTS).map(Value::as_refs).unwrap_or_default().into_iter().filter(|id| objects.contains(id)).collect();
+            if here.is_empty() {
+                continue;
+            }
+            if material.is_some() && current == material && here.iter().all(|id| missing.contains(id)) {
+                // these have it already
+                missing.retain(|id| !here.contains(id));
+                continue;
+            }
+            let (_, args) = self.type_and_args(rel).expect("exists");
+            match without_refs(args, &here)? {
+                Some(args) => self.put_args(rel, args)?,
+                None => {
+                    self.remove(rel);
+                    usages.extend(current);
+                }
+            }
+        }
+        if let Some(m) = material {
+            let mut missing: Vec<u64> = missing.into_iter().collect();
+            missing.sort_unstable();
+            let owner_history = self.owner_history();
+            self.relate_material(m, &missing, &owner_history);
+            usages.remove(&m);
+        }
+        self.remove_orphan_usages(usages);
+        Ok(())
     }
 
     /// Remove the material usages of `candidates` that no relationship names any
