@@ -11,6 +11,9 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 
 pub fn run(cx: &Ctx, file: &Path, ids: &[u64], output: Option<&Path>) -> CommandResult {
+    if let Some(p) = output {
+        super::not_the_input(file, p)?;
+    }
     let (m, _) = cx.load(file)?;
     let idx = meta::pset_index(&m);
     let ids: Vec<u64> = if ids.is_empty() {

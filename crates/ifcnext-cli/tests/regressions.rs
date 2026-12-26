@@ -567,3 +567,39 @@ fn mcp_stdio_survives_a_line_that_is_not_utf8() {
     assert!(out.status.success());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// IFClite issue 13652: `props in.ifc -o in.ifc` emptied the model it was
+/// reading. `index -o` deleted it and `--log-file` wrote lines into it.
+#[test]
+fn an_output_never_replaces_the_input() {
+    let dir = tmp_root("own_input");
+    let model = dir.join("in.ifc");
+    std::fs::copy(data("wall_opening.ifc"), &model).unwrap();
+    let before = std::fs::read(&model).unwrap();
+    let outputs = vec![model.clone(), dir.join(".").join("in.ifc")];
+    #[cfg(unix)]
+    let outputs = {
+        std::os::unix::fs::symlink(&model, dir.join("soft.ifc")).unwrap();
+        std::fs::hard_link(&model, dir.join("hard.ifc")).unwrap();
+        [outputs, vec![dir.join("soft.ifc"), dir.join("hard.ifc")]].concat()
+    };
+    for out in &outputs {
+        for command in ["props", "index"] {
+            let o = common::ifcnext().args([command.as_ref(), model.as_os_str(), "-o".as_ref(), out.as_os_str()]).output().unwrap();
+            let err = String::from_utf8_lossy(&o.stderr);
+            assert_eq!(o.status.code(), Some(2), "{command} -o {}: {err}", out.display());
+            assert!(err.contains("is the input"), "{command}: {err}");
+        }
+        let o = common::ifcnext().args(["--log-file".as_ref(), out.as_os_str(), "info".as_ref(), model.as_os_str()]).output().unwrap();
+        assert_eq!(o.status.code(), Some(2), "{}", String::from_utf8_lossy(&o.stderr));
+        assert!(std::fs::read(&model).unwrap() == before, "{} changed the model", out.display());
+    }
+    // another file, also one that is there, is written as before
+    let other = dir.join("props.json");
+    for _ in 0..2 {
+        let o = common::ifcnext().args(["props".as_ref(), model.as_os_str(), "-o".as_ref(), other.as_os_str()]).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        serde_json::from_slice::<Value>(&std::fs::read(&other).unwrap()).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
