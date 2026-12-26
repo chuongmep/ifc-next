@@ -1,15 +1,18 @@
 //! `clash`: clash detection (see the `ifcnext-clash` crate).
 //!
 //! On a model: `{"tests": [..], "name"?}` checks the model on its own. As a
-//! static operation: `{"models": [{"path", "name"?}, ..], "tests": [..]}`
+//! static operation: `{"models": [{"path", "name"?}, ..], "tests": [..], "coordinates"?}`
 //! opens the files and checks them together, each test's `a` and `b`
 //! choosing models by name. A test is
 //! `{"name"?, "kind": "hard"|"clearance"|"duplicate", "tolerance"? (m),
 //!   "a"?: {"models"?, "types"?, "where"?}, "b"?: {..},
 //!   "ignore"?: {"same"?: [fields], "related"?: bool, "same_model"?: bool}, "limit"?}`.
+//! `coordinates`: `"map"` (default) compares models by their places on the map when
+//! all have one, `"model"` by their own coordinates.
 
 use crate::{ErrorCode, OpError, OpResult};
 use ifcnext::Model;
+use ifcnext_clash::Coordinates;
 use serde_json::Value as Json;
 
 fn bad(e: String) -> OpError {
@@ -25,7 +28,16 @@ pub fn tests(req: &Json) -> OpResult<Vec<ifcnext_clash::Test>> {
 /// Run the tests of `req` over `models`; the report as JSON.
 pub fn run(models: &[(&str, &Model)], req: &Json) -> OpResult<Json> {
     let tests = tests(req)?;
-    Ok(ifcnext_clash::run(models, &tests).to_json())
+    Ok(ifcnext_clash::run_in(models, &tests, coordinates(req, Coordinates::Map)?).to_json())
+}
+
+/// The `coordinates` of `req`: how models with a place on the map are compared.
+pub fn coordinates(req: &Json, default: Coordinates) -> OpResult<Coordinates> {
+    match req.get("coordinates") {
+        None | Some(Json::Null) => Ok(default),
+        Some(Json::String(s)) => Coordinates::parse(Some(s)).map_err(bad),
+        Some(x) => Err(bad(format!("coordinates is \"map\" or \"model\", got {x}"))),
+    }
 }
 
 /// A model's name from its path: the file name without `.ifc` / `.ifc.gz`.
@@ -68,13 +80,14 @@ pub fn model_list(req: &Json) -> OpResult<Vec<(String, String)>> {
 pub fn run_files(req: &Json) -> OpResult<Json> {
     let list = model_list(req)?;
     let tests = tests(req)?;
+    let coordinates = coordinates(req, Coordinates::Map)?;
     let max_bytes = super::model::max_bytes(req)?;
     let mut opened: Vec<(String, Model)> = vec![];
     for (path, name) in list {
         opened.push((name, super::model::open_model(&path, max_bytes)?));
     }
     let models: Vec<(&str, &Model)> = opened.iter().map(|(n, m)| (n.as_str(), m)).collect();
-    Ok(ifcnext_clash::run(&models, &tests).to_json())
+    Ok(ifcnext_clash::run_in(&models, &tests, coordinates).to_json())
 }
 
 #[cfg(test)]

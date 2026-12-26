@@ -2,6 +2,7 @@
 
 use crate::cache::{kernel_settings, mesh_product, Cache, ElementGeometry, Meshed};
 use crate::narrow::find_contact;
+use crate::place::{place, Coordinates, Placement};
 use crate::relations::{ordered_pair, read_relations, Related};
 use crate::report::{Clash, Item, Report, TestResult};
 use crate::rules::{Kind, Test};
@@ -48,18 +49,38 @@ pub fn run(models: &[(&str, &Model)], tests: &[Test]) -> Report {
     run_cached(&mut uncached, tests)
 }
 
+/// [`run`], choosing how models with a place on the map are compared.
+pub fn run_in(models: &[(&str, &Model)], tests: &[Test], coordinates: Coordinates) -> Report {
+    let mut uncached: Vec<(&str, &Model, Option<&mut Cache>)> = models.iter().map(|&(name, model)| (name, model, None)).collect();
+    run_cached_in(&mut uncached, tests, coordinates)
+}
+
 /// [`run`], with the geometry of each model taken from, and kept in, its
 /// [`Cache`] when it has one.
 pub fn run_cached(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &[Test]) -> Report {
+    run_cached_in(models, tests, Coordinates::default())
+}
+
+/// [`run_cached`], choosing how models with a place on the map are compared.
+pub fn run_cached_in(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &[Test], coordinates: Coordinates) -> Report {
     let same_fields = all_same_fields(tests);
     let clock = Clock::start();
     let mut elements = Elements::default();
     let mut errors = vec![];
+    let named: Vec<(&str, &Model)> = models.iter().map(|(name, model, _)| (*name, *model)).collect();
+    let Placement { moves, warnings } = place(&named, coordinates);
     for (model_index, (name, model, cache)) in models.iter_mut().enumerate() {
         let kernel = Kernel::new(model, kernel_settings());
         // read before any meshing
         let chosen = choose_elements(name, model, &kernel, tests, &same_fields);
-        let meshed = mesh_elements(&kernel, chosen, cache.as_deref_mut());
+        let mut meshed = mesh_elements(&kernel, chosen, cache.as_deref_mut());
+        if let Some(at) = &moves[model_index] {
+            meshed.par_iter_mut().for_each(|(_, geometry)| {
+                if let Ok(Some(g)) = geometry {
+                    *g = Arc::new(g.placed(at));
+                }
+            });
+        }
         for (element, geometry) in meshed {
             match geometry {
                 Ok(Some(geometry)) => elements.add(element.item(model_index, model, &same_fields), geometry, element.sides),
@@ -74,7 +95,7 @@ pub fn run_cached(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &[Te
     let mesh_ms = clock.ms();
     let triangles = elements.geometries.iter().map(|g| g.bvh.tris.len()).sum();
     let results = run_tests(&elements, tests, &same_fields, &mut errors);
-    Report { models: models.iter().map(|m| m.0.to_string()).collect(), items: elements.items, tests: results, errors, mesh_ms, triangles }
+    Report { models: models.iter().map(|m| m.0.to_string()).collect(), items: elements.items, tests: results, errors, warnings, mesh_ms, triangles }
 }
 
 /// The `ignore.same` fields of all tests, each once.

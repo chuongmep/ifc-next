@@ -16,18 +16,21 @@
 //!
 //! The work is a box sweep along x, then an exact check on the triangles of
 //! each candidate pair through a [`bvh::Bvh`] per element, in parallel.
-//! Coordinates are metres in the models' shared world space.
+//! Coordinates are metres. Models that say where they are on the map
+//! ([`MapPosition`](ifcnext::georef::MapPosition)) are compared there, see [`Coordinates`].
 
 pub mod bvh;
 mod cache;
 pub mod geo;
 mod narrow;
+mod place;
 mod relations;
 mod report;
 mod rules;
 mod run;
 
 pub use cache::{prepare, Cache, CACHE_TRIANGLES};
+pub use place::Coordinates;
 pub use report::{clash_key, Clash, Item, Report, TestResult};
 pub use rules::{tests_from_json, Ignore, Kind, Selection, Test, DEFAULT_LIMIT, MAX_TESTS};
-pub use run::{run, run_cached};
+pub use run::{run, run_cached, run_cached_in, run_in};

@@ -2,7 +2,7 @@
 title: "CLI 参考"
 description: "ifcnext 命令行完整参考：全局选项、所有命令、参数、输出结构和示例。"
 updated: "2026-12-13"
-source: "89b52b10e702"
+source: "1cfc9933318f"
 ---
 
 <p class="lead">这是 `ifcnext` 命令的完整参考。要从程序本身获取相同信息，可运行 `ifcnext --help`、`ifcnext <command> --help`，或用 `ifcnext describe` 获取 JSON。</p>
@@ -81,7 +81,7 @@ $ curl -fsSL https://ifcnext.org/install.sh | sh
 ifcnext info FILE [--top N]
 ```
 
-打印文件头（描述、名称、时间戳、作者、组织、应用程序）、schema、长度和角度单位、实体数、索引状态、打开耗时以及最常见的实体类型。`--top N` 设置列出的类型数量（默认 20，`0` = 全部）。
+打印文件头（描述、名称、时间戳、作者、组织、应用程序）、schema、长度和角度单位、实体数、索引状态、打开耗时以及最常见的实体类型。`--top N` 设置列出的类型数量（默认 20，`0` = 全部）。如果文件给出了地图位置，`map_position` 会给出坐标参考系、模型原点的位置（米）以及正东方向到模型 x 轴的角度（逆时针）。
 
 ```sh verify
 $ ifcnext -f json info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
@@ -270,6 +270,7 @@ elements: 1 rows, 15 columns
 ```sh
 ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicate] [-t METRES]
               [-a TYPES] [-b TYPES] [--a-where F] [--b-where F] [--ignore-same FIELD] [--cross] [-l N]
+              [--coordinates map|model]
 ```
 
 查找相互碰撞的构件。**硬碰撞**测试报告深度超过容差的重叠（深度是一个构件需要移动多远才能与另一个分开：管道穿墙时即为墙厚），**净距**测试报告距离小于容差的构件，**重复**测试报告位于同一位置且形状相同的构件。距离单位为米：负值表示重叠，正值表示剩余间隙。
@@ -277,6 +278,8 @@ ifcnext clash FILE|NAME=FILE... [--rules RULES.json] [-k hard|clearance|duplicat
 <Video name="clash" />
 
 测试的每一方按类型（通配模式：`IfcDuct*`）、按[筛选条件](#elements)（`--a-where 'storey=Level 1'`）选择构件，有多个文件时还可按模型选择；B 方默认与 A 方相同。以下构件对会被跳过：属于同一整体的（墙中的门、组件的各部件）、`--ignore-same` 指定的字段相同的，以及使用 `--cross` 时来自同一模型的。同一楼层的房间不是装配体的部件，因此重叠的房间会被报告。若某个测试中彼此靠近的构件对超过 2000 万，则不会运行并报错（退出码 2）：请选择更少的构件。
+
+比较多个模型时，如果所有文件都带有同一坐标参考系中的地图位置（`IfcMapConversion`、`IfcRigidOperation`，IFC2X3 中为 `ePSet_MapConversion`），则按地图位置比较，点的坐标为第一个文件的坐标。位置不同或无法比较时，标准错误中的警告会说明所做的处理。`--coordinates model` 按文件中写的坐标比较。
 
 ```sh verify
 $ ifcnext clash crates/ifcnext-core/tests/data/geometry.ifc -k duplicate -l 2

@@ -375,8 +375,8 @@ function create(file, ops, options = {}) {
 }
 
 /** Clash detection across files: `models` = paths or { path, name }, `tests` as in Model.clash. */
-function clash(models, tests) {
-  return call("clash", { models: Array.from(models, (m) => (typeof m === "object" && m !== null ? m : String(m))), tests });
+function clash(models, tests, options = {}) {
+  return call("clash", { models: Array.from(models, (m) => (typeof m === "object" && m !== null ? m : String(m))), tests, coordinates: options.coordinates });
 }
 
 /** Convert the IFC file `file` to `output` without keeping it open (options as in Model.convert). */
