@@ -65,9 +65,9 @@ Write it, then read it back with the same tool:
 
 ```sh verify
 $ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc
-wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 401 entities
+wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 403 entities
 $ ifcnext validate flat.ifc
-401 entities checked, 0 problem(s)
+403 entities checked, 0 problem(s)
 $ ifcnext elements flat.ifc -t IfcWall -s name,Qto_WallBaseQuantities.NetSideArea,Qto_WallBaseQuantities.NetVolume
 South	14.31	2.862
 East	10.56	2.112
