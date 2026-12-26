@@ -2,7 +2,7 @@
 title: "Kiểm tra: kiểm tra dữ liệu bằng quy tắc"
 description: "Kiểm tra dữ liệu mô hình IFC theo quy tắc bằng ifcnext: công thức trên thuộc tính, property và quan hệ, biểu thức chính quy, hàm tổng hợp, mức độ nghiêm trọng và thông báo, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt."
 updated: "2026-12-24"
-source: "c04459c79691"
+source: "f4fc12e433f6"
 ---
 
 <p class="lead">`ifcnext validate` kiểm tra dữ liệu của một mô hình theo các **quy tắc**. Một quy tắc là một công thức trên thuộc tính, property và quan hệ của một phần tử, có thể dùng biểu thức chính quy; engine chạy cả bộ quy tắc trong một lượt song song và liệt kê, cho từng quy tắc, các phần tử không đạt cùng các giá trị nó đã đọc. Cùng các quy tắc này chạy trong mọi SDK, qua HTTP, cho AI agent qua MCP, và trong trình duyệt.</p>
@@ -257,6 +257,7 @@ Bốn bộ quy tắc có sẵn trong `crates/ifcnext-validate/rules/`; trên pro
 | Cửa đi đạt cấp chống cháy của tường | `rank(capture([Pset_DoorCommon.FireRating], '(\d+)'), '30,60,90,120') >= rank(capture([Host].[Pset_WallCommon.FireRating], '(\d+)'), '30,60,90,120')` |
 | Ống gió thuộc một hệ thống, không có port hở | `exists([System]) and count([Ports], count([ConnectedTo]) == 0) == 0` |
 | Tường có vật liệu và phân loại | `count([Materials]) > 0 and count([Classifications]) > 0` |
+| Mọi vật liệu đều có khối lượng riêng | `all([Materials], [Pset_MaterialCommon.MassDensity] > 0)` |
 | Cửa đi bên ngoài giữ nhiệt | `[Pset_DoorCommon.IsExternal] implies [Pset_DoorCommon.ThermalTransmittance] <= 1.8` |
 | Mỗi số hiệu không gian chỉ dùng một lần | `exists([LongName]) and is_unique([Name])` |
 | Cửa đi rộng ít nhất 0,9 m | `convert([OverallWidth], 'm') >= 0.9` |

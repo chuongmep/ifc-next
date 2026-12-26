@@ -2,7 +2,7 @@
 title: "検証：ルールでデータをチェック"
 description: "ifcnext で IFC モデルのデータをルールでチェックする：属性、プロパティ、リレーションに対する式、正規表現、集計、重大度とメッセージ。CLI、SDK、HTTP、MCP、ブラウザーから。"
 updated: "2026-12-24"
-source: "c04459c79691"
+source: "f4fc12e433f6"
 ---
 
 <p class="lead">`ifcnext validate` はモデルのデータを**ルール**でチェックします。ルールは要素の属性、プロパティ、 リレーションに対する式で、正規表現も使えます。エンジンはルールセット全体を 1 回の並列パスで実行し、ルールごとに 不合格の要素と、読み取った値を一覧にします。同じルールは、すべての SDK、HTTP、MCP 経由の AI エージェント、 ブラウザーでも動きます。</p>
@@ -257,6 +257,7 @@ rule M-04, row 11, Property: the formula does not compile: 1:1: unknown function
 | ドアが壁の耐火等級を満たす | `rank(capture([Pset_DoorCommon.FireRating], '(\d+)'), '30,60,90,120') >= rank(capture([Host].[Pset_WallCommon.FireRating], '(\d+)'), '30,60,90,120')` |
 | ダクトがシステムに属し、接続されていないポートがない | `exists([System]) and count([Ports], count([ConnectedTo]) == 0) == 0` |
 | 壁に材料と分類がある | `count([Materials]) > 0 and count([Classifications]) > 0` |
+| すべての材料に密度がある | `all([Materials], [Pset_MaterialCommon.MassDensity] > 0)` |
 | 外部ドアが断熱性を持つ | `[Pset_DoorCommon.IsExternal] implies [Pset_DoorCommon.ThermalTransmittance] <= 1.8` |
 | スペース番号が重複しない | `exists([LongName]) and is_unique([Name])` |
 | ドアの幅が 0.9 m 以上 | `convert([OverallWidth], 'm') >= 0.9` |
