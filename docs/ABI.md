@@ -81,6 +81,7 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | — | `validate` | call | `{"path","rules"\|"rules_file", ..}` as the model's `validate`, opening the file |
 | — | `validate_check` | call | `{"formula"?}` → `{"ok":true,"fields":[..]}` or `{"ok":false,"problem":{"message","line","column","snippet"}}`; no formula: `{"functions":[..]}` |
 | model | `units` | call | `{"fields"?:["Pset.Prop",..]}` → `{"project":{"LENGTHUNIT":"mm",..},"fields":{"Pset.Prop":"mm",..}}`: the project's units, and the unit of each field that has one |
+| model | `materials` | call | `{"types"?,"where"?,"shapes"?:true,"list"?:true}` → `{"units":{..},"materials":[{"material","category","density","elements","volume","weight","unknown"}],"elements":[{"id","guid","type","name","storey","type_name","volume","source","parts":[{"material","category","kind","name","thickness","share","volume"}]}]}`: material takeoff in m³, m and kg. A volume is the `NetVolume` of the element (`source` `stated`), else that of its shape (`shapes`), split by layer thickness, constituent fraction or the quantities the element gives for its layers; a material whose share the file does not say counts as `unknown`. An element whose aggregated parts have volumes is marked `counted_in_parts` and has none itself |
 | model | `elements` | stream | `{"types"?,"where"?,"select"?,"limit"?}` → flat object records (see docs/CLI.md) |
 | writer | `writer.new` | new | a new file: see [Writer](#writer) |
 | — | `create` | call | a whole new file in one call: see [Writer](#writing-a-file-in-one-call) |
@@ -470,6 +471,7 @@ ifcnext_close(h)   // unsaved edits are dropped
 | `set_attribute` | call | `id` (or `element`), `attribute` (name or 0-based index), `value`; or `attributes` `{name: value}` | `{"id","set":{name: index}}` |
 | `set_property` | call | `element`, `pset`, `name` + `value`, or `properties` `{name: value}` | `{"element","pset","created"}` |
 | `set_quantity` | call | `element`, `qto`, `name` + `value` + `kind`?, or `quantities` `{name: value or {"type","value"}}` | `{"element","qto","created"}` |
+| `set_material` | call | `element` or `elements`, `material` (a name, added when the file has none of that name; the id of a material, layer set, ...; or null, or `remove`: true, to take it off), `category`? | `{"elements":[ids],"material","created"}` |
 | `delete_element` | call | `id` or `ids` | `{"deleted":[ids],"relationships","property_sets","updated"}`, and `"without_place":[ids]` when elements stay that are in no storey, building or site any more |
 | `storey`, `material`, `type`, `mesh`, `extrusion`, `element`, `opening`, `pset`, `wall`, `slab`, `space`, `column`, `beam`, `box` | call | as for [writers](#writer) | as for writers |
 | `get` | call | `ids` | entity records after the edits (`null` for deleted ids) |

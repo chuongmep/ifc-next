@@ -4,6 +4,18 @@
 
 use crate::{Model, Value};
 
+/// Where an entity of the type `ty` has its GlobalId, Name and Description:
+/// those of `IfcRoot`, but materials have no GlobalId and begin with their name.
+pub(crate) fn identity(ty: &str) -> (Option<usize>, Option<usize>, Option<usize>) {
+    match ty {
+        "IFCMATERIAL" | "IFCMATERIALCONSTITUENT" | "IFCMATERIALCONSTITUENTSET" | "IFCMATERIALPROFILE" | "IFCMATERIALPROFILEWITHOFFSETS" | "IFCMATERIALPROFILESET" => (None, Some(0), Some(1)),
+        "IFCMATERIALLAYERSET" => (None, Some(1), Some(2)),
+        "IFCMATERIALLAYER" | "IFCMATERIALLAYERWITHOFFSETS" => (None, Some(3), Some(4)),
+        "IFCMATERIALLIST" | "IFCMATERIALLAYERSETUSAGE" | "IFCMATERIALPROFILESETUSAGE" | "IFCMATERIALPROFILESETUSAGETAPERING" => (None, None, None),
+        _ => (Some(GLOBAL_ID), Some(NAME), Some(DESCRIPTION)),
+    }
+}
+
 // ------------------------------------------------------------ rooted objects
 
 /// `IfcRoot.GlobalId`.
@@ -136,6 +148,14 @@ pub(crate) const CLASSIFICATION_NAME: usize = 3;
 
 /// `IfcMaterial.Name`.
 pub(crate) const MATERIAL_NAME: usize = 0;
+/// `IfcMaterial.Category` (IFC4).
+pub(crate) const MATERIAL_CATEGORY: usize = 2;
+/// `IfcMaterialLayer.LayerThickness`.
+pub(crate) const LAYER_THICKNESS: usize = 1;
+/// `IfcMaterialLayer.Name` (IFC4).
+pub(crate) const LAYER_NAME: usize = 3;
+/// `IfcMaterialConstituent.Fraction`.
+pub(crate) const CONSTITUENT_FRACTION: usize = 3;
 /// `ForLayerSet` / `ForProfileSet` of the material set usages.
 pub(crate) const MATERIAL_USAGE_SET: usize = 0;
 /// `IfcMaterialLayerSet.MaterialLayers`, `IfcMaterialList.Materials`.

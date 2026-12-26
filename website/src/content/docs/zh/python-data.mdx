@@ -2,7 +2,7 @@
 title: "Python 数据分析"
 description: "把 IFC 模型转换为 pandas 或 Polars DataFrame：工程量统计、单位、数据质量检查、多模型、Excel、DuckDB 和图表。"
 updated: "2026-12-13"
-source: "40f0b1e98f6e"
+source: "df81cc712673"
 ---
 
 <p class="lead">ifcnext 把每个构件都表示为一条扁平记录：每个构件一行，每个字段或属性一列。这正是 DataFrame 需要的格式， 因此一行代码就能把模型变成表格，之后的工程量统计、检查、Excel 报表和图表都只是普通的 pandas 或 Polars 代码。</p>
@@ -109,6 +109,20 @@ with ifcnext.open("wall_opening.ifc") as m:
 takeoff = pd.DataFrame([[*r["keys"], r["count"], *r["sums"]] for r in g["rows"]],
                        columns=[*g["by"], "count", *g["sum"]])
 ```
+
+### 按材料和层统计 {#materials}
+
+`m.materials()` 把每个构件的体积分配到组成它的材料：墙的各层按厚度，组分按比例，或按构件为各层给出的工程量。没有 `NetVolume` 的构件按其形状计算。无论项目使用什么单位，体积为 m³，厚度为 m，重量为 kg；重量需要文件中有 `MassDensity`。
+
+```python
+with ifcnext.open("wall_opening.ifc") as m:
+    r = m.materials(types=["IfcWall*", "IfcSlab"])
+
+materials = pd.DataFrame(r["materials"])     # material, category, density, elements, volume (m³), weight (kg), unknown
+layers = pd.json_normalize(r["elements"], "parts", ["guid", "storey"], record_prefix="part_")
+```
+
+`unknown` 统计有材料但没有说明用量的构件，例如材料列表：它们的体积不计入任何合计。
 
 ## 4. 数据质量检查 {#quality}
 

@@ -183,7 +183,21 @@ pub fn pset_index(m: &Model) -> FxMap<u64, Vec<u64>> {
             *entry = merged;
         }
     }
+    // the properties of materials name their material themselves
+    for (ty, material_at) in crate::pset::MATERIAL_PROPERTIES {
+        for e in m.by_type(ty) {
+            if let Some(material) = e.args().ok().and_then(|a| a.get(material_at)?.as_ref()) {
+                map.entry(material).or_default().push(e.id());
+            }
+        }
+    }
     map
+}
+
+/// The GlobalId and the name of an entity of the type `ty` with the arguments `a`.
+pub fn guid_and_name(ty: &str, a: &[crate::Value]) -> (Option<String>, Option<String>) {
+    let (guid, name, _) = attr::identity(ty);
+    (guid.and_then(|i| attr::text(a, i)), name.and_then(|i| attr::text(a, i)))
 }
 
 /// JSON object `{"Pset": {"Prop": value}}` for one object.

@@ -915,7 +915,7 @@ mod tests {
 
     /// Model operations [`Doc::call`] refuses. Remove an entry when the module gets it.
     /// (`convert` has its own call, [`Doc::convert`].)
-    const NOT_IN_MODULE: &[&str] = &["props", "fields", "entities", "convert"];
+    const NOT_IN_MODULE: &[&str] = &["props", "fields", "materials", "entities", "convert"];
 
     /// The answers are those of the shared operations, as HTTP, MCP and the CLI give them
     /// (`ifcnext-cli/tests/contract.rs`); an operation that is in neither list fails here.

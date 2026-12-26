@@ -256,6 +256,7 @@ Four rule sets ship in `crates/ifcnext-validate/rules/`; on Revit's sample MEP p
 | A door is in its wall's fire class | `rank(capture([Pset_DoorCommon.FireRating], '(\d+)'), '30,60,90,120') >= rank(capture([Host].[Pset_WallCommon.FireRating], '(\d+)'), '30,60,90,120')` |
 | Ducts are in a system, with no open port | `exists([System]) and count([Ports], count([ConnectedTo]) == 0) == 0` |
 | Walls have a material and a classification | `count([Materials]) > 0 and count([Classifications]) > 0` |
+| Every material gives its density | `all([Materials], [Pset_MaterialCommon.MassDensity] > 0)` |
 | External doors keep heat in | `[Pset_DoorCommon.IsExternal] implies [Pset_DoorCommon.ThermalTransmittance] <= 1.8` |
 | Spaces are numbered once | `exists([LongName]) and is_unique([Name])` |
 | Doors are at least 0.9 m wide | `convert([OverallWidth], 'm') >= 0.9` |
