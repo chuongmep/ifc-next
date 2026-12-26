@@ -111,6 +111,9 @@ when the minor version goes up, and each one is listed here.
 - The text of the buttons on the home page of the docs is centred, and the lines and the terminal below them
   no longer touch what is above.
 - The top bar of the docs shows the current version; `packaging/version.py` now keeps it up to date.
+- Web viewer: a small number is no longer shown as 0 (0.0004 m³/s), and what is copied or exported as CSV is not rounded to
+  three decimals. With several models open, each row of the data table shows the unit of its own model, a sum over models in
+  millimetres and metres is `null` instead of a wrong number, and a column added while the rows are read is no longer empty.
 
 ## [0.8.0] - 2026-12-25
 

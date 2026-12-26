@@ -1,6 +1,7 @@
 // ifc.dataTable
 
 import { el, fmt, icon, noFormula, prettyType, readJSON, writeJSON } from "../core/dom.js";
+import { modelIndex } from "../core/models.js";
 import { PanelExtension } from "./extension.js";
 
 /** The built-in fields, in the order the column list shows them. */
@@ -57,6 +58,7 @@ export class DataTableExtension extends PanelExtension {
     this.type = null; // one element type, or all
     this.data = null; // [{id, type, ..fields}]
     this.units = {}; // field -> unit
+    this._modelUnits = null; // with several models: model -> {field -> unit}
     this._selected = new Set();
 
     // head: filter, then menus (rows, element type), columns, export
@@ -141,6 +143,7 @@ export class DataTableExtension extends PanelExtension {
       if (this._reading !== mine) return;
       this.data = this.options.typeObjects ? rows : rows.filter((r) => !TYPE_OBJECT.test(r.type));
       this.units = units?.fields ?? {};
+      this._modelUnits = units?.models ? new Map(units.models.map((m) => [m.model, m.fields ?? {}])) : null;
       this._hay = null;
     } catch (e) {
       if (this._reading !== mine) return;
@@ -178,7 +181,8 @@ export class DataTableExtension extends PanelExtension {
     this._hay = null;
     this._save();
     this.viewer.emit("table-columns", { columns: [...next] });
-    if (added && this.data) this.refresh();
+    // also while the rows are being read: that read does not have the new columns
+    if (added && (this.data || this._reading)) this.refresh();
     else this._filter();
     if (!this.picker.hidden) this._picker();
   }
@@ -294,7 +298,9 @@ export class DataTableExtension extends PanelExtension {
     // ids as in their own file (the viewer offsets those of added models)
     if (f === "id") return plain ? String(this.viewer.localId(val)) : `#${this.viewer.localId(val)}`;
     if (f === "type" && val) return plain ? val : prettyType(val);
-    return this.viewer.formatValue(val, { unit: this.units[f], plain });
+    // with several models each row is in the unit of its own model
+    const units = this._modelUnits ? this._modelUnits.get(modelIndex(r.id)) : this.units;
+    return this.viewer.formatValue(val, { unit: units?.[f], plain });
   }
 
   /** A column's title: the field's name, or the property's (its set in the tooltip). */
