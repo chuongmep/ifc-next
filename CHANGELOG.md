@@ -53,6 +53,8 @@ when the minor version goes up, and each one is listed here.
 - A sweep along an `IfcCompositeCurve` follows `StartParam` and `EndParam`. Before, the whole curve was swept.
 - Cuts near the end of long sections with round corners leave no spikes and no open edges behind.
 - An `IfcEarthworksCut` that is taken out of an element is a hole like an opening: it is not drawn, and never a clash.
+- A cut with a body whose boundary crosses itself, as some exporters write it, no longer pulls the element out of shape. Since
+  0.8.0, a curved wall with such a half space came out twice as long and inside out.
 - A text with `\S\'` (the sign §) no longer hides the statements after it.
 - A header entry that ends with a path in single backslashes (`'C:\S\');`) no longer makes the file unreadable, and a crafted
   string of many `\S\'` is read in no time (1.5 MB took 8 seconds).
