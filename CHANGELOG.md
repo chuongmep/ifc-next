@@ -50,6 +50,8 @@ when the minor version goes up, and each one is listed here.
   be opened again. White space or a comment before the last `;` no longer makes `validate` call a file cut off, and
   `--log-file` with a named pipe does not wait for ever.
 - A face with several outer bounds is drawn as separate pieces. Before, it got a wrong shape and pieces were missing.
+- A cut whose cutter has a face narrower than 0.05 mm beside an edge of the element no longer tears the element. Since
+  0.8.0, such elements came out with most of their volume missing (two steel beams of a public office model).
 - A sweep along an `IfcCompositeCurve` follows `StartParam` and `EndParam`. Before, the whole curve was swept.
 - Cuts near the end of long sections with round corners leave no spikes and no open edges behind.
 - An `IfcEarthworksCut` that is taken out of an element is a hole like an opening: it is not drawn, and never a clash.
