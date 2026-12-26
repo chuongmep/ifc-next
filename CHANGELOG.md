@@ -8,6 +8,38 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Added
+
+- `info` tells where the model is on the map (`map_position`): the coordinate reference system, east, north and height of its
+  origin in metres, and the angle from east to its x axis.
+- `convert`, `tree`, `validate` and `clash` say in `warnings` (standard error in the CLI) what was silent before: an empty 3D
+  file and why it is empty, elements that have only lines, elements in no storey or other place (`unplaced` in the JSON of
+  `tree`), a side of a clash test that selects nothing, and a class, field or model that no file has.
+- Keys that nothing reads are named, with the likely one, in clash tests and in the requests of `convert`, `create` and
+  `edit`: `tolrance`, did you mean `tolerance`? A key that starts with `_` is a note.
+
+### Changed
+
+- `clash` between files compares them by their place on the map when all of them have one in the same coordinate reference
+  system, and warns when that moves them. `coordinates: "model"` (`--coordinates model`) compares the coordinates in the
+  files, as before. The clash tool of the browser viewer still does that.
+- `convert` ends with exit code 1 when every element failed and the 3D file is empty.
+- `create`: the `Qto_` set of a roof, covering, footing, member or pile has the quantities the standard gives that class. The others
+  are in `BaseQuantities`: the volume of a slab written as `IfcRoof` moves there from `Qto_RoofBaseQuantities`.
+- `IfcSpatialZone` (fire compartments and the like) is left out of 3D formats and of the browser viewer by default, as `IfcSpace` is.
+  `--include IfcSpatialZone` or `--exclude ""` shows them, see-through.
+
+### Fixed
+
+- Holes in the faces of breps and face sets that overlap each other or cross the outline are left out. Before, they were
+  filled or covered twice: a public model had 116 m² of holes filled in one slab.
+- `create`: the quantities of walls and slabs count a part that openings or holes share once, and leave out what
+  reaches over the edge. Those of a wall include `extend_start` and `extend_end`.
+- `create`: a `seed` or `project_key` given as a number is used. Before, it had no effect and the GlobalIds were new each time.
+- An object that is only referred to by a storey (`IfcRelReferencedInSpatialStructure`), as fire zones often are, is in
+  `tree` and has a `storey` and `container`.
+- OBJ keeps the micrometre far from the origin. Before, its numbers were rounded to 32 bits, half a metre at map coordinates.
+
 ## [0.9.0] - 2026-12-26
 
 ### Added

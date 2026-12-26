@@ -173,11 +173,9 @@ its case fails with `FIXED`, so that it gets updated.
 | Case | Limit |
 |---|---|
 | [004](cases/004_who_made_it.py) | The Python SDK does not give the file header (author, time, description). The command `ifcnext info` does. |
-| [018](cases/018_fire_zones.py) | Zones joined by IfcRelReferencedInSpatialStructure are not in `tree()` and have no storey. |
 | [057](cases/057_type_of_another_class.py) | `validate` against the schema does not report such pairs. The case compares the names. |
 | [058](cases/058_quantities_against_shape.py) | There is no ready made check that compares quantities with the geometry. The case does it in ten lines. |
 | [077](cases/077_product_library.py) | The shape of a type without an occurrence is not converted. A warning says so. |
-| [078](cases/078_far_from_origin.py) | OBJ is a text format, but its coordinates are rounded to 32 bits as well. |
 | [079](cases/079_map_coordinates.py) | No option applies the map conversion. The case does the calculation itself. |
 | [080](cases/080_heavy_elements.py) | No command lists triangles per element or per class. The case counts them. |
 | [094](cases/094_one_storey_as_ifc.py) | The shapes of deleted elements stay in the file, so it does not get as small as it could. |

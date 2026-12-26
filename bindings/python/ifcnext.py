@@ -479,7 +479,7 @@ class ConvertOptions(TypedDict, total=False):
     duckdb: str
     """DuckDB: the duckdb program (default IFCNEXT_DUCKDB, else duckdb on the PATH)."""
     exclude: Sequence[str]
-    """Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace)."""
+    """Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace, IfcSpatialZone)."""
     openings: bool
     """Geometry: subtract openings (default True)."""
     segments: int

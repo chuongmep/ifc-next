@@ -2,7 +2,7 @@
 title: "Chuyển đổi: bảng, tiến độ, 3D"
 description: "Chuyển mô hình IFC sang CSV, Excel, SQLite, Parquet, DuckDB, JSON, Primavera P6 XER, GLB, glTF, OBJ, STL và USD bằng ifcnext, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt."
 updated: "2026-12-13"
-source: "227e68dc03ba"
+source: "b7028963d208"
 ---
 
 <p class="lead">`ifcnext convert` ghi một mô hình IFC sang định dạng khác: **bảng** cho bảng tính và cơ sở dữ liệu, **tiến độ Primavera P6**, hoặc **3D** cho trình xem và game engine. Định dạng được xác định theo phần mở rộng của file đầu ra. Cùng phép chuyển đổi này có trong mọi SDK, qua HTTP, cho AI agent qua MCP, và trong trình duyệt.</p>
@@ -126,7 +126,7 @@ TASKPRED: 0 rows, 11 columns
 
 ## 3D
 
-Các product được tạo mesh song song và ghi dạng stream vào file, nên mô hình cỡ nào cũng chuyển đổi được với bộ nhớ có giới hạn. Mặc định giống `IfcConvert` của IfcOpenShell: `IfcOpeningElement` và `IfcSpace` không được xuất, và lỗ mở được trừ khỏi tường và sàn.
+Các product được tạo mesh song song và ghi dạng stream vào file, nên mô hình cỡ nào cũng chuyển đổi được với bộ nhớ có giới hạn. Mặc định theo `IfcConvert` của IfcOpenShell: `IfcOpeningElement`, `IfcSpace` và `IfcSpatialZone` không được xuất, và lỗ mở được trừ khỏi tường và sàn.
 
 <Video name="convert-3d" />
 
@@ -158,7 +158,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
 | `-s C,…` | `select` | các cột có sẵn (+ thuộc tính) | Các cột của `elements`, theo thứ tự |
 | `--no-properties` | `properties` | `true` | Kèm giá trị thuộc tính và khối lượng |
 | `--activities` | `activities` | `tasks` | XER: các task của mô hình, hoặc mỗi element một activity |
-| `--exclude T,…` | `exclude` | `IfcOpeningElement,IfcSpace` | 3D: các lớp bị bỏ qua |
+| `--exclude T,…` | `exclude` | `IfcOpeningElement,IfcSpace,IfcSpatialZone` | 3D: các lớp bị bỏ qua |
 | `--no-openings` | `openings` | `true` | 3D: trừ lỗ mở khỏi cấu kiện chủ |
 | `--segments N` | `segments` | 24 | 3D: số đoạn tối thiểu trên một vòng tròn đầy đủ; bán kính lớn được chia thêm để sai lệch không quá 1 mm |
 | `--y-up` / `--z-up` | `y_up` | Y hướng lên cho glTF và GLB | 3D: trục hướng lên |

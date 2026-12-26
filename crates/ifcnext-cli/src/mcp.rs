@@ -269,7 +269,7 @@ pub fn tools(writes: Writes) -> Json {
                 "select": strings("Data formats: the columns of elements, in order (fields and Pset.Property names)"),
                 "properties": {"type": "boolean", "description": "Data formats: include property and quantity values (default true)"},
                 "activities": {"type": "string", "enum": ["tasks", "elements"], "description": "XER: from the model's IfcTasks (default) or one per element, grouped by building and storey"},
-                "exclude": strings("Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace)"),
+                "exclude": strings("Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace, IfcSpatialZone)"),
                 "openings": {"type": "boolean", "description": "Geometry: subtract openings (default true)"},
                 "y_up": {"type": "boolean", "description": "Geometry: Y-up (default for glb and gltf)"},
                 "center": {"type": "boolean", "description": "Geometry: move the model's centre to the origin"},

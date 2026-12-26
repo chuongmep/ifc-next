@@ -2,7 +2,7 @@
 title: "Xử lý sự cố"
 description: "Những lỗi hay gặp nhất khi bắt đầu dùng ifcnext, kèm cách sửa cho từng lỗi."
 updated: "2026-12-26"
-source: "d2dbef05a027"
+source: "18725dbb4bcb"
 ---
 
 <p class="lead">Tìm lỗi của bạn trong các tiêu đề, rồi làm theo cách sửa. Có thêm câu trả lời trong [Hỏi đáp](faq.html) và [Lỗi & mã thoát](errors.html).</p>
@@ -70,7 +70,7 @@ Nếu lệnh nào cũng chậm, hãy chạy `ifcnext doctor --cache`: lệnh nà
 Đọc dòng tóm tắt của `ifcnext convert`. `failed` là số phần tử không dựng được hình học.
 
 - Chạy lại lệnh với `-vv` để xem là những phần tử nào và vì sao.
-- `IfcSpace` và `IfcOpeningElement` được bỏ ra có chủ ý. Thêm `--exclude ""` để xuất cả chúng.
+- `IfcSpace`, `IfcOpeningElement` và `IfcSpatialZone` được bỏ ra có chủ ý. Thêm `--exclude ""` để xuất cả chúng.
 
 ## Mô hình nằm xa gốc tọa độ, hoặc bị rung trong trình xem {#far-away}
 

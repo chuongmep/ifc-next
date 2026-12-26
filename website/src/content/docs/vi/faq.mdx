@@ -2,7 +2,7 @@
 title: "Câu hỏi thường gặp & xử lý sự cố"
 description: "Giải đáp các câu hỏi và vấn đề thường gặp khi dùng ifcnext."
 updated: "2026-12-22"
-source: "7bf2676b0713"
+source: "144dc0de1a68"
 ---
 
 <p class="lead">Trả lời ngắn cho những câu hỏi được hỏi nhiều nhất.</p>
@@ -64,7 +64,7 @@ Có: `-j 4` dùng 4 worker thread.
 
 ### Một số phần tử bị thiếu trong file GLB. {#some-elements-are-missing-from-my-glb}
 
-Xem dòng tóm tắt: `failed` đếm các product không dựng được hình học. Chạy với `-vv` để xem là những product nào và vì sao. `IfcSpace` và `IfcOpeningElement` bị loại theo mặc định; dùng `--exclude ""` để bao gồm tất cả (`--include IfcSpace` chỉ xuất các không gian). Product chỉ có representation dạng trục hoặc footprint thì không có body để xuất.
+Xem dòng tóm tắt: `failed` đếm các product không dựng được hình học. Chạy với `-vv` để xem là những product nào và vì sao. `IfcSpace`, `IfcOpeningElement` và `IfcSpatialZone` bị loại theo mặc định; dùng `--exclude ""` để bao gồm tất cả (`--include IfcSpace` chỉ xuất các không gian). Product chỉ có representation dạng trục hoặc footprint thì không có body để xuất.
 
 ### Mô hình ở rất xa gốc tọa độ, hoặc bị rung trong trình xem. {#the-model-is-far-from-the-origin-or-it-jitters-in-the-viewer}
 

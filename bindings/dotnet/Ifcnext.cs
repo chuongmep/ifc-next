@@ -1819,7 +1819,7 @@ public sealed class ConvertOptions : RequestFields
     public string? Activities { get; set; }
     /// <summary>DuckDB: the duckdb program (default IFCNEXT_DUCKDB, else duckdb on the PATH).</summary>
     public string? Duckdb { get; set; }
-    /// <summary>Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace).</summary>
+    /// <summary>Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace, IfcSpatialZone).</summary>
     public string[]? Exclude { get; set; }
     /// <summary>Geometry: subtract openings (default true).</summary>
     public bool? Openings { get; set; }

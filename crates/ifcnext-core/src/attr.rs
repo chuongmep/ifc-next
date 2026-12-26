@@ -96,6 +96,8 @@ pub(crate) const ASSOCIATES_CLASSIFICATION: RelSpec = RelSpec { ty: "IFCRELASSOC
 
 /// Relationships that build the spatial / decomposition tree.
 pub(crate) const SPATIAL_RELS: [RelSpec; 3] = [AGGREGATES, NESTS, CONTAINED];
+/// `IfcRelReferencedInSpatialStructure`: a place and what also belongs to it.
+pub(crate) const REFERENCED: RelSpec = RelSpec { ty: "IFCRELREFERENCEDINSPATIALSTRUCTURE", parent: REL_RELATING, children: REL_RELATED };
 
 // ------------------------------------------------------------- properties
 

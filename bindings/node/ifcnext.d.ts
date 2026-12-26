@@ -291,7 +291,7 @@ export interface ConvertOptions {
   activities?: "tasks" | "elements";
   /** DuckDB: the duckdb program (default `IFCNEXT_DUCKDB`, else `duckdb` on the PATH). */
   duckdb?: string;
-  /** Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace). */
+  /** Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace, IfcSpatialZone). */
   exclude?: string[];
   /** Geometry: subtract openings (default true). */
   openings?: boolean;

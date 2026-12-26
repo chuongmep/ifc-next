@@ -2,7 +2,7 @@
 title: "几何与转换"
 description: "用 ifcnext 将 IFC 几何转换为 GLB、glTF、OBJ、STL 和 USD：选项、坐标系、支持范围与性能。"
 updated: "2026-12-13"
-source: "b5b12d33b8c9"
+source: "27c7287489be"
 ---
 
 <p class="lead">`ifcnext convert` 把 IFC 模型中的产品转换为三角网格，并写出为 **GLB**（二进制 glTF 2.0）、**glTF**、**OBJ**（+ MTL）、**STL** 或 **USD**。（它也能写出表格和 进度计划：见 [转换](convert.html)。）洞口会被扣减，所有网格的法向 朝外。输出以流式写出，因此即使是非常大的模型，转换时的内存占用也有上限。</p>
@@ -15,14 +15,14 @@ $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
 … bytes in model.glb | parse …
 ```
 
-输出格式由文件扩展名决定。默认行为与 IfcOpenShell 的 `IfcConvert` 一致： 不导出 `IfcOpeningElement` 和 `IfcSpace`，扣减洞口，GLB 采用 Y 轴向上。
+输出格式由文件扩展名决定。默认行为与 IfcOpenShell 的 `IfcConvert` 相近： 不导出 `IfcOpeningElement`、`IfcSpace` 和 `IfcSpatialZone`，扣减洞口，GLB 采用 Y 轴向上。
 
 ## 选项 {#options}
 
 | 选项 | 默认值 | 作用 |
 |---|---|---|
 | `-t T,…` (`--include`) | 所有产品 | 只导出这些实体类型或通配模式（可重复，逗号分隔） |
-| `--exclude T,…` | `IfcOpeningElement,IfcSpace` | 跳过这些类型。设置后会替换默认列表。 |
+| `--exclude T,…` | `IfcOpeningElement,IfcSpace,IfcSpatialZone` | 跳过这些类型。设置后会替换默认列表。 |
 | `--no-openings` | 关闭 | 不扣减洞口（更快；墙保持实心） |
 | `--segments N` | 24 | 每整圆的最少分段数。半径越大分段越多，使弦与圆弧的距离不超过 1 mm（整圆最多 1024 段） |
 | `--y-up` / `--z-up` | GLB 和 glTF 为 Y 轴向上，OBJ、STL 和 USD 为 Z 轴向上 | 输出的向上轴 |
@@ -62,7 +62,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no
 |---|---|
 | 坐标的单位 | 米，所有格式都一样 |
 | 向上轴 | GLB 和 glTF 中为 Y 轴向上（glTF 的要求），OBJ、STL 和 USD 中为 Z 轴向上（与 IFC 相同）。可用 `--y-up` / `--z-up` 更改。 |
-| 原点 | 模型自身的原点。带地理坐标的模型可能离原点数公里，在查看器中会损失精度：请加上 `--center`。 |
+| 原点 | 模型自身的原点。带地理坐标的模型可能离原点数公里，在查看器中会损失精度：请加上 `--center`。OBJ 是文本格式，在那里仍能保持微米精度；其他格式存储 32 位数值。 |
 | 哪个网格对应哪个构件 | GLB 节点名和 OBJ 组名就是构件的 GlobalId；GLB extras 中还带有 `id`、`type` 和 `name`，因此在查看器中点击即可回溯到构件的属性。 |
 
 ## 在程序中使用 {#from-code}

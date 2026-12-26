@@ -59,7 +59,7 @@ pub struct Node {
     pub name: String,
     /// GlobalId (empty when absent).
     pub guid: String,
-    /// Aggregated, nested and contained objects, sorted by id.
+    /// Aggregated, nested and contained objects, and referenced ones without another place, sorted by id.
     pub children: Vec<Node>,
 }
 
@@ -72,6 +72,10 @@ fn rel_children(m: &Model) -> FxMap<u64, Vec<u64>> {
                 map.entry(parent).or_default().extend(a.get(rel.children).map(|v| v.as_refs()).unwrap_or_default());
             }
         }
+    }
+    let placed: FxSet<u64> = map.values().flatten().copied().collect();
+    for (object, place) in crate::query::referenced_pairs(m, |o| placed.contains(&o)) {
+        map.entry(place).or_default().push(object);
     }
     map
 }
@@ -100,7 +104,8 @@ fn node(m: &Model, id: u64, kids: &FxMap<u64, Vec<u64>>, depth: usize, seen: &mu
     Node { id, ty: e.map(|e| e.type_name().to_string()).unwrap_or_default(), name: s(attr::NAME), guid: s(attr::GLOBAL_ID), children }
 }
 
-/// Spatial trees rooted at each `IfcProject`. Each object appears at most once.
+/// Spatial trees rooted at each `IfcProject`. Each object appears at most once; one that a
+/// place only refers to (`IfcRelReferencedInSpatialStructure`) is there when it has no other.
 pub fn spatial_tree(m: &Model) -> Vec<Node> {
     let kids = rel_children(m);
     let mut seen = FxSet::default();

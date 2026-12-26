@@ -14,14 +14,14 @@ $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
 … bytes in model.glb | parse …
 ```
 
-The output format comes from the file extension. Defaults match IfcOpenShell's `IfcConvert`: `IfcOpeningElement` and `IfcSpace` are not exported, openings are subtracted, and GLB is Y-up.
+The output format comes from the file extension. Defaults follow IfcOpenShell's `IfcConvert`: `IfcOpeningElement`, `IfcSpace` and `IfcSpatialZone` are not exported, openings are subtracted, and GLB is Y-up.
 
 ## Options
 
 | Option | Default | Effect |
 |---|---|---|
 | `-t T,…` (`--include`) | all products | Only these entity types or globs (repeatable, comma separated) |
-| `--exclude T,…` | `IfcOpeningElement,IfcSpace` | Skip these types. Setting it replaces the default list. |
+| `--exclude T,…` | `IfcOpeningElement,IfcSpace,IfcSpatialZone` | Skip these types. Setting it replaces the default list. |
 | `--no-openings` | off | Do not subtract openings (faster; walls stay solid) |
 | `--segments N` | 24 | Fewest segments per full circle. A large radius gets more, so that no chord is over 1 mm from its arc (up to 1024 for a full circle) |
 | `--y-up` / `--z-up` | Y-up for GLB and glTF, Z-up for OBJ, STL and USD | Up axis of the output |
@@ -61,7 +61,7 @@ Exported geometry is always in **metres**, whatever unit the IFC file uses: a wa
 |---|---|
 | Unit of the coordinates | Metres, in every format |
 | Up axis | Y-up in GLB and glTF (as glTF requires), Z-up in OBJ, STL and USD (as IFC). Change it with `--y-up` / `--z-up`. |
-| Origin | The model's own origin. Georeferenced models can be kilometres away from it, which loses precision in viewers: add `--center`. |
+| Origin | The model's own origin. Georeferenced models can be kilometres away from it, which loses precision in viewers: add `--center`. OBJ is text and keeps the micrometre there; the other formats store 32-bit numbers. |
 | Which mesh is which element | GLB node names and OBJ group names are the element's GlobalId; GLB extras also carry `id`, `type` and `name`, so a click in a viewer leads back to the element's properties. |
 
 ## From a program {#from-code}

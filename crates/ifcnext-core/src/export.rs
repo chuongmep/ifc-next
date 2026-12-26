@@ -157,6 +157,19 @@ impl MaterialTable {
     }
 }
 
+/// A coordinate as OBJ has it. Text has no 32-bit limit: to a micrometre however far from
+/// the origin, and finer where 32 bits are (below 8 m).
+struct ObjNumber(f64);
+
+impl std::fmt::Display for ObjNumber {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.0.abs() < 8.0 {
+            return write!(f, "{}", self.0 as f32);
+        }
+        write!(f, "{}", (self.0 * 1e6).round() / 1e6)
+    }
+}
+
 /// Streaming Wavefront OBJ writer: shapes are written as they come.
 pub struct ObjWriter<W: Write, M: Write> {
     out: W,
@@ -179,7 +192,7 @@ impl<W: Write, M: Write> ObjWriter<W, M> {
             let mi = self.mats.index(&Paint { color: c, finish: None });
             writeln!(self.out, "usemtl {}", self.mats.name(mi))?;
             for v in &m.pos {
-                writeln!(self.out, "v {} {} {}", v.x as f32, v.y as f32, v.z as f32)?;
+                writeln!(self.out, "v {} {} {}", ObjNumber(v.x), ObjNumber(v.y), ObjNumber(v.z))?;
             }
             for t in &m.tri {
                 writeln!(self.out, "f {} {} {}", t[0] as usize + self.base, t[1] as usize + self.base, t[2] as usize + self.base)?;
