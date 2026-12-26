@@ -15,6 +15,7 @@
 
 use crate::overlay::Operation;
 use crate::{Editor, Error, Result, Saved};
+use ifcnext_write::json::check_value_object;
 use ifcnext_write::{args, QuantityKind};
 use serde_json::{json, Value as Json};
 use std::path::Path;
@@ -194,6 +195,7 @@ fn quantity_arg(v: &Json, kind: Option<&str>, name: &str) -> Result<(Option<f64>
     match v {
         Json::Null => Ok((None, kind)),
         Json::Object(o) => {
+            check_value_object(o, &["type", "kind", "value"]).map_err(|e| e.within(format!("quantity {name:?}")))?;
             let k = o.get("type").or_else(|| o.get("kind")).and_then(Json::as_str);
             let val = args::required(v, "value", &format!("quantity {name:?} needs a value"))?;
             let inner = if val.is_null() { None } else { Some(val.as_f64().ok_or_else(|| Error::refused(format!("quantity {name:?} must be a number")))?) };

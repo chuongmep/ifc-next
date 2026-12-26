@@ -114,6 +114,20 @@ pub fn placement(v: &Json) -> Result<Placement> {
     Ok(p)
 }
 
+/// Refuse an object given for a value that has no `value`, or something next to it that
+/// would be ignored: a value misspelt `valeu` is not `null`, which removes, and
+/// `{"value": 3, "unit": "m"}` in a millimetre project is not 3.
+pub fn check_value_object(o: &serde_json::Map<String, Json>, known: &[&str]) -> Result<()> {
+    if let Some(k) = o.keys().find(|k| !known.contains(&k.as_str())) {
+        let hint = if k.to_ascii_lowercase().starts_with("unit") { ": numbers are in the project's unit" } else { "" };
+        return err(format!("{k:?} is not a part of a value ({}){hint}", known.join(", ")));
+    }
+    if !o.contains_key("value") {
+        return err("a value given as an object needs \"value\"");
+    }
+    Ok(())
+}
+
 /// One property value: string, bool, integer, real, or
 /// `{"type":"IfcLengthMeasure","value":2.5}`. `null` → `None`.
 pub fn prop_value(v: &Json) -> Result<Option<PropValue>> {
@@ -127,6 +141,7 @@ pub fn prop_value(v: &Json) -> Result<Option<PropValue>> {
         },
         Json::Array(a) => PropValue::text(a.iter().map(|x| x.as_str().map(str::to_string).unwrap_or_else(|| x.to_string())).collect::<Vec<_>>().join(", ")),
         Json::Object(o) => {
+            check_value_object(o, &["type", "value"])?;
             let inner = o.get("value").map(prop_value).transpose()?.flatten();
             let Some(inner) = inner else { return Ok(None) };
             match o.get("type") {
@@ -185,6 +200,7 @@ fn quantities(v: &Json) -> Result<Vec<(String, QuantityKind, f64)>> {
         let (kind, val) = match x {
             Json::Number(n) => (QuantityKind::guess(k), n.as_f64().unwrap_or(0.0)),
             Json::Object(q) => {
+                check_value_object(q, &["type", "value"]).map_err(|e| e.within(format!("quantity {k:?}")))?;
                 let kind = match q.get("type").and_then(Json::as_str) {
                     Some(t) => QuantityKind::parse(t).ok_or_else(|| Error::refused(format!("unknown quantity type {t:?}")))?,
                     None => QuantityKind::guess(k),
