@@ -35,8 +35,11 @@ mod error;
 pub mod guid;
 #[cfg(feature = "json")]
 pub mod json;
+#[cfg(feature = "json")]
+mod keys;
 pub mod layout;
 mod model;
+pub mod names;
 mod placement;
 pub mod schema;
 #[cfg(feature = "json")]

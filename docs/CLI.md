@@ -242,7 +242,7 @@ ifcnext validate flat-v2.ifc
 echo '[{"op":"set_property","element":51,"pset":"Pset_WallCommon","name":"FireRating","value":"REI90"}]' | ifcnext edit flat-v2.ifc -
 ```
 
-Operations: `set_attribute`, `set_property`, `set_quantity`, `delete_element`, and the
+Operations: `set_attribute`, `set_property`, `set_quantity`, `set_material`, `delete_element`, and the
 `create` operations (`wall`, `slab`, `column`, ...) with `storey` naming an existing
 storey; see docs/ABI.md, Editor. A GlobalId that another object of the file already
 has is refused (`duplicate GlobalId`).

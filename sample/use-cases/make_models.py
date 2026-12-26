@@ -1,4 +1,5 @@
-"""Writes the example building in models/ (office, its MEP model, steel, rebar, a schedule).
+"""Writes the example building in models/ (office, its MEP model, steel, rebar, a schedule,
+a workshop with every kind of material, a cabin in feet, a file with mixed units).
 
     python make_models.py
 
@@ -220,6 +221,90 @@ def schedule(path):
     add_lines(path, lines)
 
 
+def workshop(path):
+    """One room of 6 x 4 m that has every kind of material IFC knows: layers with an air gap, constituents, a profile, a list, none."""
+    with ifcnext.Writer(path, project="Workshop", building="Workshop", **OPTIONS) as w:
+        w.storey("Ground floor", 0)
+        for name in ["Brick", "Mineral wool", "Timber", "Glass", "Steel S355", "Concrete C25/30"]:
+            w.material(name)
+        w.type("IfcWallType", "Cavity wall 300", predefined_type="SOLIDWALL", key="cavity")
+        for k, y in enumerate([0, 4300]):
+            w.wall([0, y], [6000, y], 300, 3000, name=f"Cavity wall {k}", type="Cavity wall 300", external=True, key=f"cavity{k}")
+        w.slab(rect=[0, 150, 6000, 4150], thickness=200, name="Floor", material="Concrete C25/30", key="floor")
+        roof = w.slab(rect=[0, 150, 6000, 4150], thickness=250, elevation=3000, name="Roof", key="roof")["id"]
+        post = w.column([3000, 2000], 3000, width=200, depth=200, name="Post", key="post")["id"]
+        window = w.box("IfcWindow", [7000, 0, 900], [8500, 100, 2100], name="Window", key="window")["id"]
+        w.box("IfcFurniture", [500, 500, 0], [2500, 1300, 900], name="Workbench", key="bench")
+    with ifcnext.open(path) as m:
+        cavity = next(m.elements(types=["IfcWallType"], select=["id"]))["id"]
+        ids = {e["args"][0]: e["id"] for e in m.entities("IfcMaterial")}
+    brick, wool, timber, glass, steel_, concrete = (f"#{ids[n]}" for n in ["Brick", "Mineral wool", "Timber", "Glass", "Steel S355", "Concrete C25/30"])
+    lines = [
+        f"IFCMATERIALLAYER({brick},100.,$,'Outer leaf',$,$,$)", "IFCMATERIALLAYER($,50.,.T.,'Air gap',$,$,$)",
+        f"IFCMATERIALLAYER({wool},100.,$,'Insulation',$,$,$)", f"IFCMATERIALLAYER({brick},50.,$,'Inner leaf',$,$,$)",
+        "IFCMATERIALLAYERSET(({0},{1},{2},{3}),'Cavity wall 300',$)",
+        f"IFCRELASSOCIATESMATERIAL('{guid('cavity layers')}',$,$,$,(#{cavity}),{{4}})",
+        f"IFCMATERIALCONSTITUENT('Frame',$,{timber},0.2,'Framing')", f"IFCMATERIALCONSTITUENT('Glazing',$,{glass},0.8,'Glazing')",
+        "IFCMATERIALCONSTITUENTSET('Window',$,({6},{7}))", f"IFCRELASSOCIATESMATERIAL('{guid('window parts')}',$,$,$,(#{window}),{{8}})",
+        "IFCRECTANGLEPROFILEDEF(.AREA.,'200x200',$,200.,200.)", f"IFCMATERIALPROFILE('200x200',$,{steel_},{{10}},$,$)",
+        "IFCMATERIALPROFILESET('Post',$,({11}),$)", f"IFCRELASSOCIATESMATERIAL('{guid('post profile')}',$,$,$,(#{post}),{{12}})",
+        f"IFCMATERIALLIST(({timber},{wool}))", f"IFCRELASSOCIATESMATERIAL('{guid('roof list')}',$,$,$,(#{roof}),{{14}})",
+    ]
+    for material, density in [(brick, 1800), (wool, 40), (steel_, 7850), (concrete, 2400)]:
+        lines += [f"IFCPROPERTYSINGLEVALUE('MassDensity',$,IFCMASSDENSITYMEASURE({density}.),$)",
+                  f"IFCMATERIALPROPERTIES('Pset_MaterialCommon',$,({{{len(lines)}}}),{material})"]
+    add_lines(path, lines)
+
+
+def cabin(path):
+    """A cabin of 20 x 12 feet: every number in the file is in feet, square feet or cubic feet."""
+    sizes = {}
+    with ifcnext.Writer(path, project="Cabin", building="Cabin", **{**OPTIONS, "units": "ft"}) as w:
+        w.storey("Ground floor", 0)
+        w.material("Timber")
+        w.material("Concrete C25/30")
+        for k, y in enumerate([0, 12]):
+            r = w.wall([0, y], [20, y], 0.5, 9, name=f"Cabin wall {k}", external=True, material="Timber", key=f"cabin{k}")
+            sizes[r["id"]] = "Qto_WallBaseQuantities", {"GrossSideArea": 180, "NetSideArea": 180, "GrossVolume": 90, "NetVolume": 90}
+        r = w.slab(rect=[0, 0, 20, 12], thickness=0.75, name="Cabin floor", material="Concrete C25/30", key="cabinfloor")
+        sizes[r["id"]] = "Qto_SlabBaseQuantities", {"GrossArea": 240, "NetArea": 240, "GrossVolume": 180, "NetVolume": 180}
+    # the writer gives areas and volumes in metric units: declare feet, then write the numbers in feet
+    add_lines(path, [
+        "IFCDIMENSIONALEXPONENTS(2,0,0,0,0,0,0)", "IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE. )",
+        "IFCMEASUREWITHUNIT(IFCAREAMEASURE(0.09290304),{1})", "IFCDIMENSIONALEXPONENTS(3,0,0,0,0,0,0)",
+        "IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE. )", "IFCMEASUREWITHUNIT(IFCVOLUMEMEASURE(0.028316846592),{4})",
+    ])
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    ids = [int(n) for n in re.findall(r"^#(\d+)=", text, re.M)][-6:]
+    text = text.replace("IFCSIUNIT(*,.AREAUNIT.,$,.SQUARE_METRE.)", f"IFCCONVERSIONBASEDUNIT(#{ids[0]},.AREAUNIT.,'SQUARE FOOT',#{ids[2]})")
+    text = text.replace("IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.)", f"IFCCONVERSIONBASEDUNIT(#{ids[3]},.VOLUMEUNIT.,'CUBIC FOOT',#{ids[5]})")
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text.replace("METRE. )", "METRE.)"))
+    ifcnext.edit(path, [{"op": "set_quantity", "element": i, "qto": name, "quantities": q} for i, (name, q) in sizes.items()])
+
+
+def mixed(path):
+    """A model in millimetres where some quantities have a unit of their own, as several exporters write them."""
+    with ifcnext.Writer(path, project="Mixed units", building="Shed", **OPTIONS) as w:
+        w.storey("Ground floor", 0)
+        door = w.box("IfcDoor", [0, 0, 0], [900, 100, 2100], name="Door in metres", key="mixdoor")["id"]
+        slab = w.box("IfcSlab", [0, 0, -200], [6000, 4000, 0], name="Slab in cubic feet", key="mixslab")["id"]
+        w.box("IfcSlab", [7000, 0, -200], [13000, 4000, 0], name="Slab in cubic metres", key="mixslab2", quantities={"Qto_SlabBaseQuantities": {"NetVolume": 4.8}})
+        w.box("IfcDoor", [2000, 0, 0], [2800, 100, 2100], name="Door in millimetres", key="mixdoor2", quantities={"Qto_DoorBaseQuantities": {"Width": 800, "Height": 2100}})
+    add_lines(path, [
+        "IFCSIUNIT(*,.LENGTHUNIT.,$,.METRE.)", "IFCSIUNIT(*,.VOLUMEUNIT.,$,.CUBIC_METRE.)",
+        "IFCDIMENSIONALEXPONENTS(3,0,0,0,0,0,0)", "IFCMEASUREWITHUNIT(IFCVOLUMEMEASURE(0.028316846592),{1})",
+        "IFCCONVERSIONBASEDUNIT({2},.VOLUMEUNIT.,'cubic foot',{3})",
+        "IFCQUANTITYLENGTH('Width',$,{0},0.9,$)", "IFCQUANTITYLENGTH('Height',$,{0},2.1,$)",
+        f"IFCELEMENTQUANTITY('{guid('door qto')}',$,'Qto_DoorBaseQuantities',$,$,({{5}},{{6}}))",
+        f"IFCRELDEFINESBYPROPERTIES('{guid('door has qto')}',$,$,$,(#{door}),{{7}})",
+        "IFCQUANTITYVOLUME('NetVolume',$,{4},169.51040,$)",
+        f"IFCELEMENTQUANTITY('{guid('slab qto')}',$,'Qto_SlabBaseQuantities',$,$,({{9}}))",
+        f"IFCRELDEFINESBYPROPERTIES('{guid('slab has qto')}',$,$,$,(#{slab}),{{10}})",
+    ])
+
+
 if __name__ == "__main__":
     def at(name):
         return os.path.join(MODELS, name)
@@ -230,6 +315,9 @@ if __name__ == "__main__":
     steel(at("steel.ifc"))
     rebar(at("rebar.ifc"))
     schedule(at("schedule.ifc"))
+    workshop(at("workshop.ifc"))
+    cabin(at("cabin.ifc"))
+    mixed(at("mixed-units.ifc"))
     for name in sorted(os.listdir(MODELS)):
         if name.endswith(".ifc"):
             print(name, os.path.getsize(at(name)))

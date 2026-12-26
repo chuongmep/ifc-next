@@ -9,9 +9,14 @@
 
 use crate::{ErrorCode, OpError, OpResult, Out};
 use ifcnext::Model;
+use ifcnext_convert::json::OPTION_KEYS;
 use ifcnext_convert::{ErrorKind, Options, Report};
+use ifcnext_write::names::unknown_keys;
 use serde_json::{json, Value as Json};
 use std::path::Path;
+
+/// What a request has besides the options: where the model is and the result goes.
+const REQUEST_KEYS: &[&str] = &["op", "path", "output", "max_bytes", "formats", "model", "dry_run"];
 
 /// The error code of a conversion error.
 pub fn op_err(e: ifcnext_convert::Error) -> OpError {
@@ -58,6 +63,13 @@ pub fn model_warnings(m: &Model, req: &Json, report: &Report) -> OpResult<Vec<St
     let q = super::model::element_query(req)?;
     let empty = report.tables.iter().any(|t| t.name == "elements" && t.rows == 0) || report.geometry.as_ref().is_some_and(|g| g.products == 0);
     let mut warnings: Vec<String> = super::model::incomplete_warning(m).into_iter().collect();
+    if let Some(o) = req.as_object() {
+        // (a null is an option not given: SDKs send those)
+        let keys = o.iter().filter(|(_, v)| !v.is_null()).map(|(k, _)| k.as_str());
+        warnings.extend(unknown_keys("options", keys, &[OPTION_KEYS, REQUEST_KEYS].concat()));
+    }
+    let excluded = super::model::element_query(&json!({"types": req.get("exclude")}))?;
+    warnings.extend(super::model::name_hints(m, &excluded, &[], true).into_iter().map(|h| format!("exclude: {h}")));
     warnings.extend(super::model::name_hints(m, &q, q.select.as_deref().unwrap_or_default(), !empty));
     let properties = req.get("properties").and_then(Json::as_bool) != Some(false);
     if q.select.is_none() && properties && !report.tables.is_empty() {

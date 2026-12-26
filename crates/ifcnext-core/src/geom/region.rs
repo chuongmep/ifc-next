@@ -3,7 +3,9 @@
 //! triangulated.
 
 use super::profile::Profile;
-use crate::tess::{twice_signed_area, P2};
+use crate::math::V3;
+use crate::mesh::Mesh;
+use crate::tess::{self, twice_signed_area, P2};
 use crate::FxMap;
 
 fn sub(a: P2, b: P2) -> P2 {
@@ -255,8 +257,14 @@ pub(super) fn resolve(p: Profile, eps: f64) -> Vec<Profile> {
     if p.open || is_simple(&p, eps) {
         return vec![p];
     }
-    let (at, rings) = noded(&p, eps);
-    let Some(loops) = boundary(&at, &rings) else { return vec![p] };
+    left(&p, eps).unwrap_or_else(|| vec![p])
+}
+
+/// The region that `p` leaves, as outlines that do not cross; `None` when its
+/// boundary cannot be followed.
+fn left(p: &Profile, eps: f64) -> Option<Vec<Profile>> {
+    let (at, rings) = noded(p, eps);
+    let loops = boundary(&at, &rings)?;
     let length = |r: &[P2]| edges(r).map(|(a, b)| dist(a, b)).sum::<f64>();
     // what is thinner than the tolerance is nothing
     let loops = loops.into_iter().filter(|r| r.len() >= 3 && twice_signed_area(r).abs() > eps * length(r));
@@ -269,7 +277,92 @@ pub(super) fn resolve(p: Profile, eps: f64) -> Vec<Profile> {
             o.holes.push(h);
         }
     }
-    out
+    Some(out)
+}
+
+/// Whether the 3D outline of `n` corners `at(0..n)` is seen at once not to cross itself: it
+/// has up to four corners and turns to the same side at each.
+fn is_plain(n: usize, at: impl Fn(usize) -> V3) -> bool {
+    if n > 4 {
+        return false;
+    }
+    let turn = |i: usize| (at((i + 1) % n) - at(i)).cross(at((i + 2) % n) - at((i + 1) % n));
+    let first = turn(0);
+    n <= 3 || (1..n).all(|i| turn(i).dot(first) > 0.0)
+}
+
+/// The face's normal; that of its widest corner when the parts of a bow tie cancel out.
+fn normal(outer: &[V3]) -> Option<V3> {
+    let corner = |w: &[V3]| (w[0] - outer[0]).cross(w[1] - outer[0]);
+    let widest = || outer.windows(2).map(corner).max_by(|a, b| a.len().total_cmp(&b.len())).and_then(V3::normalized);
+    tess::polygon_normal(outer).normalized().or_else(widest)
+}
+
+/// Triangulate a planar 3D face as [`tess::triangulate_face`] does, also when its
+/// outline crosses itself or its holes cross each other or the outline: what lies in a
+/// hole is left out, and nothing is covered twice.
+pub(super) fn face(outer: &[V3], holes: &[Vec<V3>], eps: f64, out: &mut Mesh) {
+    let (points, first) = (out.pos.len(), out.tri.len());
+    tess::triangulate_face(outer, holes, out);
+    let holes: Vec<&[V3]> = holes.iter().map(Vec::as_slice).filter(|h| h.len() >= 3).collect();
+    if holes.is_empty() && is_plain(outer.len(), |i| outer[i]) {
+        return;
+    }
+    let Some(n) = normal(outer) else { return };
+    let area = |[a, b, c]: [V3; 3]| (b - a).cross(c - a).dot(n).abs() / 2.0;
+    let got: f64 = out.tri[first..].iter().map(|t| area(t.map(|i| out.pos[i as usize]))).sum();
+    let length: f64 = std::iter::once(&outer).chain(&holes).flat_map(|r| r.iter().zip(r.iter().cycle().skip(1))).map(|(a, b)| (*b - *a).len()).sum();
+    // the triangles fill the outline less the holes: no two holes lie over each other
+    let ring = |r: &[V3]| tess::polygon_normal(r).dot(n).abs() / 2.0;
+    let fits = |want: f64| (want - got).abs() <= eps * length;
+    if !holes.is_empty() && fits(ring(outer) - holes.iter().map(|h| ring(h)).sum::<f64>()) {
+        return;
+    }
+    let u = n.any_perp();
+    let v = n.cross(u);
+    let flat = |r: &[V3]| -> Vec<P2> { r.iter().map(|p| [p.dot(u), p.dot(v)]).collect() };
+    let p = Profile { holes: holes.iter().map(|h| flat(h)).collect(), ..Profile::new(flat(outer)) };
+    if holes.is_empty() && tess::is_convex_ring(&p.outer) || is_simple(&p, eps) {
+        return;
+    }
+    // rings that only touch are triangulated well as they are, without new corners
+    let parts = left(&p, eps).unwrap_or_default();
+    if parts.is_empty() || fits(parts.iter().map(Profile::area).sum()) {
+        return;
+    }
+    out.pos.truncate(points);
+    out.tri.truncate(first);
+    // the corners of the parts are those of the rings, or lie on their edges
+    let rings: Vec<(&[V3], &Vec<P2>)> = std::iter::once(outer).chain(holes).zip(p.rings()).collect();
+    let corners: FxMap<[u64; 2], V3> = rings.iter().flat_map(|(r, f)| f.iter().map(|q| q.map(f64::to_bits)).zip(r.iter().copied())).collect();
+    let on_edge = |q: P2| {
+        rings.iter().find_map(|(r, f)| edges(f).enumerate().find_map(|(i, (a, b))| along(q, a, b, eps).map(|t| r[i].lerp(r[(i + 1) % r.len()], t))))
+    };
+    let lift = |q: P2| corners.get(&q.map(f64::to_bits)).copied().or_else(|| on_edge(q)).unwrap_or_else(|| u * q[0] + v * q[1] + n * outer[0].dot(n));
+    for part in parts {
+        let b = out.pos.len() as u32;
+        out.tri.extend(tess::triangulate(&part.outer, &part.holes).into_iter().map(|t| t.map(|i| i + b)));
+        out.pos.extend(part.rings().flatten().map(|q| lift(*q)));
+    }
+}
+
+/// [`face`] for a face without holes over points of `m`, when its outline meets itself;
+/// `false` (and nothing done) for all others, which can share those points.
+pub(super) fn indexed_face(ring: &[u32], eps: f64, m: &mut Mesh) -> bool {
+    let at = |i: usize| m.pos[ring[i] as usize];
+    if is_plain(ring.len(), at) {
+        return false;
+    }
+    let outer: Vec<V3> = (0..ring.len()).map(at).collect();
+    let Some(n) = normal(&outer) else { return false };
+    let u = n.any_perp();
+    let v = n.cross(u);
+    let flat: Vec<P2> = outer.iter().map(|p| [p.dot(u), p.dot(v)]).collect();
+    if tess::is_convex_ring(&flat) || !meets_itself(&flat, eps) {
+        return false;
+    }
+    face(&outer, &[], eps, m);
+    true
 }
 
 #[cfg(test)]
@@ -281,7 +374,7 @@ mod tests {
     }
 
     /// The parts left of a 1 by 1 square, checked against their triangles.
-    fn left(holes: Vec<Vec<P2>>) -> Vec<Profile> {
+    fn square_without(holes: Vec<Vec<P2>>) -> Vec<Profile> {
         let mut p = Profile { holes, ..Profile::new(square(0.0, 0.0, 1.0)) };
         assert!(p.normalize(1e-6));
         let out = resolve(p, 1e-6);
@@ -300,7 +393,7 @@ mod tests {
 
     #[test]
     fn free_holes_stay_as_they_are() {
-        let p = left(vec![square(0.1, 0.1, 0.2), square(0.5, 0.5, 0.2)]);
+        let p = square_without(vec![square(0.1, 0.1, 0.2), square(0.5, 0.5, 0.2)]);
         assert_eq!((p.len(), p[0].holes.len(), p[0].outer.len()), (1, 2, 4));
     }
 
@@ -308,11 +401,11 @@ mod tests {
     fn holes_that_meet() {
         // overlapping, sharing a corner, sharing part of a side, the same twice, one in the other
         for (b, s, want) in [(0.4, 0.4, 0.28), (0.6, 0.2, 0.2), (0.2, 0.4, 0.16), (0.3, 0.1, 0.16)] {
-            let p = left(vec![square(0.2, 0.2, 0.4), square(b, b, s)]);
+            let p = square_without(vec![square(0.2, 0.2, 0.4), square(b, b, s)]);
             assert_eq!((p.len(), p[0].holes.len()), (1, 1), "{b}");
             assert!((area(&p) - (1.0 - want)).abs() < 1e-9, "{b}: {}", area(&p));
         }
-        let p = left(vec![square(0.2, 0.2, 0.3), square(0.5, 0.3, 0.3)]);
+        let p = square_without(vec![square(0.2, 0.2, 0.3), square(0.5, 0.3, 0.3)]);
         assert!((area(&p) - 0.82).abs() < 1e-9 && p[0].holes.len() == 1);
     }
 
@@ -320,16 +413,16 @@ mod tests {
     fn holes_that_meet_the_outline() {
         // over a side, over a corner, along a side, touching a side with a corner
         for (h, want) in [(square(0.8, 0.4, 0.4), 0.92), (square(0.9, 0.9, 0.4), 0.99), (square(0.0, 0.3, 0.2), 0.96), (vec![[0.0, 0.5], [0.2, 0.4], [0.2, 0.6]], 0.98)] {
-            let p = left(vec![h]);
+            let p = square_without(vec![h]);
             assert!(p.len() == 1 && p[0].holes.is_empty());
             assert!((area(&p) - want).abs() < 1e-9, "{}", area(&p));
         }
         // right across: two parts; all of it: nothing
-        let p = left(vec![vec![[-1.0, 0.4], [2.0, 0.4], [2.0, 0.6], [-1.0, 0.6]]]);
+        let p = square_without(vec![vec![[-1.0, 0.4], [2.0, 0.4], [2.0, 0.6], [-1.0, 0.6]]]);
         assert!(p.len() == 2 && (area(&p) - 0.8).abs() < 1e-9);
-        assert!(left(vec![square(-1.0, -1.0, 3.0)]).is_empty());
+        assert!(square_without(vec![square(-1.0, -1.0, 3.0)]).is_empty());
         // outside: nothing to take away
-        assert!((area(&left(vec![square(2.0, 0.0, 1.0)])) - 1.0).abs() < 1e-9);
+        assert!((area(&square_without(vec![square(2.0, 0.0, 1.0)])) - 1.0).abs() < 1e-9);
     }
 
     #[test]
@@ -353,7 +446,7 @@ mod tests {
     #[test]
     fn a_ring_of_holes_leaves_an_island() {
         let bar = |x: f64, y: f64, a: f64, b: f64| vec![[x, y], [x + a, y], [x + a, y + b], [x, y + b]];
-        let p = left(vec![bar(0.2, 0.2, 0.6, 0.1), bar(0.2, 0.7, 0.6, 0.1), bar(0.2, 0.2, 0.1, 0.6), bar(0.7, 0.2, 0.1, 0.6)]);
+        let p = square_without(vec![bar(0.2, 0.2, 0.6, 0.1), bar(0.2, 0.7, 0.6, 0.1), bar(0.2, 0.2, 0.1, 0.6), bar(0.7, 0.2, 0.1, 0.6)]);
         assert_eq!(p.len(), 2);
         assert!((area(&p) - (1.0 - 0.36 + 0.16)).abs() < 1e-9);
     }

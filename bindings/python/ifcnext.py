@@ -39,9 +39,9 @@ from typing import TYPE_CHECKING, Any, Dict, Iterable, Iterator, List, Literal, 
 
 if TYPE_CHECKING:  # for type checkers only: no runtime dependency on typing_extensions
     if sys.version_info >= (3, 11):
-        from typing import Unpack
+        from typing import NotRequired, Unpack
     else:
-        from typing_extensions import Unpack
+        from typing_extensions import NotRequired, Unpack
 
 ABI_VERSION = 1
 OK, END, ERROR, PANIC = 0, 1, -1, -2
@@ -88,6 +88,25 @@ class ObjectInfo(TypedDict, total=False):
     """Building operations an editor offers (storey, wall, ...)."""
 
 
+class MapPosition(TypedDict):
+    """The place of a model's origin on the map, in `ModelInfo`."""
+
+    crs: Optional[str]
+    """Name of the coordinate reference system, e.g. "EPSG:25832"."""
+    east: Optional[float]
+    """Metres; None (as north and height) when the file gives latitude and longitude."""
+    north: Optional[float]
+    height: Optional[float]
+    rotation: Optional[float]
+    """Angle from east to the model's x axis, counter-clockwise, in degrees."""
+    scale: NotRequired[float]
+    """Map metres per model metre, when not 1."""
+    source: str
+    """What gives it: "IFCMAPCONVERSION", "IFCRIGIDOPERATION" or "ePSet_MapConversion"."""
+    id: int
+    """Id of that entity."""
+
+
 class ModelInfo(TypedDict):
     """Reply of `Model.info()`."""
 
@@ -101,6 +120,10 @@ class ModelInfo(TypedDict):
     """Duplicate entity ids found in the file (0 for a valid file)."""
     types: Dict[str, int]
     """Entity count per IFC type, upper-case (e.g. "IFCWALL")."""
+    map_position: NotRequired[MapPosition]
+    """Where the model is on the map, when the file says so."""
+    warnings: NotRequired[List[str]]
+    """What to know before using the model, e.g. a unit with an unknown prefix."""
 
 
 class EntityRecord(TypedDict):
@@ -171,6 +194,40 @@ class UnitsResult(TypedDict):
     {"Qto_WallBaseQuantities.Length": "mm"}; text, booleans and counts are left out."""
 
 
+class MaterialTotal(TypedDict):
+    """One material in `Model.materials()`."""
+
+    material: Optional[str]
+    """Name of the material; None for elements or layers (an air gap) without one."""
+    category: Optional[str]
+    """Its category (IFC4), e.g. "concrete"."""
+    density: Optional[float]
+    """kg/m³, when the file has the MassDensity of the material."""
+    elements: int
+    """Number of elements that have it."""
+    volume: float
+    """m³."""
+    weight: Optional[float]
+    """kg: volume times density."""
+    unknown: int
+    """Elements that have the material but do not say how much of it (`volume` leaves them out)."""
+
+
+class MaterialsResult(TypedDict, total=False):
+    """Reply of `Model.materials()`."""
+
+    units: Dict[str, str]
+    """Units of the numbers: thickness m, volume m³, density kg/m³, weight kg."""
+    materials: List[MaterialTotal]
+    """The totals, largest volume first."""
+    elements: List[Dict[str, Any]]
+    """Each element: id, guid, type, name, storey, type_name, volume, source ("stated" in its quantities or
+    measured on its "shape") and parts, each with material, category, kind ("layer", "profile", "constituent",
+    "material"), name, thickness, share and volume. `counted_in_parts` marks an element made of others that have volumes."""
+    warnings: List[str]
+    """What to know about the file, e.g. that it is cut off."""
+
+
 class TreeNode(TypedDict):
     """One node of `Model.tree()`: a project, site, building, storey, space or element."""
 
@@ -184,6 +241,17 @@ class TreeNode(TypedDict):
     """IFC GlobalId ("" when absent)."""
     children: List["TreeNode"]
     """What the node aggregates, nests or contains, sorted by id (empty for a leaf)."""
+    unplaced: "NotRequired[List[UnplacedElement]]"
+    """Only on the first root: the elements that are in no storey or other place."""
+
+
+class UnplacedElement(TypedDict):
+    """An element that is in no node of `Model.tree()`."""
+
+    id: int
+    type: str
+    name: str
+    guid: str
 
 
 class ClashItem(TypedDict):
@@ -267,6 +335,8 @@ class ClashReport(TypedDict):
     """Elements that could not be meshed."""
     tests: List[ClashTestResult]
     """One result per test, in order."""
+    warnings: NotRequired[List[str]]
+    """What to know about the result, e.g. that a model was moved to its place on the map."""
 
 
 class ValidationFailure(TypedDict, total=False):
@@ -555,6 +625,17 @@ class QtoResult(TypedDict):
     """The element quantity set that holds the value."""
     created: bool
     """True when the set was created by this call."""
+
+
+class MaterialResult(TypedDict):
+    """Reply of `Editor.set_material()`."""
+
+    elements: List[int]
+    """The elements."""
+    material: Optional[int]
+    """The material they have now (None when it was taken off)."""
+    created: bool
+    """True when the material was added to the file by this call."""
 
 
 class DeleteResult(TypedDict):
@@ -1510,6 +1591,29 @@ class Model(Handle):
         """
         return self.call("units", fields=list(fields or []))
 
+    def materials(
+        self, types: list[str] | None = None, where: list[str] | None = None, shapes: bool = True, list: bool = True  # noqa: A002
+    ) -> MaterialsResult:
+        """Material takeoff: what the elements are made of, and how much of each material there is.
+
+        The volume of an element is split over the layers of its material by thickness, and over its
+        constituents by their fraction or by the quantities the element gives for them::
+
+            for row in m.materials(types=["IfcWall"])["materials"]:
+                print(row["material"], round(row["volume"], 2), "m³")
+
+        Args:
+            types: IFC classes or globs (default: every physical element).
+            where: Filters, as for `elements`.
+            shapes: Measure the shape of an element that states no `NetVolume`.
+            list: Return the elements with their parts too, not only the totals.
+
+        Returns:
+            A `MaterialsResult` dict: units, materials (the totals, largest volume first), elements. Volumes are in
+            m³, thicknesses in m and weights in kg, whatever the units of the project.
+        """
+        return self.call("materials", types=types, where=where, shapes=shapes, list=list)
+
     def tree(self) -> list[TreeNode]:
         """The spatial structure: project, site, building, storeys, spaces and the elements in them.
 
@@ -2136,6 +2240,26 @@ class Editor(_Building, Handle):
         """
         return self.call("set_quantity", element=element, qto=qto, quantities=quantities)
 
+    def set_material(
+        self, elements: Ref | Sequence[Ref], material: str | int | None, category: str | None = None
+    ) -> MaterialResult:
+        """Gives elements or types a material, in place of the one they had.
+
+        Args:
+            elements: One id / GlobalId or a list of them.
+            material: Name of a material (added when the file has none of that name), the id of a
+                material or layer set of the file, or None to take the material off: an element then has the one
+                of its type again.
+            category: Category of a new material, e.g. "concrete" (IFC4).
+
+        Returns:
+            A `MaterialResult` dict: elements, material, created.
+        """
+        ids = [elements] if isinstance(elements, (int, str)) else list(elements)
+        # `call` leaves None out: say it with `remove`
+        remove = True if material is None else None
+        return self.call("set_material", elements=ids, material=material, category=category, remove=remove)
+
     def delete(self, ids: Ref | Sequence[Ref]) -> DeleteResult:
         """Deletes elements (ids or GlobalIds) with their openings, fillings and parts, and cleans
         up the relationships and property sets that pointed at them.
@@ -2247,7 +2371,7 @@ def create(path: str | bytes | os.PathLike[str], ops: Sequence[Mapping[str, Any]
 
 
 def clash(
-    models: Sequence[str | bytes | os.PathLike[str] | Mapping[str, Any]], tests: Sequence[Mapping[str, Any]]
+    models: Sequence[str | bytes | os.PathLike[str] | Mapping[str, Any]], tests: Sequence[Mapping[str, Any]], coordinates: str | None = None
 ) -> ClashReport:
     """Clash detection across several IFC files: opens them and checks them together.
 
@@ -2256,9 +2380,12 @@ def clash(
             so name them when the same file is passed twice; a path's name is its file name
             without .ifc).
         tests: The tests, as for `Model.clash`; a test's "a"/"b" may pick "models" by name.
+        coordinates: "map" (default) compares files by their places on the map when all have
+            one in the same coordinate reference system, "model" in their own coordinates.
+            "warnings" in the report tells what was done.
 
     Returns:
-        A `ClashReport` dict: units, models, elements, triangles, mesh_ms, errors, tests.
+        A `ClashReport` dict: units, models, elements, triangles, mesh_ms, errors, tests, warnings.
 
     Raises:
         Error: When a file cannot be opened or a test is invalid (bad_request for duplicate names).
@@ -2272,7 +2399,7 @@ def clash(
             ms.append(d)
         else:
             ms.append(_path(m))
-    return call("clash", models=ms, tests=list(tests))
+    return call("clash", models=ms, tests=list(tests), coordinates=coordinates)
 
 
 def convert(path: str | bytes | os.PathLike[str], output: str | bytes | os.PathLike[str], **options: Unpack[ConvertOptions]) -> ConvertReport:

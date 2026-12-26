@@ -2,7 +2,7 @@
 title: "基本概念"
 description: "ifcnext におけるエンティティ、オブジェクト、要素レコード、インデックス、出力形式。"
 updated: "2026-12-08"
-source: "15dd925466af"
+source: "769435d82940"
 ---
 
 <p class="lead">ifcnext の仕組みは 5 つの考え方で説明できます：エンティティ、オブジェクト、要素レコード、インデックス、機械向けの出力です。これがわかれば、どのコマンドも API 呼び出しも同じ論理に従っていることがわかります。</p>
@@ -40,7 +40,7 @@ ifcnext は**スキーマに依存しません**。EXPRESS スキーマからク
 | `container` | 最も近い空間コンテナーの名前 | `IfcRelContainedInSpatialStructure` |
 | `storey` | オブジェクトの上位にある階の名前 | 包含関係から、`IfcRelAggregates` / `IfcRelNests` を上へたどる |
 | `type_name` | タイプオブジェクトの名前（たとえば "Basic Wall: 200mm"） | `IfcRelDefinesByType` |
-| `material` | 材料名。レイヤー、プロファイル、構成要素のセットを通して取得 | `IfcRelAssociatesMaterial` |
+| `material` | 材料名。レイヤー、プロファイル、構成要素のセットを通して取得。要素にない場合はタイプの材料名 | `IfcRelAssociatesMaterial` |
 | `classification` | 分類参照のコード。要素になければタイプのコード（`Ss_25_10 / 21.10`）。`classification=CODE` でそれぞれのコードを検索できます | `IfcRelAssociatesClassification` |
 | `props` | すべてのプロパティセットと数量セットを入れ子のオブジェクトとして | `IfcRelDefinesByProperties`、タイプのプロパティ |
 | `Pset.Prop` | 任意の 1 つのプロパティまたは数量。たとえば `Pset_WallCommon.FireRating` | `props` と同じ。名前はフォールバックとして大文字小文字を区別せずに照合 |

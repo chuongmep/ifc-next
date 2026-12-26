@@ -378,7 +378,9 @@ impl Doc {
         if op == "clash" {
             let name = req.get("name").and_then(Json::as_str).unwrap_or("model");
             let tests = ifcnext_ops::ops::clash::tests(req)?;
-            return Ok(ifcnext_clash::run_cached(&mut [(name, &self.obj.model, Some(&mut self.clash_cache))], &tests).to_json().to_string());
+            let mut report = ifcnext_clash::run_cached(&mut [(name, &self.obj.model, Some(&mut self.clash_cache))], &tests);
+            ifcnext_ops::ops::clash::add_hints(&mut report, &[(name, &self.obj.model)], req);
+            return Ok(report.to_json().to_string());
         }
         if (op == "validate" || op == "evaluate") && req.get("rules_file").is_some() {
             return Err(OpError::new(ErrorCode::BadRequest, "\"rules_file\" is not available in the browser: send the rules as \"rules\""));
@@ -403,7 +405,12 @@ pub fn clash(models: &[(&str, &Model)], req: &Json) -> Result<String, OpError> {
 pub fn clash_docs(docs: &mut [(&str, &mut Doc)], req: &Json) -> Result<String, OpError> {
     let tests = ifcnext_ops::ops::clash::tests(req)?;
     let mut models: Vec<(&str, &Model, Option<&mut ifcnext_clash::Cache>)> = docs.iter_mut().map(|(n, d)| (*n, &d.obj.model, Some(&mut d.clash_cache))).collect();
-    Ok(ifcnext_clash::run_cached(&mut models, &tests).to_json().to_string())
+    // the viewer draws every model in its own coordinates
+    let coordinates = ifcnext_ops::ops::clash::coordinates(req, ifcnext_clash::Coordinates::Model)?;
+    let mut report = ifcnext_clash::run_cached_in(&mut models, &tests, coordinates);
+    let models: Vec<(&str, &Model)> = models.iter().map(|(n, m, _)| (*n, *m)).collect();
+    ifcnext_ops::ops::clash::add_hints(&mut report, &models, req);
+    Ok(report.to_json().to_string())
 }
 
 /// The options JSON of a geometry call: an object, or nothing (or `null`) for the defaults.
@@ -915,7 +922,7 @@ mod tests {
 
     /// Model operations [`Doc::call`] refuses. Remove an entry when the module gets it.
     /// (`convert` has its own call, [`Doc::convert`].)
-    const NOT_IN_MODULE: &[&str] = &["props", "fields", "entities", "convert"];
+    const NOT_IN_MODULE: &[&str] = &["props", "fields", "materials", "entities", "convert"];
 
     /// The answers are those of the shared operations, as HTTP, MCP and the CLI give them
     /// (`ifcnext-cli/tests/contract.rs`); an operation that is in neither list fails here.

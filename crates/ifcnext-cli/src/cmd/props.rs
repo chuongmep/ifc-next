@@ -18,7 +18,8 @@ pub fn run(cx: &Ctx, file: &Path, ids: &[u64], output: Option<&Path>) -> Command
     let idx = meta::pset_index(&m);
     let units = ifcnext::units::Units::of(&m);
     let ids: Vec<u64> = if ids.is_empty() {
-        let mut v: Vec<u64> = idx.keys().copied().collect();
+        // the objects: materials have properties too, and are asked for by id
+        let mut v: Vec<u64> = idx.keys().copied().filter(|&id| !m.type_of(id).is_some_and(|t| t.starts_with("IFCMATERIAL"))).collect();
         v.sort_unstable();
         v
     } else {
