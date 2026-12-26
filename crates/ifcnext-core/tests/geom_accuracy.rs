@@ -807,6 +807,27 @@ fn sectioned_surfaces_match_their_tags() {
     }
 }
 
+/// Sections that cannot be joined are an error, not a wrong solid.
+#[test]
+fn cross_sections_that_do_not_fit_are_an_error() {
+    let m = model(
+        &(product("IFCPAVEMENT", 1000, 1010)
+            + "#1010=IFCSECTIONEDSOLIDHORIZONTAL(#500,(#1011,#1012),(#510,#520));
+#1011=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,0.8,0.4);
+#1012=IFCLSHAPEPROFILEDEF(.AREA.,$,$,0.8,0.4,0.1,$,$,$);
+#500=IFCPOLYLINE((#22,#501));
+#501=IFCCARTESIANPOINT((10.,0.,0.));
+#510=IFCAXIS2PLACEMENTLINEAR(#511,$,$);
+#511=IFCPOINTBYDISTANCEEXPRESSION(IFCLENGTHMEASURE(0.),$,$,$,#500);
+#520=IFCAXIS2PLACEMENTLINEAR(#521,$,$);
+#521=IFCPOINTBYDISTANCEEXPRESSION(IFCLENGTHMEASURE(10.),$,$,$,#500);
+"),
+    );
+    let (shapes, errors) = Kernel::new(&m, Settings::default()).shapes();
+    assert!(shapes.is_empty());
+    assert!(errors.len() == 1 && format!("{errors:?}").contains("do not have the same points"), "{errors:?}");
+}
+
 /// The face of an IfcStructuralSurfaceMember is drawn, the edge of a curve member is
 /// not, and a product with a body shows that instead of its topology.
 #[test]
@@ -850,27 +871,6 @@ fn faces_of_an_analysis_model_are_drawn() {
     assert_eq!(s.iter().map(|s| s.id).collect::<Vec<_>>(), [1000, 1200]);
     near(shape(&s, 1000).world_mesh(1.0).area(), 12.0, 1e-9);
     near(volume(&s, 1200), 2.4, 1e-9);
-}
-
-/// Sections that cannot be joined are an error, not a wrong solid.
-#[test]
-fn cross_sections_that_do_not_fit_are_an_error() {
-    let m = model(
-        &(product("IFCPAVEMENT", 1000, 1010)
-            + "#1010=IFCSECTIONEDSOLIDHORIZONTAL(#500,(#1011,#1012),(#510,#520));
-#1011=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,0.8,0.4);
-#1012=IFCLSHAPEPROFILEDEF(.AREA.,$,$,0.8,0.4,0.1,$,$,$);
-#500=IFCPOLYLINE((#22,#501));
-#501=IFCCARTESIANPOINT((10.,0.,0.));
-#510=IFCAXIS2PLACEMENTLINEAR(#511,$,$);
-#511=IFCPOINTBYDISTANCEEXPRESSION(IFCLENGTHMEASURE(0.),$,$,$,#500);
-#520=IFCAXIS2PLACEMENTLINEAR(#521,$,$);
-#521=IFCPOINTBYDISTANCEEXPRESSION(IFCLENGTHMEASURE(10.),$,$,$,#500);
-"),
-    );
-    let (shapes, errors) = Kernel::new(&m, Settings::default()).shapes();
-    assert!(shapes.is_empty());
-    assert!(errors.len() == 1 && format!("{errors:?}").contains("do not have the same points"), "{errors:?}");
 }
 
 /// IFC2X3 crane rails: straight lines between the widths and depths, the top corners rounded.
