@@ -10,6 +10,8 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- Editing: `set_material` gives elements or types a material by name, or a layer set by id, in place of the one they had
+  (`Editor.set_material()` in Python, `setMaterial()` in Node, `ifcnext edit` and MCP).
 - Mistakes in an IDS file that do not stop the check are told as notes (`note:` in the text, `hints` in JSON), in
   the report and by `ifcnext validate --rules file.ids` alone: an unknown or missing `ifcVersion`, a class,
   predefined type or standard property that none of its versions has, a wrong `dataType` for a standard

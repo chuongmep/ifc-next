@@ -339,6 +339,10 @@ class Writing(unittest.TestCase):
             e.set_attributes(slab, {"Name": "Floor", "Tag": "S-01"})
             e.set_properties(slab, "Custom", {"Code": "A", "Weight": 12.5})
             e.set_quantity(slab, "Qto_Custom", "Things", 7, kind="count")
+            brick = e.set_material(slab, "Brick")
+            self.assertEqual((brick["elements"], brick["created"]), ([slab], True))
+            self.assertIsNone(e.set_material([slab], None)["material"])
+            self.assertEqual(e.set_material([slab], "Brick"), {"elements": [slab], "material": brick["material"], "created": False})
             self.assertEqual(len(e.delete([wall])["deleted"]), 3)
             w2 = e.wall([0, 4], [5, 4], thickness=0.2, height=3, storey="L1", name="W2")["id"]
             self.assertIsNone(e.get([wall])[0])

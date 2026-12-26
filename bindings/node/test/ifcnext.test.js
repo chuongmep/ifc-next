@@ -232,6 +232,9 @@ describe("editor", () => {
     e.setAttributes(slab, { Name: "Floor", Tag: "S-01" });
     e.setProperty(slab, "Pset_SlabCommon", "IsExternal", true);
     e.setQuantity(slab, "Qto_Custom", "Things", 7, "count");
+    const brick = e.setMaterial(slab, "Brick");
+    assert.deepEqual([brick.elements, brick.created], [[slab], true]);
+    assert.equal(e.setMaterial([slab], null).material, null);
     assert.equal(e.delete(wall).deleted.length, 3);
     const w2 = e.wall([0, 4], [5, 4], 0.2, 3, { storey: "L1", name: "W2" }).id;
     assert.equal(e.get([wall])[0], null);
