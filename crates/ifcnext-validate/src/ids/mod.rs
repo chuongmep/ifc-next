@@ -19,6 +19,7 @@
 //! with the specification, never silently dropped.
 
 pub mod check;
+mod temporal;
 mod valid;
 pub mod value;
 
@@ -448,8 +449,10 @@ fn values(n: Node) -> Result<Val, String> {
         }
     }
     for (_, b) in &out.bounds {
-        if !value::is_number(b) {
-            return Err(format!("the bound {b:?} is not a number (write 4.2, not 4,2)"));
+        match out.temporal() {
+            Some(ty) if !ty.is_valid(b) => return Err(format!("the bound {b:?} is not {}", ty.example())),
+            None if !value::is_number(b) => return Err(format!("the bound {b:?} is not a number (write 4.2, not 4,2)")),
+            _ => {}
         }
     }
     Ok(Val::Restriction(out))

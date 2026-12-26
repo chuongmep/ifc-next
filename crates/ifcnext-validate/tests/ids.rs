@@ -126,6 +126,49 @@ fn annotations_in_a_restriction() {
     assert_eq!(tag(&value), tag(&value.replace(note, "")));
 }
 
+/// Bounds on what IFC holds as text: dates, times and durations.
+#[test]
+fn bounds_on_dates_times_and_durations() {
+    let data = "\
+#1=IFCBUILDINGELEMENTPROXY(@,$,'A',$,$,$,$,$,$);
+#2=IFCPROPERTYSET(@,$,'Handover',$,(#3,#4,#5,#6));
+#3=IFCPROPERTYSINGLEVALUE('Day',$,IFCDATE('2024-06-30'),$);
+#4=IFCPROPERTYSINGLEVALUE('At',$,IFCDATETIME('2024-06-30T18:00:00'),$);
+#5=IFCPROPERTYSINGLEVALUE('Opens',$,IFCTIME('07:30:00'),$);
+#6=IFCPROPERTYSINGLEVALUE('Warranty',$,IFCDURATION('P2Y'),$);
+#7=IFCRELDEFINESBYPROPERTIES(@,$,$,$,(#1),#2);
+";
+    let model = ifcnext::Model::from_bytes(common::step(data).into_bytes()).unwrap();
+    let set = |name: &str, ty: &str, base: &str, bound: &str| {
+        let value = format!(r#"<value><xs:restriction base="xs:{base}">{bound}</xs:restriction></value>"#);
+        let property = format!(r#"<property dataType="{ty}"><propertySet><simpleValue>Handover</simpleValue></propertySet><baseName><simpleValue>{name}</simpleValue></baseName>{value}</property>"#);
+        RuleSet::parse(&doc(&spec("<entity><name><simpleValue>IFCBUILDINGELEMENTPROXY</simpleValue></name></entity>", &property)))
+    };
+    let cases = [
+        ("Day", "IFCDATE", "date", r#"<xs:minInclusive value="2024-06-30"/>"#, true),
+        ("Day", "IFCDATE", "date", r#"<xs:minExclusive value="2024-06-30"/>"#, false),
+        ("Day", "IFCDATE", "date", r#"<xs:minInclusive value="2024-01-01"/><xs:maxExclusive value="2024-06-01"/>"#, false),
+        ("At", "IFCDATETIME", "dateTime", r#"<xs:maxInclusive value="2024-06-30T18:00:00"/>"#, true),
+        ("At", "IFCDATETIME", "dateTime", r#"<xs:maxInclusive value="2024-06-30T17:59:59"/>"#, false),
+        ("Opens", "IFCTIME", "time", r#"<xs:minInclusive value="07:00:00"/><xs:maxInclusive value="08:00:00"/>"#, true),
+        ("Opens", "IFCTIME", "time", r#"<xs:minInclusive value="08:00:00"/>"#, false),
+        ("Warranty", "IFCDURATION", "duration", r#"<xs:minInclusive value="P18M"/>"#, true),
+        ("Warranty", "IFCDURATION", "duration", r#"<xs:minInclusive value="P5Y"/>"#, false),
+    ];
+    for (name, ty, base, bound, passes) in cases {
+        let report = validate(&model, &set(name, ty, base, bound).unwrap(), &Options::default());
+        assert_eq!(report.ok(), passes, "{name} {bound}: {}", report.to_text(3));
+    }
+    for (name, ty, base, bound, why) in [
+        ("Day", "IFCDATE", "date", r#"<xs:minInclusive value="31.12.2024"/>"#, "is not a date (write 2024-12-31)"),
+        ("Day", "IFCREAL", "date", r#"<xs:minInclusive value="2024-12-31"/>"#, "not a range of xs:date"),
+        ("Day", "IFCREAL", "double", r#"<xs:minInclusive value="2024-12-31"/>"#, "is not a number"),
+    ] {
+        let error = set(name, ty, base, bound).unwrap_err().to_string();
+        assert!(error.contains(why), "{error}");
+    }
+}
+
 #[test]
 fn applicability_filters() {
     // only doors with a Pset_DoorCommon: D1

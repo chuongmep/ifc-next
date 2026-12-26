@@ -110,6 +110,7 @@ fn misfit(value: &Val, kind: Kind) -> Option<String> {
         Val::Simple(s) => std::slice::from_ref(s),
         Val::Restriction(r) if !r.patterns.is_empty() => return Some(format!("must be {wanted}: a pattern matches text only")),
         Val::Restriction(r) if !r.lengths.is_empty() => return Some(format!("must be {wanted}: a length is for text only")),
+        Val::Restriction(r) if !r.bounds.is_empty() && r.temporal().is_some() => return Some(format!("must be {wanted}, not a range of {}", r.base)),
         Val::Restriction(r) => &r.enumeration,
     };
     texts.iter().find(|s| !ok(s)).map(|s| format!("must be {wanted}, not {s:?}"))

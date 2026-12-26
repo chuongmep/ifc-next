@@ -7,10 +7,14 @@
 //!   reals are equal within 1e-6 relative plus 1e-6 absolute, while bounds
 //!   (`minInclusive`, ...) compare exactly;
 //! * booleans are `true` / `false` (or `1` / `0`), lower case;
-//! * patterns apply to text only, bounds to numbers only, lengths to text.
+//! * patterns apply to text only, bounds to numbers and, with the base
+//!   `xs:date`, `xs:dateTime`, `xs:time` or `xs:duration`, to text that is
+//!   one, lengths to text.
 
+use super::temporal::Temporal;
 use regex::Regex;
 use serde_json::{json, Value as J};
+use std::cmp::Ordering;
 
 /// An IDS value.
 #[derive(Debug, Clone)]
@@ -31,6 +35,13 @@ pub struct Restriction {
     pub bounds: Vec<(&'static str, String)>,
     /// `("==", "3")` ...
     pub lengths: Vec<(&'static str, String)>,
+}
+
+impl Restriction {
+    /// What its bounds are, when they are not numbers.
+    pub fn temporal(&self) -> Option<Temporal> {
+        Temporal::of(&self.base)
+    }
 }
 
 /// A value of the model, to match against an IDS value.
@@ -116,13 +127,19 @@ impl Val {
                         return false;
                     }
                 }
-                for (op, b) in &r.bounds {
-                    let (Some(v), Ok(b)) = (num(x), b.trim().parse::<f64>()) else { return false };
+                let temporal = r.temporal();
+                for (op, bound) in &r.bounds {
+                    let order = match (temporal, x) {
+                        (Some(ty), ModelValue::Text(t)) => ty.order(t, bound),
+                        (Some(_), _) => None,
+                        (None, _) => num(x).zip(bound.trim().parse::<f64>().ok()).and_then(|(v, b)| v.partial_cmp(&b)),
+                    };
+                    let Some(order) = order else { return false };
                     let ok = match *op {
-                        ">" => v > b,
-                        ">=" => v >= b,
-                        "<" => v < b,
-                        _ => v <= b,
+                        ">" => order == Ordering::Greater,
+                        ">=" => order != Ordering::Less,
+                        "<" => order == Ordering::Less,
+                        _ => order != Ordering::Greater,
                     };
                     if !ok {
                         return false;
@@ -243,5 +260,10 @@ mod tests {
         assert!(!r.matches(&ModelValue::Real(1.0)), "patterns apply to text only");
         let b = Val::from_json(&json!({"bounds": [[">", "0"], ["<=", "10"]]})).unwrap();
         assert!(b.matches(&ModelValue::Real(10.0)) && !b.matches(&ModelValue::Real(0.0)) && !b.matches(&ModelValue::Text("5".into())));
+        let d = Val::from_json(&json!({"base": "xs:date", "bounds": [[">=", "2024-01-01"], ["<", "2025-01-01"]]})).unwrap();
+        for (day, ok) in [("2024-01-01", true), ("2024-12-31", true), ("2025-01-01", false), ("2023-12-31", false), ("soon", false)] {
+            assert_eq!(d.matches(&ModelValue::Text(day.into())), ok, "{day}");
+        }
+        assert!(!d.matches(&ModelValue::Int(2024)));
     }
 }
