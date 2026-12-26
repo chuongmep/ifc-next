@@ -1726,6 +1726,8 @@ class Model(Handle):
             rules: A list of rules (strings "TYPES: FORMULA" or dicts with types, where,
                 if, check, message, severity, id, name), a rule set {"name", "rules"},
                 or text: JSON, an IDS file, a CSV check table, or one formula per line.
+                "schema" checks the file against its IFC schema, "quality" finds what is
+                valid and may be wrong all the same (volumes, units, types, ...).
             **options: See `ValidateOptions`.
 
         Returns:

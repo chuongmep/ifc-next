@@ -62,6 +62,32 @@ PASS warning schema.psets  Standard property and quantity sets  (111/111 passed)
 
 In the SDKs, over HTTP and for MCP, give the text `"schema"` as the rules: `m.validate("schema")`. The report is [the same](#report).
 
+## Model quality {#quality}
+
+`--quality` finds what is valid IFC and may be wrong or a burden all the same, with no rule to write.
+
+| Check | Finds |
+|---|---|
+| `quality.volume` | A stated `NetVolume` more than 2 % away from the volume of the shape |
+| `quality.shape` | Elements whose shape cannot be built |
+| `quality.far` | Elements far away from all others, which make a view of everything look empty |
+| `quality.units` | Values in a unit that the project does not declare |
+| `quality.type` | Elements whose type is one of another class, which some programs drop |
+| `quality.unused` | Shapes and solids that nothing uses |
+| `quality.heavy` | Elements with 2 % or more of all triangles, the heaviest first |
+
+These are warnings, and `quality.heavy` is information: the exit code stays 0. Choose checks with `--only quality.volume,quality.far`.
+
+```sh verify
+$ ifcnext validate sample/use-cases/models/questions/wrong-quantities.ifc --quality --only quality.volume,quality.units
+FAIL warning quality.volume  Stated volumes are those of the shapes  (0/1 passed)
+       #100 IFCWALL "W": NetVolume says 0.279 m³, its shape has 3 m³ (9.29 %)
+PASS warning quality.units  The project declares the units of the values  (3/3 passed)
+2 rules: 1 passed, 1 failed (1 issues), 0 not checked, over 35 elements in … ms
+```
+
+In the SDKs, over HTTP and for MCP, give the text `"quality"` as the rules: `m.validate("quality")`.
+
 ## Rules
 
 A rule set is a JSON object with `rules` (or just the list). A rule is either a string `"TYPES: FORMULA"` or an object:
@@ -271,6 +297,7 @@ ifcnext validate FILE --rule "IfcDoor: exists([Tag])"   # rules on the command l
 ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER]   # a formula's value on each element
 ifcnext validate --check FORMULA                         # compile only
 ifcnext validate FILE --schema                           # the IFC schema: attributes, types, WHERE rules
+ifcnext validate FILE --quality                          # what is valid IFC and may be wrong all the same
 ifcnext validate FILE                                    # syntax, duplicate ids, dangling references, GlobalIds
 ```
 

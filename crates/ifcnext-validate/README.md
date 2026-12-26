@@ -34,6 +34,10 @@ translated from the EXPRESS files of buildingSMART (IFC4 ADD2 TC1, IFC4X3 ADD2) 
 are not included: for IFC2X3 the WHERE rules, inverse attributes and list sizes are not checked, and
 the report says so.
 
+`check_quality(&model, &options)` finds what is valid IFC and may be wrong all the same (`--quality`): stated volumes
+against the shapes, shapes that cannot be built, elements far away, units that are not declared, types of another
+class, geometry that nothing uses and the heaviest elements.
+
 Sets with a standard name (`Pset_*`, `Qto_*`) are compared with the definitions of buildingSMART:
 1,590 sets in the three schemas, written to `src/schema/psets/*.txt` by `tools/gen_psets.py` and
 public as `schema::psets::templates(schema)`. A difference is a warning.

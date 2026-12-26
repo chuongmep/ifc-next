@@ -9,7 +9,6 @@ use super::index::{NeededFields, RecordBuilder};
 use super::record::{FieldValue, Record};
 use super::Query;
 use crate::geom::{Kernel, Settings};
-use crate::mesh::Mesh;
 use crate::units::{own_unit, si_scale, Units};
 use crate::{attr, FxMap, FxSet, Model, Result, Value};
 use rayon::prelude::*;
@@ -133,8 +132,8 @@ fn is_element(m: &Model, id: u64, index: &RecordBuilder) -> bool {
     m.type_of(id).is_some_and(|ty| crate::types::is_physical(ty) && !super::is_type_object(ty)) && (index.material_of(id).is_some() || shaped())
 }
 
-/// The `NetVolume` of the quantities, in the unit of the project.
-fn stated_volume(r: &Record) -> Option<f64> {
+/// The `NetVolume` that the quantities of a record state, in the unit of the project.
+pub fn stated_volume(r: &Record) -> Option<f64> {
     let volumes = || r.props.iter().filter(|(_, name, _)| name.eq_ignore_ascii_case("NetVolume"));
     let standard = volumes().find(|(set, ..)| set.starts_with("Qto_")).or_else(|| volumes().next());
     standard.and_then(|(_, _, v)| v.as_num()).filter(|v| v.is_finite() && *v > 0.0)
@@ -150,22 +149,10 @@ fn measure(m: &Model, elements: &mut [ElementMaterial]) {
     elements.par_iter_mut().filter(|e| e.volume.is_none()).for_each(|e| {
         let shape = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| kernel.shape(e.record.id)));
         let Ok(Ok(Some(shape))) = shape else { return };
-        // all parts together: they are pieces of one colour, and a solid may have several
-        let mut mesh = Mesh::default();
-        shape.parts.iter().for_each(|p| mesh.append(&p.resolved()));
-        if let Some(volume) = solid_volume(&mesh).map(|v| v * scale).filter(|v| v.is_finite() && *v > 0.0) {
+        if let Some(volume) = shape.solid_volume().map(|v| v * scale).filter(|v| v.is_finite() && *v > 0.0) {
             (e.volume, e.source) = (Some(volume), Some(VolumeSource::Shape));
         }
     });
-}
-
-/// The volume that a mesh encloses; `None` for a sheet, which encloses none.
-/// The area vectors of a closed surface add up to zero. The hairline gaps
-/// that a boolean may leave do not count.
-fn solid_volume(mesh: &Mesh) -> Option<f64> {
-    let normals = mesh.tri.iter().map(|t| mesh.tri_normal(t));
-    let open = normals.fold(crate::math::V3::default(), |sum, n| sum + n).len() * 0.5;
-    (open <= 1e-3 * mesh.area()).then(|| mesh.volume().abs())
 }
 
 /// A whole whose parts have volumes does not count beside them.

@@ -1,6 +1,6 @@
 // Runs the `verify` code blocks of the docs against the real `ifcnext` binary (tools/check.mjs).
 // Each "$ command" line runs in a scratch folder (outputs such as wall.glb never land in the
-// repository), sample paths (crates/...) are made absolute, the beginner guides' sample
+// repository), sample paths (crates/..., sample/...) are made absolute, the beginner guides' sample
 // (apartment.ifc) is copied into that folder, and localhost:8080 is a real `ifcnext serve` started
 // on a private port.
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -62,7 +62,7 @@ export function runExamples(examples, repo, fail) {
     for (const { page, code } of examples) for (const b of commands(code)) {
       const cmd = b.cmd
         .replace(/(^|\|\s*|&&\s*|;\s*)ifcnext\b/g, `$1"${slash(bin)}"`)
-        .replace(/(^|[\s'"=])crates\//g, `$1${slash(repo)}/crates/`)
+        .replace(/(^|[\s'"=])(crates|sample)\//g, `$1${slash(repo)}/$2/`)
         .replace(/localhost:8080/g, `127.0.0.1:${PORT}`);
       const r = spawnSync(shell, ["-c", `${cmd} 2>&1`], { cwd: scratch, encoding: "utf8" });
       const actual = (r.stdout || "").replace(/\r/g, "").split("\n").map((l) => l.replace(/\s+$/, ""));

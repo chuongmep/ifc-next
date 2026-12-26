@@ -2,7 +2,7 @@
 title: "検証：ルールでデータをチェック"
 description: "ifcnext で IFC モデルのデータをルールでチェックする：属性、プロパティ、リレーションに対する式、正規表現、集計、重大度とメッセージ。CLI、SDK、HTTP、MCP、ブラウザーから。"
 updated: "2026-12-24"
-source: "f4fc12e433f6"
+source: "bd4096af4c3c"
 ---
 
 <p class="lead">`ifcnext validate` はモデルのデータを**ルール**でチェックします。ルールは要素の属性、プロパティ、 リレーションに対する式で、正規表現も使えます。エンジンはルールセット全体を 1 回の並列パスで実行し、ルールごとに 不合格の要素と、読み取った値を一覧にします。同じルールは、すべての SDK、HTTP、MCP 経由の AI エージェント、 ブラウザーでも動きます。</p>
@@ -62,6 +62,32 @@ PASS warning schema.psets  Standard property and quantity sets  (111/111 passed)
 ```
 
 SDK、HTTP、MCP では、ルールとして文字列 `"schema"` を渡します：`m.validate("schema")`。レポートは[同じ形](#report)です。
+
+## モデルの品質 {#quality}
+
+`--quality` は、IFC としては有効でも、誤りや負担になりうる箇所を見つけます。ルールを書く必要はありません。
+
+| チェック | 見つけるもの |
+|---|---|
+| `quality.volume` | 記載された `NetVolume` が形状の体積と 2 % を超えて異なる要素 |
+| `quality.shape` | 形状を構築できない要素 |
+| `quality.far` | 他のすべてから遠く離れ、全体表示を空のように見せる要素 |
+| `quality.units` | プロジェクトが宣言していない単位の値 |
+| `quality.type` | タイプが別のクラスのものである要素（一部のプログラムは読み飛ばします） |
+| `quality.unused` | どこからも使われていない形状やソリッド |
+| `quality.heavy` | 全三角形の 2 % 以上を占める要素（重い順） |
+
+これらは警告で、`quality.heavy` は情報です。終了コードは 0 のままです。`--only quality.volume,quality.far` でチェックを選べます。
+
+```sh verify
+$ ifcnext validate sample/use-cases/models/questions/wrong-quantities.ifc --quality --only quality.volume,quality.units
+FAIL warning quality.volume  Stated volumes are those of the shapes  (0/1 passed)
+       #100 IFCWALL "W": NetVolume says 0.279 m³, its shape has 3 m³ (9.29 %)
+PASS warning quality.units  The project declares the units of the values  (3/3 passed)
+2 rules: 1 passed, 1 failed (1 issues), 0 not checked, over 35 elements in … ms
+```
+
+SDK、HTTP、MCP では、ルールとして文字列 `"quality"` を渡します：`m.validate("quality")`。
 
 ## ルール {#rules}
 
@@ -272,6 +298,7 @@ ifcnext validate FILE --rule "IfcDoor: exists([Tag])"   # rules on the command l
 ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER]   # a formula's value on each element
 ifcnext validate --check FORMULA                         # compile only
 ifcnext validate FILE --schema                           # the IFC schema: attributes, types, WHERE rules
+ifcnext validate FILE --quality                          # what is valid IFC and may be wrong all the same
 ifcnext validate FILE                                    # syntax, duplicate ids, dangling references, GlobalIds
 ```
 
