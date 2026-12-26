@@ -16,6 +16,9 @@
 //! * The predefined sets (`IfcDoorLiningProperties`, `IfcWindowPanelProperties`,
 //!   ...) are sets too: their attributes with a value are the properties. One
 //!   without a name is called after its type.
+//! * The properties of a material are sets too: `IfcMaterialProperties` (IFC4),
+//!   and in IFC2X3 `IfcExtendedMaterialProperties` and, called after their type,
+//!   `IfcGeneralMaterialProperties` and `IfcMechanicalMaterialProperties`.
 //! * An unknown logical (`.U.` / `.UNKNOWN.`) reads as the text `UNKNOWN`.
 //! * Later sets override earlier ones property by property (occurrence over
 //!   type), keeping the order in which sets and properties first appear.
@@ -122,12 +125,19 @@ pub(crate) fn read_pset(m: &Model, id: u64) -> Option<PsetView<'_>> {
     if let Some((ty, names)) = predefined(e.type_name()) {
         return Some(predefined_set(ty, names, &a));
     }
-    let list = match e.type_name() {
-        "IFCPROPERTYSET" => a.get(attr::PSET_PROPS),
-        "IFCELEMENTQUANTITY" => a.get(attr::QTO_QUANTITIES),
-        _ => None,
-    }?;
-    let name = attr::text(&a, attr::NAME).unwrap_or_default();
+    let (name_at, list) = match e.type_name() {
+        "IFCPROPERTYSET" => (attr::NAME, a.get(attr::PSET_PROPS)),
+        "IFCELEMENTQUANTITY" => (attr::NAME, a.get(attr::QTO_QUANTITIES)),
+        // Name, Description, Properties, Material
+        "IFCMATERIALPROPERTIES" => (0, a.get(2)),
+        // Material, ExtendedProperties, Description, Name
+        "IFCEXTENDEDMATERIALPROPERTIES" => (3, a.get(1)),
+        "IFCGENERALMATERIALPROPERTIES" => return Some(material_set("IfcGeneralMaterialProperties", &GENERAL_MATERIAL, &a)),
+        "IFCMECHANICALMATERIALPROPERTIES" => return Some(material_set("IfcMechanicalMaterialProperties", &MECHANICAL_MATERIAL, &a)),
+        _ => return None,
+    };
+    let list = list?;
+    let name = attr::text(&a, name_at).unwrap_or_default();
     let mut props = Vec::new();
     let mut walk = Walk { ancestors: Vec::new(), budget: MAX_ENTRIES_PER_SET, truncated: false };
     read_props(m, &list.as_refs(), "", &mut walk, &mut props);
@@ -135,6 +145,28 @@ pub(crate) fn read_pset(m: &Model, id: u64) -> Option<PsetView<'_>> {
         log::warn!("#{id}: property set with more than {MAX_ENTRIES_PER_SET} properties (complex ones included), the rest are skipped");
     }
     Some(PsetView { name, props })
+}
+
+/// The property sets of materials, and the attribute that names the material.
+pub(crate) const MATERIAL_PROPERTIES: [(&str, usize); 4] =
+    [("IFCGENERALMATERIALPROPERTIES", 0), ("IFCMECHANICALMATERIALPROPERTIES", 0), ("IFCEXTENDEDMATERIALPROPERTIES", 0), ("IFCMATERIALPROPERTIES", 3)];
+
+/// Attributes of `IfcGeneralMaterialProperties` after its material, with their unit.
+const GENERAL_MATERIAL: [(&str, &str); 3] = [("MolecularWeight", "MOLECULARWEIGHTUNIT"), ("Porosity", ""), ("MassDensity", "MASSDENSITYUNIT")];
+/// The same of `IfcMechanicalMaterialProperties`.
+const MECHANICAL_MATERIAL: [(&str, &str); 5] = [
+    ("DynamicViscosity", "DYNAMICVISCOSITYUNIT"),
+    ("YoungModulus", "MODULUSOFELASTICITYUNIT"),
+    ("ShearModulus", "MODULUSOFELASTICITYUNIT"),
+    ("PoissonRatio", ""),
+    ("ThermalExpansionCoefficient", "THERMALEXPANSIONCOEFFICIENTUNIT"),
+];
+
+/// The set called `name` whose properties are the attributes `names`.
+fn material_set<'a>(name: &str, names: &[(&str, &str)], a: &[Value<'a>]) -> PsetView<'a> {
+    let given = names.iter().zip(a.iter().skip(1)).filter(|(_, v)| !v.is_null());
+    let unit = |u: &str| if u.is_empty() { UnitOf::None } else { UnitOf::Type(u.into()) };
+    PsetView { name: name.into(), props: given.map(|((n, u), v)| (n.to_string(), PropValue::One(v.clone()), unit(u))).collect() }
 }
 
 /// The types [`predefined`] knows.
@@ -356,6 +388,32 @@ mod tests {
         assert!(matches!(q.props[0].2, UnitOf::Type(ref t) if t == "LENGTHUNIT"));
         let p = read_pset(&m, 7).unwrap();
         assert_eq!(p.props[0].0, "Concrete: Grade");
+    }
+
+    #[test]
+    fn materials_have_properties() {
+        let file = |schema: &str, data: &str| Model::from_bytes(format!("ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('{schema}'));\nENDSEC;\nDATA;\n{data}ENDSEC;\nEND-ISO-10303-21;\n").into_bytes()).unwrap();
+        let json = |m: &Model| crate::meta::properties_json(m, &crate::meta::pset_index(m), 1);
+        let ifc4 = file(
+            "IFC4",
+            "#1=IFCMATERIAL('Concrete','C30/37','concrete');\n\
+             #2=IFCPROPERTYSINGLEVALUE('MassDensity',$,IFCMASSDENSITYMEASURE(2400.),$);\n\
+             #3=IFCMATERIALPROPERTIES('Pset_MaterialCommon',$,(#2),#1);\n",
+        );
+        assert_eq!(json(&ifc4), r#"{"Pset_MaterialCommon":{"MassDensity":2400}}"#);
+        assert!(matches!(read_pset(&ifc4, 3).unwrap().props[0].2, UnitOf::Type(ref t) if t == "MASSDENSITYUNIT"));
+        let ifc2x3 = file(
+            "IFC2X3",
+            "#1=IFCMATERIAL('Steel');\n\
+             #2=IFCGENERALMATERIALPROPERTIES(#1,$,$,7850.);\n\
+             #3=IFCMECHANICALMATERIALPROPERTIES(#1,$,2.1E11,$,0.3,$);\n\
+             #4=IFCPROPERTYSINGLEVALUE('Grade',$,IFCLABEL('S355'),$);\n\
+             #5=IFCEXTENDEDMATERIALPROPERTIES(#1,(#4),$,'Order');\n",
+        );
+        assert_eq!(
+            json(&ifc2x3),
+            r#"{"IfcGeneralMaterialProperties":{"MassDensity":7850},"IfcMechanicalMaterialProperties":{"YoungModulus":210000000000,"PoissonRatio":0.3},"Order":{"Grade":"S355"}}"#
+        );
     }
 
     #[test]

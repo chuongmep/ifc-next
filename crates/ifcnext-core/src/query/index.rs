@@ -207,10 +207,12 @@ impl<'m> RecordBuilder<'m> {
         let mut fields: Vec<(&'static str, FieldValue)> = Vec::with_capacity(FIELDS.len());
         fields.push(("id", FieldValue::Num(id as f64)));
         fields.push(("type", FieldValue::Str(e.type_name().to_string())));
-        fields.push(("guid", st(attr::GLOBAL_ID)));
-        fields.push(("name", st(attr::NAME)));
-        fields.push(("description", st(attr::DESCRIPTION)));
-        fields.push(("object_type", st(attr::OBJECT_TYPE)));
+        let (guid, name, description) = attr::identity(e.type_name());
+        let at = |i: Option<usize>| i.map_or(FieldValue::Null, st);
+        fields.push(("guid", at(guid)));
+        fields.push(("name", at(name)));
+        fields.push(("description", at(description)));
+        fields.push(("object_type", at(guid.map(|_| attr::OBJECT_TYPE))));
         // Tag: decided by the entity type. IfcElement attribute 7 (after
         // ObjectPlacement / Representation) and IfcTypeProduct attribute 7
         // (after HasPropertySets / RepresentationMaps); spatial elements have
@@ -221,7 +223,7 @@ impl<'m> RecordBuilder<'m> {
             "IFCPROXY" => st(attr::PROXY_TAG),
             t if is_type_object(t) => if is_type_product(t) { st(attr::TAG) } else { FieldValue::Null },
             // other products: attribute 5 must look like an ObjectPlacement
-            _ if matches!(a.get(attr::OBJECT_PLACEMENT), Some(Value::Ref(_)) | Some(Value::Null)) => st(attr::TAG),
+            _ if guid.is_some() && matches!(a.get(attr::OBJECT_PLACEMENT), Some(Value::Ref(_)) | Some(Value::Null)) => st(attr::TAG),
             _ => FieldValue::Null,
         };
         fields.push(("tag", tag));
@@ -352,6 +354,25 @@ fn prop_val(v: PropValue<'_>) -> FieldValue {
 mod tests {
     use super::*;
     use crate::query::tests::model;
+
+    #[test]
+    fn materials_begin_with_their_name() {
+        let s = "ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n\
+            #1=IFCMATERIAL('Brick','red','masonry');\n\
+            #2=IFCMATERIALLAYER(#1,0.1,$,'Outside',$,$,$);\n\
+            #3=IFCMATERIALLAYERSET((#2),'Wall 100',$);\n\
+            #4=IFCMATERIALLIST((#1));\n\
+            ENDSEC;\nEND-ISO-10303-21;\n";
+        let m = Model::from_bytes(s.as_bytes().to_vec()).unwrap();
+        let builder = RecordBuilder::new(&m, NeededFields::all());
+        let got: Vec<_> = (1..=4)
+            .map(|id| {
+                let r = builder.record(&m.get(id).unwrap());
+                ["guid", "name", "description", "object_type", "tag"].map(|f| if let Some(FieldValue::Str(s)) = r.get(f) { s.clone() } else { "-".into() }).join(" ")
+            })
+            .collect();
+        assert_eq!(got, ["- Brick red - -", "- Outside - - -", "- Wall 100 - - -", "- - - - -"]);
+    }
 
     #[test]
     fn records_carry_spatial_type_material_and_props() {
