@@ -156,11 +156,6 @@ export function writeJSON(key, value) {
   } catch { /* private mode or full */ }
 }
 
-/**
- * A property value as text: numbers rounded to `digits` decimals and grouped
- * for `locale` (not with `plain`), booleans as `yes` / `no`, lists joined,
- * bounded values as `lower – upper`; `unit` appended (`4,000 mm`).
- */
 // number formats are slow to make: one per language and precision
 const NUMBER_FORMATS = new Map();
 function numberFormat(locale, digits) {
@@ -170,11 +165,29 @@ function numberFormat(locale, digits) {
   return f;
 }
 
-export function formatValue(v, { unit = null, digits = 3, plain = false, locale, yes = "Yes", no = "No" } = {}) {
+
+/** The decimals `v` is shown with: `digits`, more for a small number, so that 0.0004 is not shown as 0. */
+function decimals(v, digits) {
+  const size = Math.abs(v);
+  if (!size || size >= 0.1 || !Number.isFinite(size)) return digits;
+  return Math.min(20, digits - 1 - Math.floor(Math.log10(size)));
+}
+
+/**
+ * A property value as text: numbers rounded to `digits` decimals (3; a number
+ * below 0.1 to as many digits after its zeros) and grouped for `locale`;
+ * with `plain`, for copies and exports, not grouped, and not rounded unless
+ * `digits` is given. Booleans as `yes` / `no`, lists joined, bounded values as
+ * `lower – upper`; `unit` appended (`4,000 mm`).
+ */
+export function formatValue(v, { unit = null, digits, plain = false, locale, yes = "Yes", no = "No" } = {}) {
   if (v == null || v === "") return "";
   let text;
   if (typeof v === "number") {
-    text = plain ? String(+v.toFixed(digits)) : numberFormat(locale, digits).format(v);
+    const round = decimals(v, digits ?? 3);
+    // 15 digits: 0.1 + 0.2 is 0.3
+    if (plain) text = String(digits != null ? +v.toFixed(round) : Number.isInteger(v) ? v : +v.toPrecision(15));
+    else text = numberFormat(locale, round).format(v);
   } else if (typeof v === "boolean") return v ? yes : no;
   else if (Array.isArray(v)) return v.map((x) => formatValue(x, { unit, digits, plain, locale, yes, no })).join(", ");
   else if (typeof v === "object") {
