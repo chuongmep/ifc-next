@@ -180,27 +180,41 @@ impl Editor {
     }
 
     /// Find the set of `kind` named `name` attached to `obj`:
-    /// (relationship, set).
-    fn find_set(&mut self, obj: u64, kind: SetKind, name: &str) -> Option<(u64, u64)> {
+    /// (relationship, set). When several have that name, see [`Editor::pick`].
+    fn find_set(&mut self, obj: u64, kind: SetKind, name: &str, member: Option<&str>) -> Option<(u64, u64)> {
+        let mut found = vec![];
         for r in self.rels_defining(obj) {
             let Ok(a) = self.args(r) else { continue };
             for def in rel_defs(a.get(REL_DEFS)) {
                 if self.type_of(def) == Some(kind.entity()) && self.str_arg(def, ROOT_NAME).as_deref() == Some(name) {
-                    return Some((r, def));
+                    found.push((r, def));
                 }
             }
         }
-        None
+        self.pick(&found, |found| found.1, kind, member)
     }
 
     /// Find the set of `kind` named `name` in the HasPropertySets of `obj`
-    /// (`None` when `obj` is not a type object).
-    fn find_type_set(&self, obj: u64, kind: SetKind, name: &str) -> Option<u64> {
+    /// (`None` when `obj` is not a type object). When several have that name,
+    /// see [`Editor::pick`].
+    fn find_type_set(&self, obj: u64, kind: SetKind, name: &str, member: Option<&str>) -> Option<u64> {
         if !self.is_type_object(obj) {
             return None;
         }
         let (_, args) = self.type_and_args(obj)?;
-        type_psets(args).into_iter().find(|&set| self.type_of(set) == Some(kind.entity()) && self.str_arg(set, ROOT_NAME).as_deref() == Some(name))
+        let found: Vec<u64> = type_psets(args).into_iter().filter(|&set| self.type_of(set) == Some(kind.entity()) && self.str_arg(set, ROOT_NAME).as_deref() == Some(name)).collect();
+        self.pick(&found, |set| *set, kind, member)
+    }
+
+    /// Of several sets with one name, the one whose `member` is read: the
+    /// last that has it, else the last of all.
+    fn pick<T: Copy>(&self, found: &[T], set: impl Fn(&T) -> u64, kind: SetKind, member: Option<&str>) -> Option<T> {
+        let holds = |f: &&T| member.is_some_and(|member| self.member_of(set(f), kind, member).is_ok_and(|m| m.is_some()));
+        match found {
+            [] | [_] => found.first(),
+            _ => found.iter().rev().find(holds).or(found.last()),
+        }
+        .copied()
     }
 
     fn is_type_object(&self, id: u64) -> bool {
@@ -217,11 +231,11 @@ impl Editor {
 
     /// [`Editor::set_owned_by`] for a type object, which lists its sets itself:
     /// IfcRelDefinesByProperties must not name a type.
-    fn type_set_owned_by(&mut self, type_object: u64, kind: SetKind, name: &str) -> Result<(u64, bool)> {
+    fn type_set_owned_by(&mut self, type_object: u64, kind: SetKind, name: &str, member: Option<&str>) -> Result<(u64, bool)> {
         let owner_history = self.owner_history();
         let (_, args) = self.type_and_args(type_object).expect("exists");
         let mut sets = type_psets(args);
-        let Some(set) = self.find_type_set(type_object, kind, name) else {
+        let Some(set) = self.find_type_set(type_object, kind, name, member) else {
             let set = self.add_empty_set(kind, name, &owner_history);
             sets.push(set);
             self.set_type_sets(type_object, &sets)?;
@@ -254,17 +268,18 @@ impl Editor {
     }
 
     /// The set `name` of `obj`, owned by `obj` alone: shared sets are copied
-    /// first (with the same members), missing ones created empty.
+    /// first (with the same members), missing ones created empty. Of several
+    /// with that name it is the one `member` is read from.
     /// Returns (set, created).
-    fn set_owned_by(&mut self, obj: u64, kind: SetKind, name: &str) -> Result<(u64, bool)> {
+    fn set_owned_by(&mut self, obj: u64, kind: SetKind, name: &str, member: Option<&str>) -> Result<(u64, bool)> {
         let ty = self.type_of(obj).ok_or_else(|| Error::not_found(format!("#{obj} does not exist")))?;
         if !can_have_sets(ty, self.rooted(obj)) {
             bail!("#{obj} is an {ty}: only objects (elements, spaces, storeys, the project, ...) and type objects have property sets");
         }
-        let found = self.find_set(obj, kind, name);
+        let found = self.find_set(obj, kind, name, member);
         // (a file may name a type object in a relationship all the same: that set is changed where it is)
-        if self.is_type_object(obj) && (found.is_none() || self.find_type_set(obj, kind, name).is_some()) {
-            return self.type_set_owned_by(obj, kind, name);
+        if self.is_type_object(obj) && (found.is_none() || self.find_type_set(obj, kind, name, member).is_some()) {
+            return self.type_set_owned_by(obj, kind, name, member);
         }
         let owner_history = self.owner_history();
         let Some((rel, set)) = found else {
@@ -314,6 +329,11 @@ impl Editor {
     fn set_members(&self, set: u64, kind: SetKind) -> Result<Vec<(u64, String)>> {
         let a = self.args(set)?;
         Ok(a.get(kind.list_at()).map(Value::as_refs).unwrap_or_default().into_iter().map(|m| (m, self.str_arg(m, NAME).unwrap_or_default())).collect())
+    }
+
+    /// The member of `set` named `name`.
+    fn member_of(&self, set: u64, kind: SetKind, name: &str) -> Result<Option<u64>> {
+        Ok(self.set_members(set, kind)?.into_iter().find(|(_, n)| n == name).map(|(id, _)| id))
     }
 
     /// Replace member `old` of `set` by `new` (or drop it when `new` is None,
@@ -421,22 +441,39 @@ impl Editor {
         if !self.contains(obj) {
             return Err(Error::not_found(format!("#{obj} does not exist")));
         }
-        if values.iter().all(|(_, value)| value.is_none()) && !self.has_set(obj, kind, set_name) {
+        if values.iter().all(|(_, value)| value.is_none()) && self.set_of(obj, kind, set_name, None).is_none() {
             // only removals from a set that is not there: nothing to do
             return Ok((0, false));
         }
-        let (set, created) = self.set_owned_by(obj, kind, set_name)?;
+        // an object may have several sets of that name: each member is changed where it is
+        let first = self.set_owned_by(obj, kind, set_name, values.first().map(|(name, _)| *name))?;
+        let mut changed = vec![first.0];
         for (name, value) in values {
-            let old = self.set_members(set, kind)?.into_iter().find(|(_, n)| n == name).map(|(id, _)| id);
-            if let Some(value) = value {
-                let member = new_member(self, name, value, old)?;
-                self.put_member(set, kind, old, member)?;
-            } else if old.is_some() {
-                self.swap_member(set, kind, old, None)?;
-            }
+            let Some(value) = value else {
+                // from all of them, else the value of another would show
+                while let Some(set) = self.set_of(obj, kind, set_name, Some(name)) {
+                    if self.member_of(set, kind, name)?.is_none() {
+                        break;
+                    }
+                    let (set, _) = self.set_owned_by(obj, kind, set_name, Some(name))?;
+                    changed.push(set);
+                    let old = self.member_of(set, kind, name)?;
+                    self.swap_member(set, kind, old, None)?;
+                }
+                continue;
+            };
+            let (set, _) = self.set_owned_by(obj, kind, set_name, Some(name))?;
+            changed.push(set);
+            let old = self.member_of(set, kind, name)?;
+            let member = new_member(self, name, value, old)?;
+            self.put_member(set, kind, old, member)?;
         }
-        self.drop_if_empty(obj, set, kind)?;
-        Ok((set, created))
+        changed.sort_unstable();
+        changed.dedup();
+        for set in changed {
+            self.drop_if_empty(obj, set, kind)?;
+        }
+        Ok(first)
     }
 
     /// Write `member` into `set`, in place of `old` if there is one.
@@ -460,8 +497,8 @@ impl Editor {
     }
 
     /// Whether `obj` has the set `name`, by relationship or (type objects) in HasPropertySets.
-    fn has_set(&mut self, obj: u64, kind: SetKind, name: &str) -> bool {
-        self.find_type_set(obj, kind, name).is_some() || self.find_set(obj, kind, name).is_some()
+    fn set_of(&mut self, obj: u64, kind: SetKind, name: &str, member: Option<&str>) -> Option<u64> {
+        self.find_type_set(obj, kind, name, member).or_else(|| self.find_set(obj, kind, name, member).map(|(_, set)| set))
     }
 
     /// A set left without members is removed with its relationship.
