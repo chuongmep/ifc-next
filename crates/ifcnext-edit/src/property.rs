@@ -3,7 +3,7 @@
 
 use crate::{bail, Error, Result};
 use ifcnext::Value;
-use ifcnext_write::json::prop_value;
+use ifcnext_write::json::{check_value_object, prop_value};
 use ifcnext_write::schema::{self, Schema};
 use ifcnext_write::{layout, step, PropValue};
 use serde_json::Value as Json;
@@ -44,7 +44,10 @@ impl NewValue {
     pub(crate) fn from_json(v: &Json) -> Result<Option<NewValue>> {
         let new = match v {
             Json::Array(items) => NewValue::list(items, None)?,
-            Json::Object(o) if o.get("value").is_some_and(Json::is_array) => NewValue::list(o["value"].as_array().expect("just checked"), o.get("type"))?,
+            Json::Object(o) if o.get("value").is_some_and(Json::is_array) => {
+                check_value_object(o, &["type", "value"])?;
+                NewValue::list(o["value"].as_array().expect("just checked"), o.get("type"))?
+            }
             Json::Object(o) if BOUNDS.iter().any(|(k, _)| o.contains_key(*k)) => {
                 if let Some(k) = o.keys().find(|k| *k != "type" && !BOUNDS.iter().any(|b| b.0 == k.as_str())) {
                     bail!("{k:?} is not a part of a bounded value (upper, lower, set_point, type)");

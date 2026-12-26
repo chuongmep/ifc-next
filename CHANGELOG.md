@@ -62,6 +62,9 @@ when the minor version goes up, and each one is listed here.
 - A sweep along an `IfcCompositeCurve` follows `StartParam` and `EndParam`. Before, the whole curve was swept.
 - Cuts near the end of long sections with round corners leave no spikes and no open edges behind.
 - An `IfcEarthworksCut` that is taken out of an element is a hole like an opening: it is not drawn, and never a clash.
+- `edit` and `create` refuse a value given as an object without `value`, or with something they do not know. Before,
+  `{"valeu": 3}` removed the property, as did a table value written back as it was read, and `{"value": 3, "unit": "m"}` was
+  written as 3 in the project's unit. An integer of more than 64 bits is no longer cut to the largest one.
 - A text with `\S\'` (the sign §) no longer hides the statements after it.
 - A header entry that ends with a path in single backslashes (`'C:\S\');`) no longer makes the file unreadable, and a crafted
   string of many `\S\'` is read in no time (1.5 MB took 8 seconds).
