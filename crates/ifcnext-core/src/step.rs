@@ -851,14 +851,16 @@ fn err_at(buf: &[u8], pos: usize, what: &str) -> Error {
     Error(format!("{what} at line {} (byte {pos})", line_of(buf, pos)))
 }
 
-/// Like [`skip_ws`], but a comment still open at `end` is an error when
-/// `end` is not the end of the buffer (the range is a parallel chunk whose
-/// boundary then cannot be a real statement boundary).
-fn skip_ws_checked(buf: &[u8], i: usize, end: usize, part: bool) -> Result<usize> {
+/// Like [`skip_ws`], but a comment still open at `end` is an error: in the
+/// middle of a file the range is a parallel chunk whose boundary then cannot
+/// be a real statement boundary, and at its end the comment has swallowed all
+/// that follows it. Only after the entity data (`after_data`) is that no loss.
+fn skip_ws_checked(buf: &[u8], i: usize, end: usize, part: bool, after_data: bool) -> Result<usize> {
     match skip_ws_or_open_comment(buf, i, end) {
         Ok(i) => Ok(i),
         Err(open) if part || end < buf.len() => Err(err_at(buf, open, "comment crosses a chunk boundary")),
-        Err(_) => Ok(end),
+        Err(_) if after_data => Ok(end),
+        Err(open) => Err(err_at(buf, open, "unterminated comment")),
     }
 }
 
@@ -936,10 +938,9 @@ pub(crate) fn scan(buf: &[u8], i: usize, end: usize, out: &mut Vec<StatementStar
 /// Stops at the final `ENDSEC;` (further `DATA;` sections are followed).
 /// Returns the stop offset.
 ///
-/// When `end < buf.len()` the range is one chunk of a parallel scan; a
-/// comment that is still open at `end` is then reported as an error so
-/// that the caller can fall back to a sequential scan (a statement or
-/// string still open at `end` is an error anyway).
+/// A statement, string or comment still open at `end` is an error. When
+/// `end < buf.len()` the range is one chunk of a parallel scan, and the
+/// caller then falls back to a sequential scan.
 pub(crate) fn scan_with(buf: &[u8], i: usize, end: usize, f: impl FnMut(StatementStart)) -> Result<usize> {
     scan_impl(buf, i, end, false, f)
 }
@@ -952,7 +953,7 @@ pub(crate) fn scan_part(buf: &[u8], i: usize, end: usize, f: impl FnMut(Statemen
 
 fn scan_impl(buf: &[u8], mut i: usize, end: usize, part: bool, mut f: impl FnMut(StatementStart)) -> Result<usize> {
     loop {
-        i = skip_ws_checked(buf, i, end, part)?;
+        i = skip_ws_checked(buf, i, end, part, false)?;
         if i >= end {
             return Ok(end);
         }
@@ -963,7 +964,7 @@ fn scan_impl(buf: &[u8], mut i: usize, end: usize, part: bool, mut f: impl FnMut
             i = a1 + 1;
         } else if is_word(&buf[..end], i, b"ENDSEC") {
             let e = stmt_end(buf, i, end).ok_or_else(|| err_at(buf, i, "unterminated ENDSEC"))?;
-            let n = skip_ws_checked(buf, e + 1, end, part)?;
+            let n = skip_ws_checked(buf, e + 1, end, part, true)?;
             if is_word(&buf[..end], n, b"DATA") {
                 i = stmt_end(buf, n, end).ok_or_else(|| err_at(buf, n, "unterminated DATA"))? + 1;
             } else {
