@@ -942,10 +942,10 @@ fn scan_impl(buf: &[u8], mut i: usize, end: usize, part: bool, mut f: impl FnMut
             let a1 = stmt_end(buf, h.args, end).ok_or_else(|| err_at(buf, i, "unterminated entity"))?;
             f(StatementStart { id: h.id, start: i, ty: h.ty });
             i = a1 + 1;
-        } else if buf[i..end].starts_with(b"ENDSEC") {
+        } else if is_word(&buf[..end], i, b"ENDSEC") {
             let e = stmt_end(buf, i, end).ok_or_else(|| err_at(buf, i, "unterminated ENDSEC"))?;
             let n = skip_ws_checked(buf, e + 1, end, part)?;
-            if buf[n..end].starts_with(b"DATA") {
+            if is_word(&buf[..end], n, b"DATA") {
                 i = stmt_end(buf, n, end).ok_or_else(|| err_at(buf, n, "unterminated DATA"))? + 1;
             } else {
                 return Ok(i);
@@ -1011,6 +1011,13 @@ fn string_list(v: Option<&Value>) -> Vec<String> {
     }
 }
 
+/// Whether `word`, a keyword of the file's structure, is at `buf[i]`, in any
+/// case: the standard has them in capitals, some exporters do not.
+#[inline]
+fn is_word(buf: &[u8], i: usize, word: &[u8]) -> bool {
+    buf.get(i..i + word.len()).is_some_and(|b| b.eq_ignore_ascii_case(word))
+}
+
 /// Parse the header; returns it with the offset where DATA content starts.
 ///
 /// A leading UTF-8 byte order mark is skipped; offsets stay relative to the
@@ -1021,12 +1028,12 @@ pub(crate) fn parse_header(buf: &[u8]) -> Result<(Header, usize)> {
     if buf.starts_with(b"PK\x03\x04") || buf.starts_with(b"\x1f\x8b") {
         bail!("this file is packed (zip or gzip): unpack it to an .ifc file first");
     }
-    if !buf[i..].starts_with(b"ISO-10303-21") {
+    if !is_word(buf, i, b"ISO-10303-21") {
         bail!("not a STEP file: missing ISO-10303-21 signature");
     }
     i = stmt_end(buf, i, buf.len()).ok_or_else(|| err_at(buf, i, "bad signature"))? + 1;
     i = skip_ws(buf, i, buf.len());
-    if !buf[i..].starts_with(b"HEADER") {
+    if !is_word(buf, i, b"HEADER") {
         bail!("missing HEADER section");
     }
     i = stmt_end(buf, i, buf.len()).ok_or_else(|| err_at(buf, i, "bad HEADER"))? + 1;
@@ -1037,7 +1044,7 @@ pub(crate) fn parse_header(buf: &[u8]) -> Result<(Header, usize)> {
             bail!("unterminated HEADER section");
         }
         let e = stmt_end(buf, i, buf.len()).ok_or_else(|| err_at(buf, i, "unterminated header entry"))?;
-        if buf[i..].starts_with(b"ENDSEC") {
+        if is_word(buf, i, b"ENDSEC") {
             i = e + 1;
             break;
         }
@@ -1045,10 +1052,10 @@ pub(crate) fn parse_header(buf: &[u8]) -> Result<(Header, usize)> {
         while k < e && is_kw(buf[k]) {
             k += 1;
         }
-        let name = &buf[i..k];
+        let name = buf[i..k].to_ascii_uppercase();
         let a0 = skip_ws(buf, k, e);
         let args = parse_args(&buf[a0..e]).map_err(|er| err_at(buf, i, &er.0))?;
-        match name {
+        match name.as_slice() {
             b"FILE_DESCRIPTION" => {
                 h.description = string_list(args.first());
                 h.implementation_level = attr::text(&args, 1).unwrap_or_default();
@@ -1068,7 +1075,7 @@ pub(crate) fn parse_header(buf: &[u8]) -> Result<(Header, usize)> {
         i = e + 1;
     }
     i = skip_ws(buf, i, buf.len());
-    if !buf[i..].starts_with(b"DATA") {
+    if !is_word(buf, i, b"DATA") {
         bail!("missing DATA section (line {})", line_of(buf, i));
     }
     let d = stmt_end(buf, i, buf.len()).ok_or_else(|| err_at(buf, i, "bad DATA"))? + 1;
@@ -1262,6 +1269,19 @@ mod tests {
         let m = crate::Model::from_bytes(src.as_bytes().to_vec()).unwrap();
         assert!(m.args(1).is_err());
         assert_eq!(m.args(3).unwrap(), [Value::Int(3)]);
+    }
+
+    /// IFClite issue 4661: `file_schema(('ifc4'))` was read as no schema at all.
+    #[test]
+    fn keywords_of_the_header_in_any_case() {
+        let src = "ISO-10303-21;HEADER;FILE_DESCRIPTION(('v'),'2;1');FILE_NAME('n','t',('a'),('o'),'p','s','z');FILE_SCHEMA(('IFC4'));ENDSEC;DATA;#1=IFCWALL();ENDSEC;DATA;#2=IFCWALL();ENDSEC;END-ISO-10303-21;";
+        for text in [src.to_string(), src.to_lowercase()] {
+            let m = crate::Model::from_bytes(text.clone().into_bytes()).unwrap();
+            assert_eq!(m.schema(), "IFC4", "{text}");
+            let h = &m.header;
+            assert_eq!((h.name.as_str(), h.preprocessor_version.as_str(), h.implementation_level.as_str()), ("n", "p", "2;1"), "{text}");
+            assert_eq!((m.len(), m.by_type("IfcWall").len(), m.is_complete()), (2, 2, true), "{text}");
+        }
     }
 
     #[test]
