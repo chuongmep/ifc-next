@@ -99,9 +99,61 @@ impl Object for ModelObj {
 
     fn stream(self: Arc<Self>, op: &str, req: &Json, _input: &[u8]) -> OpResult<Records> {
         match model_op(op).map(|o| o.kind) {
-            Some(OpKind::Stream(run)) => run(self, req),
+            Some(OpKind::Stream(run)) => {
+                let batch = match req.get("batch") {
+                    None | Some(Json::Null) => None,
+                    Some(n) => Some(n.as_u64().filter(|&n| n > 0).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "batch must be a whole number above 0"))?),
+                };
+                let records = run(self, req)?;
+                Ok(match batch {
+                    Some(n) => Box::new(Batches { records, max: n.min(BATCH_MAX) as usize, size: 1, error: None }),
+                    None => records,
+                })
+            }
             _ => Err(unknown(op)),
         }
+    }
+}
+
+/// Largest `batch` of a stream: a reader holds one in memory.
+const BATCH_MAX: u64 = 4096;
+
+/// Records in JSON arrays, for readers to whom one call per record is dear.
+/// The first array holds one and each has up to twice as many as the last, so
+/// that the first record comes as soon as without them.
+struct Batches {
+    records: Records,
+    max: usize,
+    size: usize,
+    /// The error that ended the last array early: the next record.
+    error: Option<OpError>,
+}
+
+impl Iterator for Batches {
+    type Item = OpResult<Out>;
+    fn next(&mut self) -> Option<Self::Item> {
+        if let Some(e) = self.error.take() {
+            return Some(Err(e));
+        }
+        let mut json = Vec::new();
+        for r in self.records.by_ref().take(self.size) {
+            match r {
+                Ok(o) => {
+                    json.push(if json.is_empty() { b'[' } else { b',' });
+                    json.extend_from_slice(&o.json);
+                }
+                Err(e) if json.is_empty() => return Some(Err(e)),
+                Err(e) => {
+                    self.error = Some(e);
+                    break;
+                }
+            }
+        }
+        self.size = (self.size * 2).min(self.max);
+        (!json.is_empty()).then(|| {
+            json.push(b']');
+            Ok(Out { json, bin: Vec::new() })
+        })
     }
 }
 
@@ -160,6 +212,22 @@ mod tests {
     fn the_listed_names_are_those_of_the_table() {
         let table: Vec<String> = MODEL_OPS.iter().map(|o| if matches!(o.kind, Stream(_)) { format!("{} (stream)", o.name) } else { o.name.to_string() }).collect();
         assert_eq!(table, OPS);
+    }
+
+    #[test]
+    fn batches_hold_every_record_and_an_error_in_its_place() {
+        let got = |records: Vec<OpResult<Out>>, max| -> Vec<String> {
+            Batches { records: Box::new(records.into_iter()), max, size: 1, error: None }
+                .map(|r| r.map_or_else(|e| format!("error {}", e.message), |o| String::from_utf8(o.json).unwrap()))
+                .collect()
+        };
+        let n = |range: std::ops::Range<u32>| range.map(|i| Ok(Out::raw(i.to_string()))).collect::<Vec<_>>();
+        assert_eq!(got(n(0..9), 4), ["[0]", "[1,2]", "[3,4,5,6]", "[7,8]"]);
+        assert_eq!(got(n(0..3), 1), ["[0]", "[1]", "[2]"]);
+        assert_eq!(got(n(0..0), 4), [""; 0]);
+        let mut broken = n(0..2);
+        broken.push(Err(OpError::new(ErrorCode::Ifc, "bad")));
+        assert_eq!(got(broken, 4), ["[0]", "[1]", "error bad"]);
     }
 
     #[test]

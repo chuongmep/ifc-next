@@ -581,3 +581,55 @@ fn a_boundary_that_crosses_itself_leaves_the_wall_whole() {
     assert!((wall.volume() - 5.4620).abs() < 1e-3, "{}", wall.volume());
     assert!(wall.is_closed());
 }
+
+/// Round holes in a wall, each overlapping the next, so that they cannot all be cut in
+/// one go. Each stays a hole, and where two overlap the wall is
+/// not cut twice.
+#[test]
+fn many_openings_are_cut_together() {
+    let mut data = proxy(100, 150)
+        + "#150=IFCBLOCK(#21,20.,0.3,3.);
+#151=IFCDIRECTION((0.,1.,0.));
+#152=IFCCARTESIANPOINT((0.,0.));
+#153=IFCAXIS2PLACEMENT2D(#152,$);
+#154=IFCCIRCLEPROFILEDEF(.AREA.,$,#153,0.3);
+";
+    // every 0.5 m, 0.6 m wide: each overlaps the next one
+    let at: Vec<f64> = (0..38).map(|i| 0.75 + 0.5 * f64::from(i)).collect();
+    for (i, x) in at.iter().enumerate() {
+        let n = 1000 + 10 * i;
+        data += &format!(
+            "#{n}=IFCCARTESIANPOINT(({x:?},-0.1,1.5));
+#{}=IFCAXIS2PLACEMENT3D(#{n},#151,#24);
+#{}=IFCEXTRUDEDAREASOLID(#154,#{},#23,0.5);
+#{}=IFCSHAPEREPRESENTATION(#25,'Body','SweptSolid',(#{}));
+#{}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{}));
+#{}=IFCOPENINGELEMENT('{:022}',$,$,$,$,#31,#{},$,$);
+#{}=IFCRELVOIDSELEMENT('{:022}',$,$,$,#100,#{});
+",
+            n + 1,
+            n + 2,
+            n + 1,
+            n + 3,
+            n + 2,
+            n + 4,
+            n + 3,
+            n + 5,
+            n + 5,
+            n + 4,
+            n + 6,
+            n + 6,
+            n + 5
+        );
+    }
+    let m = model(&data);
+    let k = Kernel::new(&m, Settings { segments: 48, ..Settings::default() });
+    let wall = mesh(&k, &k.shapes().0, 100);
+    // a chain of circles 0.5 m apart: their areas less the lenses two share
+    let (r, d): (f64, f64) = (0.3, 0.5);
+    let lens = 2.0 * r * r * (d / (2.0 * r)).acos() - d / 2.0 * (4.0 * r * r - d * d).sqrt();
+    let holes = 38.0 * PI * r * r - 37.0 * lens;
+    let want = 0.3 * (60.0 - holes);
+    assert!((wall.volume() - want).abs() < 2e-3 * want, "{} for {want}", wall.volume());
+    assert!(wall.is_closed());
+}

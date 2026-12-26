@@ -1,6 +1,6 @@
 //! Openings: reads which products they void and cuts them out of the parts.
 
-use super::csg::snap_to_faces;
+use super::csg::{overlaps, Planes};
 use super::{boolean, boxcut, tol, trim, ArgsExt, Kernel, BooleanOp, Part};
 use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
@@ -388,7 +388,9 @@ fn segment_hits_triangle(s0: V3, s1: V3, p: V3, q: V3, r: V3) -> bool {
 }
 
 /// Subtract the (non-empty) `cutters` of a product from one of its parts:
-/// exactly with [`boxcut`] when it applies, else one BSP boolean each.
+/// exactly with [`boxcut`] when it applies, else with one boolean for all that
+/// are apart from each other. One boolean each goes through all faces of a wall
+/// with many windows again for every window.
 fn subtract_cutters(w: &mut WorkPart, cutters: &[boxcut::Cutter], weld_eps: f64) {
     // welded once up front (in subtract_openings): welding boolean output
     // again would collapse slivers and reopen the mesh.
@@ -408,19 +410,41 @@ fn subtract_cutters(w: &mut WorkPart, cutters: &[boxcut::Cutter], weld_eps: f64)
             boxcut::Cut::Fallback => {}
         }
     }
-    for c in cutters {
-        let res = if solid {
-            let mut cutter = Mesh::clone(&c.mesh);
-            snap_to_faces(&mut cutter, mesh, tol::snap(weld_eps));
-            boolean(mesh, &cutter, BooleanOp::Difference)
-        } else {
-            trim(mesh, &c.mesh)
-        };
+    for group in apart(cutters, tol::crack(weld_eps)) {
+        let mut all = Mesh::default();
+        // each on its own: what one of them may move by depends on its size
+        let planes = if solid { Planes::of(mesh, tol::snap(weld_eps)) } else { None };
+        for c in group {
+            match &planes {
+                Some(planes) => {
+                    let mut cutter = Mesh::clone(&c.mesh);
+                    planes.snap(&mut cutter);
+                    all.append(&cutter);
+                }
+                None => all.append(&c.mesh),
+            }
+        }
+        let res = if solid { boolean(mesh, &all, BooleanOp::Difference) } else { trim(mesh, &all) };
         if res != *mesh {
             *mesh = res;
             w.cut = true;
         }
     }
+}
+
+/// `cutters` in groups in which no two come nearer than `gap` to each other, so
+/// that each group is one body. In the order given, but for that.
+fn apart(cutters: &[boxcut::Cutter], gap: f64) -> Vec<Vec<&boxcut::Cutter>> {
+    let mut groups: Vec<Vec<&boxcut::Cutter>> = Vec::new();
+    for c in cutters {
+        let Some(b) = c.bbox else { continue };
+        let free = |g: &&mut Vec<&boxcut::Cutter>| g.iter().all(|o| o.bbox.is_some_and(|o| !overlaps(o, b, gap)));
+        match groups.iter_mut().find(free) {
+            Some(g) => g.push(c),
+            None => groups.push(vec![c]),
+        }
+    }
+    groups
 }
 
 #[cfg(test)]

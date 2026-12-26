@@ -33,6 +33,12 @@ when the minor version goes up, and each one is listed here.
 - `edit` takes the new value of a property or quantity in the unit of the project, the one queries give it in, also when it
   has a unit of its own: the number is converted to that unit, and a warning says what was written. What was read can be
   written back: 3000 in a millimetre project is written as 3 where the unit is the metre. Before, it was written as 3000 m.
+- Faster `convert`, on public models with 4 threads: walls with many round or slanted openings are cut in one go (an
+  institute building in 33 instead of 74 ms, a university building in 0.46 instead of 0.85 s), a small file with very
+  large ids takes 7 instead of 65 ms and 13 instead of 133 MB, and files with many flat faces 6 to 11 % less time.
+- Python: `elements()` and `entities()` are about 15 times faster on many elements (120,000 in 0.14 instead of 2.2 s). They ask
+  for records in batches: the new field `batch` of the streams of the C ABI, which other bindings can use as well.
+- Browser: `meshes()` uses all threads of the threaded module, as `streamNext()` does.
 - `validate` counts a file without its last line (`END-ISO-10303-21;`) as a problem and ends with exit code 1, and
   `convert`, `validate --rules` and `validate --schema` warn about it: it may be cut off.
 - In an IDS pattern `^` and `$` are ordinary characters, as XML Schema defines them. A note tells to leave them out.

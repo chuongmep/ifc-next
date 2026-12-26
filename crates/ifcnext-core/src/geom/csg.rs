@@ -433,60 +433,83 @@ fn by_bsp(a: &Mesh, b: &Mesh, bb: (V3, V3), op: BooleanOp, eps: f64) -> Mesh {
 }
 
 /// Move the faces and corners of `b` that lie less than `eps` beside a face of
-/// `a` into its plane. A boolean of the two would otherwise leave a sheet as
-/// thin as their distance, or cut a sliver off a face `b` only touches.
+/// `a` into its plane, see [`Planes::snap`].
 pub(super) fn snap_to_faces(b: &mut Mesh, a: &Mesh, eps: f64) {
-    // the planes of a round body are left alone: many, and none of them large
-    const PLANES_MAX: usize = 256;
-    struct Plane {
-        n: V3,
-        w: f64,
-        /// The box around the faces in it.
-        lo: V3,
-        hi: V3,
+    if let Some(planes) = Planes::of(a, eps) {
+        planes.snap(b);
     }
-    let mut planes: Vec<Plane> = Vec::new();
-    for p in polys(a) {
-        let (lo, hi) = p.v.iter().fold((p.v[0], p.v[0]), |(l, h), v| (l.min(*v), h.max(*v)));
-        let known = |q: &Plane| q.n.dot(p.n).abs() > 1.0 - 1e-12 && p.v.iter().all(|v| (q.n.dot(*v) - q.w).abs() < 1e-3 * eps);
-        if let Some(q) = planes.iter_mut().find(|q| known(q)) {
-            (q.lo, q.hi) = (q.lo.min(lo), q.hi.max(hi));
-        } else if planes.len() == PLANES_MAX {
-            return;
-        } else {
-            planes.push(Plane { n: p.n, w: p.w, lo, hi });
+}
+
+/// The planes a body's faces lie in, for cutters to be moved into.
+pub(super) struct Planes {
+    all: Vec<Plane>,
+    eps: f64,
+}
+
+struct Plane {
+    n: V3,
+    w: f64,
+    /// The box around the faces in it.
+    lo: V3,
+    hi: V3,
+}
+
+impl Planes {
+    /// The planes of `a`, for corners less than `eps` beside them. `None` for a
+    /// round body, which is left alone: it has many, and none of them large.
+    pub(super) fn of(a: &Mesh, eps: f64) -> Option<Planes> {
+        const PLANES_MAX: usize = 256;
+        let mut all: Vec<Plane> = Vec::new();
+        for p in polys(a) {
+            let (lo, hi) = p.v.iter().fold((p.v[0], p.v[0]), |(l, h), v| (l.min(*v), h.max(*v)));
+            let known = |q: &Plane| q.n.dot(p.n).abs() > 1.0 - 1e-12 && p.v.iter().all(|v| (q.n.dot(*v) - q.w).abs() < 1e-3 * eps);
+            if let Some(q) = all.iter_mut().find(|q| known(q)) {
+                (q.lo, q.hi) = (q.lo.min(lo), q.hi.max(hi));
+            } else if all.len() == PLANES_MAX {
+                return None;
+            } else {
+                all.push(Plane { n: p.n, w: p.w, lo, hi });
+            }
         }
+        Some(Planes { all, eps })
     }
-    let mut from = b.pos.clone();
-    let off = |q: &Plane, p: V3| (q.n.dot(p) - q.w).abs();
-    // which planes each corner moves to: those of the faces it touches ...
-    let mut moves: Vec<Vec<usize>> = from.iter().map(|&p| (0..planes.len()).filter(|&k| off(&planes[k], p) < eps && overlaps((p, p), (planes[k].lo, planes[k].hi), eps)).collect()).collect();
-    // ... and the nearest that holds all of a face of `b`
-    for t in &b.tri {
-        let far = |q: &Plane| t.iter().map(|&i| off(q, from[i as usize])).fold(0.0, f64::max);
-        let Some((k, d)) = planes.iter().map(far).enumerate().min_by(|a, b| a.1.total_cmp(&b.1)) else { return };
-        if d < eps {
-            for &i in t {
-                if !moves[i as usize].contains(&k) {
-                    moves[i as usize].push(k);
+
+    /// Move the faces and corners of `b` beside a plane into it. A boolean of
+    /// the two would otherwise leave a sheet as thin as their distance, or cut
+    /// a sliver off a face `b` only touches.
+    pub(super) fn snap(&self, b: &mut Mesh) {
+        let (planes, eps) = (&self.all, self.eps);
+        let mut from = b.pos.clone();
+        let off = |q: &Plane, p: V3| (q.n.dot(p) - q.w).abs();
+        // which planes each corner moves to: those of the faces it touches ...
+        let mut moves: Vec<Vec<usize>> = from.iter().map(|&p| (0..planes.len()).filter(|&k| off(&planes[k], p) < eps && overlaps((p, p), (planes[k].lo, planes[k].hi), eps)).collect()).collect();
+        // ... and the nearest that holds all of a face of `b`
+        for t in &b.tri {
+            let far = |q: &Plane| t.iter().map(|&i| off(q, from[i as usize])).fold(0.0, f64::max);
+            let Some((k, d)) = planes.iter().map(far).enumerate().min_by(|a, b| a.1.total_cmp(&b.1)) else { return };
+            if d < eps {
+                for &i in t {
+                    if !moves[i as usize].contains(&k) {
+                        moves[i as usize].push(k);
+                    }
                 }
             }
         }
-    }
-    for (p, ks) in b.pos.iter_mut().zip(moves) {
-        // at most the three planes of a corner
-        for q in ks.into_iter().take(3).map(|k| &planes[k]) {
-            *p = *p - q.n * (q.n.dot(*p) - q.w);
+        for (p, ks) in b.pos.iter_mut().zip(moves) {
+            // at most the three planes of a corner
+            for q in ks.into_iter().take(3).map(|k| &planes[k]) {
+                *p = *p - q.n * (q.n.dot(*p) - q.w);
+            }
         }
-    }
-    // a body hardly thicker than `eps` would be pressed flat
-    let snapped = b.volume();
-    std::mem::swap(&mut b.pos, &mut from);
-    if (snapped - b.volume()).abs() <= 0.01 * b.volume().abs() {
-        b.pos = from;
-        // A face narrower than `eps` is a line now. Its triangles have to go:
-        // rounding gives them any direction, and a boolean divides by their planes.
-        b.weld(1e-3 * eps);
+        // a body hardly thicker than `eps` would be pressed flat
+        let snapped = b.volume();
+        std::mem::swap(&mut b.pos, &mut from);
+        if (snapped - b.volume()).abs() <= 0.01 * b.volume().abs() {
+            b.pos = from;
+            // A face narrower than `eps` is a line now. Its triangles have to go:
+            // rounding gives them any direction, and a boolean divides by their planes.
+            b.weld(1e-3 * eps);
+        }
     }
 }
 

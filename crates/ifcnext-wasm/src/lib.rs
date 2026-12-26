@@ -48,6 +48,7 @@ use ifcnext::{FxMap, Model};
 use ifcnext_ops::args::str_list;
 use ifcnext_ops::ops::model::{elements_array, ModelObj, OpKind, MODEL_OPS};
 use ifcnext_ops::{ErrorCode, OpError, Out};
+use rayon::prelude::*;
 use serde_json::{json, Value as Json};
 
 /// Open a model from the bytes of an `.ifc` file (STEP).
@@ -82,9 +83,11 @@ pub fn meshes(m: &Model, opts: &Json) -> Result<Vec<u8>, OpError> {
     let k = Kernel::new(m, settings);
     let mut shapes = Vec::new();
     let mut errors = Vec::new();
-    for id in k.products() {
-        match k.shape(id) {
-            Ok(Some(s)) => shapes.push(drawn(s)),
+    // on all threads of a threaded build; in the order of the ids either way
+    let built: Vec<_> = k.products().into_par_iter().map(|id| (id, k.shape(id).map(|s| s.map(drawn)))).collect();
+    for (id, shape) in built {
+        match shape {
+            Ok(Some(s)) => shapes.push(s),
             Ok(None) => {}
             Err(e) => errors.push(json!({"id": id, "error": e.to_string()})),
         }

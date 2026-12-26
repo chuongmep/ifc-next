@@ -2,7 +2,7 @@
 title: "C ABI と操作"
 description: "ifcnext の凍結された 8 関数の C ABI と、すべての言語バインディングが使う JSON 操作プロトコル。"
 updated: "2026-12-13"
-source: "4d0325e3bc7a"
+source: "02f5cdb1343c"
 ---
 
 <p class="lead">1 つのネイティブライブラリが**凍結された 8 つの C 関数**を公開しています。すべての機能は、これらの関数を通して送る JSON の*操作*です。 言語バインディングは文字列とバッファーを受け渡すだけなので、一度書けば新しい機能は自動的に使えるようになります。</p>
@@ -61,7 +61,7 @@ void     ifcnext_free(ifcnext_bytes bytes);
 | `ifcnext_abi_version` | ABI バージョンを返します。`IFCNEXT_ABI_VERSION` と一致する必要があり、バインディングはライブラリの読み込み時にこれを確認します。 |
 | `ifcnext_new` | オブジェクトを作成します。`{"op":"open","path":…}` はモデルを開き、`{"op":"writer.new",…}` は IFC ライターを作成し、`{"op":"editor.open","path":…}` はファイルを編集用に開きます。`out_json` が新しいオブジェクトを説明します。 |
 | `ifcnext_call` | 操作を 1 つ実行します。`version` のような状態を持たない操作では `h` を `NULL` にできます。`in` は任意のバイナリ入力です。 |
-| `ifcnext_stream` | レコードの遅延ストリームを開始します。`ifcnext_next` が呼ばれるまで何も計算しません。 |
+| `ifcnext_stream` | レコードの遅延ストリームを開始します。`ifcnext_next` が呼ばれるまで何も計算しません。 リクエストに `"batch": n` を付けると、レコードは最大 `n` 件 (上限 4096) ずつの JSON 配列で届き、レコードごとの呼び出しを省けます。 |
 | `ifcnext_next` | 次のレコードを返します。データがあれば `IFCNEXT_OK`、尽きれば `IFCNEXT_END`、それ以外は負のエラーです。途中で失敗したストリームはエラーで終わり、決して `IFCNEXT_END` では終わらないので、`IFCNEXT_END` は常に結果が完全であることを意味します。 |
 | `ifcnext_stream_close`、`ifcnext_close` | ストリームまたはオブジェクトを解放します。ストリームは元のオブジェクトを生かしておくので、先にモデルを閉じても安全です。 |
 | `ifcnext_free` | 返されたすべての `ifcnext_bytes` を解放します。空のものを渡しても構いません。 |
