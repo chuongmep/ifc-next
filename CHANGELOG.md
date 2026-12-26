@@ -21,6 +21,7 @@ when the minor version goes up, and each one is listed here.
 
 - The text of the buttons on the home page of the docs is centred, and the lines and the terminal below them
   no longer touch what is above.
+- The top bar of the docs shows the current version; `packaging/version.py` now keeps it up to date.
 
 ## [0.8.0] - 2026-12-25
 
