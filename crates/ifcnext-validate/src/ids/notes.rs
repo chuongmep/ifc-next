@@ -9,7 +9,7 @@ use super::check::{occurrence_2x3, Card, Check, EntitySpec, Facet};
 use super::value::Val;
 use super::say_names;
 use crate::schema::psets::{near, templates, Property, Template, Templates};
-use ifcnext_write::schema::tables::{self, Tables};
+use ifcnext_write::schema::tables::{self, Kind, Tables};
 use ifcnext_write::schema::Schema;
 use roxmltree::Node;
 use std::collections::BTreeSet;
@@ -206,6 +206,11 @@ impl Versions {
         classes.peek().is_none() || classes.any(|(t, ty)| kinds.iter().any(|k| t.accepts(k, ty)))
     }
 
+    /// Whether `ty` is a select (`IFCVALUE`): no value has it as its type.
+    fn is_select(&self, ty: &str) -> bool {
+        self.all.iter().any(|(t, _)| t.type_def(ty).is_some_and(|d| d.kind == Kind::Select))
+    }
+
     fn facet(&self, facet: &Facet, card: Card, of: Option<&EntitySpec>, notes: &mut Notes) {
         let mut value = |v: &Option<Val>, what: &str| {
             if card != Card::Optional && v.as_ref().is_some_and(is_empty) {
@@ -218,6 +223,9 @@ impl Versions {
             Facet::Material { value: v } => value(v, "material"),
             Facet::Property { set, name, data_type, value: v } => {
                 value(v, "value of a property");
+                if let Some(ty) = data_type.as_deref().filter(|ty| self.is_select(ty)) {
+                    return notes.add(format!("the dataType {ty} is a choice of types: write the one the values have, such as IFCLABEL"));
+                }
                 self.property(set, name, data_type.as_deref(), of, notes);
             }
             Facet::Classification { system, value: v } => {

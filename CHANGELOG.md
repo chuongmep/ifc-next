@@ -14,7 +14,8 @@ when the minor version goes up, and each one is listed here.
   the report and by `ifcnext validate --rules file.ids` alone: an unknown or missing `ifcVersion`, a class,
   predefined type or standard property that none of its versions has, a wrong `dataType` for a standard
   property, a `partOf` no element can meet, an optional facet with nothing to check, XML that is not read
-  (`minOccurs` on a facet, from before IDS 1.0). They change no result.
+  (`minOccurs` on a facet, from before IDS 1.0), a `dataType` that is a choice of types (`IFCVALUE`). They change
+  no result.
 - The docs show how to connect ChatGPT and VS Code to the MCP server, next to Claude.
 - The 426 public IDS files of buildingSMART are in `testdata/buildingsmart` and run as tests: the conformance suite
   (334 pairs of an IDS and a model), the examples and the files of the audit tool.
