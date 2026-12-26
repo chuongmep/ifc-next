@@ -48,6 +48,9 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 - Streams: a stream that fails part-way ends with an error record (`ifcnext_next` returns
   `-1` with code `panic` or the operation's own error), never with a plain end. A plain end
   (`1`) always means the result is complete.
+- Batches: with `"batch": n` in the request a stream gives JSON arrays of records, at most `n`
+  (up to 4096) in each, which saves a call per record. The first holds one record and each may be twice as long as the
+  last. A library older than this field ignores it and gives single records, which are always objects.
 - Threads: read operations on one handle may run concurrently, and threads may share a
   stream; closing is safe while other threads are in calls. See [Threads and closing](#threads-and-closing).
 - Stateless discovery: `{"op":"version"}` lists the ABI version and all operations
@@ -493,6 +496,9 @@ Values and conventions:
   Enumerations are upper-cased (`"floor"` → `.FLOOR.`); a GlobalId must be valid and
   must not be the GlobalId of another object of the file (`duplicate GlobalId`). New
   elements (writer operations) cannot repeat a GlobalId of the file either.
+- **Which value changes.** The one that queries show: names are found in any case, `Mix: Depth` is `Depth` in the
+  complex property `Mix`. A value that the element has from its type stays there for the other elements; this one
+  gets a value of its own, of the same measure and in the same unit (`null` cannot take it away: a warning says so).
 - **Values of `set_property`.** A list (`[1, 2, 3]`, or `{"type":"IfcLengthMeasure","value":[1,2]}`)
   is written as an `IfcPropertyListValue`; `{"lower":1,"upper":5,"set_point":3}`, with a `type` if
   need be, as an `IfcPropertyBoundedValue` (a part that is not given stays, `null` takes it away).

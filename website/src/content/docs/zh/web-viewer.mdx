@@ -3,7 +3,7 @@ title: "Web 查看器与 UI 框架"
 badge: "新"
 description: "基于 ifcnext WebAssembly 的现成浏览器 IFC 查看器：工具栏、面板、右键菜单、导航立方体、属性、剖切、设置、流式几何的加载界面、主题、多语言和扩展系统。"
 updated: "2026-12-26"
-source: "a960ed3aa960"
+source: "8c348676295a"
 ---
 
 <p class="lead">`ifcnext-viewer.js` 只需一次调用就能在浏览器中得到完整的 IFC 查看器：支持环绕、平移和缩放的 3D 视图、工具栏、浮动面板、右键菜单、导航立方体、模型结构树、构件类型、属性、剖切面、剖切框、设置，以及在几何流式到达时即时显示的加载界面。每个部分都可替换：颜色和尺寸是 CSS token，文本是可翻译的表，功能则是可以移除、配置或自行编写的扩展。</p>
@@ -365,7 +365,7 @@ viewer.on("model-added", ({ model }) => console.log("added", model.name));
 
 每个模型都有自己的引擎（自己的 worker 和自己的 IFC 副本），所有模型绘制在同一个场景中：拾取、框选、隐藏、隔离、淡化其余部分、剖切面和剖切框在多个模型上的效果与在一个模型上相同。添加的模型的 STEP id 在查看器中会偏移，因此 id 永不冲突：第一个模型的 id 保持不变，第 *n* 个模型的 id 是 `n * 2**32 + id`。`viewer.localId(product)` 返回它在自己文件中的 id，`viewer.modelOf(product)` 返回它所属的模型。
 
-`viewer.data` 同时查询所有模型，调用方式与引擎相同：`elements`、`group`、`tree`、`info`、`units`、`properties`。记录带有 `model`（模型名称）和查看器的 id；计数会相加；结构树中每个模型一个根节点；只有当所有模型一致时才给出字段的单位（不一致时为 `null`；`models` 列出每个模型的单位）。只打开一个模型时，它的回答与引擎完全相同。结构树、数据表、属性面板和控制台命令都使用它。
+`viewer.data` 同时查询所有模型，调用方式与引擎相同：`elements`、`group`、`tree`、`info`、`units`、`properties`。记录带有 `model`（模型名称）和查看器的 id；计数会相加；结构树中每个模型一个根节点；只有当所有模型一致时才给出字段的单位（不一致时为 `null`；`models` 列出每个模型的单位），合计也是如此。此时数据表的每一行显示其所属模型的单位。`Set.Length>5` 这样的筛选按各模型的单位比较。只打开一个模型时，它的回答与引擎完全相同。结构树、数据表、属性面板和控制台命令都使用它。
 
 ```js
 const walls = await viewer.data.elements({ types: ["IfcWall"], select: ["id", "name", "model"] });
@@ -912,7 +912,7 @@ const external = await q.find("IfcWall", "Pset_WallCommon.IsExternal=true");
 | `setLocale(locale)`, `t(key, vars)` | [语言](#languages) |
 | `setGhost(on)`, `ghost` | 选中构件时将其他构件变灰（`ghost` 选项） |
 | `setShowUnits(on)`, `showUnits` | 数值旁显示单位，或只显示数字（`units` 选项） |
-| `formatValue(value, {unit, digits, plain})` | 按查看器的显示方式格式化属性值：数字四舍五入（3 位小数）并按语言分组（`plain`：不分组），布尔值显示为是 / 否，显示单位时附加单位。供你自己的面板使用。 |
+| `formatValue(value, {unit, digits, plain})` | 按查看器的显示方式格式化属性值：数字四舍五入（3 位小数，小于 0.1 的数保留更多）并按语言分组（`plain` 用于复制和导出：除非给出 `digits`，否则两者都不做），布尔值显示为是 / 否，显示单位时附加单位。供你自己的面板使用。 |
 | `addCommand(id, fn)`, `run(id, …args)`, `commands` | [命令](#commands) |
 | `toolbar`, `panels`, `contextMenu` | UI 部件（`panels` 是按 id 组织的 `Map`） |
 | `loadExtension(id \| class, options)`, `unloadExtension(id)`, `getExtension(id)` | [扩展](#extensions) |

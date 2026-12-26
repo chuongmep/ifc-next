@@ -10,7 +10,7 @@ pub(super) const MAX_OFFSET: u64 = 1 << (64 - TY_BITS);
 pub(super) const EMPTY: u64 = u64::MAX;
 /// Dense id tables may waste at most this many empty slots beyond 4x the
 /// entity count before the index switches to a sorted sparse table.
-pub(super) const DENSE_SLACK: u64 = 16 << 20;
+pub(super) const DENSE_SLACK: u64 = 1 << 20;
 
 #[inline]
 pub(super) fn pack(offset: usize, ty: u32) -> u64 {

@@ -77,6 +77,8 @@ pub struct Editor {
     deleted: HashSet<u64>,
     /// object → `IfcRelDefinesByProperties` naming it (built on first use).
     defined_by: Option<FxMap<u64, Vec<u64>>>,
+    /// Object -> its type object, built on first use.
+    typed_by: Option<FxMap<u64, u64>>,
     /// property / quantity → number of sets listing it (built on first use).
     members: Option<FxMap<u64, u32>>,
     /// property / quantity set → number of objects relationships give it to (built on first use).
@@ -168,6 +170,7 @@ impl Editor {
             overlay: Statements::default(),
             deleted: HashSet::new(),
             defined_by: None,
+            typed_by: None,
             members: None,
             set_users: None,
             guids: None,

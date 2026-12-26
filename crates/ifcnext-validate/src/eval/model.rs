@@ -23,14 +23,16 @@ fn si_symbol(d: units::Dim) -> &'static str {
 pub(crate) fn convert(env: &Env, args: &[Expr]) -> EvalResult {
     let Some(x) = env.eval_num(&args[0], "convert()")? else { return Ok(Value::Null) };
     let unit = env.arg_text(args, 1)?.unwrap_or_default();
-    let (from, to) = if args.len() == 3 {
-        (unit, env.arg_text(args, 2)?.unwrap_or_default())
-    } else {
-        // from the project's unit
-        let (dim, _) = units::unit(&unit).ok_or_else(|| format!("unknown unit {unit:?}"))?;
-        (env.cx.units.symbol(dim.ifc_unit_type()).unwrap_or(si_symbol(dim)).to_string(), unit)
-    };
-    finite_number(units::convert(x, &from, &to)?)
+    if args.len() == 3 {
+        return finite_number(units::convert(x, &unit, &env.arg_text(args, 2)?.unwrap_or_default())?);
+    }
+    // from the project's unit, as the file defines it
+    let (dim, _) = units::unit(&unit).ok_or_else(|| format!("unknown unit {unit:?}"))?;
+    let symbol = env.cx.units.symbol(dim.ifc_unit_type()).unwrap_or(si_symbol(dim));
+    match env.cx.units.si_scale(dim.ifc_unit_type()) {
+        Some(scale) if !units::by_name(symbol, dim, scale.factor) => finite_number(units::convert(scale.to_si(x), si_symbol(dim), &unit)?),
+        _ => finite_number(units::convert(x, symbol, &unit)?),
+    }
 }
 
 pub(crate) fn unit(env: &Env, args: &[Expr]) -> EvalResult {

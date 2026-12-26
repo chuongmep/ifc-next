@@ -714,7 +714,6 @@ pub(crate) struct StatementStart {
 
 /// Skip whitespace and `/* */` comments in `buf[i..end]`: the offset of the
 /// next token, or `Err` with the offset of a comment still open at `end`.
-#[inline]
 fn skip_ws_or_open_comment(buf: &[u8], mut i: usize, end: usize) -> std::result::Result<usize, usize> {
     loop {
         while i < end && is_ws(buf[i]) {
@@ -735,6 +734,10 @@ fn skip_ws_or_open_comment(buf: &[u8], mut i: usize, end: usize) -> std::result:
 /// still open there).
 #[inline]
 pub(crate) fn skip_ws(buf: &[u8], i: usize, end: usize) -> usize {
+    // most tokens follow the last one at once
+    if i < end && buf[i] > b' ' && buf[i] != b'/' {
+        return i;
+    }
     skip_ws_or_open_comment(buf, i, end).unwrap_or(end)
 }
 

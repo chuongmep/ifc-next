@@ -1,12 +1,12 @@
 //! The edits: attributes, properties, quantities, deletes.
 
 use crate::attr::{NAME, PLACEMENT_RELATIVE_TO, PRODUCT_PLACEMENT, PRODUCT_SHAPE, QUANTITY_VALUE, REL_DEFS, REL_OBJECTS, REL_RELATED, REL_RELATING, ROOT_GUID, ROOT_NAME, ROOT_OWNER_HISTORY, SHAPE_REPRESENTATIONS, TYPE_PSETS};
-use crate::indexes::type_psets;
+use crate::indexes::{type_psets, MEMBER_LISTS};
 use crate::overlay::Operation;
 use crate::property::{Member, NewValue};
 use crate::{bail, raw, Editor, Error, Result};
 use ifcnext::common::is_product_shape;
-use ifcnext::units::{own_unit, unit_symbol, Units};
+use ifcnext::units::{measure_unit_type, own_unit, unit_symbol, Units};
 use ifcnext::Value;
 use ifcnext_write::schema::{self, AttrKind as Kind, Family, Schema};
 use ifcnext_write::{layout, step, QuantityKind};
@@ -50,6 +50,27 @@ fn converted_step(v: &Value, to_own: &impl Fn(f64) -> Option<f64>) -> Option<Str
     let new: Vec<f64> = given.iter().map(|&x| to_own(x)).collect::<Option<_>>()?;
     let whole = new.iter().all(|x| x.fract() == 0.0 && x.abs() < 9e15);
     (new != given).then(|| write(v, whole, &mut new.iter().copied())).flatten()
+}
+
+/// Deepest nesting of complex properties that is read (as in the reader of property sets).
+const MAX_COMPLEX_DEPTH: usize = 4;
+
+/// The unit type of what a value written as STEP measures, a list by its first item.
+fn value_unit_type(v: &Value) -> Option<String> {
+    match v {
+        Value::Typed(..) => measure_unit_type(v.type_name()?),
+        Value::List(items) => items.iter().find_map(value_unit_type),
+        _ => None,
+    }
+}
+
+/// The attribute `Unit` of a property of type `ty`, where it is in the property itself.
+fn unit_at(ty: &str) -> Option<usize> {
+    match ty {
+        "IFCPROPERTYSINGLEVALUE" | "IFCPROPERTYLISTVALUE" => Some(3),
+        "IFCPROPERTYBOUNDEDVALUE" => Some(4),
+        _ => None,
+    }
 }
 
 /// The two kinds of sets the editor changes.
@@ -219,7 +240,7 @@ impl Editor {
                 }
             }
         }
-        self.pick(&found, |found| found.1, kind, member)
+        self.pick(&found, |found| found.1, member)
     }
 
     /// Find the set of `kind` named `name` in the HasPropertySets of `obj`
@@ -231,13 +252,13 @@ impl Editor {
         }
         let (_, args) = self.type_and_args(obj)?;
         let found: Vec<u64> = type_psets(args).into_iter().filter(|&set| self.type_of(set) == Some(kind.entity()) && self.str_arg(set, ROOT_NAME).as_deref() == Some(name)).collect();
-        self.pick(&found, |set| *set, kind, member)
+        self.pick(&found, |set| *set, member)
     }
 
     /// Of several sets with one name, the one whose `member` is read: the
     /// last that has it, else the last of all.
-    fn pick<T: Copy>(&self, found: &[T], set: impl Fn(&T) -> u64, kind: SetKind, member: Option<&str>) -> Option<T> {
-        let holds = |f: &&T| member.is_some_and(|member| self.member_of(set(f), kind, member).is_ok_and(|m| m.is_some()));
+    fn pick<T: Copy>(&self, found: &[T], set: impl Fn(&T) -> u64, member: Option<&str>) -> Option<T> {
+        let holds = |f: &&T| member.is_some_and(|member| self.member_of(set(f), member).is_some());
         match found {
             [] | [_] => found.first(),
             _ => found.iter().rev().find(holds).or(found.last()),
@@ -353,27 +374,103 @@ impl Editor {
         Ok(())
     }
 
-    /// Members of a set: (id, name).
-    fn set_members(&self, set: u64, kind: SetKind) -> Result<Vec<(u64, String)>> {
-        let a = self.args(set)?;
-        Ok(a.get(kind.list_at()).map(Value::as_refs).unwrap_or_default().into_iter().map(|m| (m, self.str_arg(m, NAME).unwrap_or_default())).collect())
+    /// Where `name` is read in `set`: the member of that name, after the complex
+    /// properties around it (`Mix: Depth` is `Depth` in the complex property `Mix`).
+    /// Of several it is the last, whose value is the one read; one that is written
+    /// otherwise only in upper and lower case will do. Empty when there is none.
+    fn member_path(&self, set: u64, name: &str) -> Vec<u64> {
+        let is_name: [fn(&str, &str) -> bool; 2] = [|a, b| a == b, |a, b| a.eq_ignore_ascii_case(b)];
+        is_name.iter().find_map(|same| self.path_in(set, name, same, MAX_COMPLEX_DEPTH)).unwrap_or_default()
     }
 
-    /// The member of `set` named `name`.
-    fn member_of(&self, set: u64, kind: SetKind, name: &str) -> Result<Option<u64>> {
-        Ok(self.set_members(set, kind)?.into_iter().find(|(_, n)| n == name).map(|(id, _)| id))
+    fn path_in(&self, holder: u64, name: &str, same: &fn(&str, &str) -> bool, depth: usize) -> Option<Vec<u64>> {
+        let at = self.list_at(holder)?;
+        let members = self.args(holder).ok()?.get(at)?.as_refs();
+        members.into_iter().rev().find_map(|m| {
+            let own = self.str_arg(m, NAME).unwrap_or_default();
+            if same(&own, name) {
+                return Some(vec![m]);
+            }
+            let inner = name.get(own.len()..)?.strip_prefix(": ")?;
+            if depth == 0 || !same(&own, &name[..own.len()]) || self.list_at(m).is_none() {
+                return None;
+            }
+            let mut path = self.path_in(m, inner, same, depth - 1)?;
+            path.insert(0, m);
+            Some(path)
+        })
     }
 
-    /// Replace member `old` of `set` by `new` (or drop it when `new` is None,
-    /// or append `new` when `old` is None). Members no set uses any more are deleted.
-    fn swap_member(&mut self, set: u64, kind: SetKind, old: Option<u64>, new: Option<u64>) -> Result<()> {
-        let (_, sargs) = self.type_and_args(set).ok_or_else(|| Error::not_found(format!("#{set} does not exist")))?;
-        let mut items = split_args(set, sargs, kind.list_at() + 1)?;
-        let list_at = kind.list_at();
+    /// Where a set or a complex property lists its members.
+    fn list_at(&self, holder: u64) -> Option<usize> {
+        let ty = self.type_of(holder)?;
+        MEMBER_LISTS.iter().find(|(t, _)| *t == ty).map(|&(_, at)| at)
+    }
+
+    /// The member `name` of `set`.
+    fn member_of(&self, set: u64, name: &str) -> Option<u64> {
+        self.member_path(set, name).pop()
+    }
+
+    /// What lists the member `name` of `set`, and that member (`None`: it is new, for
+    /// `set` itself). Complex properties around it that others use too are copied first.
+    fn own_member(&mut self, set: u64, name: &str) -> Result<(Vec<u64>, Option<u64>)> {
+        let mut around = self.member_path(set, name);
+        let member = around.pop();
+        let mut holders = vec![set];
+        for complex in around {
+            let holder = *holders.last().expect("the set");
+            if self.member_uses(complex) <= 1 {
+                holders.push(complex);
+                continue;
+            }
+            let (ty, args) = self.type_and_args(complex).expect("exists");
+            let (ty, args) = (ty.to_string(), args.to_vec());
+            let copy = self.add(&ty, args);
+            self.swap_member(holder, Some(complex), Some(copy))?;
+            holders.push(copy);
+        }
+        Ok((holders, member))
+    }
+
+    /// Take the member `name` out of `set`, and complex properties left empty by that.
+    fn take_member(&mut self, set: u64, name: &str) -> Result<()> {
+        let (mut holders, mut member) = self.own_member(set, name)?;
+        while let (Some(gone), Some(holder)) = (member, holders.pop()) {
+            self.swap_member(holder, Some(gone), None)?;
+            member = (holder != set && self.members_in(holder).is_empty()).then_some(holder);
+        }
+        Ok(())
+    }
+
+    /// The members that a set or a complex property lists.
+    fn members_in(&self, holder: u64) -> Vec<u64> {
+        let list = |at: usize| Some(self.args(holder).ok()?.get(at)?.as_refs());
+        self.list_at(holder).and_then(list).unwrap_or_default()
+    }
+
+    /// Delete the property or quantity `id` with the parts only it has, unless something lists it.
+    fn drop_member(&mut self, id: u64) {
+        if self.member_uses(id) > 0 || !self.contains(id) {
+            return;
+        }
+        let parts = self.members_in(id);
+        self.remove(id);
+        for part in parts {
+            self.drop_member(part);
+        }
+    }
+
+    /// Replace member `old` of the set or complex property `holder` by `new` (or drop it when
+    /// `new` is None, or append `new` when `old` is None). Members nothing uses any more are deleted.
+    fn swap_member(&mut self, holder: u64, old: Option<u64>, new: Option<u64>) -> Result<()> {
+        let list_at = self.list_at(holder).ok_or_else(|| Error::not_found(format!("#{holder} does not exist")))?;
+        let (_, sargs) = self.type_and_args(holder).expect("exists");
+        let mut items = split_args(holder, sargs, list_at + 1)?;
         let mut list: Vec<Vec<u8>> = raw::split(&items[list_at])?.iter().map(|x| x.to_vec()).collect();
         match old {
             Some(o) => {
-                let pos = list.iter().position(|x| raw::reference_of(x) == Some(o)).ok_or_else(|| Error::refused(format!("#{o} is not in #{set}")))?;
+                let pos = list.iter().position(|x| raw::reference_of(x) == Some(o)).ok_or_else(|| Error::refused(format!("#{o} is not in #{holder}")))?;
                 match new {
                     Some(n) => list[pos] = format!("#{n}").into_bytes(),
                     None => {
@@ -385,13 +482,62 @@ impl Editor {
         }
         items[list_at] = raw::join_bytes(&list);
         let sargs = raw::join_bytes(&items);
-        self.put_args(set, sargs)?;
+        self.put_args(holder, sargs)?;
         if let Some(o) = old {
-            if self.member_uses(o) == 0 {
-                self.remove(o);
+            self.drop_member(o);
+        }
+        Ok(())
+    }
+
+    /// The property definitions of `obj`: its own, and those of its type.
+    fn definitions(&mut self, obj: u64) -> (Vec<u64>, Vec<u64>) {
+        let listed = |ed: &Editor, ty: u64| ed.type_and_args(ty).map(|(_, args)| type_psets(args)).unwrap_or_default();
+        let mut own = if self.is_type_object(obj) { listed(self, obj) } else { vec![] };
+        for r in self.rels_defining(obj) {
+            own.extend(self.args(r).map(|a| rel_defs(a.get(REL_DEFS))).unwrap_or_default());
+        }
+        let inherited = self.type_object_of(obj).map(|ty| listed(self, ty)).unwrap_or_default();
+        (own, inherited)
+    }
+
+    /// The name that the set `name` of `obj` (or of its type) has in the file: queries find
+    /// `pset_wallcommon.width` too, so that name must not make a second set.
+    fn name_in_file(&mut self, obj: u64, kind: SetKind, name: &str) -> String {
+        let (own, inherited) = self.definitions(obj);
+        let names: Vec<String> = own.iter().chain(&inherited).filter(|&&d| self.type_of(d) == Some(kind.entity())).filter_map(|&d| self.str_arg(d, ROOT_NAME)).collect();
+        if names.iter().any(|n| n == name) {
+            return name.to_string();
+        }
+        names.into_iter().find(|n| n.eq_ignore_ascii_case(name)).unwrap_or_else(|| name.to_string())
+    }
+
+    /// Refuse to add `member` to the set `set_name` of `obj` when that name is read from
+    /// something else: a second value would hide the first, which stays in the file.
+    fn check_not_elsewhere(&mut self, obj: u64, kind: SetKind, set_name: &str, member: &str) -> Result<()> {
+        let (own, inherited) = self.definitions(obj);
+        for def in own.into_iter().chain(inherited) {
+            let ty = self.type_of(def).unwrap_or_default();
+            let named = self.str_arg(def, ROOT_NAME).filter(|n| !n.is_empty());
+            let is_set = named.is_some_and(|n| n == set_name);
+            match SetKind::of(ty) {
+                Some(other) if other != kind && is_set && self.member_of(def, member).is_some() => {
+                    let (what, op) = if kind == SetKind::Properties { ("quantity", "set_quantity") } else { ("property", "set_property") };
+                    bail!("{set_name}.{member} is a {what} (#{def}): change it with {op}");
+                }
+                None if (is_set || set_name.split(' ').next().is_some_and(|n| n.eq_ignore_ascii_case(ty))) && self.attribute_index(def, ty, member).is_ok() => {
+                    bail!("{set_name}.{member} is an attribute of #{def} ({ty}): change it with set_attribute on #{def}");
+                }
+                _ => {}
             }
         }
         Ok(())
+    }
+
+    /// The property or quantity `name` that `obj` has from its type: (what lists it, member).
+    fn inherited_member(&mut self, obj: u64, kind: SetKind, set_name: &str, name: &str) -> Option<u64> {
+        let (_, inherited) = self.definitions(obj);
+        let sets = inherited.into_iter().rev().filter(|&d| self.type_of(d) == Some(kind.entity()) && self.str_arg(d, ROOT_NAME).as_deref() == Some(set_name));
+        sets.into_iter().find_map(|set| self.member_of(set, name))
     }
 
     /// Set properties of `obj` in the property set `pset` (created when
@@ -469,8 +615,12 @@ impl Editor {
         if !self.contains(obj) {
             return Err(Error::not_found(format!("#{obj} does not exist")));
         }
+        let set_name = &self.name_in_file(obj, kind, set_name);
         if values.iter().all(|(_, value)| value.is_none()) && self.set_of(obj, kind, set_name, None).is_none() {
             // only removals from a set that is not there: nothing to do
+            for (name, _) in values {
+                self.note_inherited(obj, kind, set_name, name);
+            }
             return Ok((0, false));
         }
         // an object may have several sets of that name: each member is changed where it is
@@ -480,69 +630,101 @@ impl Editor {
             let Some(value) = value else {
                 // from all of them, else the value of another would show
                 while let Some(set) = self.set_of(obj, kind, set_name, Some(name)) {
-                    if self.member_of(set, kind, name)?.is_none() {
+                    if self.member_of(set, name).is_none() {
                         break;
                     }
                     let (set, _) = self.set_owned_by(obj, kind, set_name, Some(name))?;
                     changed.push(set);
-                    let old = self.member_of(set, kind, name)?;
-                    self.swap_member(set, kind, old, None)?;
+                    self.take_member(set, name)?;
                 }
+                self.note_inherited(obj, kind, set_name, name);
                 continue;
             };
             let (set, _) = self.set_owned_by(obj, kind, set_name, Some(name))?;
             changed.push(set);
-            let old = self.member_of(set, kind, name)?;
-            let member = new_member(self, name, value, old)?;
-            self.put_member(set, kind, old, member)?;
+            let (holders, old) = self.own_member(set, name)?;
+            let holder = *holders.last().expect("the set");
+            if old.is_none() {
+                self.check_not_elsewhere(obj, kind, set_name, name)?;
+            }
+            // a new one is like that of the type, whose value it takes the place of
+            let like = match old {
+                Some(old) => Some(old),
+                None => self.inherited_member(obj, kind, set_name, name),
+            };
+            let named = old.and_then(|o| self.str_arg(o, NAME)).unwrap_or_else(|| name.to_string());
+            let member = new_member(self, &named, value, like)?;
+            self.put_member(holder, old, like, &named, member, &format!("{set_name}.{name}"))?;
         }
         changed.sort_unstable();
         changed.dedup();
         for set in changed {
-            self.drop_if_empty(obj, set, kind)?;
+            self.drop_if_empty(obj, set)?;
         }
         Ok(first)
     }
 
-    /// Write `member` into `set`, in place of `old` if there is one.
-    fn put_member(&mut self, set: u64, kind: SetKind, old: Option<u64>, member: Member) -> Result<()> {
-        if let Some(o) = old {
+    /// Say so when a removed member can still be read, from the type of `obj`.
+    fn note_inherited(&mut self, obj: u64, kind: SetKind, set_name: &str, name: &str) {
+        if self.inherited_member(obj, kind, set_name, name).is_none() {
+            return;
+        }
+        let ty = self.type_object_of(obj).unwrap_or_default();
+        self.note(format!("{set_name}.{name} of #{obj} comes from its type #{ty} and is still there: remove it from #{ty}, for all elements of that type"));
+    }
+
+    fn note(&mut self, note: String) {
+        if !self.warnings.contains(&note) {
+            self.warnings.push(note);
+        }
+    }
+
+    /// Write `member`, called `name`, into the set or complex property `holder`, in place
+    /// of `old` if there is one. What it does not change is as in `like`. `shown`: what
+    /// queries call it.
+    fn put_member(&mut self, holder: u64, old: Option<u64>, like: Option<u64>, name: &str, member: Member, shown: &str) -> Result<()> {
+        if let Some(like) = like {
             // of the same type: only its value changes, its unit and description stay
-            if self.type_of(o) == Some(member.entity.as_str()) {
-                let mut args = self.type_and_args(o).expect("exists").1.to_vec();
+            if self.type_of(like) == Some(member.entity.as_str()) {
+                let mut args = self.type_and_args(like).expect("exists").1.to_vec();
                 for (at, value) in &member.changes {
                     args = raw::replace_arg(&args, *at, value.as_bytes())?;
                 }
-                let args = self.in_own_unit(set, args, &member)?;
-                if self.member_uses(o) <= 1 {
-                    return self.put_args(o, args);
+                let args = self.in_own_unit(args, &member, shown)?;
+                if old.is_some_and(|o| self.member_uses(o) <= 1) {
+                    return self.put_args(like, args);
                 }
+                let args = raw::replace_arg(&args, NAME, step::string(name).as_bytes())?;
                 let new = self.add(&member.entity, args);
-                return self.swap_member(set, kind, old, Some(new));
+                return self.swap_member(holder, old, Some(new));
             }
         }
         let new = self.add(&member.entity, member.args);
-        self.swap_member(set, kind, old, Some(new))
+        self.swap_member(holder, old, Some(new))
     }
 
     /// The arguments `args` of a member, with the numbers just written into it (`member`)
     /// turned from the project's unit, in which queries and tables give them, into the
     /// unit of its own if it has one: what was read can be written back.
-    fn in_own_unit(&mut self, set: u64, args: Vec<u8>, member: &Member) -> Result<Vec<u8>> {
-        let values = ifcnext::parse_args(&args).map_err(|e| Error::refused(format!("#{set}: {}", e.0)))?;
+    fn in_own_unit(&mut self, args: Vec<u8>, member: &Member, shown: &str) -> Result<Vec<u8>> {
+        let values = ifcnext::parse_args(&args).map_err(|e| Error::refused(format!("{shown}: {}", e.0)))?;
         let Some(own) = own_unit(&self.model, &member.entity, &values) else { return Ok(args) };
+        // a length that becomes an area: the unit was that of the length
+        let measured = member.changes.iter().filter_map(|(at, _)| values.get(*at)).find_map(value_unit_type);
+        let own_type = self.model.get(own).and_then(|u| u.args().ok()?.get(1)?.as_enum().map(str::to_ascii_uppercase));
+        if let (Some(at), Some(measured), Some(own_type)) = (unit_at(&member.entity), measured, own_type) {
+            if own_type != "USERDEFINED" && own_type != measured {
+                return raw::replace_arg(&args, at, b"$");
+            }
+        }
         let units = Units::of(&self.model);
         let mut converted = args.clone();
         for (at, given) in &member.changes {
             let Some(value) = values.get(*at).and_then(|v| converted_step(v, &|x| units.from_project_unit(&self.model, own, x))) else { continue };
             converted = raw::replace_arg(&converted, *at, value.as_bytes())?;
-            let name = values.first().and_then(Value::as_str).unwrap_or_default();
-            let set_name = self.args(set)?.get(ROOT_NAME).and_then(Value::as_str).unwrap_or_default().to_string();
             let unit = unit_symbol(&self.model, own).unwrap_or_else(|| format!("#{own}"));
-            let note = format!("{set_name}.{name} has a unit of its own: {given}, in the project's unit, was written as {value} in {unit}");
-            if !self.warnings.contains(&note) {
-                self.warnings.push(note);
-            }
+            let note = format!("{shown} has a unit of its own: {given}, in the project's unit, was written as {value} in {unit}");
+            self.note(note);
         }
         drop(values);
         Ok(converted)
@@ -554,8 +736,8 @@ impl Editor {
     }
 
     /// A set left without members is removed with its relationship.
-    fn drop_if_empty(&mut self, obj: u64, set: u64, kind: SetKind) -> Result<()> {
-        if !self.set_members(set, kind)?.is_empty() {
+    fn drop_if_empty(&mut self, obj: u64, set: u64) -> Result<()> {
+        if !self.members_in(set).is_empty() {
             return Ok(());
         }
         for r in self.rels_defining(obj) {
@@ -875,13 +1057,13 @@ impl Editor {
             if used.contains(&s) || !self.contains(s) {
                 continue;
             }
-            let Some(kind) = self.type_of(s).and_then(SetKind::of) else { continue };
-            let members = self.set_members(s, kind)?;
+            if self.type_of(s).and_then(SetKind::of).is_none() {
+                continue;
+            }
+            let members = self.members_in(s);
             self.remove(s);
-            for (m, _) in members {
-                if self.member_uses(m) == 0 {
-                    self.remove(m);
-                }
+            for m in members {
+                self.drop_member(m);
             }
             out.property_sets += 1;
         }

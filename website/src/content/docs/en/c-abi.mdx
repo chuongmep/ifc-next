@@ -60,7 +60,7 @@ void     ifcnext_free(ifcnext_bytes bytes);
 | `ifcnext_abi_version` | Returns the ABI version. Must equal `IFCNEXT_ABI_VERSION`; bindings check it when they load the library. |
 | `ifcnext_new` | Creates an object: `{"op":"open","path":…}` opens a model, `{"op":"writer.new",…}` creates an IFC writer, `{"op":"editor.open","path":…}` opens a file for editing. `out_json` describes the new object. |
 | `ifcnext_call` | Runs one operation. `h` may be `NULL` for stateless operations such as `version`. `in` is optional binary input. |
-| `ifcnext_stream` | Starts a lazy stream of records. Nothing is computed until `ifcnext_next` is called. |
+| `ifcnext_stream` | Starts a lazy stream of records. Nothing is computed until `ifcnext_next` is called. With `"batch": n` in the request the records come in JSON arrays of up to `n` (at most 4096), which saves a call per record. |
 | `ifcnext_next` | Next record: `IFCNEXT_OK` with data, `IFCNEXT_END` when exhausted, or a negative error. A stream that fails part-way ends with an error, never with `IFCNEXT_END`, so `IFCNEXT_END` always means the result is complete. |
 | `ifcnext_stream_close`, `ifcnext_close` | Release a stream or an object. A stream keeps its object alive, so closing the model first is safe. |
 | `ifcnext_free` | Release every `ifcnext_bytes` returned to you. Passing an empty one is allowed. |

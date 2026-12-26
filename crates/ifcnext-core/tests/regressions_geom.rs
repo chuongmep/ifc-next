@@ -553,3 +553,83 @@ fn no_spikes_stay_behind_a_cut_of_a_long_section() {
         }
     }
 }
+
+/// A half space whose boundary crosses itself, as an exporter wrote it for a
+/// curved wall (ISSUE_129_N1540 of web-ifc): the boundary lies beside the
+/// wall, but the wall came out far too long and inside out.
+#[test]
+fn a_boundary_that_crosses_itself_leaves_the_wall_whole() {
+    let m = model(
+        &(proxy(100, 110)
+            + "#150=IFCCARTESIANPOINTLIST2D(((-5.2481,-4.9119),(-4.9054,-4.6994),(-4.5670,-4.4800),(-4.2331,-4.2539),(-3.9037,-4.0212),(-3.5791,-3.7819),(-3.2593,-3.5363),(-2.9444,-3.2843),(-2.6347,-3.0260),(-2.3301,-2.7616),(-2.0309,-2.4912),(-1.7372,-2.2149),(-1.4491,-1.9328),(-1.1666,-1.6449),(-0.8899,-1.3515),(-0.6192,-1.0526),(-0.3544,-0.7484),(-0.0958,-0.4390),(0.1565,-0.1244),(-0.1579,0.1228),(-0.4053,-0.1856),(-0.6588,-0.4889),(-0.9183,-0.7871),(-1.1837,-1.0800),(-1.4549,-1.3676),(-1.7317,-1.6498),(-2.0142,-1.9263),(-2.3021,-2.1972),(-2.5954,-2.4622),(-2.8939,-2.7213),(-3.1975,-2.9745),(-3.5061,-3.2215),(-3.8196,-3.4623),(-4.1378,-3.6968),(-4.4606,-3.9249),(-4.7879,-4.1465),(-5.1196,-4.3616),(-5.4555,-4.5699),(-5.2481,-4.9119)));
+#151=IFCINDEXEDPOLYCURVE(#150,$,$);
+#152=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#151);
+#153=IFCEXTRUDEDAREASOLID(#152,#21,#23,1.9);
+#154=IFCCARTESIANPOINT((-5.2493,-4.9127,1.9));
+#155=IFCDIRECTION((0.,0.,-1.));
+#156=IFCDIRECTION((0.,-1.,0.));
+#157=IFCAXIS2PLACEMENT3D(#154,#155,#156);
+#158=IFCPLANE(#157);
+#159=IFCCARTESIANPOINTLIST2D(((0.0000,0.0000),(-0.1431,0.0000),(11.5379,-7.2820),(11.3448,-7.5856),(11.1462,-7.8856),(10.9422,-8.1819),(10.7329,-8.4745),(10.5183,-8.7633),(10.2984,-9.0481),(10.0734,-9.3288),(9.8434,-9.6054),(9.6083,-9.8778),(9.3684,-10.1459),(9.1236,-10.4096),(8.8741,-10.6688),(8.6199,-10.9234),(8.3611,-11.1733),(8.0978,-11.4185),(7.8302,-11.6589),(7.5581,-11.8944),(7.2819,-12.1249),(6.9711,-12.3742),(-1.4595,-1.6477),(-1.5350,-1.5520),(7.2191,-12.6880),(7.5337,-12.4356),(7.8432,-12.1770),(8.1475,-11.9122),(8.4465,-11.6414),(8.7399,-11.3646),(9.0278,-11.0821),(9.3100,-10.7939),(9.5863,-10.5001),(9.8568,-10.2008),(10.1212,-9.8962),(10.3795,-9.5864),(10.6315,-9.2715),(10.8773,-8.9516),(11.1165,-8.6269),(11.3493,-8.2975),(11.5754,-7.9634),(11.7948,-7.6250),(12.0074,-7.2822),(0.0000,0.0000)));
+#160=IFCINDEXEDPOLYCURVE(#159,$,$);
+#161=IFCPOLYGONALBOUNDEDHALFSPACE(#158,.T.,#157,#160);
+#110=IFCBOOLEANCLIPPINGRESULT(.DIFFERENCE.,#153,#161);
+"),
+    );
+    let (k, s) = shapes(&m);
+    let wall = mesh(&k, &s, 100);
+    assert!((wall.volume() - 5.4620).abs() < 1e-3, "{}", wall.volume());
+    assert!(wall.is_closed());
+}
+
+/// Round holes in a wall, each overlapping the next, so that they cannot all be cut in
+/// one go. Each stays a hole, and where two overlap the wall is
+/// not cut twice.
+#[test]
+fn many_openings_are_cut_together() {
+    let mut data = proxy(100, 150)
+        + "#150=IFCBLOCK(#21,20.,0.3,3.);
+#151=IFCDIRECTION((0.,1.,0.));
+#152=IFCCARTESIANPOINT((0.,0.));
+#153=IFCAXIS2PLACEMENT2D(#152,$);
+#154=IFCCIRCLEPROFILEDEF(.AREA.,$,#153,0.3);
+";
+    // every 0.5 m, 0.6 m wide: each overlaps the next one
+    let at: Vec<f64> = (0..38).map(|i| 0.75 + 0.5 * f64::from(i)).collect();
+    for (i, x) in at.iter().enumerate() {
+        let n = 1000 + 10 * i;
+        data += &format!(
+            "#{n}=IFCCARTESIANPOINT(({x:?},-0.1,1.5));
+#{}=IFCAXIS2PLACEMENT3D(#{n},#151,#24);
+#{}=IFCEXTRUDEDAREASOLID(#154,#{},#23,0.5);
+#{}=IFCSHAPEREPRESENTATION(#25,'Body','SweptSolid',(#{}));
+#{}=IFCPRODUCTDEFINITIONSHAPE($,$,(#{}));
+#{}=IFCOPENINGELEMENT('{:022}',$,$,$,$,#31,#{},$,$);
+#{}=IFCRELVOIDSELEMENT('{:022}',$,$,$,#100,#{});
+",
+            n + 1,
+            n + 2,
+            n + 1,
+            n + 3,
+            n + 2,
+            n + 4,
+            n + 3,
+            n + 5,
+            n + 5,
+            n + 4,
+            n + 6,
+            n + 6,
+            n + 5
+        );
+    }
+    let m = model(&data);
+    let k = Kernel::new(&m, Settings { segments: 48, ..Settings::default() });
+    let wall = mesh(&k, &k.shapes().0, 100);
+    // a chain of circles 0.5 m apart: their areas less the lenses two share
+    let (r, d): (f64, f64) = (0.3, 0.5);
+    let lens = 2.0 * r * r * (d / (2.0 * r)).acos() - d / 2.0 * (4.0 * r * r - d * d).sqrt();
+    let holes = 38.0 * PI * r * r - 37.0 * lens;
+    let want = 0.3 * (60.0 - holes);
+    assert!((wall.volume() - want).abs() < 2e-3 * want, "{} for {want}", wall.volume());
+    assert!(wall.is_closed());
+}

@@ -3,7 +3,7 @@ title: "Web ビューアーと UI フレームワーク"
 badge: "new"
 description: "ifcnext WebAssembly で作られた、ブラウザー用の既製 IFC ビューアー。ツールバー、パネル、コンテキストメニュー、ナビゲーションキューブ、プロパティ、断面、設定、ストリーミングされるジオメトリの読み込み UI、テーマ、言語、拡張機能の仕組みを備えています。"
 updated: "2026-12-26"
-source: "a960ed3aa960"
+source: "8c348676295a"
 ---
 
 <p class="lead">`ifcnext-viewer.js` は、1 回の呼び出しで使えるブラウザー用の完全な IFC ビューアーです。オービット・パン・ズームができる 3D ビュー、ツールバー、フローティングパネル、コンテキストメニュー、ナビゲーションキューブ、モデルの空間ツリー、要素タイプ、 プロパティ、断面、セクションボックス、設定、そしてストリーミング中のジオメトリを表示する読み込み UI を備えています。どの部分も差し替えられます。色やサイズは CSS トークン、テキストは翻訳できるテーブル、機能は削除・設定・自作できる拡張機能です。</p>
@@ -365,7 +365,7 @@ viewer.on("model-added", ({ model }) => console.log("added", model.name));
 
 各モデルは自分のエンジン（自分の worker と IFC のコピー）を持ち、すべて 1 つのシーンに描かれます。ピック、矩形選択、非表示、分離、ゴースト表示、断面と断面ボックスは、1 つのモデルと同じように複数のモデルで動きます。追加されたモデルの STEP id はビューア内でずらされるため、id が衝突することはありません。最初のモデルの id はそのまま、*n* 番目のモデルの id は `n * 2**32 + id` です。`viewer.localId(product)` は元のファイルでの id を、`viewer.modelOf(product)` はそのモデルを返します。
 
-`viewer.data` はエンジンと同じ呼び出しで、すべてのモデルに一度に問い合わせます：`elements`、`group`、`tree`、`info`、`units`、`properties`。レコードには `model`（モデル名）とビューアの id が付き、件数は合計され、構造はモデルごとに 1 つのルートを持ちます。フィールドの単位はすべてのモデルで同じときだけ返します（異なるときは `null`。`models` に各モデルの単位があります）。モデルが 1 つだけならエンジンと同じ答えを返します。ツリー、データテーブル、プロパティパネル、コンソールコマンドはこれを使います。
+`viewer.data` はエンジンと同じ呼び出しで、すべてのモデルに一度に問い合わせます：`elements`、`group`、`tree`、`info`、`units`、`properties`。レコードには `model`（モデル名）とビューアの id が付き、件数は合計され、構造はモデルごとに 1 つのルートを持ちます。フィールドの単位はすべてのモデルで同じときだけ返します（異なるときは `null`。`models` に各モデルの単位があります）。合計も同様です。その場合、データテーブルの各行は自分のモデルの単位を示します。`Set.Length>5` のようなフィルターは各モデルの単位で比較します。モデルが 1 つだけならエンジンと同じ答えを返します。ツリー、データテーブル、プロパティパネル、コンソールコマンドはこれを使います。
 
 ```js
 const walls = await viewer.data.elements({ types: ["IfcWall"], select: ["id", "name", "model"] });
@@ -912,7 +912,7 @@ const external = await q.find("IfcWall", "Pset_WallCommon.IsExternal=true");
 | `setLocale(locale)`, `t(key, vars)` | [言語](#languages) |
 | `setGhost(on)`, `ghost` | 何かを選択している間、ほかの要素をグレーで薄く表示します（`ghost` オプション） |
 | `setShowUnits(on)`, `showUnits` | 値の横に単位を表示するか、数値のみにするか（`units` オプション） |
-| `formatValue(value, {unit, digits, plain})` | ビューアーと同じ形式のプロパティ値: 数値は丸めて（小数 3 桁）言語に応じて桁区切り（`plain`: 区切りなし）、真偽値は Yes / No、単位を表示している場合は単位付き。独自パネル用です。 |
+| `formatValue(value, {unit, digits, plain})` | ビューアーと同じ形式のプロパティ値: 数値は丸めて（小数 3 桁、0.1 未満はそれ以上）言語に応じて桁区切り（コピーと書き出し用の `plain`: `digits` を指定しない限りどちらもなし）、真偽値は Yes / No、単位を表示している場合は単位付き。独自パネル用です。 |
 | `addCommand(id, fn)`, `run(id, …args)`, `commands` | [コマンド](#commands) |
 | `toolbar`, `panels`, `contextMenu` | UI パーツ（`panels` は id をキーとする `Map`） |
 | `loadExtension(id \| class, options)`, `unloadExtension(id)`, `getExtension(id)` | [拡張機能](#extensions) |

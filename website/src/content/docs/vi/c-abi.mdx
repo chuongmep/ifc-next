@@ -2,7 +2,7 @@
 title: "C ABI & các thao tác"
 description: "C ABI cố định gồm 8 hàm của ifcnext và giao thức thao tác JSON mà mọi binding ngôn ngữ đều dùng."
 updated: "2026-12-13"
-source: "4d0325e3bc7a"
+source: "02f5cdb1343c"
 ---
 
 <p class="lead">Một thư viện native cung cấp **8 hàm C cố định**. Mọi tính năng là một *thao tác* JSON gửi qua các hàm đó. Binding của một ngôn ngữ chỉ cần marshal chuỗi và buffer, nên chỉ viết một lần và tự động có mọi tính năng mới.</p>
@@ -61,7 +61,7 @@ void     ifcnext_free(ifcnext_bytes bytes);
 | `ifcnext_abi_version` | Trả về phiên bản ABI. Phải bằng `IFCNEXT_ABI_VERSION`; binding kiểm tra giá trị này khi nạp thư viện. |
 | `ifcnext_new` | Tạo một đối tượng: `{"op":"open","path":…}` mở một mô hình, `{"op":"writer.new",…}` tạo một IFC writer, `{"op":"editor.open","path":…}` mở một file để chỉnh sửa. `out_json` mô tả đối tượng mới. |
 | `ifcnext_call` | Chạy một thao tác. `h` có thể là `NULL` với các thao tác không trạng thái như `version`. `in` là đầu vào nhị phân tùy chọn. |
-| `ifcnext_stream` | Bắt đầu một stream bản ghi kiểu lazy. Không có gì được tính cho tới khi gọi `ifcnext_next`. |
+| `ifcnext_stream` | Bắt đầu một stream bản ghi kiểu lazy. Không có gì được tính cho tới khi gọi `ifcnext_next`. Thêm `"batch": n` vào yêu cầu thì bản ghi đến theo mảng JSON, mỗi mảng tối đa `n` bản ghi (nhiều nhất 4096), nên không tốn một lần gọi cho mỗi bản ghi. |
 | `ifcnext_next` | Bản ghi tiếp theo: `IFCNEXT_OK` kèm dữ liệu, `IFCNEXT_END` khi đã hết, hoặc một lỗi âm. Stream thất bại giữa chừng sẽ kết thúc bằng lỗi, không bao giờ bằng `IFCNEXT_END`, nên `IFCNEXT_END` luôn có nghĩa là kết quả đầy đủ. |
 | `ifcnext_stream_close`, `ifcnext_close` | Giải phóng một stream hoặc một đối tượng. Stream giữ đối tượng của nó còn sống, nên đóng mô hình trước cũng an toàn. |
 | `ifcnext_free` | Giải phóng mọi `ifcnext_bytes` được trả về cho bạn. Được phép truyền vào một giá trị rỗng. |

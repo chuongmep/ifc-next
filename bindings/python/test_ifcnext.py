@@ -549,6 +549,25 @@ class Threads(unittest.TestCase):
                 [t.join() for t in ts]
                 self.assertEqual(sum(n), 3000)  # every record exactly once
 
+    def test_batches_change_no_record(self):
+        # records come several to a call: the same ones in the same order
+        with ifcnext.open(self._big()) as m:
+            one = list(m.stream("entities", batch=1))
+            self.assertEqual(len(one), 3000)
+            for n in (None, 2, 7, 100000):
+                self.assertEqual(list(m.stream("entities", batch=n)), one)
+            with self.assertRaises(ifcnext.Error) as cm:
+                m.stream("entities", batch=0)
+            self.assertEqual(cm.exception.code, "bad_request")
+
+    def test_a_closed_stream_gives_no_records_read_ahead(self):
+        with ifcnext.open(self._big()) as m:
+            s = m.stream_raw("entities")
+            for _ in range(10):
+                next(s)
+            s.close()
+            self.assertEqual(list(s), [])
+
     def test_close_a_stream_while_it_is_read(self):
         p = self._big()
         with ifcnext.open(p) as m:

@@ -177,6 +177,10 @@ jobs:
         env:
           IFCNEXT_LIB: ${{ github.workspace }}/target/debug/libifcnext.so
         run: uv run --no-project --python ${{ matrix.python }} python -m unittest discover -s bindings/python -p "test_*.py" -v
+      - name: use cases
+        env:
+          IFCNEXT_LIB: ${{ github.workspace }}/target/debug/libifcnext.so
+        run: uv run --no-project --python ${{ matrix.python }} python sample/use-cases/run_all.py
 
   bindings:
     name: bindings (${{ matrix.os }})
@@ -215,6 +219,8 @@ jobs:
           echo "IFCNEXT_LIB=$GITHUB_WORKSPACE/target/debug/$lib" >> "$GITHUB_ENV"
       - name: unit tests - Python
         run: python -m unittest discover -s bindings/python -p "test_*.py" -v
+      - name: use cases - Python
+        run: python sample/use-cases/run_all.py
       - name: unit tests - Node.js
         working-directory: bindings/node
         run: npm ci --no-audit --no-fund && npm test
