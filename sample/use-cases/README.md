@@ -1,4 +1,4 @@
-# 100 use cases
+# 122 use cases
 
 Questions that people really asked about IFC files, in forums (Autodesk, Graphisoft, buildingSMART, OSArch, Trimble,
 Safe Software, Rhino, SketchUp, Solibri, Stack Overflow) and in GitHub issues, each answered with a short Python script.
@@ -161,6 +161,43 @@ original question.
 | [099](cases/099_merge_two_files.py) | Merge two models into one file | [IFC import and merge](https://community.osarch.org/discussion/447) |
 | [100](cases/100_georeference_a_model.py) | Give a model its place on the map | [Geolocation Management of IFC Files in Bonsai](https://community.osarch.org/discussion/2999) |
 
+### Quantity takeoff
+
+| Case | What it does | Asked in |
+|---|---|---|
+| [101](cases/101_where_is_the_volume.py) | Find in which quantity set each class keeps its volume | [Volume stored](https://forums.buildingsmart.org/t/volume-stored/2547) |
+| [102](cases/102_gross_and_net_walls.py) | Get gross and net wall areas side by side | [Wall gross areas and volumes](https://forums.autodesk.com/t5/revit-architecture-forum/wall-gross-areas-and-volumes/td-p/8625262) |
+| [103](cases/103_formwork_of_columns.py) | Compute the formwork area of columns | [Calculating contact surface area for formwork scheduling](https://forums.autodesk.com/t5/revit-structure-forum/calculating-contact-surface-area-for-formwork-scheduling/m-p/11835115) |
+| [104](cases/104_beam_width_and_height.py) | Get the width and height of beams | [Width and height of IfcBeam](https://forums.buildingsmart.org/t/width-and-height-of-ifcbeam/4213) |
+| [105](cases/105_ducts_without_sizes.py) | Take off ducts whose width and height are empty | [IFC quantities](https://forums.autodesk.com/t5/revit-mep-forum/ifc-quantities/td-p/7105402) |
+| [106](cases/106_write_missing_volumes.py) | Write the volumes a file does not have into the file | [Having trouble getting quantification information from .IFC file](https://forums.autodesk.com/t5/navisworks-forum/having-trouble-getting-quantification-information-from-ifc-file/td-p/6230329) |
+| [107](cases/107_openings_taken_out.py) | Check that the openings are taken out of the volumes | [IFC to RVT to IFC: correct volumes](https://forums.autodesk.com/t5/revit-architecture-forum/ifc-to-rvt-to-ifc-correct-volumes-revit/m-p/13888299) |
+
+### Units
+
+| Case | What it does | Asked in |
+|---|---|---|
+| [108](cases/108_doors_in_metres.py) | Compare doors in metres with walls in millimetres | [Units for quantities](https://community.osarch.org/discussion/comment/23117/) |
+| [109](cases/109_volume_in_cubic_feet.py) | Add up volumes when some are in cubic feet | [IFC exporting volume as cubic feet](https://forums.autodesk.com/t5/revit-structure-forum/ifc-exporting-volume-as-cubic-feet/td-p/12979496) |
+| [110](cases/110_model_in_feet.py) | Read a model that is in feet as metric quantities | [Export to IFC: imperial units?](https://forums.autodesk.com/t5/revit-architecture-forum/export-to-ifc-imperial-units/td-p/6466031) |
+| [111](cases/111_models_with_other_units.py) | Add up two models that have different units | [IFC import: handling of length units](https://forum.bricsys.com/discussion/34175/ifc-import-handling-of-length-units) |
+| [112](cases/112_wrong_scale.py) | Notice a model that is a thousand times too large | [Ifc export wrong scale](https://forums.sketchup.com/t/ifc-export-wrong-scale/212339) |
+| [113](cases/113_change_a_value_with_a_unit.py) | Change a quantity that has a unit of its own | [Units for quantities](https://community.osarch.org/discussion/comment/23117/) |
+
+### Materials
+
+| Case | What it does | Asked in |
+|---|---|---|
+| [114](cases/114_list_all_materials.py) | List all materials of a model | [IFC materials](https://forums.buildingsmart.org/t/ifc-materials/4861) |
+| [115](cases/115_materials_to_a_spreadsheet.py) | Put the materials of every element in a spreadsheet | [BBIM spreadsheet import and export: material extraction](https://community.osarch.org/discussion/comment/18071/) |
+| [116](cases/116_each_layer_on_its_own.py) | Count each layer of a wall with its own volume | [Material takeoff counts all layers](https://forums.autodesk.com/t5/revit-architecture-forum/material-takeoff-counts-all-layers/m-p/5478598) |
+| [117](cases/117_frame_and_glass.py) | Tell the frame of a window from its glass | [IfcMaterialConstituent and IfcMaterial](https://community.graphisoft.com/t5/Collaboration-with-other/IfcMaterialConstituent-gt-IfcMaterial-Material-Attribute-lt-AC/td-p/333835) |
+| [118](cases/118_weight_from_density.py) | Get weights from the density of the materials | [Materials properties of IFC](https://community.safe.com/transformers-9/materials-properties-of-ifc-8940) |
+| [119](cases/119_elements_without_material.py) | Find elements that have no material | [IFC misses material information](https://speckle.community/t/ifc-misses-material-information/20066) |
+| [120](cases/120_assign_materials.py) | Give the elements of an imported file their materials | [Assigning materials to imported IFC files](https://forums.autodesk.com/t5/revit-architecture-forum/assigning-materials-to-imported-ifc-files/td-p/8710320) |
+| [121](cases/121_change_a_material.py) | Change the material of one element | [Linked IFC: change material](https://forums.autodesk.com/t5/revit-architecture-forum/linked-ifc-change-material/td-p/13345484) |
+| [122](cases/122_layers_against_width.py) | Check that the layers of a wall add up to its width | [Export wall layers information to IFC](https://forums.autodesk.com/t5/revit-architecture-forum/export-wall-layers-information-to-ifc/td-p/13678747) |
+
 <!-- end of cases -->
 
 ## What ifcnext cannot do yet
@@ -197,7 +234,7 @@ its case fails with `FIXED`, so that it gets updated.
 
 | Folder | Content | Licence |
 |---|---|---|
-| `models/` | A small office on three storeys with its pipes, steel, rebar and a schedule, written by `make_models.py`. All sizes are in that script | As this repository |
+| `models/` | A small office on three storeys with its pipes, steel, rebar and a schedule, a workshop with every kind of material, a cabin in feet and a file with mixed units, written by `make_models.py`. All sizes are in that script | As this repository |
 | `models/questions/` | One small file for each special problem of a question, written for this folder. No file of a user is copied | As this repository |
 | `models/buildingsmart/` | Real models of buildingSMART International from [Sample-Test-Files](https://github.com/buildingSMART/Sample-Test-Files), commit `5030f652e85d3e679b392fcb38bfa3328d6d9f79`. The content is unchanged, `Infra-Bridge.ifc` is packed with gzip | [CC BY 4.0](models/buildingsmart/LICENSE) |
 

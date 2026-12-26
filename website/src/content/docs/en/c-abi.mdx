@@ -104,7 +104,7 @@ void     ifcnext_free(ifcnext_bytes bytes);
 | model | `materials` | call | `{"types"?,"where"?,"shapes"?:true,"list"?:true}` → `{"units":{…},"materials":[{"material","volume","weight",…}],"elements":[{"id","volume","parts":[…]}]}`: material takeoff: volume, weight and layers of elements per material, see [Tables in Python](python-data.html#materials) |
 | model | `elements` | stream | `{"types"?,"where"?,"select"?,"limit"?}` → element records (see [fields](concepts.html#element-records-objects-as-rows)) |
 | writer | `writer.new`, `writer.*` | new / call | IFC writing. See [Export IFC](ifc-export.html) <span class="tag">beta</span> |
-| editor | `editor.open`, `set_attribute`, `set_property`, `set_quantity`, `delete_element`, the writer operations, `save`; static `edit` | new / call | Editing existing files. See [Edit IFC files](edit-ifc.html) <span class="tag">new</span> |
+| editor | `editor.open`, `set_attribute`, `set_property`, `set_quantity`, `set_material`, `delete_element`, the writer operations, `save`; static `edit` | new / call | Editing existing files. See [Edit IFC files](edit-ifc.html) <span class="tag">new</span> |
 
 `max_bytes` is the largest model to accept, in bytes: for a `.ifc.gz` the unpacked data, so a small file that unpacks to gigabytes is refused once that many bytes are in; for a plain file its size. A larger model fails with `too_large`. Absent, `null` or `0` means no limit. Set it for models from untrusted sources.
 

@@ -19,6 +19,7 @@ CASES = os.path.join(HERE, "cases")
 TOPICS = [
     (1, "Open and read a file"), (13, "Building structure"), (25, "Properties and quantities"), (43, "Tables for other programs"),
     (51, "Check the quality of a model"), (65, "3D shapes"), (81, "Clashes and versions"), (89, "Change and create files"),
+    (101, "Quantity takeoff"), (108, "Units"), (114, "Materials"),
 ]
 
 
