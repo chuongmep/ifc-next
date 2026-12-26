@@ -502,6 +502,39 @@ fn a_real_attribute_must_be_finite() {
     assert!(line(&text(&mut ed), 28).ends_with(",2.5);"));
 }
 
+/// A value whose object has no `value` was read as `null` and removed the property: also a table
+/// value written back as it was read. A `unit` next to the number was ignored.
+#[test]
+fn a_value_that_is_not_understood_removes_nothing() {
+    let mut ed = base();
+    let wall = Model::from_bytes(text(&mut ed).into_bytes()).unwrap().by_type("IFCWALL").next().unwrap().id();
+    let mut set = |op: &str, value: Json| {
+        let req = json!({"element": wall, if op == "set_quantity" { "qto" } else { "pset" }: "Checked", "name": "N", "value": value});
+        ed.call(op, &req, &[]).map(|_| ()).map_err(|e| e.to_string())
+    };
+    set("set_property", json!(5)).unwrap();
+    for (value, why) in [
+        (json!({"defining": [1], "defined": [3]}), "\"defin"),
+        (json!({"valeu": 3}), "\"valeu\" is not a part of a value (type, value)"),
+        (json!({"type": "IfcLabel"}), "needs \"value\""),
+        (json!({}), "needs \"value\""),
+        (json!({"value": 3, "unit": "m"}), "numbers are in the project's unit"),
+        (json!({"value": [3], "unit": "m"}), "numbers are in the project's unit"),
+    ] {
+        let refused = set("set_property", value.clone()).unwrap_err();
+        assert!(refused.contains(why), "{value}: {refused}");
+    }
+    let refused = set("set_quantity", json!({"value": 3, "unit": "m"})).unwrap_err();
+    assert!(refused.contains("numbers are in the project's unit"), "{refused}");
+    // more digits than an integer of 64 bits
+    set("set_property", json!({"type": "IfcInteger", "value": 1e20})).unwrap();
+    let all = text(&mut ed);
+    assert!(all.contains("IFCPROPERTYSINGLEVALUE('N',$,IFCINTEGER(100000000000000000000),$)"), "{all}");
+    let req = json!({"element": wall, "pset": "Checked", "name": "N", "value": {"value": null}});
+    ed.call("set_property", &req, &[]).unwrap();
+    assert!(!text(&mut ed).contains("'Checked'"), "null, said so, removes it");
+}
+
 /// A wall (#100) of type #110 whose set #200 it gets by a relationship and
 /// the type lists in HasPropertySets.
 fn shared_with_type() -> Editor {
