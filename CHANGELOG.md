@@ -76,6 +76,7 @@ when the minor version goes up, and each one is listed here.
 - Emoji and other characters past U+FFFF are written as `\X4\`. Other programs lost them in the form used before.
 - Elements of only lines or points no longer count as failed. They are still not drawn, and `convert` still names them.
 - 102 tests from the issues of web-ifc.
+- 41 tests from the issues of 28 other IFC viewers and libraries, and from forums.
 
 ## [0.9.0] - 2026-12-26
 
