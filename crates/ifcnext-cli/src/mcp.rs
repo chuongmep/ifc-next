@@ -185,7 +185,7 @@ pub fn tools(writes: Writes) -> Json {
             "description": VALIDATE_HELP,
             "inputSchema": {"type": "object", "properties": {
                 "model": model,
-                "rules": {"description": format!("Rules: a list of rules (strings \"TYPES: FORMULA\" or objects), {{name, rules}}, text with one formula per line, a check table (CSV header Rule ID,Logic,Property,Predicate,Value,Unit; rows WHERE/AND/CHECK), or the XML of a buildingSMART IDS file; or \"schema\" to check the file against its IFC schema (attributes, types, WHERE rules). {FORMULA_HELP}"), "anyOf": [
+                "rules": {"description": format!("Rules: a list of rules (strings \"TYPES: FORMULA\" or objects), {{name, rules}}, text with one formula per line, a check table (CSV header Rule ID,Logic,Property,Predicate,Value,Unit; rows WHERE/AND/CHECK), or the XML of a buildingSMART IDS file; or \"schema\" to check the file against its IFC schema (attributes, types, WHERE rules); or \"quality\" to check what is valid IFC and may be wrong all the same (stated volumes against the shapes, elements far away, missing units, types of another class, unused geometry, heavy elements). {FORMULA_HELP}"), "anyOf": [
                     {"type": "array", "items": {"anyOf": [{"type": "string"}, {"type": "object", "properties": {"check": {"type": "string"}}}]}},
                     {"type": "object", "properties": {"rules": {"type": "array"}}, "required": ["rules"]},
                     {"type": "string"},

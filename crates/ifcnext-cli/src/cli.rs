@@ -879,6 +879,13 @@ pub struct ValidateArgs {
     /// Check the file against its IFC schema, WHERE rules included
     #[arg(long, conflicts_with_all = ["eval", "check"])]
     pub schema: bool,
+    /// Check what is valid IFC and may be wrong all the same
+    ///
+    /// Stated volumes against the shapes, shapes that cannot be built, elements far away,
+    /// units that are not declared, types of another class, geometry that nothing uses and
+    /// the heaviest elements. These are warnings: the exit code stays 0.
+    #[arg(long, conflicts_with_all = ["eval", "check"])]
+    pub quality: bool,
     /// Show the value of a formula for each element
     #[arg(short, long, conflicts_with_all = ["rules", "rule", "check"], value_name = "FORMULA")]
     pub eval: Option<String>,

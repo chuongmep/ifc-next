@@ -174,6 +174,16 @@ impl Shape {
         }
         m.transformed(&tf)
     }
+    /// The volume that the shape encloses, in cubic model units; `None` for a sheet, which
+    /// encloses none. All parts count together: they are pieces of one colour, and a solid may
+    /// have several. The hairline gaps that a boolean may leave do not count.
+    pub fn solid_volume(&self) -> Option<f64> {
+        let mut mesh = Mesh::default();
+        self.parts.iter().for_each(|p| mesh.append(&p.resolved()));
+        // the area vectors of a closed surface add up to zero
+        let open = mesh.tri.iter().map(|t| mesh.tri_normal(t)).fold(V3::default(), |sum, n| sum + n).len() * 0.5;
+        (open <= 1e-3 * mesh.area()).then(|| mesh.volume().abs())
+    }
 }
 
 fn si_prefix(p: Option<&str>) -> f64 {
