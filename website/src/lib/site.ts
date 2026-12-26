@@ -22,18 +22,18 @@ const UI_EN: Record<string, string> = {
   toc: "On this page", copy: "Copy", copied: "Copied", noresults: "No results for", lang: "Language",
   new: "new", beta: "beta", draft: "draft", edit: "Edit this page", updated: "Updated", close: "Close",
   home: "Home", untranslated: "This page is not translated yet: it is shown in English.", stale: "This translation is older than the English page.", english: "Read it in English",
-  videoPlay: "Play video",
+  videoPlay: "Play video", view3dZoom: "Hold {key} and scroll to zoom",
 };
 // texts the old site did not have
 const UI_MORE: Record<string, Record<string, string>> = {
   vi: { untranslated: "Trang này chưa được dịch: đang hiển thị bản tiếng Anh.", edit: "Sửa trang này", updated: "Cập nhật", close: "Đóng", home: "Trang chủ",
     stale: "Bản dịch này cũ hơn trang tiếng Anh.", english: "Đọc bản tiếng Anh",
-    videoPlay: "Phát video", videoEnglish: "Tiếng Anh, có phụ đề" },
+    videoPlay: "Phát video", videoEnglish: "Tiếng Anh, có phụ đề", view3dZoom: "Giữ {key} và cuộn để thu phóng" },
   zh: { untranslated: "此页尚未翻译，显示的是英文版。", edit: "编辑此页", updated: "更新于", close: "关闭", home: "首页", stale: "此译文早于英文页面。", english: "阅读英文版",
-    videoPlay: "播放视频", videoEnglish: "英语，有字幕" },
+    videoPlay: "播放视频", videoEnglish: "英语，有字幕", view3dZoom: "按住 {key} 并滚动即可缩放" },
   ja: { untranslated: "このページはまだ翻訳されていません。英語版を表示しています。", edit: "このページを編集", updated: "更新日", close: "閉じる", home: "ホーム",
     stale: "この翻訳は英語のページより古い版です。", english: "英語版を読む",
-    videoPlay: "動画を再生", videoEnglish: "英語、字幕あり" },
+    videoPlay: "動画を再生", videoEnglish: "英語、字幕あり", view3dZoom: "{key} を押しながらスクロールするとズーム" },
 };
 
 /** A text of the interface in `lang` (English when missing). Arrows are added by the layout. */

@@ -1,15 +1,15 @@
 ---
 title: "Hỏi trợ lý AI về mô hình của bạn (MCP)"
-description: "Kết nối Claude Desktop hoặc Claude Code với các mô hình IFC của bạn qua MCP server của ifcnext, rồi đặt câu hỏi bằng lời thường."
-updated: "2026-12-22"
-source: "404dfa03f6ba"
+description: "Kết nối Claude, ChatGPT hoặc VS Code với các mô hình IFC của bạn qua MCP server của ifcnext, rồi đặt câu hỏi bằng lời thường."
+updated: "2026-12-26"
+source: "7b818d4e102e"
 ---
 
 <p class="lead">MCP cho phép một trợ lý AI dùng ifcnext như một công cụ. Bạn hỏi "mỗi tầng có bao nhiêu cửa?", và trợ lý lấy câu trả lời chính xác từ mô hình của bạn.</p>
 
 <Video name="mcp-ask" />
 
-Bạn cần [công cụ dòng lệnh](install-cli.html) và một MCP client, ví dụ Claude Desktop hoặc Claude Code.
+Bạn cần [công cụ dòng lệnh](install-cli.html) và một MCP client, ví dụ Claude, ứng dụng ChatGPT trên máy tính hoặc VS Code có GitHub Copilot.
 
 <Steps>
 
@@ -72,6 +72,30 @@ Bạn cần [công cụ dòng lệnh](install-cli.html) và một MCP client, v�
    ```
 
    </Tab>
+   <Tab label="ChatGPT">
+
+   Trong ứng dụng ChatGPT trên máy tính, mở **Settings → MCP servers** rồi chọn **Add server**. Đặt tên là `ifcnext`, chọn **STDIO**, nhập đường dẫn của ifcnext làm lệnh, với các tham số `mcp`, `--root` và đường dẫn thư mục của bạn. Lưu lại, rồi chọn **Restart**.
+
+   Hoặc ghi nội dung tương tự vào `~/.codex/config.toml`, file mà ứng dụng dùng chung với Codex, rồi khởi động lại ứng dụng. Giữ dấu nháy đơn quanh đường dẫn Windows:
+
+   ```toml title="config.toml"
+   [mcp_servers.ifcnext]
+   command = 'C:\tools\ifcnext.exe'
+   args = ["mcp", "--root", 'C:\Projects\IFC']
+   ```
+
+   </Tab>
+   <Tab label="VS Code">
+
+   Mở Command Palette (<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd>, trên Mac là <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>P</kbd>), chạy **MCP: Add Server** và chọn **Command (stdio)**. Nhập lệnh này với hai đường dẫn của bạn. Đặt đường dẫn có dấu cách trong dấu nháy kép.
+
+   ```text
+   C:\tools\ifcnext.exe mcp --root C:\Projects\IFC
+   ```
+
+   Nhập `ifcnext` làm server ID, chọn **Global**, rồi **Copilot Global**. Chấp nhận câu hỏi về độ tin cậy, sau đó đặt câu hỏi trong khung Chat. Để chia sẻ server với nhóm qua workspace, xem [MCP server](mcp.html#connect-a-client).
+
+   </Tab>
    </Tabs>
 
 4. **Kiểm tra kết nối.** Hỏi: *Which IFC models can you see?* (Bạn thấy những mô hình IFC nào?) Trợ lý liệt kê các file trong thư mục của bạn, kèm kích thước.
@@ -85,5 +109,6 @@ Bạn cần [công cụ dòng lệnh](install-cli.html) và một MCP client, v�
 
 - Trợ lý chỉ được đọc. Khi bạn nhờ nó sửa, nó cho biết những gì sẽ thay đổi ([chạy thử](mcp.html#dry-run)) mà không ghi gì. Để cho nó tạo, sửa hoặc chuyển đổi file, thêm `"--allow-write"` vào `args` (hoặc `--allow-write` vào lệnh). Chỉ làm vậy với thư mục bạn tin tưởng: chữ bên trong một mô hình có thể điều khiển trợ lý.
 - Các câu hỏi khác để thử: *Tổng thể tích thực của các tường ngoài*, *Cửa nào chưa có cấp chống cháy?*, *Có ống gió nào đâm vào dầm không?*
-- VS Code, Cursor và các client khác, cùng server cho cả nhóm: xem [MCP server](mcp.html#connect-a-client).
+- ChatGPT trên trình duyệt web không thể chạy chương trình trên máy của bạn. Hãy dùng ứng dụng trên máy tính, hoặc nối hai bên bằng [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) của OpenAI.
+- Cursor và các client khác, cùng server cho cả nhóm: xem [MCP server](mcp.html#connect-a-client).
 - Trợ lý không thấy ifcnext? Xem [Xử lý sự cố](troubleshooting.html#ai-assistant).

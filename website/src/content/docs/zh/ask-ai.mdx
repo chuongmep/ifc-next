@@ -1,15 +1,15 @@
 ---
 title: "向 AI 助手询问你的模型（MCP）"
-description: "用 ifcnext 的 MCP 服务器把 Claude Desktop 或 Claude Code 连接到你的 IFC 模型，然后用日常语言提问。"
-updated: "2026-12-22"
-source: "404dfa03f6ba"
+description: "用 ifcnext 的 MCP 服务器把 Claude、ChatGPT 或 VS Code 连接到你的 IFC 模型，然后用日常语言提问。"
+updated: "2026-12-26"
+source: "7b818d4e102e"
 ---
 
 <p class="lead">MCP 让 AI 助手把 ifcnext 当作工具使用。你问“每个楼层有多少扇门？”，助手就从你的模型中取得准确的答案。</p>
 
 <Video name="mcp-ask" />
 
-你需要 [命令行工具](install-cli.html) 和一个 MCP 客户端，例如 Claude Desktop 或 Claude Code。
+你需要 [命令行工具](install-cli.html) 和一个 MCP 客户端，例如 Claude、ChatGPT 桌面应用，或带有 GitHub Copilot 的 VS Code。
 
 <Steps>
 
@@ -72,6 +72,30 @@ source: "404dfa03f6ba"
    ```
 
    </Tab>
+   <Tab label="ChatGPT">
+
+   在 ChatGPT 桌面应用中，打开 **Settings → MCP servers**，选择 **Add server**。命名为 `ifcnext`，选择 **STDIO**，命令填写 ifcnext 的路径，参数为 `mcp`、`--root` 和你的文件夹路径。保存后选择 **Restart**。
+
+   也可以把同样的内容写入 `~/.codex/config.toml`（该应用与 Codex 共用此文件），然后重启应用。Windows 路径两侧请保留单引号：
+
+   ```toml title="config.toml"
+   [mcp_servers.ifcnext]
+   command = 'C:\tools\ifcnext.exe'
+   args = ["mcp", "--root", 'C:\Projects\IFC']
+   ```
+
+   </Tab>
+   <Tab label="VS Code">
+
+   打开命令面板（<kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>P</kbd>，Mac 上为 <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>P</kbd>），运行 **MCP: Add Server**，选择 **Command (stdio)**。输入下面的命令，并换成你的两个路径。含有空格的路径要放在双引号中。
+
+   ```text
+   C:\tools\ifcnext.exe mcp --root C:\Projects\IFC
+   ```
+
+   服务器 ID 填写 `ifcnext`，选择 **Global**，再选择 **Copilot Global**。接受信任提示，然后在 Chat 视图中提问。要通过工作区与团队共享服务器，见 [MCP 服务器](mcp.html#connect-a-client)。
+
+   </Tab>
    </Tabs>
 
 4. **检查连接。** 问：*你能看到哪些 IFC 模型？* 助手会列出你文件夹中的文件及其大小。
@@ -85,5 +109,6 @@ source: "404dfa03f6ba"
 
 - 助手只能读取。请它修改时，它只告诉你会改变什么（[试运行](mcp.html#dry-run)），不会写入。要让它创建、编辑或转换文件，在 `args` 中加入 `"--allow-write"`（或在命令中加入 `--allow-write`）。只对你信任的文件夹这样做：模型中的文字可能会引导助手。
 - 还可以试试这些问题：*外墙的净体积总和*、*哪些门没有防火等级？*、*有没有风管碰到梁？*
-- VS Code、Cursor 等其他客户端，以及团队用的服务器：见 [MCP 服务器](mcp.html#connect-a-client)。
+- 网页版 ChatGPT 无法启动你电脑上的程序。请使用桌面应用，或用 OpenAI 的 [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) 连接两者。
+- Cursor 等其他客户端，以及团队用的服务器：见 [MCP 服务器](mcp.html#connect-a-client)。
 - 助手看不到 ifcnext？见 [故障排除](troubleshooting.html#ai-assistant)。

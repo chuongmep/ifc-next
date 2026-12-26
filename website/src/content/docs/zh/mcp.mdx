@@ -2,8 +2,8 @@
 title: "面向 AI 智能体的 MCP 服务器"
 badge: "新"
 description: "通过 ifcnext 的 Model Context Protocol 服务器（stdio 或 HTTP），让 Claude 和其他 AI 智能体读取 IFC 模型。"
-updated: "2026-12-13"
-source: "93eb2b19a4ff"
+updated: "2026-12-26"
+source: "602260f25999"
 ---
 
 <p class="lead">ifcnext 内置一个 [Model Context Protocol](https://modelcontextprotocol.io) 服务器。Claude 和其他 MCP 客户端可以直接列出、统计、分组和读取 IFC 模型中的构件。答案来自索引，因此智能体能在几毫秒内从 1 GB 的模型中得到精确的总数，而不是根据样本去猜。</p>
@@ -51,6 +51,25 @@ claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Au
   }
 }
 ```
+
+</Tab>
+<Tab label="ChatGPT">
+
+ChatGPT 桌面应用、Codex CLI 及其 IDE 扩展共用一个文件 `~/.codex/config.toml`。加入以下内容，然后重启应用（或在应用中使用 **Settings → MCP servers → Add server**）：
+
+```toml title="config.toml"
+[mcp_servers.ifcnext]
+command = 'C:\tools\ifcnext.exe'
+args = ["mcp", "--root", 'C:\Projects\IFC']
+```
+
+使用 Codex CLI 时，一条命令即可写入：
+
+```sh
+$ codex mcp add ifcnext -- ifcnext mcp --root /path/to/models
+```
+
+网页版 ChatGPT 只能连接远程服务器。如果模型在你自己的电脑上，请使用 OpenAI 的 [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)，并把 `ifcnext mcp --root DIR` 作为它的 MCP 命令。
 
 </Tab>
 <Tab label="VS Code">

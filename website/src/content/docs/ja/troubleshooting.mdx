@@ -1,8 +1,8 @@
 ---
 title: "トラブルシューティング"
 description: "ifcnext を使い始めたときによくある問題と、それぞれの解決方法。"
-updated: "2026-12-22"
-source: "f38c4b72e426"
+updated: "2026-12-26"
+source: "d2dbef05a027"
 ---
 
 <p class="lead">見出しから自分の問題を探し、その解決方法に従ってください。他の答えは [FAQ](faq.html) と [エラーと終了コード](errors.html) にあります。</p>
@@ -82,8 +82,8 @@ $ ifcnext convert model.ifc model.glb --center
 
 ## AI アシスタントに ifcnext が見えない {#ai-assistant}
 
-1. Claude Desktop を完全に終了し、もう一度起動します。
-2. `claude_desktop_config.json` の `command` は ifcnext のフルパスでなければなりません。Windows では `\` をそれぞれ `\\` と書きます。
+1. アシスタント（Claude Desktop、ChatGPT、VS Code）を完全に終了し、もう一度起動します。
+2. アシスタントの設定で、コマンドは ifcnext のフルパスでなければなりません。Windows では、`claude_desktop_config.json` などの JSON ファイルの `\` をそれぞれ `\\` と書きます。
 3. `--root` が `.ifc` ファイルのあるフォルダーになっているか確かめます。
 
 手順：[AI アシスタントに聞く](ask-ai.html)。

@@ -2,8 +2,8 @@
 title: "Web 查看器与 UI 框架"
 badge: "新"
 description: "基于 ifcnext WebAssembly 的现成浏览器 IFC 查看器：工具栏、面板、右键菜单、导航立方体、属性、剖切、设置、流式几何的加载界面、主题、多语言和扩展系统。"
-updated: "2026-12-22"
-source: "57ce5355806b"
+updated: "2026-12-26"
+source: "370ce391c62c"
 ---
 
 <p class="lead">`ifcnext-viewer.js` 只需一次调用就能在浏览器中得到完整的 IFC 查看器：支持环绕、平移和缩放的 3D 视图、工具栏、浮动面板、右键菜单、导航立方体、模型结构树、构件类型、属性、剖切面、剖切框、设置，以及在几何流式到达时即时显示的加载界面。每个部分都可替换：颜色和尺寸是 CSS token，文本是可翻译的表，功能则是可以移除、配置或自行编写的扩展。</p>
@@ -112,7 +112,7 @@ script 标签可用 `data-three="URL"` 指定另一个 three.js 模块，用 `da
 
 ### 试一试 {#try-it}
 
-完整的查看器，与 `Viewer.create` 创建的一样：工具栏、模型树、属性、剖切。在文档自己的 Markdown 中，它就是 `<View3D tools>`（[编写文档](writing-docs.html)）。
+完整的查看器，与 `Viewer.create` 创建的一样：工具栏、模型树、属性、剖切。在文档自己的 Markdown 中，它就是 `<View3D tools>`（[编写文档](writing-docs.html)）。在这里滚轮用于滚动页面：按住 <kbd>Ctrl</kbd>（Mac 上为 <kbd>⌘</kbd>）即可用滚轮缩放。
 
 <View3D src="/samples/apartment.ifc" height="520" tools caption="完整查看器中的 apartment.ifc" />
 

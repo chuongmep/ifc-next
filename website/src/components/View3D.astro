@@ -5,10 +5,12 @@
 //
 // The engine (public/engine/, copied by tools/copy-engine.mjs) and three.js are loaded only when
 // the view scrolls near the screen, so pages stay fast. Drag to orbit, right-drag or two fingers
-// to pan, wheel or pinch to zoom, click an element to see its type and name. `tools` shows the
+// to pan, Ctrl (Cmd) + wheel or pinch to zoom (the wheel alone scrolls the page), click an
+// element to see its type and name. `tools` shows the
 // viewer's full toolbar and panels instead of the compact one. `open` adds a button (and drag and
 // drop) to open the reader's own .ifc file in the view; the file is read in the browser.
 import Icon from "./Icon.astro";
+import { langOf, t } from "../lib/site";
 interface Props { src: string; height?: number | string; caption?: string; tools?: boolean; open?: boolean }
 const { src, height = 420, caption, tools = false, open = false } = Astro.props;
 const h = /^\d+$/.test(String(height)) ? `${height}px` : String(height);
@@ -21,6 +23,7 @@ const name = src.split("/").pop();
       <span class="view3d-name">{name}</span>
       <button type="button" class="view3d-start"><Icon name="play" size={14} /> Load 3D view</button>
     </div>
+    <div class="view3d-zoom" aria-hidden="true">{t(langOf(Astro.url.pathname), "view3dZoom").replace("{key}", "Ctrl")}</div>
   </div>
   <div class="view3d-bar">
     <span class="view3d-pick" aria-live="polite"><Icon name="pointer" size={14} /> <span>Drag to orbit · click an element</span></span>
