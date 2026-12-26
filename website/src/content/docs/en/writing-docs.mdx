@@ -1,7 +1,7 @@
 ---
 title: "Writing docs"
 description: "How the docs site is built: add a page in Markdown, put a live 3D view in it, and check it before you push."
-updated: "2026-12-22"
+updated: "2026-12-26"
 ---
 
 <p class="lead">Every page of this site is one Markdown (MDX) file in <code>website/src/content/docs/</code>. You write prose, code and tables in Markdown, and drop in a few components where plain Markdown is not enough: tabs, callouts, cards and a live 3D view of an IFC file.</p>
@@ -150,7 +150,7 @@ Leave an empty line after `<Tab ...>` and before `</Tab>`: Markdown inside a com
 | `tools` | off | The viewer's full toolbar and panels (model tree, properties, sections) instead of the compact one |
 | `open` | off | A button **Open your .ifc**, and drag and drop, so the reader can open their own file in the view. The file is read in the browser, never uploaded. |
 
-The engine and three.js load only when the view comes near the screen, so a page with a demo stays as fast as any other. Drag to orbit, right-drag (or two fingers) to pan, scroll or pinch to zoom, click an element to see its type and name; the frame button fits the model again.
+The engine and three.js load only when the view comes near the screen, so a page with a demo stays as fast as any other. Drag to orbit, right-drag (or two fingers) to pan, hold Ctrl (⌘ on a Mac) and scroll, or pinch, to zoom, click an element to see its type and name; the frame button fits the model again. The wheel alone scrolls the page, so a view never traps the reader.
 
 To show your own model, put the file in `website/public/samples/` (keep it small: it is downloaded by every reader who scrolls to it), or list it in `SAMPLES` in `website/tools/copy-engine.mjs` when it already lives in the repository.
 

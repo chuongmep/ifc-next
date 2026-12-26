@@ -2,7 +2,7 @@
 title: "MCP server for AI agents"
 badge: "new"
 description: "Give Claude and other AI agents read access to IFC models with ifcnext's Model Context Protocol server, over stdio or HTTP."
-updated: "2026-12-13"
+updated: "2026-12-26"
 ---
 
 <p class="lead">ifcnext includes a [Model Context Protocol](https://modelcontextprotocol.io) server. Claude and other MCP clients can list, count, group and read the elements of IFC models directly. Answers come from the index, so an agent gets exact totals from a 1 GB model in milliseconds, instead of guessing from a sample.</p>
@@ -50,6 +50,25 @@ Add this to `claude_desktop_config.json` (Settings → Developer → Edit config
   }
 }
 ```
+
+</Tab>
+<Tab label="ChatGPT">
+
+The ChatGPT desktop app, the Codex CLI and its IDE extension share one file, `~/.codex/config.toml`. Add this, then restart the app (or use **Settings → MCP servers → Add server** in the app):
+
+```toml title="config.toml"
+[mcp_servers.ifcnext]
+command = 'C:\tools\ifcnext.exe'
+args = ["mcp", "--root", 'C:\Projects\IFC']
+```
+
+With the Codex CLI, one command writes it:
+
+```sh
+$ codex mcp add ifcnext -- ifcnext mcp --root /path/to/models
+```
+
+ChatGPT in the web browser reaches only remote servers. For models on your own computer, use OpenAI's [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) with `ifcnext mcp --root DIR` as its MCP command.
 
 </Tab>
 <Tab label="VS Code">

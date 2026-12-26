@@ -1,7 +1,7 @@
 ---
 title: "Troubleshooting"
 description: "The most common problems when you start with ifcnext, each with its fix."
-updated: "2026-12-22"
+updated: "2026-12-26"
 ---
 
 <p class="lead">Find your problem in the headings, then follow its fix. More answers are in the [FAQ](faq.html) and in [Errors & exit codes](errors.html).</p>
@@ -81,8 +81,8 @@ $ ifcnext convert model.ifc model.glb --center
 
 ## The AI assistant does not see ifcnext {#ai-assistant}
 
-1. Quit Claude Desktop completely and start it again.
-2. In `claude_desktop_config.json`, `command` must be the full path to ifcnext. On Windows, write each `\` as `\\`.
+1. Quit the assistant (Claude Desktop, ChatGPT or VS Code) completely and start it again.
+2. In the settings of the assistant, the command must be the full path to ifcnext. On Windows, write each `\` as `\\` in a JSON file such as `claude_desktop_config.json`.
 3. Check that `--root` is the folder that holds your `.ifc` files.
 
 Steps: [Ask an AI assistant](ask-ai.html).

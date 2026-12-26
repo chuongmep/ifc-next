@@ -2,7 +2,7 @@
 title: "Web viewer & UI framework"
 badge: "new"
 description: "A ready-made IFC viewer for the browser built on ifcnext WebAssembly: toolbar, panels, context menu, navigation cube, properties, section, settings, a loading UI for streamed geometry, themes, languages and an extension system."
-updated: "2026-12-22"
+updated: "2026-12-26"
 ---
 
 <p class="lead">`ifcnext-viewer.js` is a complete IFC viewer for the browser, in one call. It has orbit, pan and zoom, a toolbar, floating panels, a context menu, a navigation cube, the model tree, element types, properties, a section plane and box, settings, and a loading UI that shows the geometry as it streams in. Every part is replaceable: colours and sizes are CSS tokens, texts are translatable tables, and features are extensions you remove, configure or write.</p>
@@ -111,7 +111,7 @@ The package carries the engine (`ifcnext.wasm`, `ifcnext-mt.wasm`) and finds it 
 
 ### Try it
 
-The complete viewer, as `Viewer.create` makes it: toolbar, model tree, properties, sections. In these docs it is `<View3D tools>` ([Writing docs](writing-docs.html)).
+The complete viewer, as `Viewer.create` makes it: toolbar, model tree, properties, sections. In these docs it is `<View3D tools>` ([Writing docs](writing-docs.html)). Here the wheel scrolls the page: hold <kbd>Ctrl</kbd> (<kbd>⌘</kbd> on a Mac) to zoom with it.
 
 <View3D src="/samples/apartment.ifc" height="520" tools caption="apartment.ifc in the full viewer" />
 
