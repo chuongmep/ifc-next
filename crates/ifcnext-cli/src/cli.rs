@@ -316,6 +316,33 @@ pub enum Cmd {
         #[arg(long)]
         overwrite: bool,
     },
+    /// Put several IFC files into one
+    ///
+    /// The first file gets all objects of the others. There is one project then, and one of each site,
+    /// building and storey of the same name (--separate: each file keeps its own). Lengths and other
+    /// numbers are converted to the units of the first file, and files that say where they are on the
+    /// map are moved to their place. All files need the same schema.
+    #[command(after_help = "Examples:\n  ifcnext merge architecture.ifc structure.ifc mep.ifc -o building.ifc")]
+    Merge {
+        /// The IFC files, the main one first
+        #[arg(required = true, num_args = 2.., value_name = "FILE")]
+        files: Vec<PathBuf>,
+        /// Save the result here
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Keep the sites, buildings and storeys of each file
+        #[arg(long)]
+        separate: bool,
+        /// Where files stand: map (default) or model
+        ///
+        /// map: at their places on the map, when all files have one in the same coordinate reference
+        /// system. model: every file in its own coordinates.
+        #[arg(long, value_name = "map|model")]
+        coordinates: Option<String>,
+        /// Replace OUTPUT if it exists
+        #[arg(long)]
+        overwrite: bool,
+    },
     /// Start a web server for a folder of IFC files
     ///
     /// Programs ask it over HTTP (/api/v1), AI agents over MCP (/mcp). GET /api/v1/models lists the models;

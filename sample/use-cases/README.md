@@ -214,7 +214,6 @@ its case fails with `FIXED`, so that it gets updated.
 | [058](cases/058_quantities_against_shape.py) | There is no ready made check that compares quantities with the geometry. The case does it in ten lines. |
 | [077](cases/077_product_library.py) | The shape of a type without an occurrence is not converted. A warning says so. |
 | [080](cases/080_heavy_elements.py) | No command lists triangles per element or per class. The case counts them. |
-| [099](cases/099_merge_two_files.py) | There is no merge. The models can be read, clashed and exported side by side. |
 
 <!-- end of limits -->
 

@@ -121,6 +121,9 @@ fn main() -> ExitCode {
         Cmd::Serve(a) => cmd::serve::serve(threads, a, cx.no_index),
         Cmd::Create { spec, output, overwrite } => cmd::create_edit::create(&cx, &spec, output, overwrite),
         Cmd::Edit { file, spec, output, overwrite } => cmd::create_edit::edit(&cx, &file, &spec, output, overwrite),
+        Cmd::Merge { files, output, separate, coordinates, overwrite } => {
+            cmd::create_edit::merge(&cx, &serde_json::json!({"models": files, "output": output, "join": !separate, "coordinates": coordinates, "overwrite": overwrite}))
+        }
         Cmd::Mcp(a) => cmd::serve::mcp(a, cx.no_index),
         Cmd::Keys(c) => cmd::keys::keys(c),
         Cmd::Projects(c) => cmd::keys::projects(c),

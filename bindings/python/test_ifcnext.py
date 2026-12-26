@@ -34,7 +34,7 @@ class Stateless(unittest.TestCase):
             ifcnext.no_such_attribute  # noqa: B018
 
     def test_static_ops(self):
-        self.assertEqual(ifcnext.version()["static_ops"], ["version", "create", "edit", "clash", "convert", "validate", "validate_check", "log", "diagnostics"])
+        self.assertEqual(ifcnext.version()["static_ops"], ["version", "create", "edit", "merge", "clash", "convert", "validate", "validate_check", "log", "diagnostics"])
 
     def test_diagnostics(self):
         d = ifcnext.diagnostics()
@@ -325,6 +325,20 @@ class Writing(unittest.TestCase):
             ifcnext.create(self.path("bad.ifc"), [{"op": "wall", "start": [0, 0]}])
         self.assertIn("ops[0] (wall)", cm.exception.message)
         self.assertFalse(os.path.exists(self.path("bad.ifc")))
+
+    def test_merge(self):
+        ops = [{"op": "storey", "name": "L1"}, {"op": "slab", "rect": [0, 0, 4, 3], "thickness": 0.2}]
+        a, b, out = self.path("a.ifc"), self.path("b.ifc"), self.path("ab.ifc")
+        ifcnext.create(a, ops, units="m")
+        ifcnext.create(b, ops, units="ft")
+        r = ifcnext.merge([a, b], out)
+        self.assertEqual([j["name"] for j in r["models"][1]["joined"]][-1], "L1")
+        self.assertTrue(r["models"][1]["converted"])
+        with ifcnext.open(out) as m:
+            self.assertEqual((m.count(types=["IfcSlab"]), m.count(types=["IfcBuildingStorey"])), (2, 1))
+        with self.assertRaises(ifcnext.Error) as cm:
+            ifcnext.merge([a, b], out)
+        self.assertEqual(cm.exception.code, "exists")
 
     def test_editor(self):
         p, out = self.path("src.ifc"), self.path("edited.ifc")

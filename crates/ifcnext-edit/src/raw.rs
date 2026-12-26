@@ -12,7 +12,7 @@ fn string_end(s: &[u8], i: usize) -> usize {
 
 /// End (exclusive) of the string, binary or comment starting at `s[i]`, or
 /// `i + 1` for any other byte.
-fn token_end(s: &[u8], i: usize) -> usize {
+pub(crate) fn token_end(s: &[u8], i: usize) -> usize {
     if s[i] == b'\'' {
         return string_end(s, i);
     }

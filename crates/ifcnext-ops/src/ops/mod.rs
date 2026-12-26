@@ -5,6 +5,7 @@ pub mod clash;
 pub mod convert;
 pub mod diag;
 pub mod edit;
+pub mod merge;
 pub mod model;
 pub mod validate;
 pub mod write;
@@ -25,7 +26,7 @@ pub fn new_object(op: &str, req: &Json) -> OpResult<Arc<dyn Object>> {
 }
 
 /// Operations that need no handle ([`call_static`]).
-pub const STATIC_OPS: &[&str] = &["version", "create", "edit", "clash", "convert", "validate", "validate_check", "log", "diagnostics"];
+pub const STATIC_OPS: &[&str] = &["version", "create", "edit", "merge", "clash", "convert", "validate", "validate_check", "log", "diagnostics"];
 
 /// Operations that need no handle.
 /// The `version` reply: ABI version, crate version and the operation names.
@@ -45,6 +46,7 @@ pub fn call_static(op: &str, req: &Json, _input: &[u8]) -> OpResult<Out> {
     match op {
         "create" => write::create(req).map(Out::json),
         "edit" => edit::edit(req).map(Out::json),
+        "merge" => merge::merge(req).map(Out::json),
         "clash" => clash::run_files(req).map(Out::json),
         "convert" => convert::run_file(req),
         "validate" => validate::run_file(req).map(Out::json),

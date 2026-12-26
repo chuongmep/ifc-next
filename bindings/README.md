@@ -15,7 +15,8 @@ Each one has the same shape:
   (`editor.open`). The building operations (`storey`, `material`, `type`, `mesh`,
   `extrusion`, `element`, `opening`, `pset`, `wall`, `slab`, `space`, `column`,
   `beam`, `box`) are shared through a common `Building` base (mixin in Ruby). The
-  one-call forms are `create(path, ops)` and `edit(path, ops, output?, overwrite?)`.
+  one-call forms are `create(path, ops)` and `edit(path, ops, output?, overwrite?)`. `merge(paths, output, join?,
+  coordinates?, overwrite?)` puts files into one (Python, Node; elsewhere through the static `call`).
 
 The library is `ifcnext.dll` / `libifcnext.so` / `libifcnext.dylib`, built by
 `cargo build -p ifcnext-ffi` (add `--release` for real use). Every binding looks

@@ -19,7 +19,7 @@ public class StatelessTests
     [Fact]
     public void StaticOps()
     {
-        Assert.Equal(new[] { "version", "create", "edit", "clash", "convert", "validate", "validate_check", "log", "diagnostics" }, Ifc.Version().StaticOps);
+        Assert.Equal(new[] { "version", "create", "edit", "merge", "clash", "convert", "validate", "validate_check", "log", "diagnostics" }, Ifc.Version().StaticOps);
     }
 
     [Fact]

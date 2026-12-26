@@ -100,6 +100,33 @@ map position  east 691000.500 m, north 5334000.250 m, height 512.000 m, turned b
 …
 ```
 
+## Merge files into one {#merge}
+
+The client wants one file for the whole building, and every discipline has its own. `ifcnext merge` puts them together. The first file is copied as it is, the objects of the others follow it:
+
+```sh verify
+$ ifcnext create crates/ifcnext-write/examples/apartment.json -o arch.ifc --overwrite
+wrote arch.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 403 entities
+$ ifcnext create crates/ifcnext-edit/examples/pipes.json -o pipes.ifc --overwrite
+wrote pipes.ifc: 1 elements, 0 openings, 0 spaces, 1 storeys, 41 entities
+$ ifcnext merge arch.ifc pipes.ifc -o building.ifc
+wrote building.ifc: 2 files, 433 entities, … bytes
+  arch.ifc: 403 entities
+  pipes.ifc: 30 entities; joined with IFCSITE "Site", IFCBUILDING "Block A", IFCBUILDINGSTOREY "Level 1"; units converted
+```
+
+- There is one project, and one of each site, building and storey that has the same name in the same place (storeys also at the same elevation). `--separate` keeps those of every file. What the first file says about a shared storey counts, its properties included.
+- Lengths, areas, angles and other numbers are converted to the units of the first file.
+- Models that all say where they are on the map, in the same coordinate reference system, are moved to their places. `--coordinates model` leaves every file in its own coordinates.
+- An object whose GlobalId an earlier file uses gets a new one. The output tells how many.
+- All files need the same schema: IFC2X3 and IFC4 are not mixed.
+
+```python
+r = ifcnext.merge(["arch.ifc", "structure.ifc", "mep.ifc"], "building.ifc")
+for m in r["models"]:
+    print(m["path"], m["entities"], m["joined"], m["moved"])
+```
+
 ## From code
 
 The `Editor` keeps the original file mapped and your changes in memory until you save. Each operation is a method that takes the same fields as the JSON above (`set_properties` and `set_quantities` take a map):

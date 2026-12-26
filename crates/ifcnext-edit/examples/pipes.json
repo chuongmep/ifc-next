@@ -1,0 +1,10 @@
+{
+  "schema": "IFC4", "units": "m", "project": "Pipes", "seed": "pipes", "timestamp": 0,
+  "site": "Site", "building": "Block A",
+  "ops": [
+    {"op": "storey", "name": "Level 1", "elevation": 0},
+    {"op": "element", "class": "IfcPipeSegment", "name": "Water", "extrusions": [
+      {"profile": {"type": "circle", "radius": 0.05}, "depth": 4.0, "position": {"origin": [0.5, 0.5, 2.6], "z_axis": [1, 0, 0], "x_axis": [0, 1, 0]}}
+    ]}
+  ]
+}

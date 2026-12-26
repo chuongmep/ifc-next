@@ -627,6 +627,32 @@ class QtoResult(TypedDict):
     """True when the set was created by this call."""
 
 
+class MergedModel(TypedDict):
+    """One file of a `MergeResult`."""
+
+    path: str
+    entities: int
+    """How many entities of the output come from it."""
+    joined: List[Dict[str, str]]
+    """Its sites, buildings and storeys that an earlier file has: type, name."""
+    new_guids: int
+    """Objects with a new GlobalId, because an earlier file uses theirs."""
+    converted: bool
+    """Whether its lengths were converted."""
+    moved: bool
+    """Whether it was moved to its place on the map."""
+
+
+class MergeResult(TypedDict):
+    """Reply of `merge()`."""
+
+    path: str
+    bytes: int
+    entities: int
+    models: List[MergedModel]
+    warnings: List[str]
+
+
 class MapPositionResult(TypedDict):
     """Reply of `Editor.set_map_position()`."""
 
@@ -2383,6 +2409,30 @@ class Editor(_Building, Handle):
         if path is None:
             return self.call("save")
         return self.call("save", path=_path(path), overwrite=overwrite)
+
+
+def merge(
+    paths: Sequence[str | os.PathLike[str]],
+    output: str | os.PathLike[str],
+    join: bool = True,
+    coordinates: str = "map",
+    overwrite: bool = False,
+) -> MergeResult:
+    """Puts several IFC files into one: the first with all objects of the others, in its units.
+
+    Args:
+        paths: The files, the main one first. All of one schema.
+        output: File to write.
+        join: Sites, buildings and storeys of the same name in the same place are one. False: each
+            file keeps its own.
+        coordinates: "map": models that all say where they are on the map, in one coordinate reference
+            system, are moved to their places. "model": every file in its own coordinates.
+        overwrite: Replace an existing output file.
+
+    Returns:
+        A `MergeResult` dict: path, bytes, entities, models, warnings.
+    """
+    return call("merge", models=[_path(p) for p in paths], output=_path(output), join=join, coordinates=coordinates, overwrite=overwrite)
 
 
 def edit(
