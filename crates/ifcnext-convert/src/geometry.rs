@@ -362,6 +362,7 @@ pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, re
     pipeline(&k, &ids, &opts, &mut sink, out, &mut stats)?;
     sink.finish(out)?;
     stats.report.failed.sort_by_key(|f| f.0);
+    report.warnings.extend(ifcnext::units::unit_warnings(m));
     report.warnings.extend(far_warning(stats.reach, o.center));
     report.geometry = Some(stats.report);
     Ok(())

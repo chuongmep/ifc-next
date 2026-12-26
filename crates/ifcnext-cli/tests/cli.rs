@@ -436,6 +436,20 @@ fn a_changed_file_is_never_read_as_the_old_one() {
 }
 
 #[test]
+fn an_unknown_unit_prefix_is_said() {
+    let text = std::fs::read_to_string(data("wall_opening.ifc")).unwrap();
+    let f = tmp("mili.ifc");
+    assert!(text.contains(".MILLI."));
+    std::fs::write(&f, text.replace(".MILLI.", ".MILI.")).unwrap();
+    let f = f.to_str().unwrap();
+    for args in [vec!["info", f], vec!["convert", f, tmp("mili.glb").to_str().unwrap()]] {
+        let o = run(&args);
+        assert!(o.status.success() && String::from_utf8_lossy(&o.stderr).contains("the unit prefix .MILI. is unknown"), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    }
+    assert!(json(&run(&["-f", "json", "info", f]))["warnings"][0].as_str().unwrap().contains(".MILI."));
+}
+
+#[test]
 fn glb_is_split_when_large() {
     let out = tmp("split.glb");
     let o = run(&["-f", "json", "convert", &data("geometry.ifc"), out.to_str().unwrap(), "--glb-split-mb", "0"]);

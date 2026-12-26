@@ -176,7 +176,7 @@ impl Shape {
 }
 
 fn si_prefix(p: Option<&str>) -> f64 {
-    match p.unwrap_or("") {
+    match p.unwrap_or("").to_ascii_uppercase().as_str() {
         "EXA" => 1e18,
         "PETA" => 1e15,
         "TERA" => 1e12,
@@ -428,7 +428,7 @@ impl<'m> Kernel<'m> {
 
     fn unit_factor(&self, id: u64, depth: usize) -> Option<(String, f64)> {
         let (ty, a) = self.type_and_args(id).ok()?;
-        let kind = a.at(1).as_enum()?.to_string();
+        let kind = crate::units::enum_of(&a, 1)?;
         match ty {
             "IFCSIUNIT" => Some((kind, si_prefix(a.at(2).as_enum()))),
             "IFCCONVERSIONBASEDUNIT" | "IFCCONVERSIONBASEDUNITWITHOFFSET" if depth < 4 => {
