@@ -171,6 +171,39 @@ fn classification_material_part_of() {
     assert_eq!(counts(&r), (1, 1, 0));
 }
 
+/// A relation given is the only one followed: a chair contained in a space is
+/// not contained in the storey the space is part of, and a panel not in the
+/// storey that contains its curtain wall.
+#[test]
+fn containment_follows_no_other_relation() {
+    let data = "\
+#1=IFCBUILDINGSTOREY('1aS3BCk291UvhgP2a6eflL',$,'L1',$,$,$,$,$,$,$);
+#2=IFCSPACE('2aS3BCk291UvhgP2a6eflL',$,'R1',$,$,$,$,$,$,$,$);
+#3=IFCFURNITURE('3aS3BCk291UvhgP2a6eflL',$,'chair',$,$,$,$,$,$);
+#4=IFCCURTAINWALL('4aS3BCk291UvhgP2a6eflL',$,'CW',$,$,$,$,$,$);
+#5=IFCPLATE('5aS3BCk291UvhgP2a6eflL',$,'panel',$,$,$,$,$,$);
+#6=IFCRELAGGREGATES('6aS3BCk291UvhgP2a6eflL',$,$,$,#1,(#2));
+#7=IFCRELAGGREGATES('7aS3BCk291UvhgP2a6eflL',$,$,$,#4,(#5));
+#8=IFCRELCONTAINEDINSPATIALSTRUCTURE('8aS3BCk291UvhgP2a6eflL',$,$,$,(#3),#2);
+#9=IFCRELCONTAINEDINSPATIALSTRUCTURE('9aS3BCk291UvhgP2a6eflL',$,$,$,(#4),#1);
+";
+    let model = ifcnext::Model::from_bytes(common::step(data).into_bytes()).unwrap();
+    let passes = |class: &str, relation: &str, whole: &str| {
+        let entity = |c: &str| format!("<entity><name><simpleValue>{c}</simpleValue></name></entity>");
+        let xml = doc(&spec(&entity(class), &format!("<partOf {relation}>{}</partOf>", entity(whole))));
+        let report = validate(&model, &RuleSet::parse(&xml).unwrap(), &Options::default());
+        assert_eq!(report.rules[0].applicable, 1);
+        report.rules[0].passed == 1
+    };
+    let contained = r#"relation="IFCRELCONTAINEDINSPATIALSTRUCTURE""#;
+    assert!(passes("IFCFURNITURE", contained, "IFCSPACE"));
+    assert!(passes("IFCCURTAINWALL", contained, "IFCBUILDINGSTOREY"));
+    for class in ["IFCFURNITURE", "IFCSPACE", "IFCPLATE"] {
+        assert!(!passes(class, contained, "IFCBUILDINGSTOREY"), "{class}");
+        assert!(passes(class, "", "IFCBUILDINGSTOREY"), "{class}: every relation");
+    }
+}
+
 #[test]
 fn specification_cardinality() {
     let s = |min: &str, max: &str, ent: &str| {
