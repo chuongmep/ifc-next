@@ -1,12 +1,13 @@
 {
   "name": "ifcnext-bench-compare",
   "private": true,
-  "description": "ifcnext vs IFClite in Node.js (node_compare.mjs). Install with: npm install --ignore-scripts",
+  "description": "ifcnext vs IFClite and web-ifc in Node.js (node_compare.mjs). Install with: npm install --ignore-scripts",
   "type": "module",
   "dependencies": {
-    "@ifc-lite/create": "6.3.0",
-    "@ifc-lite/geometry": "10.1.0",
-    "@ifc-lite/sdk": "11.2.0"
+    "@ifc-lite/create": "9.0.0",
+    "@ifc-lite/geometry": "12.1.0",
+    "@ifc-lite/sdk": "13.1.0",
+    "web-ifc": "0.0.81"
   },
   "overrides": {
     "zod": "4.6.7"

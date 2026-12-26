@@ -3,7 +3,7 @@ title: "あらゆるアプリから IFC を書き出す"
 badge: "ベータ"
 description: "ifcnext の IFC ライターと、Revit、ArchiCAD、Blender、SketchUp、Rhino、Tekla、そしてあらゆる glTF/OBJ ソース向けのエクスポーター。"
 updated: "2026-12-08"
-source: "7d161dc864ea"
+source: "195020e76d47"
 ---
 
 <p class="lead">ifcnext は独自のストリーミング IFC ライターを備えています。エクスポーターはホストアプリケーションの API からジオメトリとデータを取り出し、ライターに渡します。ライターは C ABI 経由で呼び出せるため、C#（Revit、Tekla）、Python（ArchiCAD、Blender、Rhino）、Ruby（SketchUp）など、どの言語からでも使えます。</p>
@@ -50,7 +50,7 @@ source: "7d161dc864ea"
 ## Rust からライターを使う {#using-the-writer-from-rust}
 
 ```rust
-use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.8"
+use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.9"
 
 let mut w = Writer::create("out.ifc", Options::default())?;
 let l1 = w.add_storey(&StoreyDef { name: "Level 1".into(), elevation: 0.0, ..Default::default() })?;

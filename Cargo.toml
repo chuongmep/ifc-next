@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/ifcnext", "crates/ifcnext-core", "crates/ifcnext-clash", "crates/ifcnext-cli", "crates/ifcnext-convert", "crates/ifcnext-edit", "crates/ifcnext-ffi", "crates/ifcnext-ops", "crates/ifcnext-validate", "crates/ifcnext-wasm", "crates/ifcnext-write"]
 
 [workspace.package]
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 license = "LGPL-3.0-or-later"
 rust-version = "1.88"
@@ -17,13 +17,13 @@ categories = ["parser-implementations", "science::geo"]
 # `ifcnext` here is the core (package ifcnext-core), so the crates keep writing
 # `use ifcnext::...`; the published `ifcnext` crate (crates/ifcnext) re-exports it all.
 [workspace.dependencies]
-ifcnext = { package = "ifcnext-core", path = "crates/ifcnext-core", version = "0.8.0" }
-ifcnext-write = { path = "crates/ifcnext-write", version = "0.8.0" }
-ifcnext-edit = { path = "crates/ifcnext-edit", version = "0.8.0" }
-ifcnext-clash = { path = "crates/ifcnext-clash", version = "0.8.0" }
-ifcnext-ops = { path = "crates/ifcnext-ops", version = "0.8.0" }
-ifcnext-convert = { path = "crates/ifcnext-convert", version = "0.8.0" }
-ifcnext-validate = { path = "crates/ifcnext-validate", version = "0.8.0" }
+ifcnext = { package = "ifcnext-core", path = "crates/ifcnext-core", version = "0.9.0" }
+ifcnext-write = { path = "crates/ifcnext-write", version = "0.9.0" }
+ifcnext-edit = { path = "crates/ifcnext-edit", version = "0.9.0" }
+ifcnext-clash = { path = "crates/ifcnext-clash", version = "0.9.0" }
+ifcnext-ops = { path = "crates/ifcnext-ops", version = "0.9.0" }
+ifcnext-convert = { path = "crates/ifcnext-convert", version = "0.9.0" }
+ifcnext-validate = { path = "crates/ifcnext-validate", version = "0.9.0" }
 
 # Every crate takes these (`[lints] workspace = true`); the limit is in clippy.toml.
 [workspace.lints.clippy]
