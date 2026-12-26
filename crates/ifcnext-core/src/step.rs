@@ -306,9 +306,12 @@ pub fn decode_string(raw: &[u8]) -> Cow<'_, str> {
 
 // ---------------------------------------------------------------- arguments
 
+/// White space between tokens. Vertical tabs and form feeds are outside the
+/// alphabet of the standard, but some exporters put page breaks in; other
+/// control bytes stay an error (a block of zeros is a damaged file).
 #[inline]
-fn is_ws(c: u8) -> bool {
-    matches!(c, b' ' | b'\t' | b'\r' | b'\n')
+pub(crate) fn is_ws(c: u8) -> bool {
+    c == b' ' || matches!(c, b'\t'..=b'\r')
 }
 #[inline]
 fn is_kw(c: u8) -> bool {
@@ -1110,6 +1113,20 @@ mod tests {
         let src = b"#1=A();#18446744073709551617=B();";
         let e = scan(src, 0, src.len(), &mut vec![]).unwrap_err();
         assert!(e.0.contains("too large"), "{}", e.0);
+    }
+
+    /// IFClite issue 3733: a form feed or a vertical tab between two tokens
+    /// is white space; a zero byte is not.
+    #[test]
+    fn page_breaks_are_white_space() {
+        let src = b"#1=\x0cIFCA(\x0b1 ,\x0c2\x0c)\x0c;\x0c\x0b\n#2=IFCB();";
+        let mut out = vec![];
+        scan(src, 0, src.len(), &mut out).unwrap();
+        assert_eq!(out.iter().map(|s| &src[s.ty.0..s.ty.1]).collect::<Vec<_>>(), [b"IFCA", b"IFCB"]);
+        let (a0, a1) = args_at(src, 0).unwrap();
+        assert_eq!(parse_args(&src[a0..a1]).unwrap(), [Value::Int(1), Value::Int(2)]);
+        assert!(scan(b"#1=A();\0\0#2=B();", 0, 16, &mut vec![]).is_err());
+        assert!(parse_args(b"(1,\0 2)").is_err());
     }
 
     #[test]

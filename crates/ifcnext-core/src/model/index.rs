@@ -38,7 +38,7 @@ pub(super) fn chunk_bounds(buf: &[u8], start: usize, chunk: usize) -> Vec<usize>
             };
             let hash = p + off + 1;
             let mut q = p + off;
-            while q > start && matches!(buf[q - 1], b' ' | b'\t' | b'\r' | b'\n') {
+            while q > start && crate::step::is_ws(buf[q - 1]) {
                 q -= 1;
             }
             if q > start && buf[q - 1] == b';' {

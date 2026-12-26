@@ -263,8 +263,8 @@ impl Indexer {
 fn after_statement(before: &[u8], b: &[u8], hash: usize) -> bool {
     for &c in b[..hash].iter().rev().chain(before.iter().rev()) {
         match c {
-            b' ' | b'\t' | b'\r' | b'\n' => {}
             b';' => return true,
+            c if crate::step::is_ws(c) => {}
             _ => return false,
         }
     }
