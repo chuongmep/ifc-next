@@ -33,6 +33,9 @@ struct Node {
     w: f64,
     front: u32,
     back: u32,
+    /// Faces in this plane look both ways: the inside is behind some of them
+    /// and in front of the others.
+    two_way: bool,
 }
 
 struct Bsp {
@@ -124,36 +127,36 @@ impl Split {
     }
 }
 
-/// Where [`Bsp::clip`] sends polygons: the kept side, and the side each kind
-/// of coplanar fragment joins (it is kept only if that is the kept side).
+/// What [`Bsp::clip`] keeps: the parts on one side of the solid's surface, and
+/// of those that lie in it the ones that face the way of the solid's face, or
+/// the opposite way.
 #[derive(Clone, Copy)]
 struct ClipMode {
     keep_inside: bool,
-    same_front: bool,
-    opposite_front: bool,
+    keep_same: bool,
+    keep_opposite: bool,
 }
 
 impl ClipMode {
-    /// Keep what is outside; coplanar fragments only where they face the
-    /// opposite way to the solid's face (A in A − B; trimming).
+    /// A in A − B; trimming.
     fn outside_keep_opposite() -> ClipMode {
-        ClipMode { keep_inside: false, same_front: false, opposite_front: true }
+        ClipMode { keep_inside: false, keep_same: false, keep_opposite: true }
     }
-    /// Keep what is outside; coplanar faces where they face the same way (A in A ∪ B).
+    /// A in A ∪ B.
     fn outside_keep_same() -> ClipMode {
-        ClipMode { keep_inside: false, same_front: true, opposite_front: false }
+        ClipMode { keep_inside: false, keep_same: true, keep_opposite: false }
     }
-    /// Keep what is strictly outside, no coplanar faces (B in A ∪ B).
+    /// B in A ∪ B.
     fn outside_strict() -> ClipMode {
-        ClipMode { keep_inside: false, same_front: false, opposite_front: false }
+        ClipMode { keep_inside: false, keep_same: false, keep_opposite: false }
     }
-    /// Keep what is inside; coplanar faces where they face the same way (A in A ∩ B).
+    /// A in A ∩ B.
     fn inside_keep_same() -> ClipMode {
-        ClipMode { keep_inside: true, same_front: false, opposite_front: true }
+        ClipMode { keep_inside: true, keep_same: true, keep_opposite: false }
     }
-    /// Keep what is strictly inside, no coplanar faces (B in A − B and A ∩ B).
+    /// B in A − B and A ∩ B.
     fn inside_strict() -> ClipMode {
-        ClipMode { keep_inside: true, same_front: true, opposite_front: true }
+        ClipMode { keep_inside: true, keep_same: false, keep_opposite: false }
     }
 }
 
@@ -168,7 +171,8 @@ impl Bsp {
             let (n, w) = (t.nodes[id as usize].n, t.nodes[id as usize].w);
             // the first polygon gave the plane: it is done, even where rounding
             // puts it beside its own plane (far from the origin)
-            let Split { front: f, back: b, .. } = Split::new(list.into_iter().skip(1), n, w, eps);
+            let Split { front: f, back: b, opposite, .. } = Split::new(list.into_iter().skip(1), n, w, eps);
+            t.nodes[id as usize].two_way = !opposite.is_empty();
             if !f.is_empty() {
                 let c = t.push(&f[0]);
                 t.nodes[id as usize].front = c;
@@ -183,7 +187,7 @@ impl Bsp {
         t
     }
     fn push(&mut self, p: &Poly) -> u32 {
-        self.nodes.push(Node { n: p.n, w: p.w, front: NONE, back: NONE });
+        self.nodes.push(Node { n: p.n, w: p.w, front: NONE, back: NONE, two_way: false });
         self.nodes.len() as u32 - 1
     }
     /// Keep the parts of `polys` that are inside (or outside) this solid,
@@ -200,8 +204,16 @@ impl Bsp {
         while let Some((id, list)) = stack.pop() {
             let node = &self.nodes[id as usize];
             let Split { front: mut f, back: mut b, same: mut cs, opposite: mut co } = Split::new(list, node.n, node.w, eps);
-            if mode.same_front { f.append(&mut cs) } else { b.append(&mut cs) }
-            if mode.opposite_front { f.append(&mut co) } else { b.append(&mut co) }
+            if node.two_way {
+                self.clip_in_plane(node, cs, mode.keep_same, mode.keep_opposite, keep_inside, eps, out);
+                self.clip_in_plane(node, co, mode.keep_opposite, mode.keep_same, keep_inside, eps, out);
+            } else {
+                // The solid's faces here all have their inside at the back: what
+                // lies on one goes to the side that is kept, or to the other.
+                // Beside them both sides are the same.
+                if mode.keep_same == keep_inside { b.append(&mut cs) } else { f.append(&mut cs) }
+                if mode.keep_opposite == keep_inside { b.append(&mut co) } else { f.append(&mut co) }
+            }
             if !f.is_empty() {
                 if node.front != NONE {
                     stack.push((node.front, f));
@@ -217,6 +229,50 @@ impl Bsp {
                 }
             }
         }
+    }
+
+    /// [`Bsp::clip`] of polygons in the plane of a `two_way` node, where the
+    /// inside of the solid is behind some faces and in front of others: look
+    /// at both sides. `forward` and `backward`: whether to keep what lies on a
+    /// face of the node's direction, and on one of the opposite direction.
+    #[allow(clippy::too_many_arguments)]
+    fn clip_in_plane(&self, node: &Node, polys: Vec<Poly>, forward: bool, backward: bool, keep_inside: bool, eps: f64, out: &mut Vec<Poly>) {
+        if polys.is_empty() {
+            return;
+        }
+        let (front_in, front_out) = self.divide(node.front, false, polys, node.n, eps);
+        let (both_in, backward_face) = self.divide(node.back, true, front_in, node.n * -1.0, eps);
+        let (forward_face, both_out) = self.divide(node.back, true, front_out, node.n * -1.0, eps);
+        for (keep, part) in [(keep_inside, both_in), (!keep_inside, both_out), (forward, forward_face), (backward, backward_face)] {
+            if keep {
+                out.extend(part);
+            }
+        }
+    }
+
+    /// The parts of `polys` that are inside and outside the solid, just beside
+    /// them in the direction `dir`, below the node `at`. `inside`: what holds
+    /// if there is no such node.
+    fn divide(&self, at: u32, inside: bool, polys: Vec<Poly>, dir: V3, eps: f64) -> (Vec<Poly>, Vec<Poly>) {
+        let (mut within, mut without) = (Vec::new(), Vec::new());
+        let mut stack = vec![(at, inside, polys)];
+        while let Some((at, inside, list)) = stack.pop() {
+            if list.is_empty() {
+                continue;
+            }
+            if at == NONE {
+                if inside { within.extend(list) } else { without.extend(list) }
+                continue;
+            }
+            let node = &self.nodes[at as usize];
+            let Split { front: mut f, back: mut b, same, opposite } = Split::new(list, node.n, node.w, eps);
+            let side = if node.n.dot(dir) > 0.0 { &mut f } else { &mut b };
+            side.extend(same);
+            side.extend(opposite);
+            stack.push((node.front, false, f));
+            stack.push((node.back, true, b));
+        }
+        (within, without)
     }
 }
 
@@ -282,11 +338,63 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: BooleanOp) -> Mesh {
     if !overlaps(ba, bb, eps) {
         return disjoint(a, b, op);
     }
-    if a.tri.len() + b.tri.len() >= CUT_FROM {
+    let by_cut = || {
         let mut res = cut::boolean(a, b, op, eps);
         res.weld(tol::bsp_weld_eps(eps));
-        return res;
+        res
+    };
+    if a.tri.len() + b.tri.len() >= CUT_FROM {
+        return by_cut();
     }
+    let res = by_bsp(a, b, bb, op, eps);
+    // An operand whose faces cross each other has no inside that a tree could
+    // tell: parts of the result can be missing, or reach far beyond both.
+    let gap = open_gap(&res);
+    if gap > GAP_MAX {
+        let other = by_cut();
+        // operands that are open leave a gap either way
+        if open_gap(&other) < 0.5 * gap {
+            return other;
+        }
+    }
+    res
+}
+
+/// Largest [`open_gap`] of a result that misses no face: what rounding and
+/// welding leave is far below it.
+const GAP_MAX: f64 = 1e-5;
+
+/// How far the faces of `m` are from enclosing a volume, as a share of its
+/// size: 0 for a closed surface, also for one with T-junctions, whose edges do
+/// not pair up. The area vectors of a closed surface add up to nothing, and
+/// weighted with the places of the faces to its volume along each axis and to
+/// nothing across the axes.
+fn open_gap(m: &Mesh) -> f64 {
+    let Some((lo, hi)) = m.bbox() else { return 0.0 };
+    let (mid, size) = ((lo + hi) * 0.5, (hi - lo).len());
+    let (mut sum, mut area) = (V3::ZERO, 0.0);
+    let mut by_axis = [V3::ZERO; 3];
+    for t in &m.tri {
+        let [p, q, r] = t.map(|i| m.pos[i as usize] - mid);
+        let n = (q - p).cross(r - p) * 0.5;
+        let c = (p + q + r) * (1.0 / 3.0);
+        sum += n;
+        area += n.len();
+        for (row, at) in by_axis.iter_mut().zip([c.x, c.y, c.z]) {
+            *row += n * at;
+        }
+    }
+    if area * size <= 0.0 {
+        return 0.0;
+    }
+    let [x, y, z] = by_axis;
+    let across = [x.y, x.z, y.x, y.z, z.x, z.y, x.x - y.y, y.y - z.z];
+    across.iter().fold(sum.len() * size, |g, v| g.max(v.abs())) / (area * size)
+}
+
+/// Boolean by dividing the faces of each operand with a tree of the planes of
+/// the other one. `bb`: the box of `b`.
+fn by_bsp(a: &Mesh, b: &Mesh, bb: (V3, V3), op: BooleanOp, eps: f64) -> Mesh {
     // Polygons of A away from B's box are unaffected by B.
     let (mut near, mut far) = (Vec::new(), Vec::new());
     for p in polys(a) {
@@ -376,6 +484,9 @@ pub(super) fn snap_to_faces(b: &mut Mesh, a: &Mesh, eps: f64) {
     std::mem::swap(&mut b.pos, &mut from);
     if (snapped - b.volume()).abs() <= 0.01 * b.volume().abs() {
         b.pos = from;
+        // A face narrower than `eps` is a line now. Its triangles have to go:
+        // rounding gives them any direction, and a boolean divides by their planes.
+        b.weld(1e-3 * eps);
     }
 }
 
@@ -437,6 +548,30 @@ mod tests {
         assert!((r.volume() - (2.4 - 0.4)).abs() < 1e-9, "{}", r.volume());
     }
 
+    /// A cutter with a face narrower than the distance it is moved by, beside
+    /// an edge of the body: the face becomes a line, and what was left of its
+    /// triangles divided the body in odd directions.
+    #[test]
+    fn snapping_a_narrow_face_leaves_no_triangles_of_it() {
+        let outline = [[199.989, 49.995], [200., 50.], [194., 60.], [28., 60.], [128., 6.]];
+        for step in 1..100 {
+            // turned, or the triangles of the line have no direction at all
+            let (sin, cos) = (step as f64 * 0.01).sin_cos();
+            let turn = |p: V3| v3(p.x, cos * p.y - sin * p.z, sin * p.y + cos * p.z);
+            let mut body = Mesh::cuboid(V3::ZERO, v3(100., 200., 50.));
+            body.pos.iter_mut().for_each(|p| *p = turn(*p));
+            let mut cutter = Mesh::default();
+            cutter.pos.extend([-1e-4, 100.0001].iter().flat_map(|&x| outline.iter().map(move |p| turn(v3(x, p[0], p[1])))));
+            cutter.tri.extend((0..5).flat_map(|i| [[i, (i + 1) % 5, (i + 1) % 5 + 5], [i, (i + 1) % 5 + 5, i + 5]]));
+            cutter.tri.extend((1..4).flat_map(|i| [[0, i + 1, i], [5, 5 + i, 6 + i]]));
+            let want = boolean(&body, &cutter, BooleanOp::Difference).volume();
+            snap_to_faces(&mut cutter, &body, 0.05);
+            assert!(cutter.is_closed() && cutter.volume() > 0.);
+            let got = boolean(&body, &cutter, BooleanOp::Difference).volume();
+            assert!((got - want).abs() < 1e-3 * want, "turned by {}: {got} for {want}", step as f64 * 0.01);
+        }
+    }
+
     #[test]
     fn union_and_intersection() {
         let a = cube(0., 2.);
@@ -465,5 +600,35 @@ mod tests {
         let mut r = boolean(&a, &b, BooleanOp::Difference);
         r.weld(1e-9);
         assert!(r.volume() > 0.0);
+    }
+
+    /// Boxes on whole numbers cut out of a block, compared with counting its
+    /// cells. Where two cuts meet, faces in one plane look both ways: a third
+    /// cut that ends in that plane lost or kept a part of the block.
+    #[test]
+    fn cuts_that_meet_leave_the_right_volume() {
+        const SIZE: [usize; 3] = [4, 3, 4];
+        let mut seed = 88172645463325252u64;
+        let mut below = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        let at = |c: [usize; 3]| v3(c[0] as f64, c[1] as f64, c[2] as f64);
+        for case in 0..3000 {
+            let mut left = [[[true; SIZE[2]]; SIZE[1]]; SIZE[0]];
+            let mut block = Mesh::cuboid(V3::ZERO, at(SIZE));
+            let mut cuts = Vec::new();
+            for _ in 0..3 {
+                let ends = SIZE.map(|n| (below(n), below(n)));
+                let (lo, hi) = (ends.map(|(a, b)| a.min(b)), ends.map(|(a, b)| a.max(b) + 1));
+                left[lo[0]..hi[0]].iter_mut().for_each(|x| x[lo[1]..hi[1]].iter_mut().for_each(|y| y[lo[2]..hi[2]].fill(false)));
+                block = boolean(&block, &Mesh::cuboid(at(lo), at(hi)), BooleanOp::Difference);
+                cuts.push((lo, hi));
+            }
+            let want = left.iter().flatten().flatten().filter(|&&c| c).count() as f64;
+            assert!((block.volume() - want).abs() < 1e-9, "case {case}: {} for {want}, cuts {cuts:?}", block.volume());
+        }
     }
 }
