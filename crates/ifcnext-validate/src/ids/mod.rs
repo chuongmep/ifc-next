@@ -16,9 +16,12 @@
 //! (an entity name that is no IFC class, a pattern that is no regular
 //! expression, an unknown facet, an empty name, an attribute the class does
 //! not have, a value of the wrong type) is a problem of the import, reported
-//! with the specification, never silently dropped.
+//! with the specification, never silently dropped. What is odd but does not
+//! stop the check (a property its standard set does not have, an unknown
+//! `ifcVersion`) becomes a note of the rule (`notes`).
 
 pub mod check;
+mod notes;
 mod temporal;
 mod valid;
 pub mod value;
@@ -38,13 +41,23 @@ pub fn is_ids(text: &str) -> bool {
 
 /// The rule set of an IDS document.
 pub fn from_ids(text: &str) -> Result<RuleSet, RuleError> {
-    let json = to_json(text)?;
-    RuleSet::from_json(&json)
+    let (json, notes) = read(text)?;
+    let mut set = RuleSet::from_json(&json)?;
+    // one list for each rule, in the same order
+    for (rule, notes) in set.rules.iter_mut().zip(notes) {
+        rule.hints = notes;
+    }
+    Ok(set)
 }
 
 /// The rule set of an IDS document as JSON (what `RuleSet::from_json`
 /// reads), to see or keep the rules an IDS turns into.
 pub fn to_json(text: &str) -> Result<J, RuleError> {
+    read(text).map(|(json, _)| json)
+}
+
+/// The rule set as JSON, and the notes on each of its rules.
+fn read(text: &str) -> Result<(J, Vec<Vec<String>>), RuleError> {
     let doc = Document::parse(text.trim_start_matches('\u{feff}')).map_err(|e| one(None, format!("not an IDS file: {e}")))?;
     let root = doc.root_element();
     if root.tag_name().name() != "ids" {
@@ -52,6 +65,7 @@ pub fn to_json(text: &str) -> Result<J, RuleError> {
     }
     let title = child(root, "info").and_then(|i| child(i, "title")).and_then(|t| t.text()).map(|t| t.trim().to_string()).unwrap_or_else(|| "IDS".into());
     let mut rules = Vec::new();
+    let mut notes = Vec::new();
     let mut problems = Vec::new();
     let specs: Vec<Node> = child(root, "specifications").map(|s| elements(s, "specification").collect()).unwrap_or_default();
     if specs.is_empty() {
@@ -60,14 +74,19 @@ pub fn to_json(text: &str) -> Result<J, RuleError> {
     for (i, spec) in specs.iter().enumerate() {
         let id = spec.attribute("identifier").map(str::to_string).unwrap_or_else(|| format!("S{:02}", i + 1));
         match specification(*spec, &id) {
-            Ok(mut r) => rules.append(&mut r),
+            Ok((mut of_spec, said)) => {
+                notes.push(said);
+                rules.append(&mut of_spec);
+                // the model rule of its cardinality has none
+                notes.resize(rules.len(), Vec::new());
+            }
             Err(msg) => problems.push(Problem::plain(Some(&id), None, msg)),
         }
     }
     if !problems.is_empty() {
         return Err(RuleError { problems });
     }
-    Ok(json!({"schema_version": 1, "name": title, "rules": rules}))
+    Ok((json!({"schema_version": 1, "name": title, "rules": rules}), notes))
 }
 
 fn one(rule: Option<&str>, msg: String) -> RuleError {
@@ -89,12 +108,14 @@ fn formula(c: &Check) -> String {
     format!("ids_facet({})", text_literal(&c.to_json().to_string()))
 }
 
-/// A specification's rules: the rule, and a model rule for its cardinality.
-fn specification(spec: Node, id: &str) -> Result<Vec<J>, String> {
+/// A specification's rules, the rule and a model rule for its cardinality, and
+/// the notes on it.
+fn specification(spec: Node, id: &str) -> Result<(Vec<J>, Vec<String>), String> {
     let name = spec.attribute("name").unwrap_or(id);
     let app = child(spec, "applicability").ok_or("no <applicability>")?;
     let applicability = applicability(app)?;
     let requirements = requirements(spec, applicability.entity.as_ref())?;
+    let notes = notes::notes(spec, &applicability.facets, &requirements.checks);
     let mut rule = Map::new();
     rule.insert("id".into(), J::from(id));
     rule.insert("name".into(), J::from(name));
@@ -121,7 +142,7 @@ fn specification(spec: Node, id: &str) -> Result<Vec<J>, String> {
     }
     let (test, what) = match (min, max) {
         (_, "0") => ("== 0", "no element may match it"),
-        ("0", _) => return Ok(out),
+        ("0", _) => return Ok((out, notes)),
         _ => ("> 0", "an element must match it"),
     };
     let count = applicability.count_formula();
@@ -133,13 +154,14 @@ fn specification(spec: Node, id: &str) -> Result<Vec<J>, String> {
         "message": format!("{{{count}}} element(s) match"),
         "tags": ["ids"],
     }));
-    Ok(out)
+    Ok((out, notes))
 }
 
 /// The elements a specification is about.
 struct Applicability {
     /// The entity facet.
     entity: Option<EntitySpec>,
+    facets: Vec<Facet>,
     types: Vec<String>,
     /// Formula of what the types leave to check; may be empty.
     condition: String,
@@ -162,9 +184,9 @@ fn applicability(app: Node) -> Result<Applicability, String> {
         Facet::Entity(e) => Some(e.clone()),
         _ => None,
     });
-    for facet in facets {
-        valid::facet(&facet, entity.as_ref())?;
-        if let Facet::Entity(e) = &facet {
+    for facet in &facets {
+        valid::facet(facet, entity.as_ref())?;
+        if let Facet::Entity(e) = facet {
             types = entity_types(e);
             // the class itself is the rule's types; the facet checks the rest
             // (predefined type, the IFC2X3 type mapping, patterns)
@@ -175,13 +197,14 @@ fn applicability(app: Node) -> Result<Applicability, String> {
             types.extend(types.clone().iter().filter_map(|t| check::occurrence_2x3(t)).map(str::to_string));
             types.dedup();
         }
-        conditions.push(formula(&Check { facet, card: Card::Required }));
+        conditions.push(formula(&Check { facet: facet.clone(), card: Card::Required }));
     }
-    Ok(Applicability { entity, types, condition: conditions.join(" and ") })
+    Ok(Applicability { entity, facets, types, condition: conditions.join(" and ") })
 }
 
 /// What the elements must have.
 struct Requirements {
+    checks: Vec<Check>,
     check: String,
     /// What failed, in words, with the element's value.
     message: Option<String>,
@@ -189,6 +212,7 @@ struct Requirements {
 
 fn requirements(spec: Node, classes: Option<&EntitySpec>) -> Result<Requirements, String> {
     let mut checks = Vec::new();
+    let mut formulas = Vec::new();
     let mut says = Vec::new();
     let mut texts = Vec::new();
     for f in child(spec, "requirements").iter().flat_map(|r| r.children()).filter(Node::is_element) {
@@ -203,13 +227,14 @@ fn requirements(spec: Node, classes: Option<&EntitySpec>) -> Result<Requirements
             None => text_literal(&text),
         };
         says.push(format!("if(coalesce({check}, false), '', {said} & '; ')"));
-        checks.push(check);
+        formulas.push(check);
         texts.push(text);
+        checks.push(c);
     }
     if checks.is_empty() {
-        return Ok(Requirements { check: "true".to_string(), message: None });
+        return Ok(Requirements { checks, check: "true".to_string(), message: None });
     }
-    Ok(Requirements { check: checks.join(" and "), message: Some(message_template(&says, &texts)) })
+    Ok(Requirements { checks, check: formulas.join(" and "), message: Some(message_template(&says, &texts)) })
 }
 
 fn card(f: Node) -> Result<Card, String> {

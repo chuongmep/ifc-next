@@ -316,6 +316,50 @@ fn impossible_specifications_are_refused() {
     assert!(e.contains("cannot have requirements"), "{e}");
 }
 
+/// Mistakes that do not stop the check are notes of the rule and of its
+/// report, and change no result.
+#[test]
+fn mistakes_that_do_not_stop_the_check_are_notes() {
+    let entity = |c: &str, more: &str| format!("<entity><name><simpleValue>{c}</simpleValue></name>{more}</entity>");
+    let property = |set: &str, name: &str, ty: &str| format!("<property {ty}><propertySet><simpleValue>{set}</simpleValue></propertySet><baseName><simpleValue>{name}</simpleValue></baseName></property>");
+    let predefined = "<predefinedType><simpleValue>solidwall</simpleValue></predefinedType>";
+    let hints = |xml: &str| RuleSet::parse(xml).unwrap().rules.remove(0).hints;
+    let cases = [
+        (entity("IFCWALL", ""), property("Pset_WallCommon", "FireRatting", ""), "Pset_WallCommon has no FireRatting (did you mean \"FireRating\"?) in IFC4"),
+        (entity("IFCWALL", ""), property("Pset_DoorCommon", "FireRating", ""), "Pset_DoorCommon is not for IFCWALL, but for IFCDOOR"),
+        (entity("IFCWALL", ""), property("Pset_Mine", "A", ""), "Pset_Mine is no standard set of IFC4: Pset_ and Qto_ are reserved for them"),
+        (entity("IFCWALL", ""), property("Pset_WallCommon", "IsExternal", r#"dataType="IFCLABEL""#), "Pset_WallCommon.IsExternal is an IFCBOOLEAN, not an IFCLABEL"),
+        (entity("IFCWALL", ""), property("Qto_WallBaseQuantities", "Height", r#"dataType="IFCAREAMEASURE""#), "Qto_WallBaseQuantities.Height is an IFCLENGTHMEASURE, not an IFCAREAMEASURE"),
+        (entity("IFCWALL", predefined), String::new(), "IFCWALL has no PredefinedType solidwall in IFC4 (did you mean SOLIDWALL?): only a user-defined type can match"),
+        (entity("IFCBRIDGE", ""), String::new(), "there is no class IFCBRIDGE in IFC4"),
+        (entity("IFCBUILDINGELEMENT", ""), String::new(), "IFCBUILDINGELEMENT is abstract: no element has this class, and a subclass does not count"),
+        (entity("IFCWALL", ""), format!(r#"<partOf relation="IFCRELASSIGNSTOGROUP">{}</partOf>"#, entity("IFCDOOR", "")), "nothing can be part of IFCDOOR through IFCRELASSIGNSTOGROUP"),
+        (entity("IFCWALL", ""), r#"<material cardinality="optional"/>"#.into(), "the optional material has no value to check"),
+        (entity("IFCWALL", ""), r#"<material maxOccurs="0"/>"#.into(), "maxOccurs=\"0\" of <material> is not read: IDS 1.0 has cardinality=\"required\", \"optional\" or \"prohibited\""),
+    ];
+    for (applicability, requirement, note) in cases {
+        assert_eq!(hints(&doc(&spec(&applicability, &requirement))), [note]);
+    }
+
+    let xml = doc(&spec(WALL, &property("Pset_WallCommon", "FireRating", "")));
+    assert_eq!(hints(&xml), [""; 0]);
+    // one version of the file is enough
+    let bridge = doc(&spec(&entity("IFCBRIDGE", ""), ""));
+    assert_eq!(hints(&bridge.replace("\"IFC4\"", "\"IFC2X3 IFC4 IFC4X3_ADD2\"")), [""; 0]);
+    for (from, to, note) in [
+        ("ifcVersion=\"IFC4\"", "ifcVersion=\"IFC5\"", "ifcVersion \"IFC5\" is not IFC2X3, IFC4 or IFC4X3_ADD2"),
+        ("ifcVersion=\"IFC4\"", "", "ifcVersion is missing"),
+        ("minOccurs=\"0\"", "minOccurs=\"2\"", "minOccurs=\"2\" is read as \"1\""),
+    ] {
+        let xml = xml.replace(from, to);
+        let found = hints(&xml);
+        assert!(found.len() == 1 && found[0].starts_with(note), "{found:?}");
+        // the note is in the report, and the result is the same
+        let report = run(&xml);
+        assert_eq!((counts(&report.rules[0]), &report.rules[0].hints), ((3, 1, 2), &found));
+    }
+}
+
 #[test]
 fn quotes_in_values_are_safe() {
     let r = rule(DOOR, "<attribute><name><simpleValue>Name</simpleValue></name><value><simpleValue>it's</simpleValue></value></attribute>");
