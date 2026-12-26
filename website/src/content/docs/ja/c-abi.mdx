@@ -2,7 +2,7 @@
 title: "C ABI と操作"
 description: "ifcnext の凍結された 8 関数の C ABI と、すべての言語バインディングが使う JSON 操作プロトコル。"
 updated: "2026-12-13"
-source: "7941e8aa9fd3"
+source: "02f5cdb1343c"
 ---
 
 <p class="lead">1 つのネイティブライブラリが**凍結された 8 つの C 関数**を公開しています。すべての機能は、これらの関数を通して送る JSON の*操作*です。 言語バインディングは文字列とバッファーを受け渡すだけなので、一度書けば新しい機能は自動的に使えるようになります。</p>
@@ -104,7 +104,7 @@ void     ifcnext_free(ifcnext_bytes bytes);
 | model | `units` | call | `{"fields"?:["Pset.Prop",…]}` → `{"project":{"LENGTHUNIT":"mm",…},"fields":{"Pset.Prop":"mm",…}}`：プロジェクトの単位と、単位を持つ各プロパティフィールドの単位 |
 | model | `elements` | stream | `{"types"?,"where"?,"select"?,"limit"?}` → 要素レコード（[フィールド](concepts.html#element-records-objects-as-rows)を参照） |
 | writer | `writer.new`、`writer.*` | new / call | IFC の書き出し。[IFC のエクスポート](ifc-export.html)を参照 <span class="tag">beta</span> |
-| editor | `editor.open`、`set_attribute`、`set_property`、`set_quantity`、`set_material`、`delete_element`、ライターの各操作、`save`。静的な `edit` | new / call | 既存ファイルの編集。[IFC ファイルの編集](edit-ifc.html)を参照 <span class="tag">new</span> |
+| editor | `editor.open`、`set_attribute`、`set_property`、`set_quantity`、`delete_element`、ライターの各操作、`save`。静的な `edit` | new / call | 既存ファイルの編集。[IFC ファイルの編集](edit-ifc.html)を参照 <span class="tag">new</span> |
 
 `max_bytes` は受け付けるモデルの最大サイズ（バイト）です。`.ifc.gz` では展開後のデータで数えるので、 展開すると数 GB になる小さなファイルはその量に達した時点で拒否されます。非圧縮ファイルではファイルサイズです。それより大きいモデルは `too_large` で失敗します。省略、`null`、`0` は無制限を意味します。信頼できない入手元のモデルには設定してください。
 
