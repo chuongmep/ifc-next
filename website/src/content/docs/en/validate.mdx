@@ -388,7 +388,7 @@ ifcnext validate model.ifc --rules crates/ifcnext-validate/rules/basic.ids
 | property | Property sets of the element, its type (the element's own win), its materials, predefined property sets and quantities. Every property the names match must pass; `dataType` must match the value's type. |
 | classification | The system (the root `IfcClassification`) and the code of each reference; the element's references replace its type's for the same system. Materials' references count too. |
 | material | The names and categories of materials, layers, profiles and constituents, and the names of their sets |
-| partOf | Aggregation, containment (also of the whole an element is part of), groups and systems, voids and fillings, nesting; indirect parents count |
+| partOf | Aggregation, containment, groups and systems, voids and fillings, nesting; indirect parents count. With a `relation` only that one is followed: a chair contained in a space counts as in its storey only when the `relation` is left out |
 
 Values are a simple value or a restriction: enumerations, patterns (matching the whole value, as XSD defines them), bounds and lengths. IDS values are in SI units (metres, square metres, radians, ...): the model's values are converted first, and numbers compare within 10<sup>-6</sup> relative plus 10<sup>-6</sup>. Cardinality `required`, `optional` and `prohibited` work on every facet. A mistake in the file (a class name in lower case or misspelt, a pattern that is not a regular expression, a bound that is not a number) is reported with the specification and a hint, before the model is read.
 

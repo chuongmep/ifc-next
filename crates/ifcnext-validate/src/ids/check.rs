@@ -28,8 +28,9 @@
 //!   and constituents, and the set names; the type's when the element has
 //!   none.
 //! * **partOf**: the relation followed recursively (aggregation, nesting,
-//!   groups, containment, voids and fills), or all of them when none is
-//!   given; nested parts are part of their host, not the other way round.
+//!   groups, containment, voids and fills) and no other, or all of them when
+//!   none is given: an element contained in a space is contained in the
+//!   storey of the space only without a relation; nested parts are part of their host, not the other way round.
 
 use ifcnext_write::schema::tables::{self as schema, Found, Kind, Tables};
 use super::value::{ModelValue, Val};
@@ -889,15 +890,7 @@ impl Eval<'_, '_> {
             Some("IFCRELAGGREGATES") => one(&graph.agg_parent),
             Some("IFCRELNESTS") => one(&graph.nest_parent),
             Some("IFCRELASSIGNSTOGROUP") => graph.groups.get(&id).cloned().unwrap_or_default(),
-            Some("IFCRELCONTAINEDINSPATIALSTRUCTURE") => {
-                // the container (of the element, or of the whole it is part of:
-                // a curtain wall panel, a port), then the spatial structure above it
-                let ty = self.ty(id);
-                if self.schema.is_a(ty, "IFCSPATIALELEMENT") || self.schema.is_a(ty, "IFCSPATIALSTRUCTUREELEMENT") {
-                    return graph.contained_in.get(&id).or_else(|| graph.agg_parent.get(&id)).copied().into_iter().collect();
-                }
-                graph.container(id).into_iter().collect()
-            }
+            Some("IFCRELCONTAINEDINSPATIALSTRUCTURE") => one(&graph.contained_in),
             Some(_) => {
                 // voids and fills: a door is part of its opening, an opening of its wall
                 let mut v = one(&graph.filled_opening);
