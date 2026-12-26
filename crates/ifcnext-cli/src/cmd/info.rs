@@ -1,7 +1,7 @@
 //! `ifcnext info`: header, schema, units and entity statistics.
 
 use super::Ctx;
-use crate::error::CommandResult;
+use crate::error::{op_fail, CommandResult};
 use crate::output::Out;
 use ifcnext::geom::Kernel;
 use ifcnext::georef::MapPosition;
@@ -11,17 +11,18 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-pub fn run(cx: &Ctx, file: &Path, top: usize) -> CommandResult {
+pub fn run(cx: &Ctx, file: &Path, top: usize, points: &[String]) -> CommandResult {
     let (m, secs) = cx.load(file)?;
     let h = &m.header;
     let (lu, au) = Kernel::units(&m);
     let counts = m.type_counts();
     let n = if top == 0 { counts.len() } else { top.min(counts.len()) };
     let saved = !cx.no_index && ifcnext::cache::saved_index(file).is_some();
+    // the `info` operation of the ABI / HTTP / MCP
+    let mut v = model_ops::info(&m, &json!({"top": top, "points": (!points.is_empty()).then(|| points.join(";"))})).map_err(op_fail)?;
     let mut out = Out::new(cx.fmt);
     if out.machine() {
-        // the `info` operation of the ABI / HTTP / MCP, plus what only the CLI knows
-        let mut v = model_ops::info(&m, &json!({"top": top}));
+        // plus what only the CLI knows
         let extra = json!({
             "file": file.display().to_string(),
             "schemas": h.schemas,
@@ -47,7 +48,12 @@ pub fn run(cx: &Ctx, file: &Path, top: usize) -> CommandResult {
                 (Some(o), Some(r)) => format!("east {:.3} m, north {:.3} m, height {:.3} m, turned by {r:.4}°", o.x, o.y, o.z),
                 _ => "latitude and longitude".into(),
             };
-            format!("map position  {at} in {crs} ({} #{})\n", p.source, p.id)
+            let mut lines = format!("map position  {at} in {crs} ({} #{})\n", p.source, p.id);
+            for (point, on_map) in points.iter().zip(v["map_position"]["points"].as_array().into_iter().flatten()) {
+                let n = |i: usize| on_map[i].as_f64().unwrap_or(f64::NAN);
+                lines.push_str(&format!("  {point}  east {:.3} m, north {:.3} m, height {:.3} m\n", n(0), n(1), n(2)));
+            }
+            lines
         });
         let s = format!(
             "file          {}\nsize          {:.2} MB\nschema        {}\ndescription   {}\nname          {}\ntimestamp     {}\nauthor        {}\norganization  {}\napplication   {} / {}\nlength unit   {} m\nangle unit    {} rad\n{}entities      {}\nindex         {} ({:.1} MB)\nopen time     {:.3} s ({:.0} MB/s)\ntypes         {}",

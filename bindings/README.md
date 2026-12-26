@@ -47,6 +47,7 @@ in the file's units.
 | `set_property(element, pset, name, value)`, `set_properties(element, pset, {..})` | `set_property` (`null` removes; the set is created when missing) |
 | `set_quantity(element, qto, name, value, kind?)`, `set_quantities(element, qto, {..})` | `set_quantity` |
 | `set_material(elements, material, category?)` (Python, Node; elsewhere through `call`) | `set_material` |
+| `set_map_position(crs, east, north, height, rotation)`, `remove_unused()` (Python, Node; elsewhere through `call`) | `set_map_position`, `remove_unused` |
 | `delete(ids)` (C++: `delete_elements`) | `delete_element`, also removes openings, fillings and parts → `{"deleted":[ids],...}` |
 | `get(ids)`, `status()` | `get` (deleted ids are `null`), `status` |
 | `save(path?, overwrite=false)` | `save` |

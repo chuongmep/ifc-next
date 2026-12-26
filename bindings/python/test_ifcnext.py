@@ -342,8 +342,10 @@ class Writing(unittest.TestCase):
             brick = e.set_material(slab, "Brick")
             self.assertEqual((brick["elements"], brick["created"]), ([slab], True))
             self.assertIsNone(e.set_material([slab], None)["material"])
+            self.assertEqual(e.set_map_position("EPSG:25832", 691000.5, 5334000.25, 512, 90)["crs"], "EPSG:25832")
             self.assertEqual(e.set_material([slab], "Brick"), {"elements": [slab], "material": brick["material"], "created": False})
             self.assertEqual(len(e.delete([wall])["deleted"]), 3)
+            self.assertGreaterEqual(e.remove_unused()["types"]["IFCEXTRUDEDAREASOLID"], 1)
             w2 = e.wall([0, 4], [5, 4], thickness=0.2, height=3, storey="L1", name="W2")["id"]
             self.assertIsNone(e.get([wall])[0])
             self.assertGreater(e.status()["added"], 0)

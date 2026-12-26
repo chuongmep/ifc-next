@@ -5,6 +5,7 @@ use super::spatial_report::{host_warnings, spatial_report, storey_name_warnings,
 use crate::args::str_list;
 use crate::{ErrorCode, OpError, OpResult};
 use ifcnext::georef::MapPosition;
+use ifcnext::math::{v3, V3};
 use ifcnext::meta::{json_str, Node};
 use ifcnext::query::{self, Filter, Query};
 use ifcnext::types::is_physical;
@@ -39,8 +40,9 @@ fn ids(req: &Json) -> OpResult<Vec<u64>> {
 
 /// `info`: `{"schema","entities","bytes","duplicates","types":{TYPE: count}}`;
 /// with `"map_position"` when the file says where it is on the map.
-/// `{"top": n}` keeps the n most frequent types (0 or absent: all).
-pub fn info(m: &Model, req: &Json) -> Json {
+/// `{"top": n}` keeps the n most frequent types (0 or absent: all). `{"points": [[x, y, z], ..]}`
+/// (metres in the model) gives the same points on the map, as `"map_position": {"points": ..}`.
+pub fn info(m: &Model, req: &Json) -> OpResult<Json> {
     let counts = m.type_counts();
     let top = req.get("top").and_then(Json::as_u64).map(|t| t as usize).filter(|&t| t > 0).unwrap_or(counts.len());
     let types: serde_json::Map<String, Json> = counts.iter().take(top).map(|(t, n)| (t.to_string(), json!(n))).collect();
@@ -52,15 +54,37 @@ pub fn info(m: &Model, req: &Json) -> Json {
         "type_count": counts.len(),
         "types": types,
     });
-    if let Some(p) = MapPosition::of(m) {
-        out["map_position"] = map_position_json(&p);
+    let place = MapPosition::of(m);
+    if let Some(p) = &place {
+        out["map_position"] = map_position_json(p);
+    }
+    if let Some(points) = points(req)? {
+        let bad = |why: &str| OpError::new(ErrorCode::BadRequest, format!("the points cannot be put on the map: {why}"));
+        let place = place.ok_or_else(|| bad("the file does not say where the model is"))?;
+        let to_map = place.to_map.ok_or_else(|| bad("the file gives latitude and longitude, not a map"))?;
+        out["map_position"]["points"] = points.into_iter().map(|p| to_map.point(p)).map(|p| json!([p.x, p.y, p.z])).collect();
     }
     let mut warnings: Vec<String> = incomplete_warning(m).into_iter().collect();
     warnings.extend(ifcnext::units::unit_warnings(m));
     if !warnings.is_empty() {
         out["warnings"] = json!(warnings);
     }
-    out
+    Ok(out)
+}
+
+/// The `points` of `req`: `[[x, y, z], ..]`, or text such as `"0,0,0; 1.5,2,0"`.
+fn points(req: &Json) -> OpResult<Option<Vec<V3>>> {
+    let bad = || OpError::new(ErrorCode::BadRequest, "points must be a list of [x, y, z], or text such as \"0,0,0; 1.5,2,0\", in metres");
+    let point = |numbers: Vec<Option<f64>>| match numbers[..] {
+        [Some(x), Some(y), Some(z)] if [x, y, z].iter().all(|v| v.is_finite()) => Ok(v3(x, y, z)),
+        _ => Err(bad()),
+    };
+    match req.get("points") {
+        None | Some(Json::Null) => Ok(None),
+        Some(Json::String(s)) => s.split(';').map(|p| point(p.split(',').map(|n| n.trim().parse().ok()).collect())).collect::<OpResult<_>>().map(Some),
+        Some(Json::Array(list)) => list.iter().map(|p| point(p.as_array().ok_or_else(bad)?.iter().map(Json::as_f64).collect())).collect::<OpResult<_>>().map(Some),
+        Some(_) => Err(bad()),
+    }
 }
 
 /// `{"crs","east","north","height","rotation","scale"?,"source","id"}`: where the origin of a
@@ -513,14 +537,14 @@ mod tests {
         let r = count(&m, &json!({"types": ["IfcDoor"]})).unwrap();
         assert_eq!(r["count"], 2);
         assert!(r["warnings"][0].as_str().unwrap().contains("may be cut off"), "{r}");
-        assert!(info(&m, &json!({}))["warnings"][0].as_str().unwrap().contains("may be cut off"));
+        assert!(info(&m, &json!({})).unwrap()["warnings"][0].as_str().unwrap().contains("may be cut off"));
         let g = group(&m, &json!({"types": ["IfcDoor"], "by": ["type"]})).unwrap();
         assert_eq!(g["warnings"].as_array().unwrap().len(), 1, "{g}");
         // the whole file, also with whitespace, a comment or padding after the trailer
         for tail in ["", "\n\n", "\n/* end */\n", "\0\0"] {
             let m = Model::from_bytes(format!("{full}{tail}").into_bytes()).unwrap();
             assert!(m.is_complete(), "{tail:?}");
-            assert!(info(&m, &json!({})).get("warnings").is_none());
+            assert!(info(&m, &json!({})).unwrap().get("warnings").is_none());
         }
         assert_eq!(count(&doors(), &json!({"types": ["IfcDoor"]})).unwrap(), json!({"count": 4}));
     }

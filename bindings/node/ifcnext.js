@@ -227,6 +227,8 @@ class Model extends Handle {
   _append(piece) { if (piece && piece.byteLength !== 0) this.call("append", undefined, typeof piece === "string" ? Buffer.from(piece) : piece); }
   _finish() { this.description = this.call("finish"); return this; }
   info() { return this.call("info"); }
+  /** [east, north, height] of each point [x, y, z] of the model, in metres. */
+  toMap(points) { return this.call("info", { top: 1, points }).map_position.points; }
   count({ types, where } = {}) { return this.call("count", { types, where }).count; }
   get(ids) { return this.call("get", { ids: Array.from(ids) }); }
   elements({ types, where, select, limit } = {}) { return this.stream("elements", { types, where, select, limit }); }
@@ -357,6 +359,10 @@ class Editor extends Building {
     // null fields are left out of a request: say it with `remove`
     return this.call("set_material", { elements: Array.isArray(elements) ? elements : [elements], material, category, remove: material === null ? true : undefined });
   }
+  /** Say where the model is on the map: metres, and the angle from east to its x axis in degrees. */
+  setMapPosition(crs, { east, north, height, rotation }) { return this.call("set_map_position", { crs, east, north, height, rotation }); }
+  /** Remove shapes, profiles, placements and styles that nothing uses, such as those of deleted elements. */
+  removeUnused() { return this.call("remove_unused"); }
   /** Delete elements with their openings, fillings and parts. */
   delete(ids) { return this.call("delete_element", { ids: Array.isArray(ids) ? ids : [ids] }); }
   get(ids) { return this.call("get", { ids: Array.from(ids) }); }
