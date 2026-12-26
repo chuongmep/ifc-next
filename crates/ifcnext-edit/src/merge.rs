@@ -350,29 +350,10 @@ impl Output {
                 result.warnings.push(format!("the place on the map is the one of {}", path.display()));
             }
         }
-        let mut new_guids = 0;
-        for (id, g) in guids(m) {
-            if plan.dropped.contains(&id) || self.guids.insert(g) {
-                continue;
-            }
-            let old = String::from_utf8_lossy(&g).into_owned();
-            let new = (0..).map(|n| guid::from_key(&format!("merge {old} {} {n}", result.models.len()))).find(|new| new.as_bytes().try_into().is_ok_and(|g| self.guids.insert(g)));
-            new_guids += 1;
-            plan.values.extend(new.map(|new| (id, (0, format!("'{new}'")))));
-        }
+        let new_guids = self.renew_guids(&mut plan, result.models.len());
         self.next = offset + m.max_id() + 1;
         if let Some(t) = moved {
-            let unit = self.units["LENGTHUNIT"].map_or(1.0, |u| u.factor);
-            let id = self.next;
-            let (x, at) = (t.x * (1.0 / t.x.len()), t.t * (1.0 / unit));
-            let point = |v: V3| step::reals(&[rounded(v.x), rounded(v.y), rounded(v.z)]);
-            plan.extra = format!(
-                "#{id}=IFCCARTESIANPOINT({});\n#{}=IFCDIRECTION({});\n#{}=IFCDIRECTION({});\n#{}=IFCAXIS2PLACEMENT3D(#{id},#{},#{});\n#{}=IFCLOCALPLACEMENT($,#{});\n",
-                point(at), id + 1, point(v3(0.0, 0.0, 1.0)), id + 2, point(x), id + 3, id + 1, id + 2, id + 4, id + 3
-            )
-            .into_bytes();
-            plan.root = Some(id + 4);
-            self.next += 5;
+            self.add_root(t, &mut plan);
         }
         let joined = |id: &u64| (*id != file.project).then(|| Some((m.type_of(*id)?.to_string(), text(m.args(*id).ok()?.get(ROOT_NAME)))))?;
         let mut ids: Vec<u64> = plan.joined.iter().copied().collect();
@@ -386,6 +367,36 @@ impl Output {
             moved: moved.is_some(),
         });
         Ok(plan)
+    }
+
+    /// New GlobalIds for the objects of the file number `nth` whose own is taken; how many.
+    fn renew_guids(&mut self, plan: &mut Plan, nth: usize) -> u64 {
+        let mut new_guids = 0;
+        for (id, g) in guids(plan.m) {
+            if plan.dropped.contains(&id) || self.guids.insert(g) {
+                continue;
+            }
+            let old = String::from_utf8_lossy(&g).into_owned();
+            let new = (0..).map(|n| guid::from_key(&format!("merge {old} {} {n}", nth))).find(|new| new.as_bytes().try_into().is_ok_and(|g| self.guids.insert(g)));
+            new_guids += 1;
+            plan.values.extend(new.map(|new| (id, (0, format!("'{new}'")))));
+        }
+        new_guids
+    }
+
+    /// The placement that moves the whole file by `t`.
+    fn add_root(&mut self, t: &Transform, plan: &mut Plan) {
+        let unit = self.units["LENGTHUNIT"].map_or(1.0, |u| u.factor);
+        let id = self.next;
+        let (x, at) = (t.x * (1.0 / t.x.len()), t.t * (1.0 / unit));
+        let point = |v: V3| step::reals(&[rounded(v.x), rounded(v.y), rounded(v.z)]);
+        plan.extra = format!(
+            "#{id}=IFCCARTESIANPOINT({});\n#{}=IFCDIRECTION({});\n#{}=IFCDIRECTION({});\n#{}=IFCAXIS2PLACEMENT3D(#{id},#{},#{});\n#{}=IFCLOCALPLACEMENT($,#{});\n",
+            point(at), id + 1, point(v3(0.0, 0.0, 1.0)), id + 2, point(x), id + 3, id + 1, id + 2, id + 4, id + 3
+        )
+        .into_bytes();
+        plan.root = Some(id + 4);
+        self.next += 5;
     }
 
     /// One context of each kind; those that no earlier file has stay.
@@ -412,13 +423,13 @@ impl Output {
     /// The sites, buildings and storeys that an earlier file has, from the project down.
     fn add_places(&mut self, mut places: Vec<SpatialPlace>, join: bool, plan: &mut Plan) {
         let mut taken: HashSet<u64> = HashSet::new();
-        while join {
+        loop {
             let same = |p: &SpatialPlace, k: &SpatialPlace| {
                 let level = p.elevation.zip(k.elevation).is_none_or(|(a, b)| (a - b).abs() < SAME_ELEVATION);
                 let parent = p.parent.filter(|p| plan.joined.contains(p)).map(|p| plan.id(p));
                 k.class == p.class && (k.guid == p.guid || (!p.name.is_empty() && k.name.eq_ignore_ascii_case(&p.name) && level && parent.is_some() && k.parent == parent))
             };
-            let found = places.iter().enumerate().filter(|(_, p)| !p.shaped).find_map(|(i, p)| {
+            let found = places.iter().enumerate().filter(|(_, p)| join && !p.shaped).find_map(|(i, p)| {
                 let mut all = self.places.iter().filter(|k| !taken.contains(&k.id) && same(p, k));
                 // of two with the name none is surely the one
                 let k = all.next().filter(|_| all.next().is_none())?;
