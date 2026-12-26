@@ -5,7 +5,7 @@
 
 use super::check::{occurrence_2x3, EntitySpec, Facet};
 use super::entity_types;
-use super::value::{is_integer, is_number, Val};
+use super::value::{is_integer, is_number, ModelValue, Val};
 use ifcnext_write::schema::tables::{self, Attr, Found, Kind};
 
 /// What is wrong with a facet on elements of `classes` (the entity facet of
@@ -108,7 +108,13 @@ fn misfit(value: &Val, kind: Kind) -> Option<String> {
     };
     let texts = match value {
         Val::Simple(s) => std::slice::from_ref(s),
-        Val::Restriction(r) if !r.patterns.is_empty() => return Some(format!("must be {wanted}: a pattern matches text only")),
+        Val::Restriction(r) if !r.patterns.is_empty() => {
+            return match kind {
+                Kind::Boolean | Kind::Logical if [true, false].into_iter().any(|b| value.matches(&ModelValue::Bool(b))) => None,
+                Kind::Boolean | Kind::Logical => Some("matches neither true nor false".into()),
+                _ => Some(format!("must be {wanted}: a pattern does not apply to numbers")),
+            }
+        }
         Val::Restriction(r) if !r.lengths.is_empty() => return Some(format!("must be {wanted}: a length is for text only")),
         Val::Restriction(r) if !r.bounds.is_empty() && r.temporal().is_some() => return Some(format!("must be {wanted}, not a range of {}", r.base)),
         Val::Restriction(r) => &r.enumeration,

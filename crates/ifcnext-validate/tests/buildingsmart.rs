@@ -95,9 +95,7 @@ const VALID_REFUSED: &[&str] = &[
     "IDS_aachen_example.ids",
     // `IfcDoor` is not in upper case: the audit tool reports it too
     "Restriction/enumeration.ids",
-    // known defects: a pattern on a boolean
-    "RichFile.ids",
-    // the same, and values for lists, selects and booleans that no model can meet
+    // values for lists, selects and booleans that no model can meet
     "RichFileAttribute_Ifc2x3.ids",
     "RichFileAttribute_Ifc4.ids",
     "RichFileAttribute_Ifc4x3.ids",

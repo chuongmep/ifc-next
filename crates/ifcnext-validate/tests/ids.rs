@@ -101,6 +101,9 @@ fn property_facet() {
         rule(WALL, &format!(r#"<property cardinality="{card}" dataType="{ty}"><propertySet><simpleValue>Pset_WallCommon</simpleValue></propertySet><baseName><simpleValue>IsExternal</simpleValue></baseName>{value}</property>"#))
     };
     assert_eq!(names(&b("required", "IFCBOOLEAN", "<value><simpleValue>true</simpleValue></value>")), ["W2", "W3"]);
+    let pattern = |p: &str| format!(r#"<value><xs:restriction base="xs:boolean"><xs:pattern value="{p}"/></xs:restriction></value>"#);
+    assert_eq!(names(&b("optional", "IFCBOOLEAN", &pattern("true|false"))), Vec::<String>::new());
+    assert_eq!(names(&b("optional", "IFCBOOLEAN", &pattern("f.*"))), ["W1"]);
     assert_eq!(names(&b("required", "IFCLABEL", "")), ["W1", "W2", "W3"]);
     assert_eq!(names(&b("prohibited", "IFCBOOLEAN", "")), ["W1"]);
     assert_eq!(names(&p("Pset_WallCommon", "IsExternal", "prohibited", "")), Vec::<String>::new(), "no IsExternal label");
@@ -300,7 +303,8 @@ fn impossible_specifications_are_refused() {
         (attribute("ActingRole", ""), "no attribute ActingRole of IFCDOOR"),
         (attribute("ContainedInStructure", ""), "derived or inverse"),
         (attribute("OverallHeight", &is("2,1")), "write 4.2"),
-        (attribute("OverallHeight", pattern), "matches text only"),
+        (attribute("OverallHeight", pattern), "does not apply to numbers"),
+        (property("Set", "A", "IFCBOOLEAN", "x").replace("<value><simpleValue>x</simpleValue></value>", "<value><xs:restriction><xs:pattern value='TRUE|FALSE'/></xs:restriction></value>"), "neither true nor false"),
         (attribute("OwnerHistory", &is("me")), "cannot be checked"),
         ("<entity><name><simpleValue>IFCWALL</simpleValue></name></entity>".into(), "a subclass does not count"),
     ] {

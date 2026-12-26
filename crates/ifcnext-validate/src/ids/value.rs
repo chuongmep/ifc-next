@@ -7,7 +7,7 @@
 //!   reals are equal within 1e-6 relative plus 1e-6 absolute, while bounds
 //!   (`minInclusive`, ...) compare exactly;
 //! * booleans are `true` / `false` (or `1` / `0`), lower case;
-//! * patterns apply to text only, bounds to numbers and, with the base
+//! * patterns apply to text and to `true` / `false`, bounds to numbers and, with the base
 //!   `xs:date`, `xs:dateTime`, `xs:time` or `xs:duration`, to text that is
 //!   one, lengths to text.
 
@@ -122,8 +122,13 @@ impl Val {
                     return false;
                 }
                 if !r.regexes.is_empty() {
-                    let ModelValue::Text(t) = x else { return false };
-                    if !r.regexes.iter().any(|re| re.is_match(t)) {
+                    let text = match x {
+                        ModelValue::Text(t) => t.as_str(),
+                        ModelValue::Bool(true) => "true",
+                        ModelValue::Bool(false) => "false",
+                        ModelValue::Int(_) | ModelValue::Real(_) => return false,
+                    };
+                    if !r.regexes.iter().any(|re| re.is_match(text)) {
                         return false;
                     }
                 }
@@ -257,7 +262,9 @@ mod tests {
         assert!(!s("foo").matches(&ModelValue::Text("Foo".into())));
         let r = Val::from_json(&json!({"patterns": ["A.*"], "bounds": []})).unwrap();
         assert!(r.matches(&ModelValue::Text("AB".into())));
-        assert!(!r.matches(&ModelValue::Real(1.0)), "patterns apply to text only");
+        assert!(!r.matches(&ModelValue::Real(1.0)), "no pattern on a number");
+        let t = Val::from_json(&json!({"base": "xs:boolean", "patterns": ["tru.*"]})).unwrap();
+        assert!(t.matches(&ModelValue::Bool(true)) && !t.matches(&ModelValue::Bool(false)));
         let b = Val::from_json(&json!({"bounds": [[">", "0"], ["<=", "10"]]})).unwrap();
         assert!(b.matches(&ModelValue::Real(10.0)) && !b.matches(&ModelValue::Real(0.0)) && !b.matches(&ModelValue::Text("5".into())));
         let d = Val::from_json(&json!({"base": "xs:date", "bounds": [[">=", "2024-01-01"], ["<", "2025-01-01"]]})).unwrap();

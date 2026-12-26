@@ -2,7 +2,7 @@
 title: "Kiểm tra: kiểm tra dữ liệu bằng quy tắc"
 description: "Kiểm tra dữ liệu mô hình IFC theo quy tắc bằng ifcnext: công thức trên thuộc tính, property và quan hệ, biểu thức chính quy, hàm tổng hợp, mức độ nghiêm trọng và thông báo, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt."
 updated: "2026-12-24"
-source: "eb29d38c3254"
+source: "e5f3310eff64"
 ---
 
 <p class="lead">`ifcnext validate` kiểm tra dữ liệu của một mô hình theo các **quy tắc**. Một quy tắc là một công thức trên thuộc tính, property và quan hệ của một phần tử, có thể dùng biểu thức chính quy; engine chạy cả bộ quy tắc trong một lượt song song và liệt kê, cho từng quy tắc, các phần tử không đạt cùng các giá trị nó đã đọc. Cùng các quy tắc này chạy trong mọi SDK, qua HTTP, cho AI agent qua MCP, và trong trình duyệt.</p>
@@ -391,7 +391,7 @@ ifcnext validate model.ifc --rules crates/ifcnext-validate/rules/basic.ids
 | material | Tên và danh mục của vật liệu, lớp, profile và thành phần, cùng tên của các bộ |
 | partOf | Tập hợp, chứa trong, nhóm và hệ thống, lỗ mở và phần lấp, lồng nhau; cha gián tiếp cũng tính. Khi có `relation` thì chỉ đi theo đúng quan hệ đó: ghế nằm trong một phòng chỉ được tính là thuộc tầng khi bỏ trống `relation` |
 
-Giá trị là một giá trị đơn hoặc một ràng buộc: liệt kê, mẫu (khớp toàn bộ giá trị, như XSD định nghĩa), cận (trên số, ngày, giờ và khoảng thời gian) và độ dài. Giá trị trong IDS theo đơn vị SI (mét, mét vuông, radian, ...): giá trị của mô hình được đổi đơn vị trước, và số được so sánh trong sai số 10<sup>-6</sup> tương đối cộng 10<sup>-6</sup>. Cardinality `required`, `optional` và `prohibited` dùng được trên mọi facet. Lỗi trong file (tên lớp viết thường hoặc sai chính tả, mẫu không phải biểu thức chính quy, cận không phải số hay ngày) được báo kèm specification và gợi ý, trước khi đọc mô hình.
+Giá trị là một giá trị đơn hoặc một ràng buộc: liệt kê, mẫu (khớp toàn bộ giá trị, như XSD định nghĩa; trên văn bản, hoặc trên `true` và `false`), cận (trên số, ngày, giờ và khoảng thời gian) và độ dài. Giá trị trong IDS theo đơn vị SI (mét, mét vuông, radian, ...): giá trị của mô hình được đổi đơn vị trước, và số được so sánh trong sai số 10<sup>-6</sup> tương đối cộng 10<sup>-6</sup>. Cardinality `required`, `optional` và `prohibited` dùng được trên mọi facet. Lỗi trong file (tên lớp viết thường hoặc sai chính tả, mẫu không phải biểu thức chính quy, cận không phải số hay ngày) được báo kèm specification và gợi ý, trước khi đọc mô hình.
 
 ## Tên theo kiểu bảng tính {#spreadsheet-names}
 
