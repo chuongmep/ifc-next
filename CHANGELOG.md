@@ -70,6 +70,7 @@ when the minor version goes up, and each one is listed here.
 - Pipes and round columns cut at an angle keep their whole shape. Before, a cylindrical face with slanted ends was cut
   straight through, and up to half of the volume was missing, without a warning.
 - An element cut or joined by a boolean has the colour of the solid it starts from, when the boolean has none of its own.
+- An extrusion along the plane of its own profile, which has no volume, has a warning. Before, it was drawn flat without a word.
 - Each shell of a surface model is drawn in its own colour.
 - A comment without an end is an error that names its line. Before, all that follows it was missing without a word, and
   `validate` found no problem.

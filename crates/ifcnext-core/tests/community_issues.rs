@@ -251,12 +251,15 @@ fn freecad_forum_30133_coarse_precision_of_the_file() {
 /// An extrusion along its own profile has no volume: that is said, not drawn
 /// as a wall without thickness.
 #[test]
-#[ignore = "known bug: an extrusion along its profile is drawn flat without a warning"]
 fn hypar_800_extrusion_along_the_profile() {
     let lines = "#70=IFCEXTRUDEDAREASOLID(#71,#4,#11,3.);\n#71=IFCRECTANGLEPROFILEDEF(.AREA.,$,$,2.,1.);\n";
-    if let Ok((m, warnings)) = shape(&model(lines), 60) {
-        assert!(!warnings.is_empty(), "silent, {} triangles", m.tri.len());
-    }
+    let (m, warnings) = shape(&model(lines), 60).unwrap();
+    close(m.volume(), 0.0, 1e-12, "volume");
+    assert!(warnings.len() == 1 && warnings[0].starts_with("#70: drawn flat"), "{warnings:?}");
+    // a slanted one is as good as any other
+    let (m, warnings) = shape(&model(&lines.replace("#11,3.", "#12,3.").replace("#71=", "#12=IFCDIRECTION((1.,0.,1.));\n#71=")), 60).unwrap();
+    close(m.volume(), 2.0 * 3.0 / 2f64.sqrt(), 1e-9, "slanted");
+    assert!(warnings.is_empty(), "{warnings:?}");
 }
 
 // ------------------------------------------------------- placements and sizes
