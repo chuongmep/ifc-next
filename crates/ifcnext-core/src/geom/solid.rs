@@ -96,6 +96,12 @@ fn append_limited(m: &mut Mesh, more: &Mesh) -> Result<()> {
     Ok(())
 }
 
+/// The warning for `bad` of the `all` faces of face set `id` with a corner that
+/// is not in its list of points.
+fn bad_faces(id: u64, bad: usize, all: usize, what: &str) -> Option<String> {
+    (bad > 0).then(|| format!("#{id}: {bad} of {all} faces {what}: each corner has to be the number of a point in the list, counted from 1"))
+}
+
 /// Linear extrusion of profiles (in the XY plane) along `dir`.
 pub fn extrude(profiles: &[Profile], dir: V3) -> Mesh {
     let mut m = Mesh::default();
@@ -591,8 +597,8 @@ impl Kernel<'_> {
             | "IFCRECTANGULARTRIMMEDSURFACE"
             | "IFCCURVEBOUNDEDPLANE"
             | "IFCCURVEBOUNDEDSURFACE" => (self.surface_item(id, ty, &a, cx)?, PostProcess::None),
-            "IFCTRIANGULATEDFACESET" | "IFCTRIANGULATEDIRREGULARNETWORK" => self.triangulated_face_set(ty, &a, None)?,
-            "IFCPOLYGONALFACESET" => self.polygonal_face_set(&a, None)?,
+            "IFCTRIANGULATEDFACESET" | "IFCTRIANGULATEDIRREGULARNETWORK" => self.triangulated_face_set(id, ty, &a, None, &mut cx.warnings)?,
+            "IFCPOLYGONALFACESET" => self.polygonal_face_set(id, &a, None, &mut cx.warnings)?,
             "IFCHALFSPACESOLID" | "IFCPOLYGONALBOUNDEDHALFSPACE" | "IFCBOXEDHALFSPACE" => bail!("unbounded half space used outside a boolean"),
             _ => bail!("unsupported representation item {ty}"),
         };
@@ -1107,7 +1113,7 @@ impl Kernel<'_> {
 
     /// IfcTriangulatedFaceSet / IfcTriangulatedIrregularNetwork.
     /// `face_of`: gets the face (0-based) each triangle comes from.
-    pub(super) fn triangulated_face_set(&self, ty: &str, a: &[Value], mut face_of: Option<&mut Vec<usize>>) -> Result<(Mesh, PostProcess)> {
+    pub(super) fn triangulated_face_set(&self, id: u64, ty: &str, a: &[Value], mut face_of: Option<&mut Vec<usize>>, warnings: &mut Vec<String>) -> Result<(Mesh, PostProcess)> {
         let pos = self.coords(a.reference(0)?)?;
         let pn = ints(a.at(4));
         let map = |i: i64| -> Option<u32> {
@@ -1116,8 +1122,9 @@ impl Kernel<'_> {
             (k < pos.len()).then_some(k as u32)
         };
         let mut tri = Vec::new();
-        for (f, t) in a.at(3).as_list().unwrap_or(&[]).iter().enumerate() {
-            // malformed entries (empty, wrong arity, non-integers) are skipped
+        let faces = a.at(3).as_list().unwrap_or(&[]);
+        for (f, t) in faces.iter().enumerate() {
+            // malformed entries (empty, wrong arity, non-integers) are skipped, and counted below
             if let [i, j, k] = ints(t)[..] {
                 if let (Some(x), Some(y), Some(z)) = (map(i), map(j), map(k)) {
                     tri.push([x, y, z]);
@@ -1127,13 +1134,14 @@ impl Kernel<'_> {
                 }
             }
         }
+        warnings.extend(bad_faces(id, faces.len() - tri.len(), faces.len(), "left out"));
         // a TIN is an open terrain surface: it is not re-oriented
         let post = if ty == "IFCTRIANGULATEDFACESET" { PostProcess::Orient } else { PostProcess::None };
         Ok((Mesh { pos, tri }, post))
     }
 
     /// IfcPolygonalFaceSet. `face_of`: gets the face (0-based) each triangle comes from.
-    pub(super) fn polygonal_face_set(&self, a: &[Value], mut face_of: Option<&mut Vec<usize>>) -> Result<(Mesh, PostProcess)> {
+    pub(super) fn polygonal_face_set(&self, id: u64, a: &[Value], mut face_of: Option<&mut Vec<usize>>, warnings: &mut Vec<String>) -> Result<(Mesh, PostProcess)> {
         let pts = self.coords(a.reference(0)?)?;
         let n = pts.len();
         let pn = ints(a.at(3));
@@ -1147,7 +1155,9 @@ impl Kernel<'_> {
         // they are (the unused ones go when the mesh is welded)
         let mut m = Mesh { pos: pts, tri: Vec::new() };
         let (mut idx, mut ring) = (Vec::new(), Vec::new());
+        let (mut faces, mut bad) = (0, 0);
         for (nth, f) in a.at(2).as_refs().into_iter().enumerate() {
+            faces += 1;
             // the triangles of the faces before it are all there
             if let Some(v) = face_of.as_mut() {
                 v.resize(m.tri.len(), nth.saturating_sub(1));
@@ -1156,6 +1166,7 @@ impl Kernel<'_> {
             if self.face_ring(f, &mut idx).is_some() {
                 ring.clear();
                 ring.extend(idx.iter().filter_map(|&i| at(i)));
+                bad += usize::from(ring.len() < idx.len());
                 if !super::region::indexed_face(&ring, self.eps, &mut m) {
                     tess::triangulate_indexed_face(&m.pos, &ring, &mut m.tri);
                 }
@@ -1163,10 +1174,13 @@ impl Kernel<'_> {
             }
             let (_, fa) = self.type_and_args(f)?;
             let points = |v: &Value| -> Vec<V3> { ints(v).into_iter().filter_map(|i| at(i).map(|k| m.pos[k as usize])).collect() };
-            let holes: Vec<Vec<V3>> = fa.at(1).as_list().unwrap_or(&[]).iter().map(points).collect();
+            let holed = fa.at(1).as_list().unwrap_or(&[]);
+            bad += usize::from([fa.at(0)].into_iter().chain(holed).any(|v| ints(v).into_iter().any(|i| at(i).is_none())));
+            let holes: Vec<Vec<V3>> = holed.iter().map(points).collect();
             let outer = points(fa.at(0));
             super::region::face(&outer, &holes, self.eps, &mut m);
         }
+        warnings.extend(bad_faces(id, bad, faces, "drawn without some of their corners"));
         if let Some(v) = face_of {
             let last = a.at(2).as_refs().len().saturating_sub(1);
             v.resize(m.tri.len(), last);

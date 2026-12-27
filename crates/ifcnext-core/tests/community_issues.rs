@@ -470,11 +470,14 @@ fn bimserver_209_ifcplusplus_81_82_180_face_set_with_corners_only() {
 /// Corners are counted from 1. A file that counts from 0 is wrong: a shape that
 /// loses three of its four triangles needs a word.
 #[test]
-#[ignore = "known bug: triangles with a corner 0 are left out without a warning"]
 fn bimserver_209_corners_counted_from_zero() {
-    if let Ok((_, warnings)) = shape(&model(&tetrahedron("(0,2,1),(0,1,3),(0,3,2),(1,2,3)")), 60) {
-        assert!(!warnings.is_empty());
-    }
+    let (_, warnings) = shape(&model(&tetrahedron("(0,2,1),(0,1,3),(0,3,2),(1,2,3)")), 60).unwrap();
+    assert!(warnings.len() == 1 && warnings[0].starts_with("#70: 3 of 4 faces left out"), "{warnings:?}");
+    // the same mistake in a set of polygons, one of them with a hole
+    let polygons = tetrahedron("(1,3,2)").replace("#70=IFCTRIANGULATEDFACESET(#80,$,.T.,((1,3,2)),$);", "#70=IFCPOLYGONALFACESET(#80,.F.,(#90,#91),$);")
+        + "#90=IFCINDEXEDPOLYGONALFACE((0,1,2,3));\n#91=IFCINDEXEDPOLYGONALFACEWITHVOIDS((1,2,3),((0,1,2)));\n";
+    let (_, warnings) = shape(&model(&polygons), 60).unwrap();
+    assert!(warnings.len() == 1 && warnings[0].starts_with("#70: 2 of 2 faces drawn without some"), "{warnings:?}");
 }
 
 /// Fewer colours than triangles: the shape is there, and the first are right.

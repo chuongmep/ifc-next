@@ -235,10 +235,11 @@ impl Kernel<'_> {
         if !self.colour_maps.contains_key(&id) && !self.texture_maps.contains_key(&id) {
             return None;
         }
-        let mut face = Vec::new();
+        // (its warnings are those of the shape itself)
+        let (mut face, mut told) = (Vec::new(), Vec::new());
         let faces = match ty {
-            "IFCTRIANGULATEDFACESET" => self.triangulated_face_set(ty, &a, Some(&mut face)),
-            "IFCPOLYGONALFACESET" => self.polygonal_face_set(&a, Some(&mut face)),
+            "IFCTRIANGULATEDFACESET" => self.triangulated_face_set(id, ty, &a, Some(&mut face), &mut told),
+            "IFCPOLYGONALFACESET" => self.polygonal_face_set(id, &a, Some(&mut face), &mut told),
             _ => return None,
         };
         let (faces, _) = faces.ok()?;
