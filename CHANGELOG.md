@@ -29,6 +29,9 @@ when the minor version goes up, and each one is listed here.
 - `convert`, `tree`, `validate` and `clash` say in `warnings` (standard error in the CLI) what was silent before: an empty 3D
   file and why it is empty, elements that have only lines, elements in no storey or other place (`unplaced` in the JSON of
   `tree`), a side of a clash test that selects nothing, and a class, field or model that no file has.
+- `convert` to GLB and glTF writes the textures of face sets (`IfcIndexedTriangleTextureMap`, `IfcIndexedPolygonalTextureMap`), also where
+  openings cut them. Pictures come from the model, or from PNG and JPEG files in its folder. In Rust: `Kernel::read_textures`,
+  `Shape::by_look`, `Options::pictures`.
 - Keys that nothing reads are named, with the likely one, in clash tests and in the requests of `convert`, `create` and
   `edit`: `tolrance`, did you mean `tolerance`? A key that starts with `_` is a note.
 

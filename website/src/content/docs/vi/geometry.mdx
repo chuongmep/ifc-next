@@ -2,7 +2,7 @@
 title: "Hình học & chuyển đổi"
 description: "Chuyển hình học IFC sang GLB, glTF, OBJ, STL và USD bằng ifcnext: tùy chọn, hệ tọa độ, phạm vi hỗ trợ và hiệu năng."
 updated: "2026-12-13"
-source: "27c7287489be"
+source: "f6cb4ee8427a"
 ---
 
 <p class="lead">`ifcnext convert` biến các product của mô hình IFC thành lưới (mesh) tam giác và ghi ra dạng **GLB** (glTF 2.0 nhị phân), **glTF**, **OBJ** (+ MTL), **STL** hoặc **USD**. (Lệnh này cũng ghi ra bảng và tiến độ: xem [Chuyển đổi](convert.html).) Lỗ mở được trừ đi và mọi mesh đều hướng ra ngoài. Kết quả được ghi dạng stream, nên kể cả mô hình rất lớn cũng chuyển đổi được với bộ nhớ có giới hạn.</p>
@@ -53,6 +53,16 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no
 | USD (`.usda`) | Mỗi product một `Xform` dưới `/Model`, mỗi màu một `Mesh` | Thuộc tính `ifc:globalId`, `ifc:class`, `ifc:name`, `ifc:id` | Omniverse, Reality Composer, pipeline USD; `metersPerUnit = 1` |
 
 Màu lấy từ từng mặt của face set (`IfcIndexedColourMap`), rồi từ styled item trên representation, rồi từ style của vật liệu, rồi từ mặc định theo từng kiểu. Ví dụ, cửa sổ trông như kính còn sàn có màu xám.
+
+## Texture {#textures}
+
+GLB và glTF có các texture mà mô hình đặt lên face set (`IfcIndexedTriangleTextureMap` và `IfcIndexedPolygonalTextureMap`, từ IFC4 trở lên). Chỗ lỗ mở cắt qua tường, hình ảnh vẫn nằm đúng vị trí.
+
+- Ảnh nằm ngay trong mô hình (`IfcBlobTexture`, `IfcPixelTexture`) được đưa vào file kết quả.
+- Ảnh ở file riêng (`IfcImageTexture`) được dòng lệnh đưa vào khi file đó nằm trong thư mục của mô hình hoặc thư mục con. Nếu không, và khi dùng SDK, file kết quả tham chiếu tới ảnh giống như mô hình, kèm một cảnh báo.
+- glTF chỉ có PNG và JPEG. Texture loại khác bị bỏ qua kèm cảnh báo, cấu kiện giữ màu của nó.
+
+Chưa vẽ: texture không được đặt bằng các map trên, `TextureTransform` của texture, và texture trong các định dạng khác cũng như trong trình xem web.
 
 ## Đơn vị và tọa độ {#units}
 

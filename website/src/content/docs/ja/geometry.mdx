@@ -2,7 +2,7 @@
 title: "ジオメトリと変換"
 description: "ifcnext で IFC ジオメトリを GLB、glTF、OBJ、STL、USD に変換する：オプション、座標系、対応範囲、性能。"
 updated: "2026-12-13"
-source: "27c7287489be"
+source: "f6cb4ee8427a"
 ---
 
 <p class="lead">`ifcnext convert` は IFC モデルのプロダクトを三角形メッシュに変換し、 **GLB**（バイナリ glTF 2.0）、**glTF**、**OBJ**（+ MTL）、**STL**、**USD** として書き出します（テーブルやスケジュールも 書き出せます：[変換](convert.html)を参照）。開口は差し引かれ、すべてのメッシュは 外向きに揃えられます。出力はストリーミングされるので、非常に大きなモデルでも限られたメモリで変換できます。</p>
@@ -53,6 +53,16 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no
 | USD（`.usda`） | `/Model` の下にプロダクトごとに 1 つの `Xform`、色ごとに 1 つの `Mesh` | 属性 `ifc:globalId`、`ifc:class`、`ifc:name`、`ifc:id` | Omniverse、Reality Composer、USD パイプライン向け。`metersPerUnit = 1` |
 
 色はフェースセットの面ごとの色（`IfcIndexedColourMap`）、次に表現に付いたスタイル付きアイテム、次にマテリアルのスタイル、最後に型ごとのデフォルトの順で決まります。 たとえば窓はガラス風、スラブはグレーになります。
+
+## テクスチャ {#textures}
+
+GLB と glTF には、モデルがフェイスセットに貼ったテクスチャが含まれます（`IfcIndexedTriangleTextureMap` と `IfcIndexedPolygonalTextureMap`、IFC4 以降）。開口が壁を切り取っても、画像の位置は変わりません。
+
+- モデル内の画像（`IfcBlobTexture`、`IfcPixelTexture`）は出力に入ります。
+- 別ファイルの画像（`IfcImageTexture`）は、モデルのフォルダーかその下にあれば、コマンドラインが出力に入れます。それ以外の場合と SDK では、出力はモデルと同じようにファイルを参照し、警告が出ます。
+- glTF が扱うのは PNG と JPEG だけです。ほかの形式のテクスチャは警告を出して省かれ、要素は元の色のままです。
+
+描画されないもの：上記のマップで配置されていないテクスチャ、テクスチャの `TextureTransform`、ほかの形式と Web ビューアーでのテクスチャ。
 
 ## 単位と座標 {#units}
 

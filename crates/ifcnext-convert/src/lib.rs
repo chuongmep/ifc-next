@@ -173,6 +173,9 @@ pub struct Options {
     /// that at least this many products place once, placed by node transforms
     /// (instancing), instead of a copy per product. 0: a copy per product.
     pub instances: usize,
+    /// GLB / glTF: the folder of the pictures that the model refers to (IfcImageTexture), to put them into the
+    /// output. Only PNG and JPEG files in it or below are read. `None`: the output refers to them as the model does.
+    pub pictures: Option<PathBuf>,
     /// CSV / TSV: a file to open in Excel or another spreadsheet. It starts with
     /// a byte order mark, so letters outside ASCII show as they are, and text
     /// that would run as a formula (`=...`, `+...`, `-...`, `@...`, except a
@@ -205,6 +208,7 @@ impl Default for Options {
             split_bytes: None,
             embed: false,
             instances: 0,
+            pictures: None,
             for_excel: false,
             activities: Activities::Tasks,
             duckdb: None,
