@@ -82,13 +82,18 @@ fn tri_box(t: &[V3; 3]) -> Aabb {
     Aabb::of(t)
 }
 
+/// Three times the centre of a triangle: enough to compare them, without rounding.
+fn tri_centre(t: &[V3; 3]) -> V3 {
+    t[0] + t[1] + t[2]
+}
+
 impl Bvh {
     pub fn new(mut tris: Vec<[V3; 3]>) -> Bvh {
         let mut nodes = Vec::with_capacity(2 * tris.len() / LEAF + 1);
         if !tris.is_empty() {
             let n = tris.len();
             nodes.push(Node { bb: Aabb::EMPTY, first: 0, count: 0 });
-            build(&mut tris, &mut nodes, 0, 0, n);
+            build(&mut tris, &mut nodes, 0, 0, n, &tri_box, &tri_centre);
         }
         let boxes = tris.iter().map(tri_box).collect();
         let planes = tris
@@ -320,31 +325,76 @@ fn ray_box(o: V3, inv: V3, b: &Aabb) -> bool {
     t0 <= t1
 }
 
-fn build(tris: &mut [[V3; 3]], nodes: &mut Vec<Node>, at: usize, first: usize, count: usize) {
-    let part = &mut tris[first..first + count];
-    let bb = part.iter().fold(Aabb::EMPTY, |b, t| b.union(tri_box(t)));
+/// The tree over `items[first..first + count]` in `nodes[at]`; reorders the items so that each leaf is a range.
+/// `centre` may be any multiple of the centre.
+fn build<T>(items: &mut [T], nodes: &mut Vec<Node>, at: usize, first: usize, count: usize, bounds: &impl Fn(&T) -> Aabb, centre: &impl Fn(&T) -> V3) {
+    let part = &mut items[first..first + count];
+    let bb = part.iter().fold(Aabb::EMPTY, |b, t| b.union(bounds(t)));
     if count <= LEAF {
         nodes[at] = Node { bb, first: first as u32, count: count as u32 };
         return;
     }
-    // split at the median centroid along the longest axis of the centroids
-    let cb = part.iter().fold(Aabb::EMPTY, |b, t| b.with((t[0] + t[1] + t[2]) * (1.0 / 3.0)));
-    let s = cb.size();
-    let key: fn(&[V3; 3]) -> f64 = if s.x >= s.y && s.x >= s.z {
-        |t| t[0].x + t[1].x + t[2].x
+    // split at the median centre along the longest axis of the centres; the third keeps the choice
+    // between axes of one length, and with it the point given for faces that are equally near everywhere
+    let s = part.iter().fold(Aabb::EMPTY, |b, t| b.with(centre(t) * (1.0 / 3.0))).size();
+    let along: fn(V3) -> f64 = if s.x >= s.y && s.x >= s.z {
+        |c| c.x
     } else if s.y >= s.z {
-        |t| t[0].y + t[1].y + t[2].y
+        |c| c.y
     } else {
-        |t| t[0].z + t[1].z + t[2].z
+        |c| c.z
     };
     let mid = count / 2;
-    part.select_nth_unstable_by(mid, |a, b| key(a).total_cmp(&key(b)));
+    part.select_nth_unstable_by(mid, |a, b| along(centre(a)).total_cmp(&along(centre(b))));
     let left = nodes.len();
     nodes.push(Node { bb: Aabb::EMPTY, first: 0, count: 0 });
     nodes.push(Node { bb: Aabb::EMPTY, first: 0, count: 0 });
     nodes[at] = Node { bb, first: left as u32, count: 0 };
-    build(tris, nodes, left, first, mid);
-    build(tris, nodes, left + 1, first + mid, count - mid);
+    build(items, nodes, left, first, mid, bounds, centre);
+    build(items, nodes, left + 1, first + mid, count - mid, bounds, centre);
+}
+
+/// Boxes in a tree, to find those near another box in any direction.
+pub struct BoxTree {
+    /// Each box with its number, reordered so that each leaf is a range.
+    boxes: Vec<(Aabb, usize)>,
+    nodes: Vec<Node>,
+}
+
+impl BoxTree {
+    /// A tree over boxes, each with a number that the caller knows it by.
+    pub fn new(mut boxes: Vec<(Aabb, usize)>) -> BoxTree {
+        let mut nodes = vec![];
+        if !boxes.is_empty() {
+            let n = boxes.len();
+            nodes.push(Node { bb: Aabb::EMPTY, first: 0, count: 0 });
+            build(&mut boxes, &mut nodes, 0, 0, n, &|b| b.0, &|b| b.0.center());
+        }
+        BoxTree { boxes, nodes }
+    }
+
+    /// Call `f` with the number of every box that meets `b` when both grow by `pad`; stop when it returns false.
+    pub fn near(&self, b: &Aabb, pad: f64, mut f: impl FnMut(usize) -> bool) {
+        if self.nodes.is_empty() {
+            return;
+        }
+        let mut stack: Stack<u32, 64> = Stack::new(0);
+        while let Some(at) = stack.pop() {
+            let n = self.nodes[at as usize];
+            if !n.bb.overlaps(b, pad) {
+                continue;
+            }
+            if n.count == 0 {
+                stack.extend([n.first, n.first + 1]);
+                continue;
+            }
+            for (other, number) in &self.boxes[n.first as usize..(n.first + n.count) as usize] {
+                if other.overlaps(b, pad) && !f(*number) {
+                    return;
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

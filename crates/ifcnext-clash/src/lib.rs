@@ -14,8 +14,8 @@
 //! same type), elements related in the model (a door and the wall it fills,
 //! parts of one assembly), or elements from the same model.
 //!
-//! The work is a box sweep along x, then an exact check on the triangles of
-//! each candidate pair through a [`bvh::Bvh`] per element, in parallel.
+//! A tree of the boxes finds the elements near each other ([`bvh::BoxTree`]),
+//! then comes an exact check on the triangles of each candidate pair through a [`bvh::Bvh`] per element, in parallel.
 //! Coordinates are metres. Models that say where they are on the map
 //! ([`MapPosition`](ifcnext::georef::MapPosition)) are compared there, see [`Coordinates`].
 

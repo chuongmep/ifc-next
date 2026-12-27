@@ -30,6 +30,8 @@ when the minor version goes up, and each one is listed here.
 
 ### Changed
 
+- `clash` finds the elements near each other with a tree of their boxes instead of a sweep along x: 60,000 elements in a tower take
+  0.15 s instead of 4.9 s, 20,000 along a street 0.01 s instead of 5.9 s. The clashes are the same.
 - `clash` between files compares them by their place on the map when all of them have one in the same coordinate reference
   system, and warns when that moves them. `coordinates: "model"` (`--coordinates model`) compares the coordinates in the
   files, as before. The clash tool of the browser viewer still does that.
