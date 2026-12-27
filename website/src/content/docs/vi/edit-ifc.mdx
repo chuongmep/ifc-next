@@ -3,7 +3,7 @@ title: "Sửa file IFC"
 badge: "mới"
 description: "Thay đổi thuộc tính, property và khối lượng, xóa phần tử và thêm phần tử mới vào một file IFC có sẵn mà không cần nạp vào bộ nhớ, từ mọi ngôn ngữ, CLI hoặc AI agent (MCP)."
 updated: "2026-12-08"
-source: "1979e60599be"
+source: "08fe51afa7d1"
 ---
 
 <p class="lead">Mở một file IFC2X3, IFC4 hoặc IFC4X3 có sẵn, thay đổi giá trị thuộc tính, property và khối lượng, xóa phần tử, thêm tường, sàn hay cột mới vào các tầng của nó, rồi lưu lại, ghi đè tại chỗ hoặc ra một file mới. File không bao giờ bị nạp vào bộ nhớ: mọi entity bạn không động tới đều được chép nguyên từng byte từ bản gốc.</p>
@@ -99,6 +99,33 @@ $ ifcnext info plot2.ifc --point 6,4,0
 map position  east 691000.500 m, north 5334000.250 m, height 512.000 m, turned by 30.0000° in EPSG:25832 (IFCMAPCONVERSION #406)
   6,4,0  east 691003.696 m, north 5334006.714 m, height 512.000 m
 …
+```
+
+## Gộp nhiều file thành một {#merge}
+
+Khách hàng muốn một file cho cả tòa nhà, còn mỗi bộ môn có file riêng. `ifcnext merge` ghép chúng lại. File đầu tiên được sao chép nguyên vẹn, tiếp theo là các đối tượng của những file còn lại:
+
+```sh verify
+$ ifcnext create crates/ifcnext-write/examples/apartment.json -o arch.ifc --overwrite
+wrote arch.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 403 entities
+$ ifcnext create crates/ifcnext-edit/examples/pipes.json -o pipes.ifc --overwrite
+wrote pipes.ifc: 1 elements, 0 openings, 0 spaces, 1 storeys, 41 entities
+$ ifcnext merge arch.ifc pipes.ifc -o building.ifc
+wrote building.ifc: 2 files, 433 entities, … bytes
+  arch.ifc: 403 entities
+  pipes.ifc: 30 entities; joined with IFCSITE "Site", IFCBUILDING "Block A", IFCBUILDINGSTOREY "Level 1"; units converted
+```
+
+- Chỉ còn một dự án, và mỗi khu đất, tòa nhà, tầng cùng tên ở cùng vị trí chỉ còn một (tầng còn phải cùng cao độ). `--separate` giữ lại của từng file. Với tầng dùng chung, thông tin của file đầu tiên được lấy, kể cả thuộc tính.
+- Chiều dài, diện tích, góc và các số khác được đổi sang đơn vị của file đầu tiên.
+- Nếu mọi mô hình đều cho biết vị trí trên bản đồ trong cùng một hệ tọa độ, chúng được đặt về đúng vị trí. `--coordinates model` giữ nguyên tọa độ riêng của từng file.
+- Đối tượng có GlobalId đã được một file trước dùng sẽ nhận GlobalId mới. Kết quả cho biết số lượng.
+- Mọi file phải cùng schema: không trộn IFC2X3 với IFC4.
+
+```python
+r = ifcnext.merge(["arch.ifc", "structure.ifc", "mep.ifc"], "building.ifc")
+for m in r["models"]:
+    print(m["path"], m["entities"], m["joined"], m["moved"])
 ```
 
 ## Từ code {#from-code}

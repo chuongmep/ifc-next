@@ -1284,7 +1284,7 @@ module Ifcnext
   private_class_method :with_model
 
   # A stateless operation, e.g. Ifcnext.call("version").
-  # @param op [String] operation name: version, create, edit, clash, convert, validate, validate_check, log, diagnostics.
+  # @param op [String] operation name: version, create, edit, merge, clash, convert, validate, validate_check, log, diagnostics.
   # @param args [Hash] request fields; nil values are left out.
   # @return [Object] the decoded reply.
   # @raise [Error] when the operation fails.

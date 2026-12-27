@@ -2,7 +2,7 @@
 title: "Tham chiếu CLI"
 description: "Tham chiếu đầy đủ cho công cụ dòng lệnh ifcnext: tùy chọn toàn cục, mọi lệnh, đối số, dạng đầu ra và ví dụ."
 updated: "2026-12-13"
-source: "53197871a001"
+source: "9cf09ecec75e"
 ---
 
 <p class="lead">Đây là tham chiếu đầy đủ của lệnh `ifcnext`. Để lấy cùng thông tin đó từ chính file thực thi, hãy chạy `ifcnext --help`, `ifcnext <command> --help`, hoặc `ifcnext describe` để có JSON.</p>
@@ -68,6 +68,7 @@ Tùy chọn toàn cục có thể đặt trước hoặc sau tên lệnh.
 | [`clash`](#clash) | Phát hiện va chạm (clash) trong một mô hình hoặc giữa nhiều mô hình: va chạm cứng, khoảng hở, trùng lặp, theo quy tắc |
 | [`create`](#create) | Tạo file IFC mới từ các thao tác JSON (tường, cửa đi, cửa sổ, sàn, không gian) |
 | [`edit`](#edit) | Sửa một file IFC có sẵn: thuộc tính gốc, thuộc tính, khối lượng, xóa, thêm phần tử mới |
+| [`merge`](#merge) | Gộp nhiều file IFC thành một: chung dự án, chung tầng, chung đơn vị |
 | [`serve`](#serve) | HTTP API và MCP trên một thư mục mô hình |
 | [`mcp`](#mcp) | MCP server trên stdin/stdout cho AI agent |
 | [`keys`](#keys), [`projects`](#keys) | API key và dự án của một kho lưu trữ, dùng cho `serve` |
@@ -340,6 +341,14 @@ Chạy một danh sách thao tác JSON (hoặc `{"ops": [...]}`) trên một fil
  {"op": "delete_element", "ids": [245]},
  {"op": "wall", "storey": "Level 1", "start": [0, 4000], "end": [6000, 4000], "thickness": 200, "height": 3000}]
 ```
+
+## merge
+
+```sh
+ifcnext merge FILE FILE [FILE ...] -o OUT.ifc [--separate] [--coordinates map|model] [--overwrite]
+```
+
+Gộp nhiều file IFC thành một, file chính đứng đầu. Xem [Gộp nhiều file thành một](edit-ifc.html#merge).
 
 ## serve
 

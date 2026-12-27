@@ -1176,6 +1176,21 @@ export declare function openStream(
 ): Promise<Model>;
 /** Edits a file in one call; nothing is written when an operation fails. Saves in place unless `options.output`. */
 export declare function edit(path: string, ops: EditOp[], options?: { output?: string; overwrite?: boolean }): EditResult;
+/** Reply of {@link merge}. */
+export interface MergeResult {
+  path: string;
+  bytes: number;
+  entities: number;
+  /** Per file: its entities, the places it shares with an earlier file, and what was changed. */
+  models: { path: string; entities: number; joined: { type: string; name: string }[]; new_guids: number; converted: boolean; moved: boolean }[];
+  warnings: string[];
+}
+/**
+ * Puts several IFC files of one schema into one: the first with all objects of the others, in its units. Sites, buildings
+ * and storeys of the same name are one unless `join` is false; models that all say where they are on the map are moved to
+ * their places unless `coordinates` is `"model"`.
+ */
+export declare function merge(files: string[], output: string, options?: { join?: boolean; coordinates?: "map" | "model"; overwrite?: boolean }): MergeResult;
 /** Writes a whole IFC file in one call. The file appears only when every operation succeeded. */
 export declare function create(path: string, ops: WriterOp[], options?: WriterOptions): CreateResult;
 /**

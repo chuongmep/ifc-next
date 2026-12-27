@@ -20,7 +20,7 @@ describe("stateless", () => {
     assert.ok(v.model_ops.includes("elements (stream)"));
   });
   test("static operations", () => {
-    assert.deepEqual(ifcnext.version().static_ops, ["version", "create", "edit", "clash", "convert", "validate", "validate_check", "log", "diagnostics"]);
+    assert.deepEqual(ifcnext.version().static_ops, ["version", "create", "edit", "merge", "clash", "convert", "validate", "validate_check", "log", "diagnostics"]);
   });
   test("diagnostics", () => {
     const d = ifcnext.diagnostics();
@@ -243,6 +243,8 @@ describe("editor", () => {
     assert.throws(() => e.delete(wall), (x) => x.code === "not_found");
     e.save(out);
     assert.throws(() => e.save(out), (x) => x.code === "exists");
+    const merged = ifcnext.merge([src, out], `${out}.all.ifc`);
+    assert.deepEqual([merged.models.length, merged.models[1].joined.at(-1).name], [2, "L1"]);
     e.close();
     const m = ifcnext.open(out);
     try {

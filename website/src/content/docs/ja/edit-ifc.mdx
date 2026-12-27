@@ -3,7 +3,7 @@ title: "IFC ファイルの編集"
 badge: "新機能"
 description: "既存の IFC ファイルの属性、プロパティ、数量を変更し、要素を削除・追加します。ファイルをメモリに読み込まず、どの言語からも、CLI からも、AI エージェント（MCP）からも行えます。"
 updated: "2026-12-08"
-source: "1979e60599be"
+source: "08fe51afa7d1"
 ---
 
 <p class="lead">既存の IFC2X3、IFC4 または IFC4X3 ファイルを開き、属性値、プロパティ、数量を変更し、要素を削除し、階に新しい壁・スラブ・柱を追加して、その場または新しいファイルに保存します。ファイルはメモリに読み込まれません。手を付けなかったエンティティはすべて元のファイルからバイト単位でそのままコピーされます。</p>
@@ -99,6 +99,33 @@ $ ifcnext info plot2.ifc --point 6,4,0
 map position  east 691000.500 m, north 5334000.250 m, height 512.000 m, turned by 30.0000° in EPSG:25832 (IFCMAPCONVERSION #406)
   6,4,0  east 691003.696 m, north 5334006.714 m, height 512.000 m
 …
+```
+
+## 複数のファイルを 1 つに統合 {#merge}
+
+発注者は建物全体で 1 つのファイルを求めますが、ファイルは分野ごとに分かれています。`ifcnext merge` はそれらをまとめます。最初のファイルはそのままコピーされ、ほかのファイルのオブジェクトがその後に続きます：
+
+```sh verify
+$ ifcnext create crates/ifcnext-write/examples/apartment.json -o arch.ifc --overwrite
+wrote arch.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 403 entities
+$ ifcnext create crates/ifcnext-edit/examples/pipes.json -o pipes.ifc --overwrite
+wrote pipes.ifc: 1 elements, 0 openings, 0 spaces, 1 storeys, 41 entities
+$ ifcnext merge arch.ifc pipes.ifc -o building.ifc
+wrote building.ifc: 2 files, 433 entities, … bytes
+  arch.ifc: 403 entities
+  pipes.ifc: 30 entities; joined with IFCSITE "Site", IFCBUILDING "Block A", IFCBUILDINGSTOREY "Level 1"; units converted
+```
+
+- プロジェクトは 1 つになり、同じ場所にある同じ名前の敷地、建物、階もそれぞれ 1 つになります（階は高さも同じ場合）。`--separate` を付けると、各ファイルのものがそのまま残ります。共通の階については、プロパティを含めて最初のファイルの内容が使われます。
+- 長さ、面積、角度などの数値は、最初のファイルの単位に換算されます。
+- すべてのモデルが同じ座標参照系で地図上の位置を持っている場合、それぞれの位置に移動します。`--coordinates model` を付けると、各ファイルの座標のままになります。
+- 前のファイルですでに使われている GlobalId を持つオブジェクトには、新しい GlobalId が付きます。その数は出力に表示されます。
+- すべてのファイルが同じスキーマである必要があります。IFC2X3 と IFC4 は混在できません。
+
+```python
+r = ifcnext.merge(["arch.ifc", "structure.ifc", "mep.ifc"], "building.ifc")
+for m in r["models"]:
+    print(m["path"], m["entities"], m["joined"], m["moved"])
 ```
 
 ## コードから {#from-code}

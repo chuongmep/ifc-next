@@ -3,7 +3,7 @@ title: "编辑 IFC 文件"
 badge: "新"
 description: "在任意语言、CLI 或 AI 智能体（MCP）中修改已有 IFC 文件的特性、属性和工程量，删除构件并添加新构件，无需将文件载入内存。"
 updated: "2026-12-08"
-source: "1979e60599be"
+source: "08fe51afa7d1"
 ---
 
 <p class="lead">打开已有的 IFC2X3、IFC4 或 IFC4X3 文件，修改特性（attribute）值、属性和工程量，删除构件，向其楼层添加新的墙、楼板或柱，然后保存到原文件或新文件。文件从不整体载入内存：你没有改动的每个实体都从原文件逐字节复制。</p>
@@ -99,6 +99,33 @@ $ ifcnext info plot2.ifc --point 6,4,0
 map position  east 691000.500 m, north 5334000.250 m, height 512.000 m, turned by 30.0000° in EPSG:25832 (IFCMAPCONVERSION #406)
   6,4,0  east 691003.696 m, north 5334006.714 m, height 512.000 m
 …
+```
+
+## 将多个文件合并为一个 {#merge}
+
+业主希望整栋建筑只有一个文件，而各专业各有自己的文件。`ifcnext merge` 将它们合并。第一个文件原样复制，其余文件的对象接在后面：
+
+```sh verify
+$ ifcnext create crates/ifcnext-write/examples/apartment.json -o arch.ifc --overwrite
+wrote arch.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 403 entities
+$ ifcnext create crates/ifcnext-edit/examples/pipes.json -o pipes.ifc --overwrite
+wrote pipes.ifc: 1 elements, 0 openings, 0 spaces, 1 storeys, 41 entities
+$ ifcnext merge arch.ifc pipes.ifc -o building.ifc
+wrote building.ifc: 2 files, 433 entities, … bytes
+  arch.ifc: 403 entities
+  pipes.ifc: 30 entities; joined with IFCSITE "Site", IFCBUILDING "Block A", IFCBUILDINGSTOREY "Level 1"; units converted
+```
+
+- 只保留一个项目；位置相同且同名的场地、建筑和楼层也各只保留一个（楼层还需标高相同）。`--separate` 保留每个文件自己的。共用楼层的信息（包括属性）以第一个文件为准。
+- 长度、面积、角度等数值换算为第一个文件的单位。
+- 如果所有模型都在同一坐标参考系中给出了地图位置，它们会被移动到各自的位置。`--coordinates model` 让每个文件保持自己的坐标。
+- 如果对象的 GlobalId 已被前面的文件使用，它会得到新的 GlobalId。输出会给出数量。
+- 所有文件必须使用同一 schema：IFC2X3 与 IFC4 不能混合。
+
+```python
+r = ifcnext.merge(["arch.ifc", "structure.ifc", "mep.ifc"], "building.ifc")
+for m in r["models"]:
+    print(m["path"], m["entities"], m["joined"], m["moved"])
 ```
 
 ## 在代码中使用 {#from-code}

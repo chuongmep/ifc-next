@@ -488,6 +488,7 @@ ifcnext_close(h)   // unsaved edits are dropped
 | `status` | call | | `{"path","schema","entities","changed","added","deleted","next_id","warnings"}` |
 | `save` | call | `path`? (default: the opened file, replaced atomically), `overwrite`? | `{"path","bytes","entities","changed","added","deleted"}` |
 | `edit` | static | `path`, `ops`, `output`?, `overwrite`? | `{"path","saved","results"}` |
+| `merge` | static | `models` (paths, the main one first), `output`, `join`? (true), `coordinates`? (`"map"` or `"model"`), `overwrite`? | `{"path","bytes","entities","models":[{"path","entities","joined":[{"type","name"}],"new_guids","converted","moved"}],"warnings"}` |
 
 Values and conventions:
 
@@ -615,3 +616,20 @@ ifcnext_call(NULL, {"op":"edit","path":"flat.ifc","output":"flat-v2.ifc","ops":[
   {"op":"column","storey":"Level 1","at":[3000,2000],"width":300,"height":3000}]})
 → {"path":"flat-v2.ifc","saved":{"changed":5,"added":22,"deleted":26,...},"results":[...]}
 ```
+
+### Merging files
+
+The static `merge` operation writes the first of `models` with all objects of the others to `output`. All files
+need the same schema. It works on paths of this computer only: `ifcnext serve` and MCP do not offer it.
+
+- The first file is copied byte for byte, but for its project when that gets another context or unit. Entities of the others get new ids.
+- There is one `IfcProject`, one context of each kind and one `IfcApplication` of each program. With `join`, a site,
+  building, facility or storey that has the GlobalId of one in an earlier file, or its class, its name and its parent (and a
+  storey its elevation, to 1 mm), is that one. Its elements go there. Its own attributes, properties and
+  classifications are left out: those of the earlier file count. One with a shape of its own is not joined.
+- Plain and typed measures (lengths, areas, volumes, angles, masses, ...) are converted to the units of the first
+  file, but for values with a unit of their own. A unit the first file does not declare is added to its project.
+- `"coordinates": "map"` moves the files to their places on the map as `clash` does: when all have one in
+  the same coordinate reference system. Otherwise coordinates stay, and `warnings` says so when places differ.
+- A GlobalId that an earlier file uses is replaced (`new_guids`), always by the same one for the same files.
+

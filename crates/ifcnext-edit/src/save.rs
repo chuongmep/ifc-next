@@ -160,6 +160,11 @@ impl Editor {
 
     /// Stream the edited file: original bytes between edited statements.
     fn write(&self, out: &mut impl Write) -> Result<u64> {
+        self.write_with(out, &mut |_| Ok(0))
+    }
+
+    /// As [`Editor::write`], with what `more` writes (and counts) after the last statement.
+    pub(crate) fn write_with(&self, out: &mut impl Write, more: &mut dyn FnMut(&mut dyn Write) -> Result<u64>) -> Result<u64> {
         let buf = self.model.bytes();
         let end = data_end(buf)?;
         // edited statements of the original file, in file order
@@ -215,9 +220,10 @@ impl Editor {
             put(out, &st.args)?;
             put(out, b";\n")?;
         }
+        let n_more = more(out)?;
         put(out, &buf[end..])?;
         out.flush()?;
-        Ok(n)
+        Ok(n + n_more)
     }
 }
 
@@ -239,7 +245,7 @@ fn rfind_word(buf: &[u8], word: &[u8]) -> Option<usize> {
     memchr::memrchr2_iter(b'E', b'e', buf).find(|&at| buf[at..].get(..word.len()).is_some_and(|w| w.eq_ignore_ascii_case(word)))
 }
 
-fn same_file(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
         (Ok(x), Ok(y)) => x == y,
         _ => a == b,

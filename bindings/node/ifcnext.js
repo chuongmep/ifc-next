@@ -375,6 +375,11 @@ class Editor extends Building {
   }
 }
 
+/** Put several files into one: the first with all objects of the others, in its units. */
+function merge(files, output, { join = true, coordinates = "map", overwrite = false } = {}) {
+  return call("merge", { models: files.map(String), output: String(output), join, coordinates, overwrite });
+}
+
 /** Edit a file in one call: open, run `ops`, save to options.output (default: in place). */
 function edit(file, ops, { output, overwrite = false } = {}) {
   return call("edit", { path: String(file), ops, output: output === undefined ? undefined : String(output), overwrite });
@@ -491,7 +496,7 @@ async function openStream(source, { size, name } = {}) {
 }
 
 module.exports = {
-  ABI_VERSION, IfcError, Handle, Model, Writer, Editor, call, create, edit, clash, convert, convertFormats, validate, checkFormula, openBytes, openStream,
+  ABI_VERSION, IfcError, Handle, Model, Writer, Editor, call, create, edit, merge, clash, convert, convertFormats, validate, checkFormula, openBytes, openStream,
   open: (file) => new Model(file),
   version: () => call("version"),
   setLog, logRecords, diagnostics,

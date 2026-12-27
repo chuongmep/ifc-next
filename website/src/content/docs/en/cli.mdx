@@ -67,6 +67,7 @@ Global options can appear before or after the command name.
 | [`clash`](#clash) | Clash detection in one model or between several: hard, clearance, duplicates, with rules |
 | [`create`](#create) | Build a new IFC file from JSON operations (walls, doors, windows, slabs, spaces) |
 | [`edit`](#edit) | Edit an existing IFC file: attributes, properties, quantities, deletes, new elements |
+| [`merge`](#merge) | Merge IFC files into one: one project, shared storeys, one set of units |
 | [`serve`](#serve) | HTTP API and MCP over a folder of models |
 | [`mcp`](#mcp) | MCP server on stdin/stdout for AI agents |
 | [`keys`](#keys), [`projects`](#keys) | API keys and projects of a store, for `serve` |
@@ -339,6 +340,14 @@ Runs a JSON list of operations (or `{"ops": [...]}`) on an existing file and sav
  {"op": "delete_element", "ids": [245]},
  {"op": "wall", "storey": "Level 1", "start": [0, 4000], "end": [6000, 4000], "thickness": 200, "height": 3000}]
 ```
+
+## merge
+
+```sh
+ifcnext merge FILE FILE [FILE ...] -o OUT.ifc [--separate] [--coordinates map|model] [--overwrite]
+```
+
+Puts several IFC files into one, the main file first. See [Merge files into one](edit-ifc.html#merge).
 
 ## serve
 

@@ -1696,7 +1696,7 @@ public struct VersionInfo: JSONReply {
     public var writerOps: [String] { jStrings(raw["writer_ops"]) }
     /// Operations on an `Editor`.
     public var editorOps: [String] { jStrings(raw["editor_ops"]) }
-    /// Stateless operations (`version`, `create`, `edit`, `clash`, `convert`, `log`, `diagnostics`).
+    /// Stateless operations (`version`, `create`, `edit`, `merge`, `clash`, `convert`, `log`, `diagnostics`).
     public var staticOps: [String] { jStrings(raw["static_ops"]) }
 }
 

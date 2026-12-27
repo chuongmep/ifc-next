@@ -211,7 +211,6 @@ its case fails with `FIXED`, so that it gets updated.
 |---|---|
 | [004](cases/004_who_made_it.py) | The Python SDK does not give the file header (author, time, description). The command `ifcnext info` does. |
 | [077](cases/077_product_library.py) | The shape of a type without an occurrence is not converted. A warning says so. |
-| [099](cases/099_merge_two_files.py) | There is no merge. The models can be read, clashed and exported side by side. |
 
 <!-- end of limits -->
 

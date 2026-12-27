@@ -157,6 +157,8 @@ typedef struct ifcnext_bytes {
 #define IFCNEXT_OP_CREATE "create"
 /** {"path","ops":[..],"output"?,"overwrite"?} -> {"path","results","saved"}. */
 #define IFCNEXT_OP_EDIT "edit"
+/** {"models":[paths],"output","join"?,"coordinates"?,"overwrite"?} -> {"path","entities","models":[..],"warnings"}. */
+#define IFCNEXT_OP_MERGE "merge"
 /** {"level"?:"off"|"error"|"warn"|"info"|"debug"|"trace","file"?:path|null,"stderr"?,"since"?}
  *  -> {"level","file","stderr","capacity","seq","records"?}: the shared log. */
 #define IFCNEXT_OP_LOG "log"

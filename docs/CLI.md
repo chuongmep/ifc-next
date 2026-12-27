@@ -251,6 +251,16 @@ Operations: `set_attribute`, `set_property`, `set_quantity`, `set_material`, `se
 storey; see docs/ABI.md, Editor. A GlobalId that another object of the file already
 has is refused (`duplicate GlobalId`).
 
+## Merging
+
+`ifcnext merge FILE FILE ... -o OUT` puts files into one: the first with all objects of the others, in its units. Sites,
+buildings and storeys of the same name become one (`--separate`: not), models that say where they are on the map are
+moved to their places (`--coordinates model`: not). See docs/ABI.md, Merging files.
+
+```sh
+ifcnext merge architecture.ifc structure.ifc mep.ifc -o building.ifc
+```
+
 ## HTTP API (`ifcnext serve`)
 
 `ifcnext serve --root DIR [--bind 127.0.0.1:8080]` answers the operations at

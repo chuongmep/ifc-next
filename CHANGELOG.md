@@ -23,6 +23,9 @@ when the minor version goes up, and each one is listed here.
   site), and `remove_unused` takes out shapes, profiles, placements and styles that nothing uses, such as those of
   deleted elements.
 - `info` puts points of the model on the map: `points` (`--point X,Y,Z`, `Model.to_map()` in Python, `toMap()` in Node).
+- `merge` puts several files into one (`ifcnext merge a.ifc b.ifc -o all.ifc`, `ifcnext.merge()` in Python, `merge()` in Node,
+  the operation `merge` elsewhere): one project, one of each site, building and storey of the same name, numbers in the units
+  of the first file, and models at their places on the map.
 - `sample/use-cases`: 22 more cases, on quantity takeoff, units and materials, 122 in all.
 - `info` tells where the model is on the map (`map_position`): the coordinate reference system, east, north and height of its
   origin in metres, and the angle from east to its x axis.

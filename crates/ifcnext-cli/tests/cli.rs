@@ -716,7 +716,7 @@ fn the_first_help_is_short() {
         let o = common::ifcnext().args(args).output().unwrap();
         let text = String::from_utf8([o.stdout, o.stderr].concat()).unwrap();
         assert!(text.contains("\n  info ") && text.contains("\nExamples:\n"), "{text}");
-        assert!(text.lines().count() <= 43 && text.lines().all(|l| l.len() <= 80), "{args:?}:\n{text}");
+        assert!(text.lines().count() <= 44 && text.lines().all(|l| l.len() <= 80), "{args:?}:\n{text}");
     }
 }
 
