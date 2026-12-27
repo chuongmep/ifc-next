@@ -976,7 +976,7 @@ type VersionInfo struct {
 	WriterOps []string `json:"writer_ops"`
 	// EditorOps lists the operations on an Editor.
 	EditorOps []string `json:"editor_ops"`
-	// StaticOps lists the stateless operations: version, create, edit, clash, convert, validate, validate_check, log, diagnostics.
+	// StaticOps lists the stateless operations: version, create, edit, merge, clash, convert, validate, validate_check, log, diagnostics.
 	StaticOps []string `json:"static_ops"`
 	Reply
 }

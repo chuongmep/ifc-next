@@ -1916,7 +1916,7 @@ function checkFormula(?string $formula = null): array
  * operation this library offers: ['abi', 'version', 'objects', 'model_ops', 'writer_ops',
  * 'editor_ops', 'static_ops']).
  *
- * @param string $op Operation name: version, create, edit, clash, convert, validate, validate_check, log, diagnostics.
+ * @param string $op Operation name: version, create, edit, merge, clash, convert, validate, validate_check, log, diagnostics.
  * @param array<string, mixed> $args Request fields; null values are left out.
  * @return mixed The decoded reply.
  * @throws IfcException When the operation fails.

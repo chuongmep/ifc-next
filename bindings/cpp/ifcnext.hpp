@@ -1381,7 +1381,7 @@ public:
     std::vector<std::string> writer_ops() const { return strings("writer_ops"); }
     /// Operations on an Editor.
     std::vector<std::string> editor_ops() const { return strings("editor_ops"); }
-    /// Stateless operations (version, create, edit, clash, convert, validate, validate_check, log, diagnostics).
+    /// Stateless operations (version, create, edit, merge, clash, convert, validate, validate_check, log, diagnostics).
     std::vector<std::string> static_ops() const { return strings("static_ops"); }
 };
 
