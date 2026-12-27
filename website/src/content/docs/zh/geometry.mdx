@@ -2,7 +2,7 @@
 title: "几何与转换"
 description: "用 ifcnext 将 IFC 几何转换为 GLB、glTF、OBJ、STL 和 USD：选项、坐标系、支持范围与性能。"
 updated: "2026-12-13"
-source: "27c7287489be"
+source: "f6cb4ee8427a"
 ---
 
 <p class="lead">`ifcnext convert` 把 IFC 模型中的产品转换为三角网格，并写出为 **GLB**（二进制 glTF 2.0）、**glTF**、**OBJ**（+ MTL）、**STL** 或 **USD**。（它也能写出表格和 进度计划：见 [转换](convert.html)。）洞口会被扣减，所有网格的法向 朝外。输出以流式写出，因此即使是非常大的模型，转换时的内存占用也有上限。</p>
@@ -53,6 +53,16 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no
 | USD (`.usda`) | `/Model` 下每个产品一个 `Xform`，每种颜色一个 `Mesh` | 属性 `ifc:globalId`、`ifc:class`、`ifc:name`、`ifc:id` | Omniverse、Reality Composer、USD 管线；`metersPerUnit = 1` |
 
 颜色依次取自面集的逐面颜色（`IfcIndexedColourMap`）、表示上的样式项、材质样式和按类型设定的默认值。例如， 窗呈玻璃质感，楼板为灰色。
+
+## 纹理 {#textures}
+
+GLB 和 glTF 包含模型贴在面集上的纹理（`IfcIndexedTriangleTextureMap` 和 `IfcIndexedPolygonalTextureMap`，IFC4 及以后）。洞口切割墙体时，图片保持原位。
+
+- 模型内的图片（`IfcBlobTexture`、`IfcPixelTexture`）会放入输出。
+- 单独文件中的图片（`IfcImageTexture`）如果位于模型所在文件夹或其下级，命令行会将其放入输出。否则以及在 SDK 中，输出像模型一样引用该文件，并给出警告。
+- glTF 只有 PNG 和 JPEG。其他类型的纹理会被略去并给出警告，构件保留自己的颜色。
+
+不绘制：不是由上述映射定位的纹理、纹理的 `TextureTransform`，以及其他格式和 Web 查看器中的纹理。
 
 ## 单位与坐标 {#units}
 

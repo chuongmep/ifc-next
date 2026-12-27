@@ -11,8 +11,8 @@ use ifcnext::geom::{Kernel, Settings, Shape};
 use ifcnext::query::Query;
 use ifcnext::{FxSet, Model};
 use rayon::prelude::*;
-use std::io::Write;
-use std::path::PathBuf;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 
 /// Products tessellated per batch.
 const BATCH: usize = 4096;
@@ -158,6 +158,28 @@ fn uri_encode(name: &str) -> String {
         }
     }
     s
+}
+
+/// Largest picture file that is put into an output.
+const PICTURE_MAX: u64 = 256 << 20;
+
+/// The file `name` of a model whose pictures are in `folder`: there, or, as models often name the folder of the
+/// computer that wrote them, the file of that name. Nothing outside of the folder is read.
+fn picture(folder: &Path, name: &str) -> Option<Vec<u8>> {
+    if name.contains("://") {
+        return None;
+    }
+    let folder = folder.canonicalize().ok()?;
+    let name = name.replace('\\', "/");
+    let file_name = name.rsplit('/').next()?;
+    let read = |n: &str| {
+        let path = folder.join(n).canonicalize().ok().filter(|p| p.starts_with(&folder))?;
+        let about = path.metadata().ok().filter(|a| a.is_file() && a.len() <= PICTURE_MAX)?;
+        let mut bytes = Vec::with_capacity(about.len() as usize);
+        std::fs::File::open(&path).ok()?.take(PICTURE_MAX).read_to_end(&mut bytes).ok()?;
+        ifcnext::geom::mime(&bytes).map(|_| bytes)
+    };
+    read(&name).or_else(|| read(file_name))
 }
 
 /// The output of one geometry conversion.
@@ -390,7 +412,10 @@ pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, re
             settings.include = vec!["-".into()];
         }
     }
-    let k = Kernel::new(m, settings);
+    let mut k = Kernel::new(m, settings);
+    if matches!(format, Format::Glb | Format::Gltf) {
+        report.warnings.extend(k.read_textures(|name| picture(o.pictures.as_deref()?, name)));
+    }
     let ids = selected_products(m, &k, o, stand_ins)?;
     let y_up = o.y_up.unwrap_or(matches!(format, Format::Glb | Format::Gltf));
     let mut opts = ExportOptions { scale: k.length_unit, y_up, ..Default::default() };

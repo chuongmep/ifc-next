@@ -23,6 +23,9 @@ when the minor version goes up, and each one is listed here.
   site), and `remove_unused` takes out shapes, profiles, placements and styles that nothing uses, such as those of
   deleted elements.
 - `info` puts points of the model on the map: `points` (`--point X,Y,Z`, `Model.to_map()` in Python, `toMap()` in Node).
+- `convert` to GLB and glTF writes the textures of face sets (`IfcIndexedTriangleTextureMap`, `IfcIndexedPolygonalTextureMap`), also where
+  openings cut them. Pictures come from the model, or from PNG and JPEG files in its folder. In Rust: `Kernel::read_textures`,
+  `Shape::by_look`, `Options::pictures`.
 - `sample/use-cases`: 22 more cases, on quantity takeoff, units and materials, 122 in all.
 - `info` tells where the model is on the map (`map_position`): the coordinate reference system, east, north and height of its
   origin in metres, and the angle from east to its x axis.

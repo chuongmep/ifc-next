@@ -21,9 +21,11 @@ mod sectioned;
 mod solid;
 mod style;
 mod surface;
+mod texture;
 pub(crate) mod tol;
 
-pub use face_colours::FaceColours;
+pub use face_colours::{FaceColours, Textured};
+pub use texture::{mime, Picture, Texture};
 pub use csg::{boolean, repair, trim, BooleanOp};
 pub use profile::Profile;
 pub use solid::{extrude, loft, sweep};
@@ -98,6 +100,8 @@ pub struct Part {
     pub instance: Option<Instance>,
     /// Faces with colours of their own (IfcIndexedColourMap): see [`Shape::by_colour`].
     pub faces: Option<FaceColours>,
+    /// The picture on this part, in one that [`Shape::by_look`] gives.
+    pub textured: Option<Textured>,
 }
 
 /// A part drawn from a shared mesh: the mesh of a mapped representation,
@@ -122,7 +126,7 @@ impl Part {
     }
     /// A copy placed by `t`, with `mesh` or `instance` for its triangles.
     fn placed(&self, mesh: Mesh, instance: Option<Instance>, t: &Transform) -> Part {
-        Part { mesh, color: self.color, finish: self.finish.clone(), instance, faces: self.faces.as_ref().map(|f| f.placed(t)) }
+        Part { mesh, color: self.color, finish: self.finish.clone(), instance, faces: self.faces.as_ref().map(|f| f.placed(t)), textured: None }
     }
     /// Number of triangles, shared ones included.
     pub fn triangle_count(&self) -> usize {
@@ -224,6 +228,8 @@ pub struct Kernel<'m> {
     styles: FxMap<u64, Look>,
     /// The IfcIndexedColourMap of a face set.
     colour_maps: FxMap<u64, u64>,
+    /// Face set → its texture map and the texture (see [`Kernel::read_textures`]).
+    texture_maps: FxMap<u64, (u64, std::sync::Arc<Texture>)>,
     product_colors: FxMap<u64, Look>,
     openings: FxMap<u64, Vec<u64>>,
     /// Openings that cut the parts of their host, built on first use.
@@ -377,6 +383,7 @@ impl<'m> Kernel<'m> {
             placements: Placements::default(),
             styles: FxMap::default(),
             colour_maps: FxMap::default(),
+            texture_maps: FxMap::default(),
             product_colors: FxMap::default(),
             openings: FxMap::default(),
             shared_openings: FxMap::default(),

@@ -53,6 +53,16 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no
 
 Colours come from the faces of a face set (`IfcIndexedColourMap`), then from styled items on the representation, then from material styles, then from per-type defaults. For example, windows are glass-like and slabs are grey.
 
+## Textures {#textures}
+
+GLB and glTF have the textures that a model puts on its face sets (`IfcIndexedTriangleTextureMap` and `IfcIndexedPolygonalTextureMap`, IFC4 and later). Where an opening cuts a wall, the picture stays in its place.
+
+- Pictures in the model itself (`IfcBlobTexture`, `IfcPixelTexture`) are put into the output.
+- A picture in a file of its own (`IfcImageTexture`) is put in by the command line when it is in the folder of the model or below it. Otherwise, and in the SDKs, the output refers to the file as the model does, and a warning says so.
+- PNG and JPEG are the only kinds glTF has. A texture of another kind is left out with a warning, and the element keeps its colour.
+
+Not drawn: textures that are not placed by such a map, the `TextureTransform` of a texture, and textures in the other formats and the web viewer.
+
 ## Units and coordinates {#units}
 
 Exported geometry is always in **metres**, whatever unit the IFC file uses: a wall 4000 long in a millimetre model is 4 units long in the GLB, and a model in feet is converted the same way. You never scale a mesh by hand.
