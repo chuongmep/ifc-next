@@ -6,13 +6,13 @@ use crate::args::str_list;
 use crate::{ErrorCode, OpError, OpResult};
 use ifcnext::georef::MapPosition;
 use ifcnext::math::{v3, V3};
-use ifcnext::meta::{json_str, Node};
+use ifcnext::meta::json_str;
 use ifcnext::query::{self, Filter, Query};
 use ifcnext::types::is_physical;
 use ifcnext::units::Units;
 use ifcnext_write::schema::tables;
 use rayon::prelude::*;
-use ifcnext::{Entity, FxMap, FxSet, Model, Value};
+use ifcnext::{Entity, FxMap, Model, Value};
 use serde_json::{json, Value as Json};
 
 /// One entity as a JSON record: {"id":1,"type":"IFCWALL","args":[...]}.
@@ -113,7 +113,7 @@ pub fn incomplete_warning(m: &Model) -> Option<String> {
 }
 
 /// What to say about the file next to a full list or export: that it is cut off, and that lines cannot be read.
-/// Reads the line of every object; `info`, `count` and `group` answer from the index and do not.
+/// Reads the line of every object, until the table of the model is there; `info`, `count` and `group` answer from the index and do not.
 pub fn file_warnings(m: &Model) -> Vec<String> {
     incomplete_warning(m).into_iter().chain(unreadable_warning(m)).collect()
 }
@@ -122,9 +122,12 @@ pub fn file_warnings(m: &Model) -> Vec<String> {
 /// syntax error: they are in no list and no 3D model, and nothing else tells that they are missing.
 pub fn unreadable_warning(m: &Model) -> Option<String> {
     const NAMED: usize = 5;
+    if m.is_known_readable() {
+        return None;
+    }
     let schema = tables::of(&m.schema());
     let types: Vec<&String> = m.type_names().iter().filter(|ty| schema.is_a(ty, "IFCROOT")).collect();
-    let mut bad: Vec<(u64, &str)> = types.into_par_iter().flat_map_iter(|ty| m.by_type(ty).filter(|e| e.args().is_err()).map(move |e| (e.id(), ty.as_str()))).collect();
+    let mut bad: Vec<(u64, &str)> = types.into_par_iter().flat_map(|ty| m.par_by_type(ty).filter(|e| e.args().is_err()).map(move |e| (e.id(), ty.as_str()))).collect();
     bad.sort_unstable();
     let named: Vec<String> = bad.iter().take(NAMED).map(|(id, ty)| format!("#{id} {ty}")).collect();
     let more = if bad.len() > NAMED { ", ..." } else { "" };
@@ -154,51 +157,43 @@ pub fn tree(m: &Model) -> Json {
         json!({"id": n.id, "type": n.ty, "name": n.name, "guid": n.guid, "children": n.children.iter().map(node).collect::<Vec<_>>()})
     }
     let roots = ifcnext::meta::spatial_tree(m);
-    let unplaced = unplaced(m, &roots);
+    let unplaced = unplaced(m);
     let mut out: Vec<Json> = roots.iter().map(node).collect();
     if let Some(first) = out.first_mut().filter(|_| !unplaced.is_empty()) {
-        first["unplaced"] = unplaced.iter().map(|n| json!({"id": n.id, "type": n.ty, "name": n.name, "guid": n.guid})).collect();
+        first["unplaced"] = unplaced
+            .iter()
+            .map(|e| {
+                let (guid, name) = guid_and_name(e);
+                json!({"id": e.id(), "type": e.type_name(), "name": name, "guid": guid})
+            })
+            .collect();
     }
     Json::Array(out)
 }
 
-/// An element that is in none of the spatial trees.
-struct Unplaced {
-    id: u64,
-    ty: String,
-    name: String,
-    guid: String,
-}
-
-/// The elements that are in none of `roots`, by id: they are in no storey or other place,
+/// The elements that are in none of the spatial trees, by id: they are in no storey or other place,
 /// nor part of an element that is. Openings, and markings on a surface, belong to an
 /// element in another way and are left out.
-fn unplaced(m: &Model, roots: &[Node]) -> Vec<Unplaced> {
-    fn mark(n: &Node, seen: &mut FxSet<u64>) {
-        seen.insert(n.id);
-        n.children.iter().for_each(|c| mark(c, seen));
-    }
-    let mut seen = FxSet::default();
-    roots.iter().for_each(|r| mark(r, &mut seen));
+fn unplaced(m: &Model) -> Vec<Entity<'_>> {
+    let placed = ifcnext::meta::placed_ids(m);
     let is_element = |ty: &str| is_physical(ty) && tables::all().iter().any(|s| s.is_a(ty, "IFCELEMENT") && !s.is_a(ty, "IFCFEATUREELEMENT"));
-    let mut out = Vec::new();
-    for (ty, _) in m.type_counts().into_iter().filter(|(ty, _)| is_element(ty)) {
-        for e in m.by_type(ty).filter(|e| !seen.contains(&e.id())) {
-            let args = e.args().unwrap_or_default();
-            let text = |i: usize| args.get(i).and_then(|v| v.as_str()).map(|s| s.into_owned()).unwrap_or_default();
-            // IfcRoot.GlobalId and IfcRoot.Name
-            out.push(Unplaced { id: e.id(), ty: ty.to_string(), name: text(2), guid: text(0) });
-        }
-    }
-    out.sort_unstable_by_key(|u| u.id);
+    let types: Vec<&str> = m.type_counts().into_iter().map(|(ty, _)| ty).filter(|ty| is_element(ty)).collect();
+    let mut out: Vec<Entity> = types.into_par_iter().flat_map(|ty| m.par_by_type(ty).filter(|e| placed.binary_search(&e.id()).is_err())).collect();
+    out.par_sort_unstable_by_key(|e| e.id());
     out
+}
+
+/// GlobalId and name of an element, empty when it has none.
+fn guid_and_name(e: &Entity) -> (String, String) {
+    let (guid, name) = ifcnext::meta::guid_and_name(e.type_name(), &e.args().unwrap_or_default());
+    (guid.unwrap_or_default(), name.unwrap_or_default())
 }
 
 /// The warning for elements that are in no place of the tree.
 pub fn unplaced_warning(m: &Model) -> Option<String> {
     const NAMED: usize = 5;
-    let ids = unplaced(m, &ifcnext::meta::spatial_tree(m));
-    let named: Vec<String> = ids.iter().take(NAMED).map(|n| format!("#{} {} {}", n.id, n.ty, json_str(&n.name))).collect();
+    let ids = unplaced(m);
+    let named: Vec<String> = ids.iter().take(NAMED).map(|e| format!("#{} {} {}", e.id(), e.type_name(), json_str(&guid_and_name(e).1))).collect();
     let more = if ids.len() > NAMED { ", ..." } else { "" };
     let (what, s) = if ids.len() == 1 { ("element is", "it") } else { ("elements are", "they") };
     (!ids.is_empty()).then(|| format!("{} {what} in no storey, space or other place, so {s} cannot be found by floor and many programs do not show {}: {}{more} (all: elements with the filter !container?)", ids.len(), if ids.len() == 1 { "it" } else { "them" }, named.join(", ")))

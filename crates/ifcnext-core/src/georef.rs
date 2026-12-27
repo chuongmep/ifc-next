@@ -4,6 +4,7 @@
 use crate::geom::Kernel;
 use crate::math::{v3, Transform, V3};
 use crate::{units, FxMap, Model, Value};
+use rayon::prelude::*;
 
 /// The place of a model on the map.
 #[derive(Clone, Debug, PartialEq)]
@@ -129,9 +130,11 @@ fn from_property_set(m: &Model, model_unit: f64) -> Option<MapPosition> {
         return None;
     }
     let set = |name: &str| {
-        m.by_type("IFCPROPERTYSET").find_map(|e| {
+        m.par_by_type("IFCPROPERTYSET").find_map_first(|e| {
             // most sets are others: look before reading
-            if !e.raw_args().windows(name.len()).any(|w| w.eq_ignore_ascii_case(name.as_bytes())) {
+            let raw = e.raw_args();
+            let named = |underscore: usize| raw.get(underscore.checked_sub(5)?..)?.get(..name.len()).map(|w| w.eq_ignore_ascii_case(name.as_bytes()));
+            if !memchr::memchr_iter(b'_', raw).any(|i| named(i) == Some(true)) {
                 return None;
             }
             let a = e.args().ok()?;

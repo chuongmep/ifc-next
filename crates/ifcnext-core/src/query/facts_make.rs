@@ -206,6 +206,7 @@ fn write(m: &Model, origin: &Origin, f: std::fs::File) -> Result<()> {
     words[..5].copy_from_slice(&[VERSION, s.len, s.mtime, s.changed, s.file]);
     words[5..12].copy_from_slice(&sizes);
     words[12] = sum.total();
+    words[13] = m.par_iter().all(|e| e.args().is_ok()) as u64;
     words[WORDS - 1] = head_sum(&words);
     let mut w = std::io::BufWriter::with_capacity(4 << 20, f);
     w.write_all(MAGIC)?;
@@ -322,6 +323,21 @@ mod tests {
     fn has_table(m: &Model) -> bool {
         Query { filters: vec![Filter::parse("name?").unwrap()], ..Query::default() }.count(m).unwrap();
         m.facts_cell().wait(m)
+    }
+
+    #[test]
+    fn a_table_knows_whether_all_lines_can_be_read() {
+        let good = source(200);
+        // a line that is no list of values, of an object no query asks for
+        let bad = good.replace("ENDSEC;\nEND-ISO", "#99999=IFCRELAGGREGATES('x',$,$,$,#1,(#2,,#3));\nENDSEC;\nEND-ISO");
+        for (tag, text, readable) in [("good", good, true), ("bad", bad, false)] {
+            let (kept, plain, dir) = both(tag, &text);
+            assert!(!kept.is_known_readable(), "no table yet");
+            assert!(has_table(&kept));
+            assert_eq!(kept.is_known_readable(), readable, "{tag}");
+            assert!(!plain.is_known_readable(), "a model without a cache");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]

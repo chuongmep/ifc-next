@@ -8,82 +8,7 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
-### Added
-
-- `ifcnext validate --quality` (`"rules": "quality"` in the SDKs, over HTTP and for MCP) finds what is valid IFC and may be wrong all
-  the same: stated volumes that are not those of the shapes, shapes that cannot be built, elements far away from all
-  others, units that the project does not declare, types of another class, geometry that nothing uses, and the
-  elements that make the model heavy.
-- Material takeoff: the operation `materials` (`Model.materials()` in Python) gives the volume and weight of each material, and the
-  layers, profiles and constituents of each element with their thickness, share and volume. Volumes come from the
-  quantities, or from the shape of elements that state none.
-- Editing: `set_material` gives elements or types a material by name, or a layer set by id, in place of the one they had
-  (`Editor.set_material()` in Python, `setMaterial()` in Node, `ifcnext edit` and MCP).
-- Editing: `set_map_position` says where the model is on the map (`IfcMapConversion`, in IFC2X3 the property sets of the
-  site), and `remove_unused` takes out shapes, profiles, placements and styles that nothing uses, such as those of
-  deleted elements.
-- `info` puts points of the model on the map: `points` (`--point X,Y,Z`, `Model.to_map()` in Python, `toMap()` in Node).
-- `merge` puts several files into one (`ifcnext merge a.ifc b.ifc -o all.ifc`, `ifcnext.merge()` in Python, `merge()` in Node,
-  the operation `merge` elsewhere): one project, one of each site, building and storey of the same name, numbers in the units
-  of the first file, and models at their places on the map.
-- `sample/use-cases`: 22 more cases, on quantity takeoff, units and materials, 122 in all.
-- `info` tells where the model is on the map (`map_position`): the coordinate reference system, east, north and height of its
-  origin in metres, and the angle from east to its x axis.
-- `convert`, `tree`, `validate` and `clash` say in `warnings` (standard error in the CLI) what was silent before: an empty 3D
-  file and why it is empty, elements that have only lines, elements in no storey or other place (`unplaced` in the JSON of
-  `tree`), a side of a clash test that selects nothing, and a class, field or model that no file has.
-- `convert` to GLB and glTF writes the textures of face sets (`IfcIndexedTriangleTextureMap`, `IfcIndexedPolygonalTextureMap`), also where
-  openings cut them. Pictures come from the model, or from PNG and JPEG files in its folder. In Rust: `Kernel::read_textures`,
-  `Shape::by_look`, `Options::pictures`.
-- Keys that nothing reads are named, with the likely one, in clash tests and in the requests of `convert`, `create` and
-  `edit`: `tolrance`, did you mean `tolerance`? A key that starts with `_` is a note.
-
-### Changed
-
-- `clash` finds the elements near each other with a tree of their boxes instead of a sweep along x: 60,000 elements in a tower take
-  0.15 s instead of 4.9 s, 20,000 along a street 0.01 s instead of 5.9 s. The clashes are the same.
-- `clash` between files compares them by their place on the map when all of them have one in the same coordinate reference
-  system, and warns when that moves them. `coordinates: "model"` (`--coordinates model`) compares the coordinates in the
-  files, as before. The clash tool of the browser viewer still does that.
-- `convert` ends with exit code 1 when every element failed and the 3D file is empty.
-- `create`: the `Qto_` set of a roof, covering, footing, member or pile has the quantities the standard gives that class. The others
-  are in `BaseQuantities`: the volume of a slab written as `IfcRoof` moves there from `Qto_RoofBaseQuantities`.
-- `IfcSpatialZone` (fire compartments and the like) is left out of 3D formats and of the browser viewer by default, as `IfcSpace` is.
-  `--include IfcSpatialZone` or `--exclude ""` shows them, see-through.
-
-### Fixed
-
-- Holes in the faces of breps and face sets that overlap each other or cross the outline are left out. Before, they were
-  filled or covered twice: a public model had 116 m² of holes filled in one slab.
-- Face sets with corners that are not in their list of points, as in files that count the points from 0, have a warning that tells
-  how many faces are missing or incomplete. Before, these faces were left out without a word.
-- `create`: the quantities of walls and slabs count a part that openings or holes share once, and leave out what
-  reaches over the edge. Those of a wall include `extend_start` and `extend_end`.
-- `create`: a `seed` or `project_key` given as a number is used. Before, it had no effect and the GlobalIds were new each time.
-- An object that is only referred to by a storey (`IfcRelReferencedInSpatialStructure`), as fire zones often are, is in
-  `tree` and has a `storey` and `container`.
-- OBJ keeps the micrometre far from the origin. Before, its numbers were rounded to 32 bits, half a metre at map coordinates.
-- `material` is the material of the element's type when the element has none of its own, in records, filters, groups and
-  exported tables. Before, it was empty for these elements, while rules and IDS files did find it. When a file gives an
-  element several material associations, all of them now take the first.
-- A record of a material shows its name. Before, `name` was the category and `guid` the name of an `IfcMaterial`. The
-  properties of materials (density, strength, ...) can be read: by `props` with the id of the material, by
-  `elements`, and in rules, as `[Materials].[Pset_MaterialCommon.MassDensity]`. Before, only IDS files found them.
-- Pipes and round columns cut at an angle keep their whole shape. Before, a cylindrical face with slanted ends was cut
-  straight through, and up to half of the volume was missing, without a warning.
-- An element cut or joined by a boolean has the colour of the solid it starts from, when the boolean has none of its own.
-- An extrusion along the plane of its own profile, which has no volume, has a warning. Before, it was drawn flat without a word.
-- Each shell of a surface model is drawn in its own colour.
-- A comment without an end is an error that names its line. Before, all that follows it was missing without a word, and
-  `validate` found no problem.
-- `convert`, `elements`, `materials` and `validate --rules` warn when the line of an element, relation or property set
-  cannot be read, and name it. Before, it was left out without a word, and only `validate` told.
-- Emoji and other characters past U+FFFF are written as `\X4\`. Other programs lost them in the form used before.
-- Elements of only lines or points no longer count as failed. They are still not drawn, and `convert` still names them.
-- 102 tests from the issues of web-ifc.
-- 41 tests from the issues of 28 other IFC viewers and libraries, and from forums.
-
-## [0.9.0] - 2026-12-26
+## [0.9.0] - 2026-12-27
 
 ### Added
 
@@ -101,8 +26,34 @@ when the minor version goes up, and each one is listed here.
   of all languages say which of the two a value is in.
 - The 426 public IDS files of buildingSMART are in `testdata/buildingsmart` and run as tests: the conformance suite
   (334 pairs of an IDS and a model), the examples and the files of the audit tool.
-- `sample/use-cases`: 100 questions that people asked in forums and GitHub issues, each answered with a short Python script that
+- `sample/use-cases`: 122 questions that people asked in forums and GitHub issues, each answered with a short Python script that
   checks its own answer. CI runs them. The README lists what ifcnext cannot do yet.
+- `ifcnext validate --quality` (`"rules": "quality"` in the SDKs, over HTTP and for MCP) finds what is valid IFC and may be wrong all
+  the same: stated volumes that are not those of the shapes, shapes that cannot be built, elements far away from all
+  others, units that the project does not declare, types of another class, geometry that nothing uses, and the
+  elements that make the model heavy.
+- Material takeoff: the operation `materials` (`Model.materials()` in Python) gives the volume and weight of each material, and the
+  layers, profiles and constituents of each element with their thickness, share and volume. Volumes come from the
+  quantities, or from the shape of elements that state none.
+- Editing: `set_material` gives elements or types a material by name, or a layer set by id, in place of the one they had
+  (`Editor.set_material()` in Python, `setMaterial()` in Node, `ifcnext edit` and MCP).
+- Editing: `set_map_position` says where the model is on the map (`IfcMapConversion`, in IFC2X3 the property sets of the
+  site), and `remove_unused` takes out shapes, profiles, placements and styles that nothing uses, such as those of
+  deleted elements.
+- `info` puts points of the model on the map: `points` (`--point X,Y,Z`, `Model.to_map()` in Python, `toMap()` in Node).
+- `merge` puts several files into one (`ifcnext merge a.ifc b.ifc -o all.ifc`, `ifcnext.merge()` in Python, `merge()` in Node,
+  the operation `merge` elsewhere): one project, one of each site, building and storey of the same name, numbers in the units
+  of the first file, and models at their places on the map.
+- `info` tells where the model is on the map (`map_position`): the coordinate reference system, east, north and height of its
+  origin in metres, and the angle from east to its x axis.
+- `convert`, `tree`, `validate` and `clash` say in `warnings` (standard error in the CLI) what was silent before: an empty 3D
+  file and why it is empty, elements that have only lines, elements in no storey or other place (`unplaced` in the JSON of
+  `tree`), a side of a clash test that selects nothing, and a class, field or model that no file has.
+- `convert` to GLB and glTF writes the textures of face sets (`IfcIndexedTriangleTextureMap`, `IfcIndexedPolygonalTextureMap`), also where
+  openings cut them. Pictures come from the model, or from PNG and JPEG files in its folder. In Rust: `Kernel::read_textures`,
+  `Shape::by_look`, `Options::pictures`.
+- Keys that nothing reads are named, with the likely one, in clash tests and in the requests of `convert`, `create` and
+  `edit`: `tolrance`, did you mean `tolerance`? A key that starts with `_` is a note.
 
 ### Changed
 
@@ -124,7 +75,18 @@ when the minor version goes up, and each one is listed here.
 - 3D views in the docs no longer catch the mouse wheel: it scrolls the page, and zooms with Ctrl (⌘ on a Mac) held.
 - The home page of the docs has no 3D view any more; it stays in "Open a model in your browser".
 - Rust, breaking: `RuleSet` of `ifcnext-validate` has the field `hints`; `name_warnings` of `ifcnext-ops` is now
-  `model_warnings`, and `ObjectProps::new` takes the units of the model and has the field `own_units`.
+  `model_warnings`, and `ObjectProps::new` takes the units of the model and has the field `own_units`. `ifcnext_ops::info`
+  returns a `Result`, and some option and report types have new public fields.
+- `clash` finds the elements near each other with a tree of their boxes instead of a sweep along x: 60,000 elements in a tower take
+  0.15 s instead of 4.9 s, 20,000 along a street 0.01 s instead of 5.9 s. The clashes are the same.
+- `clash` between files compares them by their place on the map when all of them have one in the same coordinate reference
+  system, and warns when that moves them. `coordinates: "model"` (`--coordinates model`) compares the coordinates in the
+  files, as before. The clash tool of the browser viewer still does that.
+- `convert` ends with exit code 1 when every element failed and the 3D file is empty.
+- `create`: the `Qto_` set of a roof, covering, footing, member or pile has the quantities the standard gives that class. The others
+  are in `BaseQuantities`: the volume of a slab written as `IfcRoof` moves there from `Qto_RoofBaseQuantities`.
+- `IfcSpatialZone` (fire compartments and the like) is left out of 3D formats and of the browser viewer by default, as `IfcSpace` is.
+  `--include IfcSpatialZone` or `--exclude ""` shows them, see-through.
 
 ### Fixed
 
@@ -205,6 +167,35 @@ when the minor version goes up, and each one is listed here.
 - Web viewer: a small number is no longer shown as 0 (0.0004 m³/s), and what is copied or exported as CSV is not rounded to
   three decimals. With several models open, each row of the data table shows the unit of its own model, a sum over models in
   millimetres and metres is `null` instead of a wrong number, and a column added while the rows are read is no longer empty.
+- Holes in the faces of breps and face sets that overlap each other or cross the outline are left out. Before, they were
+  filled or covered twice: a public model had 116 m² of holes filled in one slab.
+- Face sets with corners that are not in their list of points, as in files that count the points from 0, have a warning that tells
+  how many faces are missing or incomplete. Before, these faces were left out without a word.
+- `create`: the quantities of walls and slabs count a part that openings or holes share once, and leave out what
+  reaches over the edge. Those of a wall include `extend_start` and `extend_end`.
+- `create`: a `seed` or `project_key` given as a number is used. Before, it had no effect and the GlobalIds were new each time.
+- An object that is only referred to by a storey (`IfcRelReferencedInSpatialStructure`), as fire zones often are, is in
+  `tree` and has a `storey` and `container`.
+- OBJ keeps the micrometre far from the origin. Before, its numbers were rounded to 32 bits, half a metre at map coordinates.
+- `material` is the material of the element's type when the element has none of its own, in records, filters, groups and
+  exported tables. Before, it was empty for these elements, while rules and IDS files did find it. When a file gives an
+  element several material associations, all of them now take the first.
+- A record of a material shows its name. Before, `name` was the category and `guid` the name of an `IfcMaterial`. The
+  properties of materials (density, strength, ...) can be read: by `props` with the id of the material, by
+  `elements`, and in rules, as `[Materials].[Pset_MaterialCommon.MassDensity]`. Before, only IDS files found them.
+- Pipes and round columns cut at an angle keep their whole shape. Before, a cylindrical face with slanted ends was cut
+  straight through, and up to half of the volume was missing, without a warning.
+- An element cut or joined by a boolean has the colour of the solid it starts from, when the boolean has none of its own.
+- An extrusion along the plane of its own profile, which has no volume, has a warning. Before, it was drawn flat without a word.
+- Each shell of a surface model is drawn in its own colour.
+- A comment without an end is an error that names its line. Before, all that follows it was missing without a word, and
+  `validate` found no problem.
+- `convert`, `elements`, `materials` and `validate --rules` warn when the line of an element, relation or property set
+  cannot be read, and name it. Before, it was left out without a word, and only `validate` told.
+- Emoji and other characters past U+FFFF are written as `\X4\`. Other programs lost them in the form used before.
+- Elements of only lines or points no longer count as failed. They are still not drawn, and `convert` still names them.
+- 102 tests from the issues of web-ifc.
+- 41 tests from the issues of 28 other IFC viewers and libraries, and from forums.
 
 ## [0.8.0] - 2026-12-25
 

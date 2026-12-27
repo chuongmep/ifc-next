@@ -74,7 +74,7 @@ pub struct RecordBuilder<'m> {
 const UNIT_TYPES: [&str; 4] = ["IFCSIUNIT", "IFCCONVERSIONBASEDUNIT", "IFCCONVERSIONBASEDUNITWITHOFFSET", "IFCDERIVEDUNIT"];
 
 /// `(child, parent)` pairs of every relationship of type `rel.ty`.
-pub(super) fn rel_pairs(m: &Model, rel: RelSpec) -> Vec<(u64, u64)> {
+pub(crate) fn rel_pairs(m: &Model, rel: RelSpec) -> Vec<(u64, u64)> {
     m.by_type(rel.ty)
         .collect::<Vec<_>>()
         .par_iter()
