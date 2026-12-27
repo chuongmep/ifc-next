@@ -695,6 +695,9 @@ impl Kernel<'_> {
             bail!("zero extrusion depth");
         }
         let v = dir * d;
+        if v.z.abs() < self.eps {
+            cx.warnings.push(format!("#{id}: drawn flat, without a volume: the direction of the extrusion is in the plane of its profile"));
+        }
         let mut m = Mesh::default();
         match end {
             Some(end) => {
