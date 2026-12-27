@@ -73,6 +73,8 @@ when the minor version goes up, and each one is listed here.
 - Each shell of a surface model is drawn in its own colour.
 - A comment without an end is an error that names its line. Before, all that follows it was missing without a word, and
   `validate` found no problem.
+- `convert`, `elements`, `materials` and `validate --rules` warn when the line of an element, relation or property set
+  cannot be read, and name it. Before, it was left out without a word, and only `validate` told.
 - Emoji and other characters past U+FFFF are written as `\X4\`. Other programs lost them in the form used before.
 - Elements of only lines or points no longer count as failed. They are still not drawn, and `convert` still names them.
 - 102 tests from the issues of web-ifc.

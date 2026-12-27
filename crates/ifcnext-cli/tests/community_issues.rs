@@ -164,13 +164,12 @@ fn geometrygym_112_113_lines_that_are_not_right() {
 /// The wall of a line that cannot be read is missing from the model and the
 /// lists: they have to say so.
 #[test]
-#[ignore = "known bug: convert and elements leave out an element whose line cannot be read, without a warning"]
 fn geometrygym_112_element_that_cannot_be_read() {
     let f = ifc("IFC4", BROKEN_WALL);
     let glb = f.path("o.glb");
     for (command, more) in [("convert", vec![glb.as_str()]), ("elements", vec![])] {
         let (_, out, err) = f.run(command, &more);
-        assert!(err.contains("#47"), "{command} says nothing: {out}{err}");
+        assert!(format!("{out}{err}").contains("#47 IFCWALL"), "{command} says nothing: {out}{err}");
     }
 }
 

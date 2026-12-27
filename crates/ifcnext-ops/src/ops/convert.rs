@@ -57,12 +57,12 @@ pub fn run(m: &Model, path: &str, req: &Json) -> OpResult<Out> {
 }
 
 /// What to know about the model the report is of: that its file is cut off
-/// (see [`super::model::incomplete_warning`]), and the names in `types`,
+/// (see [`super::model::file_warnings`]), and the names in `types`,
 /// `where` and `select` that it does not have (see [`super::model::name_hints`]).
 pub fn model_warnings(m: &Model, req: &Json, report: &Report) -> OpResult<Vec<String>> {
     let q = super::model::element_query(req)?;
     let empty = report.tables.iter().any(|t| t.name == "elements" && t.rows == 0) || report.geometry.as_ref().is_some_and(|g| g.products == 0);
-    let mut warnings: Vec<String> = super::model::incomplete_warning(m).into_iter().collect();
+    let mut warnings: Vec<String> = super::model::file_warnings(m);
     if let Some(o) = req.as_object() {
         // (a null is an option not given: SDKs send those)
         let keys = o.iter().filter(|(_, v)| !v.is_null()).map(|(k, _)| k.as_str());
