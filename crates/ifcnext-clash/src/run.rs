@@ -1,7 +1,9 @@
 //! A run: choose the elements, mesh them, find the pairs near each other and check those.
 
+use crate::bvh::BoxTree;
 use crate::cache::{kernel_settings, mesh_product, Cache, ElementGeometry, Meshed};
 use crate::narrow::find_contact;
+use crate::place::{place, Coordinates, Placement};
 use crate::relations::{ordered_pair, read_relations, Related};
 use crate::report::{Clash, Item, Report, TestResult};
 use crate::rules::{Kind, Test};
@@ -10,6 +12,7 @@ use ifcnext::query::{RecordBuilder, NeededFields, Record, FieldValue, StandIns};
 use ifcnext::Model;
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 /// Milliseconds since a step started; 0 where there is no clock (the plain
@@ -48,18 +51,38 @@ pub fn run(models: &[(&str, &Model)], tests: &[Test]) -> Report {
     run_cached(&mut uncached, tests)
 }
 
+/// [`run`], choosing how models with a place on the map are compared.
+pub fn run_in(models: &[(&str, &Model)], tests: &[Test], coordinates: Coordinates) -> Report {
+    let mut uncached: Vec<(&str, &Model, Option<&mut Cache>)> = models.iter().map(|&(name, model)| (name, model, None)).collect();
+    run_cached_in(&mut uncached, tests, coordinates)
+}
+
 /// [`run`], with the geometry of each model taken from, and kept in, its
 /// [`Cache`] when it has one.
 pub fn run_cached(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &[Test]) -> Report {
+    run_cached_in(models, tests, Coordinates::default())
+}
+
+/// [`run_cached`], choosing how models with a place on the map are compared.
+pub fn run_cached_in(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &[Test], coordinates: Coordinates) -> Report {
     let same_fields = all_same_fields(tests);
     let clock = Clock::start();
     let mut elements = Elements::default();
     let mut errors = vec![];
+    let named: Vec<(&str, &Model)> = models.iter().map(|(name, model, _)| (*name, *model)).collect();
+    let Placement { moves, mut warnings } = place(&named, coordinates);
     for (model_index, (name, model, cache)) in models.iter_mut().enumerate() {
         let kernel = Kernel::new(model, kernel_settings());
         // read before any meshing
         let chosen = choose_elements(name, model, &kernel, tests, &same_fields);
-        let meshed = mesh_elements(&kernel, chosen, cache.as_deref_mut());
+        let mut meshed = mesh_elements(&kernel, chosen, cache.as_deref_mut());
+        if let Some(at) = &moves[model_index] {
+            meshed.par_iter_mut().for_each(|(_, geometry)| {
+                if let Ok(Some(g)) = geometry {
+                    *g = Arc::new(g.placed(at));
+                }
+            });
+        }
         for (element, geometry) in meshed {
             match geometry {
                 Ok(Some(geometry)) => elements.add(element.item(model_index, model, &same_fields), geometry, element.sides),
@@ -73,8 +96,8 @@ pub fn run_cached(models: &mut [(&str, &Model, Option<&mut Cache>)], tests: &[Te
     }
     let mesh_ms = clock.ms();
     let triangles = elements.geometries.iter().map(|g| g.bvh.tris.len()).sum();
-    let results = run_tests(&elements, tests, &same_fields, &mut errors);
-    Report { models: models.iter().map(|m| m.0.to_string()).collect(), items: elements.items, tests: results, errors, mesh_ms, triangles }
+    let results = run_tests(&elements, tests, &same_fields, &mut errors, &mut warnings);
+    Report { models: models.iter().map(|m| m.0.to_string()).collect(), items: elements.items, tests: results, errors, warnings, mesh_ms, triangles }
 }
 
 /// The `ignore.same` fields of all tests, each once.
@@ -188,12 +211,15 @@ fn mesh_elements(kernel: &Kernel, chosen: Vec<ChosenElement>, cache: Option<&mut
 }
 
 /// Run every test over the elements.
-fn run_tests(elements: &Elements, tests: &[Test], same_fields: &[String], errors: &mut Vec<(usize, u64, String)>) -> Vec<TestResult> {
+fn run_tests(elements: &Elements, tests: &[Test], same_fields: &[String], errors: &mut Vec<(usize, u64, String)>, warnings: &mut Vec<String>) -> Vec<TestResult> {
     let clash_run = ClashRun { items: &elements.items, geometries: &elements.geometries, related: &elements.related, parent: &elements.parent, same_fields, max_candidates: MAX_CANDIDATES };
     let mut results = vec![];
     for (i, test) in tests.iter().enumerate() {
         let a = elements.on_side(TestSide::A(i));
         let b = if test.b.is_some() { elements.on_side(TestSide::B(i)) } else { a.clone() };
+        // 0 clashes then say nothing about the building
+        let empty = [("a", a.is_empty()), ("b", test.b.is_some() && b.is_empty())];
+        warnings.extend(empty.iter().filter(|e| e.1).map(|(side, _)| format!("test {:?}: {side} selects no element with a shape, so there was nothing to check", test.name)));
         results.push(clash_run.run_test(test, &a, &b, errors));
     }
     results
@@ -233,31 +259,31 @@ impl ClashRun<'_> {
     }
 
     /// Pairs `(i, j)`, `i` from `a` and `j` from `b` (or the other way when
-    /// both sets hold both), whose boxes grown by `pad` meet: a sweep along x.
+    /// both sets hold both), whose boxes grown by `pad` meet.
     /// `None` when there are more than `max_candidates`.
     fn candidates(&self, a: &[usize], b: &[usize], pad: f64) -> Option<Vec<(usize, usize)>> {
         let in_a: HashSet<usize> = a.iter().copied().collect();
         let in_b: HashSet<usize> = b.iter().copied().collect();
-        let mut all: Vec<usize> = in_a.union(&in_b).copied().collect();
-        all.sort_by(|&i, &j| self.geometries[i].bounds.lo.x.total_cmp(&self.geometries[j].bounds.lo.x));
-        let mut active: Vec<usize> = vec![];
-        // each pair is met once, when its second element is reached
-        let mut out = vec![];
-        for &i in &all {
-            let gi = &self.geometries[i];
-            active.retain(|&j| self.geometries[j].bounds.hi.x + pad >= gi.bounds.lo.x);
-            for &j in &active {
-                let cross = (in_a.contains(&i) && in_b.contains(&j)) || (in_b.contains(&i) && in_a.contains(&j));
-                if cross && gi.bounds.overlaps(&self.geometries[j].bounds, pad) {
-                    if out.len() == self.max_candidates {
-                        return None;
-                    }
-                    out.push(ordered_pair(i, j));
+        let tree = BoxTree::new(b.iter().map(|&j| (self.geometries[j].bounds, j)).collect());
+        let found = AtomicUsize::new(0);
+        let near = |&i: &usize| {
+            let mut pairs = vec![];
+            tree.near(&self.geometries[i].bounds, pad, |j| {
+                // a pair that both sets hold is met from both ends: once is enough
+                let again = i > j && in_a.contains(&j) && in_b.contains(&i);
+                if i != j && !again {
+                    pairs.push(ordered_pair(i, j));
+                    return found.fetch_add(1, Ordering::Relaxed) < self.max_candidates;
                 }
-            }
-            active.push(i);
+                true
+            });
+            pairs
+        };
+        let mut out: Vec<(usize, usize)> = a.par_iter().flat_map_iter(near).collect();
+        if out.len() > self.max_candidates {
+            return None;
         }
-        out.sort_unstable();
+        out.par_sort_unstable();
         Some(out)
     }
 
@@ -319,5 +345,41 @@ mod tests {
         let (clashes, _, errors) = run(2);
         assert_eq!((clashes, errors.len()), (0, 1));
         assert!(errors[0].2.contains("\"all\" was not run: more than 2 pairs"), "{}", errors[0].2);
+    }
+
+    /// Boxes in a tower, a street and all over: the pairs are those that trying every pair gives.
+    #[test]
+    fn candidates_are_all_pairs_that_meet() {
+        // numbers that look random and are the same in every run
+        let mut seed = 7u32;
+        let mut next = |below: f64| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            f64::from(seed >> 8) / f64::from(1 << 24) * below
+        };
+        for spread in [v3(1., 1., 90.), v3(1., 90., 1.), v3(9., 9., 9.)] {
+            let boxes: Vec<_> = (0..200)
+                .map(|_| {
+                    let at = v3(next(spread.x), next(spread.y), next(spread.z));
+                    Arc::new(element_geometry(&Mesh::cuboid(at, at + v3(0.1 + next(1.), 0.1 + next(1.), 0.1 + next(1.)))).unwrap())
+                })
+                .collect();
+            let run = ClashRun { items: &[], geometries: &boxes, related: &HashSet::new(), parent: &HashMap::new(), same_fields: &[], max_candidates: 100_000 };
+            // all against all, and two sets that share a part
+            for (a, b) in [((0..200).collect::<Vec<_>>(), (0..200).collect::<Vec<_>>()), ((0..120).collect(), (80..200).collect())] {
+                for pad in [0.0, 0.5] {
+                    let mut expected = vec![];
+                    for i in 0..200 {
+                        for j in i + 1..200 {
+                            let chosen = (a.contains(&i) && b.contains(&j)) || (a.contains(&j) && b.contains(&i));
+                            if chosen && boxes[i].bounds.overlaps(&boxes[j].bounds, pad) {
+                                expected.push((i, j));
+                            }
+                        }
+                    }
+                    assert!(expected.len() > 20, "{}", expected.len());
+                    assert_eq!(run.candidates(&a, &b, pad).unwrap(), expected);
+                }
+            }
+        }
     }
 }

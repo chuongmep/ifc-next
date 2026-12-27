@@ -19,12 +19,14 @@ mod facts_make;
 mod filter;
 mod group;
 mod index;
+pub mod materials;
 mod record;
 mod stand_in;
 
 pub use coverage::{duplicate_storey_names, storey_mismatches, StoreyMismatch, SpatialCoverage};
 pub use filter::{wildcard, Filter, FilterOp};
 pub use group::{group, GroupRow};
+pub(crate) use index::{referenced_pairs, rel_pairs};
 pub use index::{RecordBuilder, NeededFields};
 pub(crate) use index::is_type_object;
 pub use record::{Record, FieldValue, FIELDS};
@@ -218,6 +220,8 @@ mod tests {
 #43=IFCMATERIALLAYER(#41,20.,$,$,$,$,$);
 #44=IFCMATERIALLAYERSET((#42,#43),'Wall 200',$);
 #45=IFCRELASSOCIATESMATERIAL('FaS3BCk291UvhgP2a6eflL',$,$,$,(#10),#44);
+#46=IFCMATERIAL('Steel',$,$);
+#47=IFCRELASSOCIATESMATERIAL('KaS3BCk291UvhgP2a6eflL',$,$,$,(#30),#46);
 #50=IFCCLASSIFICATION($,$,$,'Uniclass',$,$,$);
 #51=IFCCLASSIFICATIONREFERENCE($,'21.10','Walls',#50,$,$);
 #52=IFCCLASSIFICATIONREFERENCE($,'Ss_25','Wall systems',#50,$,$);

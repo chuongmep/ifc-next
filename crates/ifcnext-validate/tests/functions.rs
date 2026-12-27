@@ -343,6 +343,7 @@ fn lists_and_relations() {
         ("outer", "ERR~list function"),
         ("[Materials]", "[]"),
         ("[Host].[Materials]", "['Concrete', 'Insulation']"),
+        ("map([Host].[Materials], [Pset_MaterialCommon.MassDensity])", "[2400, null]"),
         ("map([Host].[Materials], [Name])", "['Concrete', 'Insulation']"),
         ("minby([Host].[Materials], len([Name]))", "'Concrete'"),
         ("maxby([Host].[Materials], len([Name]))", "'Insulation'"),

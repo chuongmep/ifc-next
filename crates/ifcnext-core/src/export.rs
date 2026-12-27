@@ -1,6 +1,6 @@
 //! Writers for OBJ (+MTL), binary STL and glTF binary (GLB).
 
-use crate::geom::{default_color, Finish, Rgba, Shape};
+use crate::geom::{default_color, mime, Finish, Picture, Rgba, Shape, Texture};
 use crate::math::{v3, Transform, V3};
 use crate::mesh::Mesh;
 use crate::meta::json_str;
@@ -102,29 +102,53 @@ fn color_key(c: Rgba) -> ColorKey {
     c.map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
 
-/// What a glTF material shows: a colour, and the finish of its style.
+/// What a glTF material shows: a colour, the finish of its style, and a texture.
 #[derive(Clone)]
 struct Paint {
     color: Rgba,
     finish: Option<Arc<Finish>>,
+    texture: Option<Arc<Texture>>,
 }
 
-/// The [`color_key`], and the place of the finish: equal finishes share it.
-type MatKey = (ColorKey, usize);
+/// The [`color_key`], and the places of the finish and the texture: equal ones share it.
+type MatKey = (ColorKey, usize, usize);
 
 impl Paint {
     fn key(&self) -> MatKey {
-        (color_key(self.color), self.finish.as_ref().map_or(0, |f| Arc::as_ptr(f) as usize))
+        (color_key(self.color), self.finish.as_ref().map_or(0, |f| Arc::as_ptr(f) as usize), self.texture.as_ref().map_or(0, |t| Arc::as_ptr(t) as usize))
     }
-    fn json(&self) -> String {
-        let (c, finish) = (self.color, self.finish.as_deref());
+    /// The material; `texture`: the index of its texture in the file.
+    fn json(&self, texture: Option<usize>) -> String {
+        let (mut c, finish) = (self.color, self.finish.as_deref());
+        let mut picture = String::new();
+        if let Some(i) = texture {
+            // glTF multiplies the picture with the colour: it has colours of its own
+            c = [1.0, 1.0, 1.0, c[3]];
+            picture = format!(r#""baseColorTexture":{{"index":{i}}},"#);
+        }
+        let blend = c[3] < 1.0 || self.texture.as_ref().is_some_and(|t| t.picture.has_alpha());
         let name = finish.and_then(|f| f.name.as_deref()).map(|n| format!(r#""name":{},"#, json_str(n))).unwrap_or_default();
         let roughness = finish.and_then(|f| f.roughness).unwrap_or(1.0);
         format!(
-            r#"{{{name}"pbrMetallicRoughness":{{"baseColorFactor":[{},{},{},{}],"metallicFactor":0,"roughnessFactor":{roughness}}},"doubleSided":true{}}}"#,
-            c[0], c[1], c[2], c[3], if c[3] < 1.0 { r#","alphaMode":"BLEND""# } else { "" }
+            r#"{{{name}"pbrMetallicRoughness":{{{picture}"baseColorFactor":[{},{},{},{}],"metallicFactor":0,"roughnessFactor":{roughness}}},"doubleSided":true{}}}"#,
+            c[0], c[1], c[2], c[3], if blend { r#","alphaMode":"BLEND""# } else { "" }
         )
     }
+}
+
+/// The name of a file in a model as a URI reference: a path of Windows has other slashes, and what a URI
+/// cannot have is percent-encoded. One that is a URL already stays as it is.
+fn uri_reference(name: &str) -> String {
+    let name = if name.contains("://") || name.starts_with("data:") { name.to_string() } else { name.replace('\\', "/") };
+    let mut out = String::with_capacity(name.len());
+    for b in name.bytes() {
+        if b.is_ascii_graphic() && !b"\"<>\\^`{|}".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 fn mat_name(k: ColorKey) -> String {
@@ -157,6 +181,19 @@ impl MaterialTable {
     }
 }
 
+/// A coordinate as OBJ has it. Text has no 32-bit limit: to a micrometre however far from
+/// the origin, and finer where 32 bits are (below 8 m).
+struct ObjNumber(f64);
+
+impl std::fmt::Display for ObjNumber {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.0.abs() < 8.0 {
+            return write!(f, "{}", self.0 as f32);
+        }
+        write!(f, "{}", (self.0 * 1e6).round() / 1e6)
+    }
+}
+
 /// Streaming Wavefront OBJ writer: shapes are written as they come.
 pub struct ObjWriter<W: Write, M: Write> {
     out: W,
@@ -176,10 +213,10 @@ impl<W: Write, M: Write> ObjWriter<W, M> {
     pub fn add(&mut self, s: &Shape) -> io::Result<()> {
         writeln!(self.out, "g {}", if s.guid.is_empty() { format!("id{}", s.id) } else { s.guid.clone() })?;
         for (c, m) in world_parts(&self.o, &s.by_colour()) {
-            let mi = self.mats.index(&Paint { color: c, finish: None });
+            let mi = self.mats.index(&Paint { color: c, finish: None, texture: None });
             writeln!(self.out, "usemtl {}", self.mats.name(mi))?;
             for v in &m.pos {
-                writeln!(self.out, "v {} {} {}", v.x as f32, v.y as f32, v.z as f32)?;
+                writeln!(self.out, "v {} {} {}", ObjNumber(v.x), ObjNumber(v.y), ObjNumber(v.z))?;
             }
             for t in &m.tri {
                 writeln!(self.out, "f {} {} {}", t[0] as usize + self.base, t[1] as usize + self.base, t[2] as usize + self.base)?;
@@ -280,6 +317,8 @@ impl<W: Write + Seek> StlWriter<W> {
 struct GlbGroup {
     paint: Paint,
     pos: Vec<u8>,
+    /// Texture coordinates (`f32` VEC2), when the paint has a texture.
+    uv: Vec<u8>,
     idx: Vec<u8>,
     lo: [f32; 3],
     hi: [f32; 3],
@@ -289,7 +328,7 @@ struct GlbGroup {
 
 impl GlbGroup {
     fn new(paint: Paint) -> GlbGroup {
-        GlbGroup { paint, pos: Vec::new(), idx: Vec::new(), lo: [f32::MAX; 3], hi: [f32::MIN; 3], base: 0 }
+        GlbGroup { paint, pos: Vec::new(), uv: Vec::new(), idx: Vec::new(), lo: [f32::MAX; 3], hi: [f32::MIN; 3], base: 0 }
     }
 
     /// Append `mesh` placed by `inner`, then `outer` (`None`: as it is), with
@@ -364,12 +403,12 @@ impl GlbNode {
     }
 
     fn build(o: &ExportOptions, s: &Shape, share: bool) -> GlbNode {
-        let s = &*s.by_colour();
+        let s = &*s.by_look();
         let tf = o.world(s);
         let mut groups: Vec<(MatKey, GlbGroup)> = Vec::new();
         let mut instances = Vec::new();
         for p in &s.parts {
-            let paint = Paint { color: color_of(p.color, &s.ty), finish: p.finish.clone() };
+            let paint = Paint { color: color_of(p.color, &s.ty), finish: p.finish.clone(), texture: p.textured.as_ref().map(|t| t.texture.clone()) };
             match &p.instance {
                 Some(i) if share => {
                     instances.push(GlbInstance { key: i.key, paint, mesh: i.mesh.clone(), matrix: tf.mul(&i.transform).to_cols() });
@@ -386,6 +425,7 @@ impl GlbNode {
                 }
             };
             let g = &mut groups[gi].1;
+            g.uv.extend(p.textured.iter().flat_map(|t| t.coordinates.iter().flatten()).flat_map(|x| x.to_le_bytes()));
             match &p.instance {
                 Some(i) => g.push(&i.mesh, Some(&i.transform), Some(&tf)),
                 None => g.push(&p.mesh, None, Some(&tf)),
@@ -436,7 +476,7 @@ pub struct GlbWriter {
     /// The products' nodes: the scene.
     scene: String,
     mats: MaterialTable,
-    /// JSON buffer views: (positions, indices) per primitive.
+    /// JSON buffer views: positions, indices and texture coordinates of the primitives, then the pictures.
     views: String,
     view_count: usize,
     acc: usize,
@@ -482,23 +522,35 @@ impl GlbWriter {
         self.add_node(n);
     }
 
-    /// Append a primitive's bytes as two buffer views and its accessors; its JSON primitive.
+    /// Append `bytes` to the binary buffer as the next buffer view, `target` being the rest of its JSON; its index.
+    fn push_view(&mut self, bytes: Vec<u8>, target: &str) -> usize {
+        use std::fmt::Write as _;
+        let sep = if self.view_count > 0 { "," } else { "" };
+        let _ = write!(self.views, r#"{sep}{{"buffer":0,"byteOffset":{},"byteLength":{}{target}}}"#, self.bin_len, bytes.len());
+        self.bin_len += bytes.len();
+        self.bin.push(bytes);
+        self.view_count += 1;
+        self.view_count - 1
+    }
+
+    /// Append a primitive's bytes as buffer views with an accessor each; its JSON primitive.
     fn push_primitive(&mut self, g: GlbGroup, acc: &str, material: usize) -> String {
         use std::fmt::Write as _;
-        let v = self.view_count;
-        let (po, pl) = (self.bin_len, g.pos.len());
-        let (io, il) = (po + pl, g.idx.len());
-        let sep = if v > 0 { "," } else { "" };
-        let _ = write!(self.views, r#"{sep}{{"buffer":0,"byteOffset":{po},"byteLength":{pl},"target":34962}},{{"buffer":0,"byteOffset":{io},"byteLength":{il},"target":34963}}"#);
-        let _ = write!(self.accessors, r#"{sep}{{"bufferView":{},{acc},{{"bufferView":{},"componentType":5125,"count":{},"type":"SCALAR"}}"#, 2 * v, 2 * v + 1, il / 4);
-        let prim = format!(r#"{{"attributes":{{"POSITION":{}}},"indices":{},"material":{}}}"#, self.acc, self.acc + 1, material);
+        let (count, sep) = (g.idx.len() / 4, if self.acc > 0 { "," } else { "" });
+        let (vertices, first) = (g.uv.len() / 8, self.acc);
+        // f32 and u32 numbers: every piece keeps the buffer 4-byte aligned
+        let position = self.push_view(g.pos, r#","target":34962"#);
+        let index = self.push_view(g.idx, r#","target":34963"#);
+        let _ = write!(self.accessors, r#"{sep}{{"bufferView":{position},{acc},{{"bufferView":{index},"componentType":5125,"count":{count},"type":"SCALAR"}}"#);
         self.acc += 2;
-        self.view_count += 1;
-        self.bin_len = io + il;
-        // f32 triples and u32 indices: every piece keeps the buffer 4-byte aligned
-        self.bin.push(g.pos);
-        self.bin.push(g.idx);
-        prim
+        let mut texture = String::new();
+        if vertices > 0 {
+            let view = self.push_view(g.uv, r#","target":34962"#);
+            let _ = write!(self.accessors, r#",{{"bufferView":{view},"componentType":5126,"count":{vertices},"type":"VEC2"}}"#);
+            texture = format!(r#","TEXCOORD_0":{}"#, self.acc);
+            self.acc += 1;
+        }
+        format!(r#"{{"attributes":{{"POSITION":{first}{texture}}},"indices":{},"material":{material}}}"#, first + 1)
     }
 
     /// A JSON mesh of primitives; its index.
@@ -585,10 +637,44 @@ impl GlbWriter {
         self.node_count += 1;
     }
 
+    /// The glTF textures of the materials: `,"images":..,"samplers":..,"textures":..` or empty, the pictures
+    /// added to the buffer, and for each material its texture.
+    fn push_textures(&mut self) -> (String, Vec<Option<usize>>) {
+        let mut textures: Vec<Arc<Texture>> = vec![];
+        let used: Vec<Option<usize>> = self.mats.paints.iter().map(|p| {
+            let t = p.texture.as_ref()?;
+            let known = textures.iter().position(|k| Arc::ptr_eq(k, t));
+            Some(known.unwrap_or_else(|| {
+                textures.push(t.clone());
+                textures.len() - 1
+            }))
+        }).collect();
+        if textures.is_empty() || self.node_count == 0 {
+            return (String::new(), used);
+        }
+        let mut images = vec![];
+        for t in &textures {
+            images.push(match &t.picture {
+                Picture::Bytes(b) => {
+                    let mut bytes = b.clone();
+                    bytes.resize(b.len().next_multiple_of(4), 0);
+                    let view = self.push_view(bytes, "");
+                    format!(r#"{{"bufferView":{view},"mimeType":{}}}"#, json_str(mime(b).unwrap_or_default()))
+                }
+                Picture::Reference(name) => format!(r#"{{"uri":{}}}"#, json_str(&uri_reference(name))),
+            });
+        }
+        let wrap = |repeat: bool| if repeat { 10497 } else { 33071 };
+        let samplers: Vec<String> = textures.iter().map(|t| format!(r#"{{"wrapS":{},"wrapT":{}}}"#, wrap(t.repeat[0]), wrap(t.repeat[1]))).collect();
+        let list: Vec<String> = (0..textures.len()).map(|i| format!(r#"{{"sampler":{i},"source":{i}}}"#)).collect();
+        (format!(r#","images":[{}],"samplers":[{}],"textures":[{}]"#, images.join(","), samplers.join(","), list.join(",")), used)
+    }
+
     /// Write the GLB and reset the builder for the next file.
     pub fn finish(&mut self, out: &mut impl Write) -> io::Result<()> {
-        let me = std::mem::replace(self, self.fresh());
-        let json = me.json("");
+        let mut me = std::mem::replace(self, self.fresh());
+        let textures = me.push_textures();
+        let json = me.json("", &textures);
         let json_len: usize = json.iter().map(|p| p.len()).sum();
         let json_pad = json_len.next_multiple_of(4) - json_len;
         let bin_len = if me.node_count == 0 { 0 } else { me.bin_len };
@@ -625,7 +711,8 @@ impl GlbWriter {
     /// whose buffer is its BIN chunk. With no node added the JSON has an empty
     /// scene and no buffer.
     pub fn finish_parts(&mut self, uri: impl FnOnce(&[u8]) -> Option<String>) -> (String, Vec<u8>) {
-        let me = std::mem::replace(self, self.fresh());
+        let mut me = std::mem::replace(self, self.fresh());
+        let textures = me.push_textures();
         let mut bin = Vec::with_capacity(me.bin_len);
         for b in &me.bin {
             bin.extend_from_slice(b);
@@ -634,23 +721,23 @@ impl GlbWriter {
         if me.node_count == 0 {
             bin.clear();
         }
-        (me.json(&uri).concat(), bin)
+        (me.json(&uri, &textures).concat(), bin)
     }
 
     /// The glTF JSON in pieces to write one after the other; `uri` is the
-    /// buffer's `,"uri":..` member or empty.
-    fn json(&self, uri: &str) -> Vec<Cow<'_, str>> {
+    /// buffer's `,"uri":..` member or empty, the textures those of [`GlbWriter::push_textures`].
+    fn json(&self, uri: &str, (textures, used): &(String, Vec<Option<usize>>)) -> Vec<Cow<'_, str>> {
         if self.node_count == 0 {
             // glTF: a scene's `nodes` must not be empty, so the empty scene has none
             return vec![Cow::Borrowed(r#"{"asset":{"version":"2.0","generator":"ifcnext"},"scene":0,"scenes":[{}]}"#)];
         }
-        let materials: Vec<String> = self.mats.paints.iter().map(Paint::json).collect();
+        let materials: Vec<String> = self.mats.paints.iter().zip(used).map(|(p, t)| p.json(*t)).collect();
         vec![
             Cow::Owned(format!(r#"{{"asset":{{"version":"2.0","generator":"ifcnext"}},"scene":0,"scenes":[{{"nodes":[{}]}}],"nodes":["#, self.scene)),
             Cow::Borrowed(&self.nodes),
             Cow::Borrowed(r#"],"meshes":["#),
             Cow::Borrowed(&self.meshes),
-            Cow::Owned(format!(r#"],"materials":[{}],"accessors":["#, materials.join(","))),
+            Cow::Owned(format!(r#"],"materials":[{}]{textures},"accessors":["#, materials.join(","))),
             Cow::Borrowed(&self.accessors),
             Cow::Borrowed(r#"],"bufferViews":["#),
             Cow::Borrowed(&self.views),

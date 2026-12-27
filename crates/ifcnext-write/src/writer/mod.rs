@@ -305,7 +305,7 @@ impl<W: Write> Writer<W> {
         Ok(Some(g))
     }
 
-    fn warn(&mut self, msg: String) {
+    pub(crate) fn warn(&mut self, msg: String) {
         if self.warned.insert(msg.clone()) && self.summary.warnings.len() < 200 {
             self.summary.warnings.push(msg);
         }

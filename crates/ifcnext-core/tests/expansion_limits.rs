@@ -97,10 +97,10 @@ fn nested_mapped_items_stop_at_the_triangle_limit() {
 
 #[test]
 fn warnings_of_nested_mapped_items_are_capped() {
-    // 5 levels of 8 uses of a representation whose IfcLine is skipped with a
+    // 5 levels of 8 uses of a representation whose half space is skipped with a
     // warning: 8^5 = 32768 copies of that warning without the cap
     let (depth, fan) = (5u64, 8);
-    let mut data = String::from("#41=IFCLINE(#22,#42);\n#42=IFCVECTOR(#23,1.);\n");
+    let mut data = String::from("#41=IFCHALFSPACESOLID(#42,.F.);\n#42=IFCPLANE(#21);\n");
     for i in 0..depth {
         let inner = if i + 1 == depth { "(#40,#41)".to_string() } else { repeated(2001 + i, fan) };
         writeln!(data, "#{}=IFCMAPPEDITEM(#{},#26);", 2000 + i, 4000 + i).unwrap();

@@ -3,7 +3,7 @@
 use crate::bvh::Bvh;
 use crate::geo::Aabb;
 use ifcnext::geom::{Kernel, Settings};
-use ifcnext::math::V3;
+use ifcnext::math::{Transform, V3};
 use ifcnext::types::is_physical;
 use ifcnext::Model;
 use rayon::prelude::*;
@@ -35,6 +35,16 @@ pub struct Cache {
 /// Triangles a [`Cache`] keeps by default (about 150 bytes each): past this,
 /// the elements not kept are meshed again on each run.
 pub const CACHE_TRIANGLES: usize = 2_000_000;
+
+impl ElementGeometry {
+    /// The same element, at another place.
+    pub(crate) fn placed(&self, at: &Transform) -> ElementGeometry {
+        let bvh = Bvh::new(self.bvh.tris.iter().map(|t| t.map(|p| at.point(p))).collect());
+        let mut vertices: Vec<V3> = self.vertices.iter().map(|p| at.point(*p)).collect();
+        vertices.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)).then(a.z.total_cmp(&b.z)));
+        ElementGeometry { bounds: bvh.bbox(), vertices, volume: self.volume * at.det().abs(), closed: self.closed, bvh }
+    }
+}
 
 impl Default for Cache {
     fn default() -> Self {

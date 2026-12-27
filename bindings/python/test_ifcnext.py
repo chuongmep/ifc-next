@@ -34,7 +34,7 @@ class Stateless(unittest.TestCase):
             ifcnext.no_such_attribute  # noqa: B018
 
     def test_static_ops(self):
-        self.assertEqual(ifcnext.version()["static_ops"], ["version", "create", "edit", "clash", "convert", "validate", "validate_check", "log", "diagnostics"])
+        self.assertEqual(ifcnext.version()["static_ops"], ["version", "create", "edit", "merge", "clash", "convert", "validate", "validate_check", "log", "diagnostics"])
 
     def test_diagnostics(self):
         d = ifcnext.diagnostics()
@@ -173,6 +173,13 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(u["project"]["LENGTHUNIT"], "mm")
         self.assertEqual(u["fields"], {"Qto_WallBaseQuantities.Length": "mm"})
         self.assertEqual(self.m.units()["fields"], {})
+
+    def test_materials(self):
+        r = self.m.materials(types=["IfcWall"])
+        self.assertEqual(r["units"]["volume"], "m³")
+        self.assertEqual(len(r["elements"]), self.m.count(types=["IfcWall"]))
+        self.assertAlmostEqual(sum(t["volume"] for t in r["materials"]), sum(e["volume"] or 0 for e in r["elements"]))
+        self.assertNotIn("elements", self.m.materials(list=False))
 
     def test_readme_examples(self):
         # the page on pypi.org (bindings/python/README.md): every example runs, in order
@@ -319,6 +326,20 @@ class Writing(unittest.TestCase):
         self.assertIn("ops[0] (wall)", cm.exception.message)
         self.assertFalse(os.path.exists(self.path("bad.ifc")))
 
+    def test_merge(self):
+        ops = [{"op": "storey", "name": "L1"}, {"op": "slab", "rect": [0, 0, 4, 3], "thickness": 0.2}]
+        a, b, out = self.path("a.ifc"), self.path("b.ifc"), self.path("ab.ifc")
+        ifcnext.create(a, ops, units="m")
+        ifcnext.create(b, ops, units="ft")
+        r = ifcnext.merge([a, b], out)
+        self.assertEqual([j["name"] for j in r["models"][1]["joined"]][-1], "L1")
+        self.assertTrue(r["models"][1]["converted"])
+        with ifcnext.open(out) as m:
+            self.assertEqual((m.count(types=["IfcSlab"]), m.count(types=["IfcBuildingStorey"])), (2, 1))
+        with self.assertRaises(ifcnext.Error) as cm:
+            ifcnext.merge([a, b], out)
+        self.assertEqual(cm.exception.code, "exists")
+
     def test_editor(self):
         p, out = self.path("src.ifc"), self.path("edited.ifc")
         r = ifcnext.create(p, [
@@ -332,7 +353,13 @@ class Writing(unittest.TestCase):
             e.set_attributes(slab, {"Name": "Floor", "Tag": "S-01"})
             e.set_properties(slab, "Custom", {"Code": "A", "Weight": 12.5})
             e.set_quantity(slab, "Qto_Custom", "Things", 7, kind="count")
+            brick = e.set_material(slab, "Brick")
+            self.assertEqual((brick["elements"], brick["created"]), ([slab], True))
+            self.assertIsNone(e.set_material([slab], None)["material"])
+            self.assertEqual(e.set_map_position("EPSG:25832", 691000.5, 5334000.25, 512, 90)["crs"], "EPSG:25832")
+            self.assertEqual(e.set_material([slab], "Brick"), {"elements": [slab], "material": brick["material"], "created": False})
             self.assertEqual(len(e.delete([wall])["deleted"]), 3)
+            self.assertGreaterEqual(e.remove_unused()["types"]["IFCEXTRUDEDAREASOLID"], 1)
             w2 = e.wall([0, 4], [5, 4], thickness=0.2, height=3, storey="L1", name="W2")["id"]
             self.assertIsNone(e.get([wall])[0])
             self.assertGreater(e.status()["added"], 0)

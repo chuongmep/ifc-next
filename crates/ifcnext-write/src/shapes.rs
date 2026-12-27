@@ -61,6 +61,42 @@ fn area(p: &[[f64; 2]]) -> f64 {
     let n = p.len();
     (0..n).map(|i| p[i][0] * p[(i + 1) % n][1] - p[(i + 1) % n][0] * p[i][1]).sum::<f64>().abs() / 2.0
 }
+/// The part of `outer` that none of `holes` takes away. Holes may overlap each other
+/// and reach over the outline: what they share counts once, what is outside not at all.
+fn area_left(outer: &[[f64; 2]], holes: &[Vec<[f64; 2]>]) -> f64 {
+    let rings: Vec<&[[f64; 2]]> = std::iter::once(outer).chain(holes.iter().map(Vec::as_slice)).collect();
+    let edges: Vec<(usize, [f64; 2], [f64; 2])> = rings.iter().enumerate().flat_map(|(i, r)| (0..r.len()).map(move |k| (i, r[k], r[(k + 1) % r.len()]))).collect();
+    // between two of these heights no edge starts, ends or crosses another
+    let mut heights: Vec<f64> = rings.iter().flat_map(|r| r.iter().map(|p| p[1])).collect();
+    for (i, (_, a, b)) in edges.iter().enumerate() {
+        for (_, c, d) in &edges[i + 1..] {
+            let (u, v, w) = ([b[0] - a[0], b[1] - a[1]], [d[0] - c[0], d[1] - c[1]], [c[0] - a[0], c[1] - a[1]]);
+            let across = u[0] * v[1] - u[1] * v[0];
+            let t = (w[0] * v[1] - w[1] * v[0]) / across;
+            if across != 0.0 && t > 0.0 && t < 1.0 {
+                heights.push(a[1] + u[1] * t);
+            }
+        }
+    }
+    heights.sort_unstable_by(f64::total_cmp);
+    heights.dedup();
+    // in such a strip everything is a trapezoid: its width half way up, times its height
+    let strip = |y: &[f64]| {
+        let mid = (y[0] + y[1]) / 2.0;
+        let mut cuts: Vec<(f64, usize)> = edges.iter().filter(|(_, a, b)| (a[1] > mid) != (b[1] > mid)).map(|&(i, a, b)| (a[0] + (b[0] - a[0]) * (mid - a[1]) / (b[1] - a[1]), i)).collect();
+        cuts.sort_unstable_by(|p, q| p.0.total_cmp(&q.0));
+        let mut inside = vec![false; rings.len()];
+        let mut width = 0.0;
+        for pair in cuts.windows(2) {
+            inside[pair[0].1] ^= true;
+            if inside[0] && !inside[1..].contains(&true) {
+                width += pair[1].0 - pair[0].0;
+            }
+        }
+        width * (y[1] - y[0])
+    };
+    heights.windows(2).map(strip).sum()
+}
 fn perimeter(p: &[[f64; 2]]) -> f64 {
     let n = p.len();
     (0..n).map(|i| ((p[(i + 1) % n][0] - p[i][0]).powi(2) + (p[(i + 1) % n][1] - p[i][1]).powi(2)).sqrt()).sum()
@@ -73,6 +109,41 @@ fn area_quantity(x: f64) -> Json {
 }
 fn volume_quantity(x: f64) -> Json {
     json!({"type": "volume", "value": round6(x)})
+}
+
+/// The base quantities `ours` of an element of `class`, in the set IFC has for the class
+/// (`Qto_SlabBaseQuantities`), with the names it has there: a roof has no volume. What the
+/// standard has no place for goes into `BaseQuantities`, since names that begin
+/// with `Qto_` are reserved.
+fn base_quantities(class: &str, ours: Json) -> Json {
+    let upper = class.to_ascii_uppercase();
+    let family = upper.trim_end_matches("STANDARDCASE").trim_end_matches("ELEMENTEDCASE");
+    // the set, and our name and its own for each quantity; none: as they are
+    let (set, names): (&str, &[(&str, &str)]) = match family {
+        "IFCWALL" => ("Qto_WallBaseQuantities", &[]),
+        "IFCSLAB" => ("Qto_SlabBaseQuantities", &[]),
+        "IFCPLATE" => ("Qto_PlateBaseQuantities", &[]),
+        "IFCCOLUMN" => ("Qto_ColumnBaseQuantities", &[]),
+        "IFCBEAM" => ("Qto_BeamBaseQuantities", &[]),
+        "IFCMEMBER" => ("Qto_MemberBaseQuantities", &[]),
+        "IFCPILE" => ("Qto_PileBaseQuantities", &[]),
+        "IFCROOF" => ("Qto_RoofBaseQuantities", &[("GrossArea", "GrossArea"), ("NetArea", "NetArea")]),
+        "IFCCOVERING" => ("Qto_CoveringBaseQuantities", &[("Width", "Width"), ("GrossArea", "GrossArea"), ("NetArea", "NetArea")]),
+        // its width is measured in plan
+        "IFCFOOTING" => ("Qto_FootingBaseQuantities", &[("Width", "Height"), ("GrossVolume", "GrossVolume"), ("NetVolume", "NetVolume")]),
+        _ => return json!({"BaseQuantities": ours}),
+    };
+    if names.is_empty() {
+        return json!({set: ours});
+    }
+    let (mut standard, mut rest) = (Map::new(), Map::new());
+    for (k, v) in ours.as_object().into_iter().flatten() {
+        match names.iter().find(|n| n.0 == k) {
+            Some((_, name)) => standard.insert(name.to_string(), v.clone()),
+            None => rest.insert(k.clone(), v.clone()),
+        };
+    }
+    json!({set: standard, "BaseQuantities": rest})
 }
 
 /// `ours` with `user` on top, two levels deep (set name → property → value).
@@ -106,6 +177,10 @@ fn base_request(req: &Json, class: &str) -> Map<String, Json> {
     }
     m.entry("class").or_insert_with(|| json!(class));
     m
+}
+
+fn class_of(request: &Map<String, Json>) -> &str {
+    request.get("class").and_then(Json::as_str).unwrap_or_default()
 }
 
 fn element_request(mut m: Map<String, Json>, req: &Json, extrusions: Vec<Json>, psets: Json, quantities: Json) -> Json {
@@ -211,10 +286,10 @@ fn wall(req: &Json, elev: f64, s: Scale) -> Result<Json> {
         base_req.insert("predefined_type".into(), json!(if req.get("external").and_then(Json::as_bool) == Some(true) { "SOLIDWALL" } else { "STANDARD" }));
     }
     let mut openings = vec![];
-    let mut cut = 0.0;
+    let mut cuts = vec![];
     for (i, o) in list(req, "openings")?.iter().enumerate() {
-        let (opening, area) = wall_opening(&w, i, o, base_req.get("storey"), s)?;
-        cut += area;
+        let (opening, [u, z, width, height]) = wall_opening(&w, i, o, base_req.get("storey"), s)?;
+        cuts.push(vec![[u, z], [u + width, z], [u + width, z + height], [u, z + height]]);
         openings.push(opening);
     }
     if !openings.is_empty() {
@@ -228,20 +303,22 @@ fn wall(req: &Json, elev: f64, s: Scale) -> Result<Json> {
         common.insert("LoadBearing".into(), json!(x));
     }
     let psets = if common.is_empty() { json!({}) } else { json!({"Pset_WallCommon": common}) };
-    let gross = len * h;
-    let net = gross - cut;
+    let gross = body_len * h;
+    // side view, from the start of the axis: the extensions are part of the wall
+    let net = area_left(&[[-es, 0.0], [len + ee, 0.0], [len + ee, h], [-es, h]], &cuts);
     let (m2, m3) = (s.m2, s.m3);
-    let q = json!({"Qto_WallBaseQuantities": {
-        "Length": round6(len), "Width": t, "Height": h,
+    let q = base_quantities(class_of(&base_req), json!({
+        "Length": round6(body_len), "Width": t, "Height": h,
         "GrossSideArea": area_quantity(gross * m2), "NetSideArea": area_quantity(net * m2),
         "GrossVolume": volume_quantity(gross * t * m3), "NetVolume": volume_quantity(net * t * m3),
-    }});
+    }));
     Ok(element_request(base_req, req, vec![body], psets, q))
 }
 
 /// Opening `i` of a wall (`o`: offset, width, height, sill, kind, fill, ...):
-/// the opening request, with its door / window fill, and the area it cuts.
-fn wall_opening(w: &WallAxis, i: usize, o: &Json, storey: Option<&Json>, s: Scale) -> Result<(Json, f64)> {
+/// the opening request, with its door / window fill, and what it cuts out of the side of
+/// the wall: offset, sill, width and height.
+fn wall_opening(w: &WallAxis, i: usize, o: &Json, storey: Option<&Json>, s: Scale) -> Result<(Json, [f64; 4])> {
     let what = format!("wall.openings[{i}]");
     let off = optional_number(o, "offset")?.ok_or_else(|| Error::refused(format!("{what} needs \"offset\" (from the wall start)")))?;
     let width = optional_number(o, "width")?.filter(|x| *x > 0.0).ok_or_else(|| Error::refused(format!("{what} needs a positive \"width\"")))?;
@@ -268,7 +345,7 @@ fn wall_opening(w: &WallAxis, i: usize, o: &Json, storey: Option<&Json>, s: Scal
     if let Some(f) = fill {
         req["fill"] = f;
     }
-    Ok((req, width * height))
+    Ok((req, [off, sill, width, height]))
 }
 
 /// The door (or window) filling an opening `size` (width, height) centred
@@ -319,16 +396,15 @@ fn slab(req: &Json, elev: f64, s: Scale) -> Result<Json> {
         base_req.insert("predefined_type".into(), json!("FLOOR"));
     }
     let gross = area(&outer);
-    let net = gross - holes.iter().map(|h| area(h)).sum::<f64>();
+    let net = if holes.is_empty() { gross } else { area_left(&outer, &holes) };
     let ex = json!({"profile": {"type": "polygon", "points": outer, "holes": holes}, "depth": t,
                     "position": {"origin": [0.0, 0.0, top - t]}});
-    let qname = format!("Qto_{}BaseQuantities", class.strip_prefix("Ifc").or_else(|| class.strip_prefix("IFC")).unwrap_or(&class));
     let (m2, m3) = (s.m2, s.m3);
-    let q = json!({qname: {
+    let q = base_quantities(&class, json!({
         "Width": t, "Perimeter": round6(perimeter(&outer)),
         "GrossArea": area_quantity(gross * m2), "NetArea": area_quantity(net * m2),
         "GrossVolume": volume_quantity(gross * t * m3), "NetVolume": volume_quantity(net * t * m3),
-    }});
+    }));
     Ok(element_request(base_req, req, vec![ex], json!({}), q))
 }
 
@@ -373,10 +449,11 @@ fn column(req: &Json, elev: f64, s: Scale) -> Result<Json> {
     };
     let ex = json!({"profile": profile, "depth": h, "position": {"origin": [p[0], p[1], z0], "x_axis": x_axis, "z_axis": [0.0, 0.0, 1.0]}});
     let (m2, m3) = (s.m2, s.m3);
-    let q = json!({"Qto_ColumnBaseQuantities": {
+    let base_req = base_request(req, "IfcColumn");
+    let q = base_quantities(class_of(&base_req), json!({
         "Length": h, "CrossSectionArea": area_quantity(section * m2), "GrossVolume": volume_quantity(section * h * m3), "NetVolume": volume_quantity(section * h * m3),
-    }});
-    Ok(element_request(base_request(req, "IfcColumn"), req, vec![ex], json!({}), q))
+    }));
+    Ok(element_request(base_req, req, vec![ex], json!({}), q))
 }
 
 fn beam(req: &Json, elev: f64, s: Scale) -> Result<Json> {
@@ -401,10 +478,11 @@ fn beam(req: &Json, elev: f64, s: Scale) -> Result<Json> {
     let ex = json!({"profile": {"type": "rectangle", "x": w, "y": h}, "depth": len,
                     "position": {"origin": o, "x_axis": x, "z_axis": z}});
     let (m2, m3) = (s.m2, s.m3);
-    let q = json!({"Qto_BeamBaseQuantities": {
+    let base_req = base_request(req, "IfcBeam");
+    let q = base_quantities(class_of(&base_req), json!({
         "Length": round6(len), "CrossSectionArea": area_quantity(w * h * m2), "GrossVolume": volume_quantity(w * h * len * m3), "NetVolume": volume_quantity(w * h * len * m3),
-    }});
-    Ok(element_request(base_request(req, "IfcBeam"), req, vec![ex], json!({}), q))
+    }));
+    Ok(element_request(base_req, req, vec![ex], json!({}), q))
 }
 
 /// The `box` op (an axis-aligned box between `min` and `max`).
@@ -462,6 +540,50 @@ mod tests {
         assert!(e.message.contains("outside the wall"), "{}", e.message);
         assert!(expand("slab", &json!({"thickness":0.2}), 0.0, 1.0).unwrap_err().message.contains("outline"));
         assert!(expand("wall", &json!({"start":[0,0],"end":[0,0],"thickness":0.2,"height":3}), 0.0, 1.0).is_err());
+    }
+
+    #[test]
+    fn shared_and_outside_parts_of_holes_count_once_or_not_at_all() {
+        let square = |x: f64, y: f64, a: f64| vec![[x, y], [x + a, y], [x + a, y + a], [x, y + a]];
+        let left = |holes: &[Vec<[f64; 2]>]| area_left(&square(0.0, 0.0, 4.0), holes);
+        for (holes, area) in [
+            (vec![], 16.0),
+            (vec![square(1.0, 1.0, 1.0)], 15.0),
+            // apart, touching, overlapping (with a crossing at no corner), the same, one in the other
+            (vec![square(0.5, 0.5, 1.0), square(2.0, 2.0, 1.0)], 14.0),
+            (vec![square(1.0, 1.0, 1.0), square(2.0, 1.0, 1.0)], 14.0),
+            (vec![square(1.0, 1.0, 1.0), square(1.5, 1.5, 1.0)], 14.25),
+            (vec![square(1.0, 1.0, 1.0), square(1.0, 1.0, 1.0)], 15.0),
+            (vec![square(1.0, 1.0, 2.0), square(1.5, 1.5, 1.0)], 12.0),
+            // over the edge, outside, everything
+            (vec![square(3.0, 3.0, 2.0)], 15.0),
+            (vec![square(5.0, 5.0, 2.0)], 16.0),
+            (vec![square(-1.0, -1.0, 6.0)], 0.0),
+            // a diamond across a square, turned the other way round
+            (vec![square(1.0, 1.0, 2.0), vec![[2.0, 0.5], [0.5, 2.0], [2.0, 3.5], [3.5, 2.0]]], 16.0 - 5.0),
+        ] {
+            assert!((left(&holes) - area).abs() < 1e-12, "{holes:?}: {} for {area}", left(&holes));
+        }
+    }
+
+    #[test]
+    fn a_class_gets_the_quantities_the_standard_has_for_it() {
+        let sets = |op: &str, class: &str| {
+            let mut req = json!({"class": class, "rect": [0, 0, 2, 1], "thickness": 0.1, "at": [0, 0], "start": [0, 0], "end": [1, 0], "width": 1, "height": 1});
+            if op == "beam" {
+                (req["start"], req["end"]) = (json!([0, 0, 0]), json!([1, 0, 0]));
+            }
+            let q = expand(op, &req, 0.0, 1.0).unwrap()["quantities"].clone();
+            let names = |v: &Json| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>().join(" ");
+            q.as_object().unwrap().iter().map(|(set, v)| format!("{set}: {}", names(v))).collect::<Vec<_>>()
+        };
+        assert_eq!(sets("slab", "IfcRoof"), ["BaseQuantities: GrossVolume NetVolume Perimeter Width", "Qto_RoofBaseQuantities: GrossArea NetArea"]);
+        assert_eq!(sets("slab", "IfcFooting"), ["BaseQuantities: GrossArea NetArea Perimeter", "Qto_FootingBaseQuantities: GrossVolume Height NetVolume"]);
+        assert_eq!(sets("slab", "IfcSlabStandardCase"), ["Qto_SlabBaseQuantities: GrossArea GrossVolume NetArea NetVolume Perimeter Width"]);
+        assert_eq!(sets("slab", "IfcGeographicElement"), ["BaseQuantities: GrossArea GrossVolume NetArea NetVolume Perimeter Width"]);
+        assert_eq!(sets("beam", "IfcMember"), ["Qto_MemberBaseQuantities: CrossSectionArea GrossVolume Length NetVolume"]);
+        assert_eq!(sets("column", "IfcPile"), ["Qto_PileBaseQuantities: CrossSectionArea GrossVolume Length NetVolume"]);
+        assert!(sets("wall", "IfcWallStandardCase")[0].starts_with("Qto_WallBaseQuantities"));
     }
 
     #[test]

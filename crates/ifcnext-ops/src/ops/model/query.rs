@@ -4,9 +4,14 @@ use super::name_hints::{mixed_unit_warnings, name_hints};
 use super::spatial_report::{host_warnings, spatial_report, storey_name_warnings, NO_PATH};
 use crate::args::str_list;
 use crate::{ErrorCode, OpError, OpResult};
+use ifcnext::georef::MapPosition;
+use ifcnext::math::{v3, V3};
 use ifcnext::meta::json_str;
 use ifcnext::query::{self, Filter, Query};
+use ifcnext::types::is_physical;
 use ifcnext::units::Units;
+use ifcnext_write::schema::tables;
+use rayon::prelude::*;
 use ifcnext::{Entity, FxMap, Model, Value};
 use serde_json::{json, Value as Json};
 
@@ -35,8 +40,10 @@ fn ids(req: &Json) -> OpResult<Vec<u64>> {
 }
 
 /// `info`: `{"schema","entities","bytes","duplicates","types":{TYPE: count}}`;
-/// `{"top": n}` keeps the n most frequent types (0 or absent: all).
-pub fn info(m: &Model, req: &Json) -> Json {
+/// with `"map_position"` when the file says where it is on the map.
+/// `{"top": n}` keeps the n most frequent types (0 or absent: all). `{"points": [[x, y, z], ..]}`
+/// (metres in the model) gives the same points on the map, as `"map_position": {"points": ..}`.
+pub fn info(m: &Model, req: &Json) -> OpResult<Json> {
     let counts = m.type_counts();
     let top = req.get("top").and_then(Json::as_u64).map(|t| t as usize).filter(|&t| t > 0).unwrap_or(counts.len());
     let types: serde_json::Map<String, Json> = counts.iter().take(top).map(|(t, n)| (t.to_string(), json!(n))).collect();
@@ -48,10 +55,50 @@ pub fn info(m: &Model, req: &Json) -> Json {
         "type_count": counts.len(),
         "types": types,
     });
+    let place = MapPosition::of(m);
+    if let Some(p) = &place {
+        out["map_position"] = map_position_json(p);
+    }
+    if let Some(points) = points(req)? {
+        let bad = |why: &str| OpError::new(ErrorCode::BadRequest, format!("the points cannot be put on the map: {why}"));
+        let place = place.ok_or_else(|| bad("the file does not say where the model is"))?;
+        let to_map = place.to_map.ok_or_else(|| bad("the file gives latitude and longitude, not a map"))?;
+        out["map_position"]["points"] = points.into_iter().map(|p| to_map.point(p)).map(|p| json!([p.x, p.y, p.z])).collect();
+    }
     let mut warnings: Vec<String> = incomplete_warning(m).into_iter().collect();
     warnings.extend(ifcnext::units::unit_warnings(m));
     if !warnings.is_empty() {
         out["warnings"] = json!(warnings);
+    }
+    Ok(out)
+}
+
+/// The `points` of `req`: `[[x, y, z], ..]`, or text such as `"0,0,0; 1.5,2,0"`.
+fn points(req: &Json) -> OpResult<Option<Vec<V3>>> {
+    let bad = || OpError::new(ErrorCode::BadRequest, "points must be a list of [x, y, z], or text such as \"0,0,0; 1.5,2,0\", in metres");
+    let point = |numbers: Vec<Option<f64>>| match numbers[..] {
+        [Some(x), Some(y), Some(z)] if [x, y, z].iter().all(|v| v.is_finite()) => Ok(v3(x, y, z)),
+        _ => Err(bad()),
+    };
+    match req.get("points") {
+        None | Some(Json::Null) => Ok(None),
+        Some(Json::String(s)) => s.split(';').map(|p| point(p.split(',').map(|n| n.trim().parse().ok()).collect())).collect::<OpResult<_>>().map(Some),
+        Some(Json::Array(list)) => list.iter().map(|p| point(p.as_array().ok_or_else(bad)?.iter().map(Json::as_f64).collect())).collect::<OpResult<_>>().map(Some),
+        Some(_) => Err(bad()),
+    }
+}
+
+/// `{"crs","east","north","height","rotation","scale"?,"source","id"}`: where the origin of a
+/// model is on the map, in metres, and the angle from east to its x axis in degrees. The
+/// numbers are null for a place given as latitude and longitude.
+fn map_position_json(p: &MapPosition) -> Json {
+    let origin = p.origin();
+    let mut out = json!({
+        "crs": p.crs, "east": origin.map(|o| o.x), "north": origin.map(|o| o.y), "height": origin.map(|o| o.z),
+        "rotation": p.rotation().map(|r| (r * 1e9).round() / 1e9), "source": p.source, "id": p.id,
+    });
+    if let Some(s) = p.to_map.map(|t| t.x.len()).filter(|s| (s - 1.0).abs() > 1e-9) {
+        out["scale"] = json!(s);
     }
     out
 }
@@ -63,6 +110,29 @@ pub fn incomplete_warning(m: &Model) -> Option<String> {
     (!m.is_complete()).then(|| {
         "the file does not end with END-ISO-10303-21;: it may be cut off (still being copied, written or downloaded), so it may hold only part of the model and counts may be short".to_string()
     })
+}
+
+/// What to say about the file next to a full list or export: that it is cut off, and that lines cannot be read.
+/// Reads the line of every object, until the table of the model is there; `info`, `count` and `group` answer from the index and do not.
+pub fn file_warnings(m: &Model) -> Vec<String> {
+    incomplete_warning(m).into_iter().chain(unreadable_warning(m)).collect()
+}
+
+/// The warning for elements, relations, property sets and other objects with a GlobalId whose line has a
+/// syntax error: they are in no list and no 3D model, and nothing else tells that they are missing.
+pub fn unreadable_warning(m: &Model) -> Option<String> {
+    const NAMED: usize = 5;
+    if m.is_known_readable() {
+        return None;
+    }
+    let schema = tables::of(&m.schema());
+    let types: Vec<&String> = m.type_names().iter().filter(|ty| schema.is_a(ty, "IFCROOT")).collect();
+    let mut bad: Vec<(u64, &str)> = types.into_par_iter().flat_map(|ty| m.par_by_type(ty).filter(|e| e.args().is_err()).map(move |e| (e.id(), ty.as_str()))).collect();
+    bad.sort_unstable();
+    let named: Vec<String> = bad.iter().take(NAMED).map(|(id, ty)| format!("#{id} {ty}")).collect();
+    let more = if bad.len() > NAMED { ", ..." } else { "" };
+    let (what, it) = if bad.len() == 1 { ("object has a line that cannot be read and is", "it") } else { ("objects have lines that cannot be read and are", "them") };
+    (!bad.is_empty()).then(|| format!("{} {what} left out, with what belongs to {it}: {}{more} (ifcnext validate names each error)", bad.len(), named.join(", ")))
 }
 
 /// `units`: `{"fields"?: ["Pset.Prop", ..]}` → `{"project": {"LENGTHUNIT": "mm", ..},
@@ -78,12 +148,55 @@ pub fn units(m: &Model, req: &Json) -> OpResult<Json> {
 }
 
 /// `tree`: the spatial structure, one root per `IfcProject`: `[{id, type, name,
-/// guid, children}]` (aggregated, nested and contained objects, each once).
+/// guid, children}]` (aggregated, nested and contained objects, each once; an object that a place only refers
+/// to, as a fire zone, when it has no other place). The first
+/// root also has `"unplaced": [{id, type, name, guid}]` when elements are in no storey or
+/// other place, and so in none of the trees.
 pub fn tree(m: &Model) -> Json {
     fn node(n: &ifcnext::meta::Node) -> Json {
         json!({"id": n.id, "type": n.ty, "name": n.name, "guid": n.guid, "children": n.children.iter().map(node).collect::<Vec<_>>()})
     }
-    Json::Array(ifcnext::meta::spatial_tree(m).iter().map(node).collect())
+    let roots = ifcnext::meta::spatial_tree(m);
+    let unplaced = unplaced(m);
+    let mut out: Vec<Json> = roots.iter().map(node).collect();
+    if let Some(first) = out.first_mut().filter(|_| !unplaced.is_empty()) {
+        first["unplaced"] = unplaced
+            .iter()
+            .map(|e| {
+                let (guid, name) = guid_and_name(e);
+                json!({"id": e.id(), "type": e.type_name(), "name": name, "guid": guid})
+            })
+            .collect();
+    }
+    Json::Array(out)
+}
+
+/// The elements that are in none of the spatial trees, by id: they are in no storey or other place,
+/// nor part of an element that is. Openings, and markings on a surface, belong to an
+/// element in another way and are left out.
+fn unplaced(m: &Model) -> Vec<Entity<'_>> {
+    let placed = ifcnext::meta::placed_ids(m);
+    let is_element = |ty: &str| is_physical(ty) && tables::all().iter().any(|s| s.is_a(ty, "IFCELEMENT") && !s.is_a(ty, "IFCFEATUREELEMENT"));
+    let types: Vec<&str> = m.type_counts().into_iter().map(|(ty, _)| ty).filter(|ty| is_element(ty)).collect();
+    let mut out: Vec<Entity> = types.into_par_iter().flat_map(|ty| m.par_by_type(ty).filter(|e| placed.binary_search(&e.id()).is_err())).collect();
+    out.par_sort_unstable_by_key(|e| e.id());
+    out
+}
+
+/// GlobalId and name of an element, empty when it has none.
+fn guid_and_name(e: &Entity) -> (String, String) {
+    let (guid, name) = ifcnext::meta::guid_and_name(e.type_name(), &e.args().unwrap_or_default());
+    (guid.unwrap_or_default(), name.unwrap_or_default())
+}
+
+/// The warning for elements that are in no place of the tree.
+pub fn unplaced_warning(m: &Model) -> Option<String> {
+    const NAMED: usize = 5;
+    let ids = unplaced(m);
+    let named: Vec<String> = ids.iter().take(NAMED).map(|e| format!("#{} {} {}", e.id(), e.type_name(), json_str(&guid_and_name(e).1))).collect();
+    let more = if ids.len() > NAMED { ", ..." } else { "" };
+    let (what, s) = if ids.len() == 1 { ("element is", "it") } else { ("elements are", "they") };
+    (!ids.is_empty()).then(|| format!("{} {what} in no storey, space or other place, so {s} cannot be found by floor and many programs do not show {}: {}{more} (all: elements with the filter !container?)", ids.len(), if ids.len() == 1 { "it" } else { "them" }, named.join(", ")))
 }
 
 /// One object and its property and quantity sets: a record of `props`.
@@ -102,13 +215,12 @@ pub struct ObjectProps {
 impl ObjectProps {
     /// `args`: the arguments of `e`; `psets`: the `pset_index` of the model; `units`: its units.
     pub fn new(m: &Model, psets: &FxMap<u64, Vec<u64>>, units: &Units, e: &Entity, args: &[Value]) -> ObjectProps {
-        let text = |i: usize| args.get(i).and_then(|v| v.as_str()).map(|s| s.into_owned());
+        let (guid, name) = ifcnext::meta::guid_and_name(e.type_name(), args);
         ObjectProps {
             id: e.id(),
             type_name: e.type_name().to_string(),
-            // IfcRoot.GlobalId and IfcRoot.Name
-            guid: text(0),
-            name: text(2),
+            guid,
+            name,
             properties: ifcnext::meta::properties_json(m, psets, e.id()),
             own_units: ifcnext::meta::own_units_json(m, psets, units, e.id()),
         }
@@ -441,14 +553,14 @@ mod tests {
         let r = count(&m, &json!({"types": ["IfcDoor"]})).unwrap();
         assert_eq!(r["count"], 2);
         assert!(r["warnings"][0].as_str().unwrap().contains("may be cut off"), "{r}");
-        assert!(info(&m, &json!({}))["warnings"][0].as_str().unwrap().contains("may be cut off"));
+        assert!(info(&m, &json!({})).unwrap()["warnings"][0].as_str().unwrap().contains("may be cut off"));
         let g = group(&m, &json!({"types": ["IfcDoor"], "by": ["type"]})).unwrap();
         assert_eq!(g["warnings"].as_array().unwrap().len(), 1, "{g}");
         // the whole file, also with whitespace, a comment or padding after the trailer
         for tail in ["", "\n\n", "\n/* end */\n", "\0\0"] {
             let m = Model::from_bytes(format!("{full}{tail}").into_bytes()).unwrap();
             assert!(m.is_complete(), "{tail:?}");
-            assert!(info(&m, &json!({})).get("warnings").is_none());
+            assert!(info(&m, &json!({})).unwrap().get("warnings").is_none());
         }
         assert_eq!(count(&doors(), &json!({"types": ["IfcDoor"]})).unwrap(), json!({"count": 4}));
     }

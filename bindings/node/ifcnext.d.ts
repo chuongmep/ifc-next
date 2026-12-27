@@ -58,6 +58,25 @@ export interface ModelInfo {
   duplicates: number;
   /** Number of entities of each IFC type (upper-case names). */
   types: Record<string, number>;
+  /** Where the model's origin is on the map, when the file says so. */
+  map_position?: MapPosition;
+  /** What to know before using the model. */
+  warnings?: string[];
+}
+/** The place of a model's origin on the map, in metres (null: the file gives latitude and longitude). */
+export interface MapPosition {
+  /** Name of the coordinate reference system, e.g. `"EPSG:25832"`. */
+  crs: string | null;
+  east: number | null;
+  north: number | null;
+  height: number | null;
+  /** Angle from east to the model's x axis, counter-clockwise, in degrees. */
+  rotation: number | null;
+  /** Map metres per model metre, when not 1. */
+  scale?: number;
+  /** What gives it, e.g. `"IFCMAPCONVERSION"`, and its id. */
+  source: string;
+  id: number;
 }
 /** @deprecated Use {@link ModelInfo}. */
 export type Info = ModelInfo;
@@ -114,6 +133,8 @@ export interface TreeNode {
   guid: string;
   /** What the node aggregates, nests or contains, sorted by id (empty for a leaf). */
   children: TreeNode[];
+  /** Only on the first root: the elements that are in no storey or other place. */
+  unplaced?: { id: number; type: string; name: string; guid: string }[];
 }
 
 /** Reply of {@link Model.units}. */
@@ -242,6 +263,8 @@ export interface ClashReport {
   errors: ClashError[];
   /** One result per test, in order. */
   tests: ClashTestResult[];
+  /** What to know about the result, e.g. that a model was moved to its place on the map. */
+  warnings?: string[];
 }
 
 /** Options of {@link Model.convert}, {@link Model.convertBytes} and {@link convert} (docs/ABI.md, "convert"). */
@@ -268,7 +291,7 @@ export interface ConvertOptions {
   activities?: "tasks" | "elements";
   /** DuckDB: the duckdb program (default `IFCNEXT_DUCKDB`, else `duckdb` on the PATH). */
   duckdb?: string;
-  /** Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace). */
+  /** Geometry: IFC classes to skip (default IfcOpeningElement, IfcSpace, IfcSpatialZone). */
   exclude?: string[];
   /** Geometry: subtract openings (default true). */
   openings?: boolean;
@@ -534,6 +557,16 @@ export interface QtoResult {
   /** The quantity set's id (null when it was deleted). */
   qto: number | null;
   /** Whether the set was created. */
+  created: boolean;
+}
+
+/** Reply of {@link Editor.setMaterial}. */
+export interface MaterialResult {
+  /** The elements. */
+  elements: number[];
+  /** The material they have now (null when it was taken off). */
+  material: number | null;
+  /** Whether the material was added to the file. */
   created: boolean;
 }
 
@@ -901,7 +934,7 @@ export interface WriterOptions {
   /** Timestamp (Unix seconds); fixes the output for reproducible files. */
   timestamp?: number;
   /** Seed for generated GlobalIds; the same seed gives the same ids. */
-  seed?: string;
+  seed?: string | number;
   /** Key for GlobalIds derived from element keys. */
   project_key?: string;
   /** Any other option. */
@@ -929,6 +962,9 @@ export type EditOp =
   | { op: "set_attribute"; id: number | string; attribute?: string | number; value?: unknown; attributes?: Record<string, unknown> }
   | { op: "set_property"; element: number | string; pset: string; name?: string; value?: unknown; properties?: Record<string, unknown> }
   | { op: "set_quantity"; element: number | string; qto: string; name?: string; value?: number | null; kind?: QuantityKind; quantities?: Record<string, unknown> }
+  | { op: "set_material"; element?: number | string; elements?: (number | string)[]; material?: string | number | null; category?: string; remove?: boolean }
+  | { op: "set_map_position"; crs: string; east: number; north: number; height?: number; rotation?: number }
+  | { op: "remove_unused" }
   | { op: "delete_element"; id?: number | string; ids?: (number | string)[] };
 
 /** Kind of an IFC quantity. */
@@ -964,6 +1000,11 @@ export declare class Model extends Handle {
   constructor(path: string);
   /** Schema, entity count, file size and the number of entities of each IFC type. */
   info(): ModelInfo;
+  /**
+   * `[east, north, height]` of each point `[x, y, z]` of the model, in metres; throws when the file does not say where
+   * it is on the map.
+   */
+  toMap(points: Point3[]): Point3[];
   /** Counts elements; answered from the index when there are no filters. */
   count(q?: Query): number;
   /** Raw entities by STEP id; a missing id gives null. */
@@ -1078,6 +1119,18 @@ export declare class Editor extends Building {
   setQuantity(element: number | string, qto: string, name: string, value: number | null, kind?: QuantityKind): QtoResult;
   /** Changes or adds several quantities of one set. */
   setQuantities(element: number | string, qto: string, quantities: Record<string, unknown>): QtoResult;
+  /**
+   * Gives elements or types a material, in place of the one they had: a name (added when the file has
+   * none of that name), the id of a material or layer set, or null to take it off.
+   */
+  setMaterial(elements: number | string | (number | string)[], material: string | number | null, category?: string): MaterialResult;
+  /**
+   * Says where the model is on the map, in place of what the file said: the origin in metres, and the angle from
+   * east to the model's x axis, counter-clockwise, in degrees. No coordinate of the model changes.
+   */
+  setMapPosition(crs: string, place: { east: number; north: number; height?: number; rotation?: number }): { ids: number[]; crs: string };
+  /** Removes shapes, profiles, placements and styles that nothing uses, such as those of deleted elements. */
+  removeUnused(): { removed: number; types: Record<string, number> };
   /** Deletes elements with their openings, fillings and parts. */
   delete(ids: number | string | (number | string)[]): DeleteResult;
   /** Raw entities by STEP id, edits included; a missing id gives null. */
@@ -1123,13 +1176,31 @@ export declare function openStream(
 ): Promise<Model>;
 /** Edits a file in one call; nothing is written when an operation fails. Saves in place unless `options.output`. */
 export declare function edit(path: string, ops: EditOp[], options?: { output?: string; overwrite?: boolean }): EditResult;
+/** Reply of {@link merge}. */
+export interface MergeResult {
+  path: string;
+  bytes: number;
+  entities: number;
+  /** Per file: its entities, the places it shares with an earlier file, and what was changed. */
+  models: { path: string; entities: number; joined: { type: string; name: string }[]; new_guids: number; converted: boolean; moved: boolean }[];
+  warnings: string[];
+}
+/**
+ * Puts several IFC files of one schema into one: the first with all objects of the others, in its units. Sites, buildings
+ * and storeys of the same name are one unless `join` is false; models that all say where they are on the map are moved to
+ * their places unless `coordinates` is `"model"`.
+ */
+export declare function merge(files: string[], output: string, options?: { join?: boolean; coordinates?: "map" | "model"; overwrite?: boolean }): MergeResult;
 /** Writes a whole IFC file in one call. The file appears only when every operation succeeded. */
 export declare function create(path: string, ops: WriterOp[], options?: WriterOptions): CreateResult;
 /**
  * Clash detection across files: opens `models` and runs `tests` on them together. Give names when the same file
  * is passed twice (two models with the same name throw `IfcError("bad_request")`).
  */
-export declare function clash(models: Iterable<ClashModel>, tests: ClashTest[]): ClashReport;
+export declare function clash(models: Iterable<ClashModel>, tests: ClashTest[], options?: {
+  /** `"map"` (default): by the places of the files on the map, when all have one; `"model"`: in their own coordinates. */
+  coordinates?: "map" | "model";
+}): ClashReport;
 /** Converts the IFC file `path` to `output` without keeping it open (see {@link Model.convert}). */
 export declare function convert(path: string, output: string, options?: ConvertOptions): ConvertReport;
 /** The formats {@link convert} writes. */

@@ -2,7 +2,7 @@
 title: "校验：用规则检查数据"
 description: "用 ifcnext 按规则检查 IFC 模型数据：基于特性、属性和关系的公式，正则表达式，聚合，严重级别和消息，可通过命令行、SDK、HTTP、MCP 或浏览器完成。"
 updated: "2026-12-24"
-source: "c04459c79691"
+source: "bd4096af4c3c"
 ---
 
 <p class="lead">`ifcnext validate` 按**规则**检查模型的数据。规则是一个基于构件的特性、属性和关系的公式， 可以使用正则表达式；引擎在一次并行遍历中运行整个规则集，并为每条规则列出不通过的构件及其读取到的值。 同样的规则在每个 SDK 中都可运行，也可以通过 HTTP、通过 MCP 提供给 AI 智能体，或在浏览器中运行。</p>
@@ -62,6 +62,32 @@ PASS warning schema.psets  Standard property and quantity sets  (111/111 passed)
 ```
 
 在 SDK、HTTP 和 MCP 中，把文本 `"schema"` 作为规则传入：`m.validate("schema")`。报告[格式相同](#report)。
+
+## 模型质量 {#quality}
+
+`--quality` 找出符合 IFC 但仍可能有误或拖累模型的地方，无需编写规则。
+
+| 检查 | 找出 |
+|---|---|
+| `quality.volume` | 声明的 `NetVolume` 与形状体积相差超过 2 % 的构件 |
+| `quality.shape` | 形状无法构建的构件 |
+| `quality.far` | 远离其他所有构件、使全景视图看起来空白的构件 |
+| `quality.units` | 使用了项目未声明单位的值 |
+| `quality.type` | 类型属于另一个类的构件，有些程序会丢弃它们 |
+| `quality.unused` | 没有任何地方使用的形状和实体 |
+| `quality.heavy` | 占全部三角形 2 % 以上的构件，最重的排在最前 |
+
+这些是警告，`quality.heavy` 是信息：退出码仍为 0。用 `--only quality.volume,quality.far` 选择检查项。
+
+```sh verify
+$ ifcnext validate sample/use-cases/models/questions/wrong-quantities.ifc --quality --only quality.volume,quality.units
+FAIL warning quality.volume  Stated volumes are those of the shapes  (0/1 passed)
+       #100 IFCWALL "W": NetVolume says 0.279 m³, its shape has 3 m³ (9.29 %)
+PASS warning quality.units  The project declares the units of the values  (3/3 passed)
+2 rules: 1 passed, 1 failed (1 issues), 0 not checked, over 35 elements in … ms
+```
+
+在 SDK、HTTP 和 MCP 中，把文本 `"quality"` 作为规则传入：`m.validate("quality")`。
 
 ## 规则 {#rules}
 
@@ -257,6 +283,7 @@ rule M-04, row 11, Property: the formula does not compile: 1:1: unknown function
 | 门的防火等级不低于所在墙 | `rank(capture([Pset_DoorCommon.FireRating], '(\d+)'), '30,60,90,120') >= rank(capture([Host].[Pset_WallCommon.FireRating], '(\d+)'), '30,60,90,120')` |
 | 风管属于某个系统，且没有未连接的端口 | `exists([System]) and count([Ports], count([ConnectedTo]) == 0) == 0` |
 | 墙具有材料和分类 | `count([Materials]) > 0 and count([Classifications]) > 0` |
+| 每种材料都给出密度 | `all([Materials], [Pset_MaterialCommon.MassDensity] > 0)` |
 | 外门保温 | `[Pset_DoorCommon.IsExternal] implies [Pset_DoorCommon.ThermalTransmittance] <= 1.8` |
 | 空间编号不重复 | `exists([LongName]) and is_unique([Name])` |
 | 门宽至少 0.9 m | `convert([OverallWidth], 'm') >= 0.9` |
@@ -271,6 +298,7 @@ ifcnext validate FILE --rule "IfcDoor: exists([Tag])"   # rules on the command l
 ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER]   # a formula's value on each element
 ifcnext validate --check FORMULA                         # compile only
 ifcnext validate FILE --schema                           # the IFC schema: attributes, types, WHERE rules
+ifcnext validate FILE --quality                          # what is valid IFC and may be wrong all the same
 ifcnext validate FILE                                    # syntax, duplicate ids, dangling references, GlobalIds
 ```
 

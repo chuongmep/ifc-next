@@ -137,6 +137,12 @@ typedef struct ifcnext_bytes {
 #define IFCNEXT_OP_SET_PROPERTY "set_property"
 /** {"element","qto","name","value","kind"?} or {..,"quantities":{..}} -> {"element","qto","created"}. */
 #define IFCNEXT_OP_SET_QUANTITY "set_quantity"
+/** {"element" or "elements","material":name, id or null} -> {"elements","material","created"}. */
+#define IFCNEXT_OP_SET_MATERIAL "set_material"
+/** {"crs","east","north","height"?,"rotation"?} -> {"ids","crs"}: metres, degrees. */
+#define IFCNEXT_OP_SET_MAP_POSITION "set_map_position"
+/** {} -> {"removed","types"}: shapes, profiles and styles that nothing uses. */
+#define IFCNEXT_OP_REMOVE_UNUSED "remove_unused"
 /** {"ids":[..]} -> {"deleted":[..],"relationships","property_sets","updated"}. */
 #define IFCNEXT_OP_DELETE_ELEMENT "delete_element"
 /** {} -> {"path","schema","entities","added","changed","deleted","next_id","warnings"}. */
@@ -151,6 +157,8 @@ typedef struct ifcnext_bytes {
 #define IFCNEXT_OP_CREATE "create"
 /** {"path","ops":[..],"output"?,"overwrite"?} -> {"path","results","saved"}. */
 #define IFCNEXT_OP_EDIT "edit"
+/** {"models":[paths],"output","join"?,"coordinates"?,"overwrite"?} -> {"path","entities","models":[..],"warnings"}. */
+#define IFCNEXT_OP_MERGE "merge"
 /** {"level"?:"off"|"error"|"warn"|"info"|"debug"|"trace","file"?:path|null,"stderr"?,"since"?}
  *  -> {"level","file","stderr","capacity","seq","records"?}: the shared log. */
 #define IFCNEXT_OP_LOG "log"

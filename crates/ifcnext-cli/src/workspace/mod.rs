@@ -306,7 +306,7 @@ impl Session {
             let path = self.root.resolve(&rel)?;
             req["rules_file"] = Json::String(path.to_string_lossy().into_owned());
         }
-        if !ops::validate::is_schema(&req) {
+        if !ops::validate::is_built_in(&req) {
             ops::validate::rule_set(&req)?; // refuse bad rules before opening the model
         }
         self.model(model_arg(&req)?)?.call("validate", &req, &[])
@@ -325,6 +325,7 @@ impl Session {
             return Err(OpError::new(ErrorCode::BadRequest, "give \"model\" (one model) or \"models\" (several), not both"));
         }
         let list = ops::clash::model_list(req)?;
+        ops::clash::coordinates(req, Default::default())?;
         ops::clash::tests(req)?; // refuse bad tests before opening anything
         let mut open = Vec::with_capacity(list.len());
         for (rel, name) in list {

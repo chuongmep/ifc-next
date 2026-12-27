@@ -90,10 +90,10 @@ fn group_table(mut out: Out, m: &Model, req: &Json, a: &ElementsArgs) -> Command
     Ok(found(groups.len()))
 }
 
-/// Say which names of `query` the model does not have. `unfound`: the columns
+/// Say what is wrong with the file, and which names of `query` the model does not have. `unfound`: the columns
 /// asked for that no element printed had a value in.
 fn warn_names(m: &Model, query: &Query, unfound: &[String], found: bool) {
-    for w in model_ops::name_hints(m, query, unfound, found) {
+    for w in model_ops::file_warnings(m).into_iter().chain(model_ops::name_hints(m, query, unfound, found)) {
         eprintln!("warning: {w}");
     }
 }

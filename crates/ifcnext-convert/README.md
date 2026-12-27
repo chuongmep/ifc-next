@@ -130,7 +130,7 @@ A model without tasks is an error, since there is no schedule to write. `activit
 
 The products are meshed in parallel, a batch at a time, while another thread writes the previous
 batch, so a model of any size converts in bounded memory. The defaults match IfcOpenShell's
-`IfcConvert`: `IfcOpeningElement` and `IfcSpace` are skipped, and openings are cut from their hosts.
+`IfcConvert`: `IfcOpeningElement`, `IfcSpace` and `IfcSpatialZone` are skipped, and openings are cut from their hosts.
 
 | Format | Structure | Element metadata |
 |---|---|---|
@@ -165,7 +165,7 @@ HTTP, MCP, SDKs):
 | `select` | `select` | built-in fields (+ properties when wide) | the columns of `elements`, in order |
 | `properties` | `properties` | `true` | include property and quantity values |
 | `source` | `source` | none | the `source` row of the `model` table |
-| `exclude` | `exclude` | `IfcOpeningElement`, `IfcSpace` | geometry: classes to skip (a class named in `types` is never skipped) |
+| `exclude` | `exclude` | `IfcOpeningElement`, `IfcSpace`, `IfcSpatialZone` | geometry: classes to skip (a class named in `types` is never skipped) |
 | `openings` | `openings` | `true` | geometry: cut openings from their hosts |
 | `segments` | `segments` | 24 | geometry: segments per full circle (3 to 1024) |
 | `y_up` | `y_up` | Y-up for glTF/GLB, Z-up otherwise | geometry: the up axis |
@@ -237,7 +237,7 @@ exchange to IfcConvert:
 | DAE, STEP, IGES, SVG floor plans, TTL | no | yes |
 | Runs in a browser | yes (WebAssembly) | no |
 
-The geometry defaults are IfcConvert's: `IfcOpeningElement` and `IfcSpace` are left out, openings are
+The geometry defaults are IfcConvert's: `IfcOpeningElement`, `IfcSpace` and `IfcSpatialZone` are left out, openings are
 cut, and coordinates are in metres.
 
 ## License

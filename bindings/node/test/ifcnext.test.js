@@ -20,7 +20,7 @@ describe("stateless", () => {
     assert.ok(v.model_ops.includes("elements (stream)"));
   });
   test("static operations", () => {
-    assert.deepEqual(ifcnext.version().static_ops, ["version", "create", "edit", "clash", "convert", "validate", "validate_check", "log", "diagnostics"]);
+    assert.deepEqual(ifcnext.version().static_ops, ["version", "create", "edit", "merge", "clash", "convert", "validate", "validate_check", "log", "diagnostics"]);
   });
   test("diagnostics", () => {
     const d = ifcnext.diagnostics();
@@ -232,12 +232,19 @@ describe("editor", () => {
     e.setAttributes(slab, { Name: "Floor", Tag: "S-01" });
     e.setProperty(slab, "Pset_SlabCommon", "IsExternal", true);
     e.setQuantity(slab, "Qto_Custom", "Things", 7, "count");
+    const brick = e.setMaterial(slab, "Brick");
+    assert.deepEqual([brick.elements, brick.created], [[slab], true]);
+    assert.equal(e.setMaterial([slab], null).material, null);
     assert.equal(e.delete(wall).deleted.length, 3);
+    assert.ok(e.removeUnused().types.IFCEXTRUDEDAREASOLID >= 1);
+    assert.equal(e.setMapPosition("EPSG:25832", { east: 691000.5, north: 5334000.25, height: 512, rotation: 90 }).crs, "EPSG:25832");
     const w2 = e.wall([0, 4], [5, 4], 0.2, 3, { storey: "L1", name: "W2" }).id;
     assert.equal(e.get([wall])[0], null);
     assert.throws(() => e.delete(wall), (x) => x.code === "not_found");
     e.save(out);
     assert.throws(() => e.save(out), (x) => x.code === "exists");
+    const merged = ifcnext.merge([src, out], `${out}.all.ifc`);
+    assert.deepEqual([merged.models.length, merged.models[1].joined.at(-1).name], [2, "L1"]);
     e.close();
     const m = ifcnext.open(out);
     try {

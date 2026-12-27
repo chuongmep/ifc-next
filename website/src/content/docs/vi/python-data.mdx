@@ -2,7 +2,7 @@
 title: "Phân tích dữ liệu bằng Python"
 description: "Biến mô hình IFC thành DataFrame pandas hoặc Polars: bóc khối lượng, đơn vị, kiểm tra chất lượng dữ liệu, nhiều mô hình, Excel, DuckDB và biểu đồ."
 updated: "2026-12-13"
-source: "40f0b1e98f6e"
+source: "df81cc712673"
 ---
 
 <p class="lead">ifcnext trả về mỗi phần tử dưới dạng một bản ghi phẳng: mỗi phần tử một hàng, mỗi trường hay thuộc tính một cột. Đó đúng là thứ DataFrame cần, nên một mô hình trở thành một bảng chỉ với một dòng code, và từ đó bóc khối lượng, kiểm tra, báo cáo Excel và biểu đồ chỉ còn là code pandas hoặc Polars thông thường.</p>
@@ -109,6 +109,20 @@ with ifcnext.open("wall_opening.ifc") as m:
 takeoff = pd.DataFrame([[*r["keys"], r["count"], *r["sums"]] for r in g["rows"]],
                        columns=[*g["by"], "count", *g["sum"]])
 ```
+
+### Theo vật liệu và lớp {#materials}
+
+`m.materials()` chia khối lượng của từng phần tử cho các vật liệu tạo nên nó: theo bề dày với các lớp của tường, theo tỷ lệ với các thành phần, hoặc theo khối lượng mà phần tử ghi cho từng lớp. Phần tử không có `NetVolume` được đo từ hình học. Thể tích tính bằng m³, bề dày bằng m và trọng lượng bằng kg, bất kể đơn vị của dự án; muốn có trọng lượng thì file phải có `MassDensity`.
+
+```python
+with ifcnext.open("wall_opening.ifc") as m:
+    r = m.materials(types=["IfcWall*", "IfcSlab"])
+
+materials = pd.DataFrame(r["materials"])     # material, category, density, elements, volume (m³), weight (kg), unknown
+layers = pd.json_normalize(r["elements"], "parts", ["guid", "storey"], record_prefix="part_")
+```
+
+`unknown` đếm các phần tử có vật liệu nhưng không cho biết bao nhiêu, ví dụ một danh sách vật liệu: thể tích của chúng không nằm trong tổng nào.
 
 ## 4. Kiểm tra chất lượng dữ liệu {#quality}
 

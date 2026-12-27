@@ -21,7 +21,8 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
   optional request fields or new result fields. Removing or renaming an operation or a field
   counts as a breaking change.
 - **Ignore what you do not know.** Clients must ignore result fields they do not recognise;
-  the library ignores unknown request fields.
+  the library ignores unknown request fields. Where a misspelt one would change the result
+  (tests of `clash`, `convert`, the writer and the editor), `warnings` names it.
 
 ## Functions
 
@@ -66,14 +67,14 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | — | `diagnostics` | call | a report for bug reports: see [Logging and diagnostics](#logging-and-diagnostics) |
 | model | `open` | new | `{"path","max_bytes"?}`; a gzip file (`.ifc.gz`) is unpacked into memory; see `max_bytes` below |
 | model | `open.stream` | new | `{"size"?,"name"?,"max_bytes"?}`: a model read from bytes, see [Opening from bytes](#opening-from-bytes) |
-| model | `info` | call | `{"top"?}` → `{"schema","entities","bytes","duplicates","type_count","types":{TYPE: n}}` (`top`: the n most frequent types; default all) |
+| model | `info` | call | `{"top"?,"points"?}` → `{"schema","entities","bytes","duplicates","type_count","types":{TYPE: n},"map_position"?,"warnings"?}` (`top`: the n most frequent types; default all). `map_position`: `{"crs","east","north","height","rotation","scale"?,"source","id"}`, where the model's origin is on the map in metres and the angle from east to its x axis in degrees, when the file says so (`IfcMapConversion`, `IfcRigidOperation`, or `ePSet_MapConversion` in IFC2X3). `points`: `[[x, y, z], ..]` of the model in metres (or text, `"0,0,0; 1.5,2,0"`); `map_position.points` gives each as `[east, north, height]`, and a file without a place is refused |
 | model | `get` | call | `{"ids":[1,2]}` → array of entity records |
 | model | `entities` | stream | `{"type"?}` → one record per entity |
 | model | `count` | call | `{"types"?,"where"?}` → `{"count":n}` (index only when no filters) |
 | model | `group` | call | `{"types"?,"where"?,"by":[..],"sum"?:[..]}` → rows of keys, count, sums |
-| model | `tree` | call | `{}` → `[{"id","type","name","guid","children":[..]}]`: the spatial structure, one root per `IfcProject` (aggregated, nested and contained objects, each once) |
+| model | `tree` | call | `{}` → `[{"id","type","name","guid","children":[..]}]`: the spatial structure, one root per `IfcProject` (aggregated, nested and contained objects, each once; an object that a place only refers to, as a fire zone, when it has no other place). The first root also has `"unplaced":[{"id","type","name","guid"}]` when elements are in no storey or other place |
 | model | `clash` | call | `{"tests":[..],"name"?}`: clash tests on this model (see the static `clash`) |
-| — | `clash` | call | `{"models":[{"path","name"?}\|path,..],"tests":[..]}`: opens the files and checks them together; a test is `{"name"?,"kind":"hard"\|"clearance"\|"duplicate","tolerance"?,"a"?,"b"?,"ignore"?,"limit"?}`. At most 1000 tests; one with over 20 million pairs of elements near each other is not run, and `errors` then has an entry with id 0 |
+| — | `clash` | call | `{"models":[{"path","name"?}\|path,..],"tests":[..],"coordinates"?:"map"\|"model"}`: opens the files and checks them together, by their places on the map when all have one in the same coordinate reference system (`map`, the default: points are then in the coordinates of the first model) or in their own coordinates (`model`); `warnings` in the report says when the places differ and what was done, and names tests that select nothing and models, classes, fields and keys that are not known; a test is `{"name"?,"kind":"hard"\|"clearance"\|"duplicate","tolerance"?,"a"?,"b"?,"ignore"?,"limit"?}`. At most 1000 tests; one with over 20 million pairs of elements near each other is not run, and `errors` then has an entry with id 0 |
 | model | `convert` | call | `{"output"?,"format"?,"overwrite"?,"types"?,"where"?,"tables"?,"wide"?,"select"?,"properties"?,"source"?,"exclude"?,"openings"?,"segments"?,"y_up"?,"center"?,"split_mb"?,"embed"?,"for_excel"?,"activities"?,"duckdb"?}`: convert to tables, a schedule or 3D, see [Conversion](#conversion). With `output`: the report; without: the report, and the file in the binary reply |
 | — | `convert` | call | `{"path", ..}` as the model's `convert`, opening the file; `{"formats":true}` → `{"formats":[{"name","extensions","kind","multi_table","bytes","description"}]}` |
 | model | `validate` | call | `{"rules","max_failures"?,"values"?,"ids"?,"only"?,"severity"?,"format"?}`: check the data against rules, see [Validation](#validation) |
@@ -81,6 +82,7 @@ binding (Python, C#, Java, Go, ...)  ──JSON request──▶  ifcnext_call /
 | — | `validate` | call | `{"path","rules"\|"rules_file", ..}` as the model's `validate`, opening the file |
 | — | `validate_check` | call | `{"formula"?}` → `{"ok":true,"fields":[..]}` or `{"ok":false,"problem":{"message","line","column","snippet"}}`; no formula: `{"functions":[..]}` |
 | model | `units` | call | `{"fields"?:["Pset.Prop",..]}` → `{"project":{"LENGTHUNIT":"mm",..},"fields":{"Pset.Prop":"mm",..}}`: the project's units, and the unit of each field that has one |
+| model | `materials` | call | `{"types"?,"where"?,"shapes"?:true,"list"?:true}` → `{"units":{..},"materials":[{"material","category","density","elements","volume","weight","unknown"}],"elements":[{"id","guid","type","name","storey","type_name","volume","source","parts":[{"material","category","kind","name","thickness","share","volume"}]}]}`: material takeoff in m³, m and kg. A volume is the `NetVolume` of the element (`source` `stated`), else that of its shape (`shapes`), split by layer thickness, constituent fraction or the quantities the element gives for its layers; a material whose share the file does not say counts as `unknown`. An element whose aggregated parts have volumes is marked `counted_in_parts` and has none itself |
 | model | `elements` | stream | `{"types"?,"where"?,"select"?,"limit"?}` → flat object records (see docs/CLI.md) |
 | writer | `writer.new` | new | a new file: see [Writer](#writer) |
 | — | `create` | call | a whole new file in one call: see [Writer](#writing-a-file-in-one-call) |
@@ -207,7 +209,8 @@ the `ifcnext-convert` crate: its README describes the tables, the formats and ev
   `splitMb`) is a `bad_request`, so a misspelt option is never ignored without a word.
 
 The report: `{"format","files":[..],"bytes","tables":[{"name","rows","columns"}],"geometry"?:
-{"products","triangles","failed","warnings","errors":[{"id","error"}]},"warnings":[..],"seconds"}`.
+{"products","triangles","failed","warnings","errors":[{"id","error"}]},"warnings":[..],"seconds"}`. `warnings` says so when elements have no solid or surface, when the file is
+empty and why, and when an option or an excluded class is not known.
 `geometry` is there for 3D formats. `files` is empty for bytes.
 
 Errors: `bad_request` for an unknown format, a bad option or a model the format cannot hold (an
@@ -239,6 +242,12 @@ functions and the aggregates `count_of`, `is_unique`, ...).
   such as `IFCWALL.CorrectPredefinedType`. A set called `Pset_...` or `Qto_...` that is not as
   buildingSMART defines it is a `warning` (`Pset_WallCommon.FireRating`). `elements` counts every instance. A model of another
   schema is a `bad_request`.
+- `"rules":"quality"`: check what is valid IFC and may be wrong all the same. One rule for each check: `quality.volume` (the
+  stated `NetVolume` is more than 2 % off the volume of the shape), `quality.shape` (a shape that cannot be built),
+  `quality.far` (an element at least 100 m, and 20 times the usual distance, from the middle of the model), `quality.units`
+  (values in a unit the project does not declare: one failure for each kind of unit, on the first value), `quality.type` (the
+  type is of another class than the element), `quality.unused` (geometry that nothing refers to: one failure for each entity
+  type), all a `warning`, and `quality.heavy` (`info`: elements with 1000 triangles or more that are 2 % of the model, the heaviest first).
 - `rules_file`: read the rules from a file (instead of `rules`): any of the text forms, or an Excel
   workbook (`.xlsx`) of check tables; CSV in UTF-8, UTF-16 or Windows-1252. Over HTTP the path is under
   the served folder. A mistake in a table names its row and column (and sheet), with "did you mean".
@@ -333,7 +342,7 @@ file atomically), so a file at `path` is always complete:
 | `element` | call | `class`, `name`?, `description`?, `object_type`?, `tag`?, `predefined_type`?, `long_name`? (spaces), `guid`? / `key`?, `storey`?, `placement`?, `items`?, `mesh`?, `meshes`?, `extrusion`?, `extrusions`?, `type`?, `material`?, `color`?, `overall_height`?, `overall_width`?, `attributes`? (below), `psets`?, `quantities`? | `{"id","guid"}` |
 | `opening` | call | `host` (element id), geometry as for `element` (world coordinates), `name`?, `guid`? / `key`?, `fill`? (an element id, or an element request that is created and placed in the opening) | `{"id","guid","fill"?}` |
 | `wall` | call | `start` [x,y], `end` [x,y], `thickness`, `height`, `base`?, `external`?, `load_bearing`?, `extend_start`?, `extend_end`?, `openings`? (below), plus any `element` field | `{"id","guid","openings":[{"id","fill"?}]}` |
-| `slab` | call | `rect` [x0,y0,x1,y1] or `outline` [[x,y],..], `thickness`, `elevation`? (top, default 0), `holes`?, `class`? (`IfcSlab`, `IfcRoof`, `IfcCovering`, ...) | as `element` |
+| `slab` | call | `rect` [x0,y0,x1,y1] or `outline` [[x,y],..], `thickness`, `elevation`? (top, default 0), `holes`?, `class`? (`IfcSlab`, `IfcRoof`, `IfcCovering`, ...; quantities the standard has no name for in the set of that class, such as the volume of a roof, are in `BaseQuantities`) | as `element` |
 | `space` | call | `rect` or `outline`, `height`, `base`?, `name` (number), `long_name`? | as `element` |
 | `column` | call | `at` [x,y], `height`, `width` + `depth`? or `diameter`, `rotation`? (degrees), `base`? | as `element` |
 | `beam` | call | `start` [x,y,z], `end` [x,y,z], `width`, `height`, `justify`? (`center`, `top`, `bottom`) | as `element` |
@@ -470,12 +479,16 @@ ifcnext_close(h)   // unsaved edits are dropped
 | `set_attribute` | call | `id` (or `element`), `attribute` (name or 0-based index), `value`; or `attributes` `{name: value}` | `{"id","set":{name: index}}` |
 | `set_property` | call | `element`, `pset`, `name` + `value`, or `properties` `{name: value}` | `{"element","pset","created"}` |
 | `set_quantity` | call | `element`, `qto`, `name` + `value` + `kind`?, or `quantities` `{name: value or {"type","value"}}` | `{"element","qto","created"}` |
+| `set_material` | call | `element` or `elements`, `material` (a name, added when the file has none of that name; the id of a material, layer set, ...; or null, or `remove`: true, to take it off), `category`? | `{"elements":[ids],"material","created"}` |
+| `set_map_position` | call | `crs` (`"EPSG:25832"`), `east`, `north`, `height`?, `rotation`? | `{"ids":[..],"crs"}` |
+| `remove_unused` | call | | `{"removed","types":{TYPE: n}}` |
 | `delete_element` | call | `id` or `ids` | `{"deleted":[ids],"relationships","property_sets","updated"}`, and `"without_place":[ids]` when elements stay that are in no storey, building or site any more |
 | `storey`, `material`, `type`, `mesh`, `extrusion`, `element`, `opening`, `pset`, `wall`, `slab`, `space`, `column`, `beam`, `box` | call | as for [writers](#writer) | as for writers |
 | `get` | call | `ids` | entity records after the edits (`null` for deleted ids) |
 | `status` | call | | `{"path","schema","entities","changed","added","deleted","next_id","warnings"}` |
 | `save` | call | `path`? (default: the opened file, replaced atomically), `overwrite`? | `{"path","bytes","entities","changed","added","deleted"}` |
 | `edit` | static | `path`, `ops`, `output`?, `overwrite`? | `{"path","saved","results"}` |
+| `merge` | static | `models` (paths, the main one first), `output`, `join`? (true), `coordinates`? (`"map"` or `"model"`), `overwrite`? | `{"path","bytes","entities","models":[{"path","entities","joined":[{"type","name"}],"new_guids","converted","moved"}],"warnings"}` |
 
 Values and conventions:
 
@@ -508,6 +521,13 @@ Values and conventions:
   quantity that has a `Unit` of its own keeps it: the number is converted to it (3000 in a millimetre project
   is written as 3 where the unit is the metre), and `warnings` (of `status`, and `saved` of `edit`) says so.
   Without a known size of one of the two units the number is written as given.
+- **The place on the map.** `set_map_position` takes metres, and the angle in degrees from east to the x axis of
+  the model, counter-clockwise, as `info` gives them. It replaces the place that the file had, and writes an
+  `IfcMapConversion` with an `IfcProjectedCRS` in metres; in IFC2X3 `ePSet_MapConversion` and `ePSet_ProjectedCRS`
+  of the site. No coordinate of the model changes.
+- **What nothing uses.** `remove_unused` takes out shapes, profiles, placements and styles that no object, type or
+  material leads to, such as those of deleted elements, and the layers that are empty then. Objects, types,
+  materials and properties stay, used or not.
 - **Atomic operations.** An operation that fails changes nothing: `set_attribute`
   with several `attributes`, `set_property` with several `properties` (values are
   checked first, so a bad `{"type"}` creates no empty set), a `box` whose property
@@ -596,3 +616,20 @@ ifcnext_call(NULL, {"op":"edit","path":"flat.ifc","output":"flat-v2.ifc","ops":[
   {"op":"column","storey":"Level 1","at":[3000,2000],"width":300,"height":3000}]})
 → {"path":"flat-v2.ifc","saved":{"changed":5,"added":22,"deleted":26,...},"results":[...]}
 ```
+
+### Merging files
+
+The static `merge` operation writes the first of `models` with all objects of the others to `output`. All files
+need the same schema. It works on paths of this computer only: `ifcnext serve` and MCP do not offer it.
+
+- The first file is copied byte for byte, but for its project when that gets another context or unit. Entities of the others get new ids.
+- There is one `IfcProject`, one context of each kind and one `IfcApplication` of each program. With `join`, a site,
+  building, facility or storey that has the GlobalId of one in an earlier file, or its class, its name and its parent (and a
+  storey its elevation, to 1 mm), is that one. Its elements go there. Its own attributes, properties and
+  classifications are left out: those of the earlier file count. One with a shape of its own is not joined.
+- Plain and typed measures (lengths, areas, volumes, angles, masses, ...) are converted to the units of the first
+  file, but for values with a unit of their own. A unit the first file does not declare is added to its project.
+- `"coordinates": "map"` moves the files to their places on the map as `clash` does: when all have one in
+  the same coordinate reference system. Otherwise coordinates stay, and `warnings` says so when places differ.
+- A GlobalId that an earlier file uses is replaced (`new_guids`), always by the same one for the same files.
+

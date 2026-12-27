@@ -2,20 +2,23 @@
 
 Need: The client wants one IFC file for the whole building, not one per discipline.
 From: [IFC import and merge](https://community.osarch.org/discussion/447)
-Limit: There is no merge. The models can be read, clashed and exported side by side.
 """
-from usecase import check, limit, model, output
+from usecase import check, meshes, model, output
 import ifcnext
 
-total = 0
+path = output("office-and-pipes.ifc")
+r = ifcnext.merge([model("office.ifc"), model("mep.ifc")], path, overwrite=True)
+for part in r["models"]:
+    print(part["entities"], "entities, on the storeys of the first file:", [j["name"] for j in part["joined"]])
+with ifcnext.open(path) as m:
+    storeys = [r["name"] for r in m.elements(types=["IfcBuildingStorey"], select=["name"])]
+    pump = next(iter(m.elements(types=["IfcPump"], select=["storey"])))
+    elements, drawn = m.count(where=["container?"]), len(meshes(m))
+    ok = m.validate("schema")["ok"]
+print(elements, "elements on", storeys, "with the pump on", pump["storey"], "valid:", ok)
+separate = 0
 for name in ["office.ifc", "mep.ifc"]:
     with ifcnext.open(model(name)) as m:
-        count = m.count(where=["container?"])
-        m.convert(output(name.replace(".ifc", ".glb")), overwrite=True)
-    print(f"{name}: {count} elements, 3D file for the common view written")
-    total += count
-about = ifcnext.version()
-operations = set(about["static_ops"] + about["writer_ops"] + about["editor_ops"])
-limit("no operation joins two IFC files", "merge" in operations)
+        separate += len(meshes(m))
 
-check(total, 49 + 10)  # the 10 include the four ports of the pipes
+check([len(storeys), elements, drawn, ok], [3, 49 + 10, separate, True])  # the 10 include the four ports of the pipes

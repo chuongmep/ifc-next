@@ -147,8 +147,8 @@ pub struct Options {
     /// Data formats: what the `model` table calls the source file (its `source` row).
     pub source: Option<String>,
 
-    /// Geometry: skip these IFC classes (exact names). `None`: `IfcOpeningElement`
-    /// and `IfcSpace`; a class also named in `types` is never skipped.
+    /// Geometry: skip these IFC classes (exact names). `None`: `IfcOpeningElement`,
+    /// `IfcSpace` and `IfcSpatialZone`; a class also named in `types` is never skipped.
     pub exclude: Option<Vec<String>>,
     /// Geometry: subtract openings from their hosts. Default true.
     pub openings: bool,
@@ -173,6 +173,9 @@ pub struct Options {
     /// that at least this many products place once, placed by node transforms
     /// (instancing), instead of a copy per product. 0: a copy per product.
     pub instances: usize,
+    /// GLB / glTF: the folder of the pictures that the model refers to (IfcImageTexture), to put them into the
+    /// output. Only PNG and JPEG files in it or below are read. `None`: the output refers to them as the model does.
+    pub pictures: Option<PathBuf>,
     /// CSV / TSV: a file to open in Excel or another spreadsheet. It starts with
     /// a byte order mark, so letters outside ASCII show as they are, and text
     /// that would run as a formula (`=...`, `+...`, `-...`, `@...`, except a
@@ -205,6 +208,7 @@ impl Default for Options {
             split_bytes: None,
             embed: false,
             instances: 0,
+            pictures: None,
             for_excel: false,
             activities: Activities::Tasks,
             duckdb: None,

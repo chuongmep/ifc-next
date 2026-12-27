@@ -152,7 +152,7 @@ pub enum ProjectsCmd {
 #[derive(Subcommand)]
 pub enum Cmd {
     /// Show what is in a file: schema, units, elements
-    #[command(after_help = "Examples:\n  ifcnext info house.ifc")]
+    #[command(after_help = "Examples:\n  ifcnext info house.ifc\n  ifcnext info house.ifc --point 12.5,8,0")]
     Info {
         /// The IFC file
         ///
@@ -163,6 +163,9 @@ pub enum Cmd {
         /// Show the N most common types (0: all)
         #[arg(long, default_value_t = 20, value_name = "N")]
         top: usize,
+        /// Find a point of the model on the map, in metres
+        #[arg(long = "point", value_name = "X,Y,Z", allow_hyphen_values = true)]
+        points: Vec<String>,
     },
     /// Check a file for errors, or against your own rules
     ///
@@ -309,6 +312,33 @@ pub enum Cmd {
         /// Save the result here
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// Replace OUTPUT if it exists
+        #[arg(long)]
+        overwrite: bool,
+    },
+    /// Put several IFC files into one
+    ///
+    /// The first file gets all objects of the others. There is one project then, and one of each site,
+    /// building and storey of the same name (--separate: each file keeps its own). Lengths and other
+    /// numbers are converted to the units of the first file, and files that say where they are on the
+    /// map are moved to their place. All files need the same schema.
+    #[command(after_help = "Examples:\n  ifcnext merge architecture.ifc structure.ifc mep.ifc -o building.ifc")]
+    Merge {
+        /// The IFC files, the main one first
+        #[arg(required = true, num_args = 2.., value_name = "FILE")]
+        files: Vec<PathBuf>,
+        /// Save the result here
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Keep the sites, buildings and storeys of each file
+        #[arg(long)]
+        separate: bool,
+        /// Where files stand: map (default) or model
+        ///
+        /// map: at their places on the map, when all files have one in the same coordinate reference
+        /// system. model: every file in its own coordinates.
+        #[arg(long, value_name = "map|model")]
+        coordinates: Option<String>,
         /// Replace OUTPUT if it exists
         #[arg(long)]
         overwrite: bool,
@@ -499,6 +529,13 @@ pub struct ClashArgs {
     /// Only pairs from different files
     #[arg(long)]
     pub cross: bool,
+    /// Compare by the place on the "map" (default) or in "model" axes
+    ///
+    /// map: when all files say where they are on the map (IfcMapConversion, IfcRigidOperation,
+    /// ePSet_MapConversion) in the same coordinate reference system, each is moved to its place next to the
+    /// first. model: every file in its own coordinates.
+    #[arg(long, value_parser = ["map", "model"], value_name = "WHICH", hide_possible_values = true)]
+    pub coordinates: Option<String>,
     /// Show at most N clashes per test
     #[arg(short, long, value_name = "N")]
     pub limit: Option<usize>,
@@ -872,6 +909,13 @@ pub struct ValidateArgs {
     /// Check the file against its IFC schema, WHERE rules included
     #[arg(long, conflicts_with_all = ["eval", "check"])]
     pub schema: bool,
+    /// Check what is valid IFC and may be wrong all the same
+    ///
+    /// Stated volumes against the shapes, shapes that cannot be built, elements far away,
+    /// units that are not declared, types of another class, geometry that nothing uses and
+    /// the heaviest elements. These are warnings: the exit code stays 0.
+    #[arg(long, conflicts_with_all = ["eval", "check"])]
+    pub quality: bool,
     /// Show the value of a formula for each element
     #[arg(short, long, conflicts_with_all = ["rules", "rule", "check"], value_name = "FORMULA")]
     pub eval: Option<String>,

@@ -320,7 +320,7 @@ module Ifcnext
     "model_ops" => Array[String],
     "writer_ops" => Array[String],
     "editor_ops" => Array[String],
-    "static_ops" => Array[String]         # version, create, edit, clash, convert, validate, validate_check, log, diagnostics
+    "static_ops" => Array[String]         # version, create, edit, merge, clash, convert, validate, validate_check, log, diagnostics
   }
 
   # A log level: records of this level and above are kept ("off": none).

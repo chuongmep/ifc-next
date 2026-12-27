@@ -179,11 +179,12 @@ const IDS: Field = takes("ids", Kind::Integers, "These objects (#number)");
 
 /// The operations no MCP tool describes as the HTTP API has them: name, title, arguments.
 const OPERATIONS: &[(&str, &str, &[Field])] = &[
-    ("info", "Schema, entity count, file size and the number of entities of each IFC type", &[MODEL, takes("top", Kind::Integer, "Only the N most frequent types (default: all)")]),
+    ("info", "Schema, entity count, file size and the number of entities of each IFC type", &[MODEL, takes("top", Kind::Integer, "Only the N most frequent types (default: all)"), takes("points", Kind::Text, "Points of the model to find on the map, in metres: x,y,z; x,y,z")]),
     ("tree", "The spatial structure: projects, sites, buildings, storeys, spaces and their elements", &[MODEL]),
     ("props", "Every property and quantity set of each object", &[MODEL, IDS, TYPES, WHERE, takes("limit", Kind::Integer, "Objects: 100 by default, at most 1000")]),
     ("fields", "What select and where can name for these objects", &[MODEL, TYPES, WHERE]),
     ("units", "The units of the project, and of each field given", &[MODEL, takes("fields", Kind::Texts, "Pset.Property names")]),
+    ("materials", "What the elements are made of: layers, profiles and constituents, with volume and weight per material", &[MODEL, TYPES, WHERE, takes("shapes", Kind::Flag, "Measure the shape of an element that states no volume (default true)"), takes("list", Kind::Flag, "Return the elements too, not only the totals (default true)")]),
     ("entities", "Raw entities, one JSON record a line", &[MODEL, takes("type", Kind::Text, "Only entities of this IFC class")]),
     ("elements", "Element records, one JSON record a line", &[MODEL, TYPES, WHERE, takes("select", Kind::Texts, "Fields to return (default: all fields and properties)"), takes("limit", Kind::Integer, "Records (default: all)")]),
 ];

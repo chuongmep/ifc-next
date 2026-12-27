@@ -15,7 +15,8 @@ Each one has the same shape:
   (`editor.open`). The building operations (`storey`, `material`, `type`, `mesh`,
   `extrusion`, `element`, `opening`, `pset`, `wall`, `slab`, `space`, `column`,
   `beam`, `box`) are shared through a common `Building` base (mixin in Ruby). The
-  one-call forms are `create(path, ops)` and `edit(path, ops, output?, overwrite?)`.
+  one-call forms are `create(path, ops)` and `edit(path, ops, output?, overwrite?)`. `merge(paths, output, join?,
+  coordinates?, overwrite?)` puts files into one (Python, Node; elsewhere through the static `call`).
 
 The library is `ifcnext.dll` / `libifcnext.so` / `libifcnext.dylib`, built by
 `cargo build -p ifcnext-ffi` (add `--release` for real use). Every binding looks
@@ -46,6 +47,8 @@ in the file's units.
 | `set_attribute(id, attribute, value)`, `set_attributes(id, {name: value})` | `set_attribute` (`null` clears) |
 | `set_property(element, pset, name, value)`, `set_properties(element, pset, {..})` | `set_property` (`null` removes; the set is created when missing) |
 | `set_quantity(element, qto, name, value, kind?)`, `set_quantities(element, qto, {..})` | `set_quantity` |
+| `set_material(elements, material, category?)` (Python, Node; elsewhere through `call`) | `set_material` |
+| `set_map_position(crs, east, north, height, rotation)`, `remove_unused()` (Python, Node; elsewhere through `call`) | `set_map_position`, `remove_unused` |
 | `delete(ids)` (C++: `delete_elements`) | `delete_element`, also removes openings, fillings and parts → `{"deleted":[ids],...}` |
 | `get(ids)`, `status()` | `get` (deleted ids are `null`), `status` |
 | `save(path?, overwrite=false)` | `save` |

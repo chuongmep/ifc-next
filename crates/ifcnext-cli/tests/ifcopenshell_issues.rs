@@ -304,7 +304,6 @@ fn issue_2824_indexed_colour_map() {
 }
 
 #[test]
-#[ignore = "missing feature: textures"]
 fn issue_6702_texture() {
     let g = glb("6702_texture");
     assert!(g["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_0"].is_number(), "{g}");

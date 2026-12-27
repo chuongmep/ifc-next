@@ -349,3 +349,58 @@ fn concurrent_saves_to_one_path() {
     let left: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".tmp")).collect();
     assert!(left.is_empty(), "{left:?}");
 }
+
+/// The `IfcRelAssociatesMaterial` of the file: (material, objects).
+fn materials(m: &Model) -> Vec<(u64, Vec<u64>)> {
+    m.by_type("IFCRELASSOCIATESMATERIAL")
+        .map(|e| {
+            let a = e.args().unwrap();
+            (a[5].as_ref().unwrap(), a[4].as_refs())
+        })
+        .collect()
+}
+
+#[test]
+fn set_material() {
+    for schema in ["IFC4", "IFC2X3"] {
+        let p = sample(&format!("set-material-{schema}.ifc"), schema);
+        let m = Model::open(&p).unwrap();
+        let (w1, w2, slab) = (by_name(&m, "IFCWALL", "W1"), by_name(&m, "IFCWALL", "W2"), by_name(&m, "IFCSLAB", "S1"));
+        let (concrete, opening) = (m.by_type("IFCMATERIAL").next().unwrap().id(), m.by_type("IFCOPENINGELEMENT").next().unwrap().id());
+        let mut ed = Editor::open(&p).unwrap();
+        // a name the file has: that material, in its relationship
+        let r = ed.call("set_material", &json!({"element": w2, "material": "Concrete"}), &[]).unwrap();
+        assert_eq!(r, json!({"elements": [w2], "material": concrete, "created": false}));
+        // a new name: written once, the others keep theirs
+        let r = ed.call("set_material", &json!({"elements": [w1, slab], "material": "Brick"}), &[]).unwrap();
+        let brick = r["material"].as_u64().unwrap();
+        assert_eq!(r["created"], true);
+        assert_eq!(ed.call("set_material", &json!({"element": slab, "material": brick}), &[]).unwrap()["created"], false);
+        // refused, and nothing changes
+        for (req, why) in [
+            (json!({"element": opening, "material": "Brick"}), "IFCOPENINGELEMENT"),
+            (json!({"elements": [w1, opening], "material": "Glass"}), "IFCOPENINGELEMENT"),
+            (json!({"element": w1, "material": w2}), "not a material"),
+            (json!({"element": w1}), "needs \"material\""),
+            (json!({"element": w1, "material": " "}), "empty"),
+        ] {
+            assert!(ed.call("set_material", &req, &[]).unwrap_err().message.contains(why), "{req}");
+        }
+        ed.call("save", &json!({}), &[]).unwrap();
+        let m = Model::open(&p).unwrap();
+        assert_eq!(validate(&m), Vec::<String>::new());
+        assert_eq!(m.by_type("IFCMATERIAL").count(), 2);
+        let mut got = materials(&m);
+        got.iter_mut().for_each(|(_, o)| o.sort_unstable());
+        got.sort_unstable();
+        let mut want = vec![(concrete, vec![w2]), (brick, vec![w1.min(slab), w1.max(slab)])];
+        want.sort_unstable();
+        assert_eq!(got, want, "{schema}");
+        // null takes it off: a relationship without objects goes
+        let mut ed = Editor::open(&p).unwrap();
+        ed.call("set_material", &json!({"elements": [w2, slab], "remove": true}), &[]).unwrap();
+        assert!(ed.call("set_material", &json!({"element": slab, "material": null}), &[]).unwrap()["material"].is_null());
+        ed.call("save", &json!({}), &[]).unwrap();
+        assert_eq!(materials(&Model::open(&p).unwrap()), [(brick, vec![w1])]);
+    }
+}

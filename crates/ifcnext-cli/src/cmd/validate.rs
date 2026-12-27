@@ -7,7 +7,7 @@ use crate::error::{CommandResult, Fail};
 use crate::output::Out;
 use ifcnext::{FxHasher, FxSet, Model, Value};
 use ifcnext_write::schema::tables;
-use ifcnext_ops::ops::model::incomplete_warning;
+use ifcnext_ops::ops::model::{incomplete_warning, unplaced_warning};
 use rayon::prelude::*;
 use serde_json::json;
 use ifcnext_validate::{evaluate, is_global_id, Formula, Options, Report, RuleSet, Severity, V};
@@ -100,6 +100,10 @@ fn syntax(cx: &Ctx, file: &Path, max: usize) -> CommandResult {
     let mut all: Vec<String> = incomplete_warning(&m).into_iter().collect();
     all.extend(m.duplicates.iter().map(|d| format!("duplicate id #{d}")));
     all.extend(problems.into_iter().map(|p| p.1));
+    // allowed, and so no problem of the file
+    if let Some(w) = unplaced_warning(&m) {
+        eprintln!("warning: {w}");
+    }
     let n = all.len();
     let mut out = Out::new(cx.fmt);
     match cx.fmt {
@@ -173,14 +177,14 @@ pub fn run(cx: &Ctx, a: ValidateArgs) -> CommandResult {
     if let Some(src) = &a.check {
         return check(cx, src);
     }
-    if a.file.is_none() && !a.rules.is_empty() && a.eval.is_none() && !a.schema {
+    if a.file.is_none() && !a.rules.is_empty() && a.eval.is_none() && !a.schema && !a.quality {
         return lint(cx, &a);
     }
     let file = a.file.as_deref().ok_or_else(|| Fail::input("validate needs a model (or --rules FILE alone, to check rule files)"))?;
     if let Some(src) = &a.eval {
         return eval(cx, file, src, &a);
     }
-    if a.rules.is_empty() && a.rule.is_empty() && !a.schema {
+    if a.rules.is_empty() && a.rule.is_empty() && !a.schema && !a.quality {
         return syntax(cx, file, a.max);
     }
     // the rule sets first: a mistake in them is reported before the model is read
@@ -193,12 +197,15 @@ pub fn run(cx: &Ctx, a: ValidateArgs) -> CommandResult {
         min_severity: a.severity.as_deref().and_then(Severity::parse),
     };
     let (m, _) = cx.load(file)?;
-    if let Some(w) = incomplete_warning(&m) {
+    for w in ifcnext_ops::ops::validate::warnings(&m, a.schema || a.quality) {
         eprintln!("warning: {w}");
     }
     let mut reports = vec![];
     if a.schema {
         reports.push(SourceReport { source: "--schema".into(), report: ifcnext_validate::check_schema(&m, &o).map_err(Fail::input)? });
+    }
+    if a.quality {
+        reports.push(SourceReport { source: "--quality".into(), report: ifcnext_validate::check_quality(&m, &o) });
     }
     reports.extend(sets.into_iter().map(|(source, set)| SourceReport { source, report: ifcnext_validate::validate(&m, &set, &o) }));
     print_reports(cx.fmt, &reports, a.max)?;

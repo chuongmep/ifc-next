@@ -45,7 +45,7 @@ session tokens or presigned signatures.
 | Command | What it does |
 |---|---|
 | `info FILE` | header, schema, units, entity and type counts, index status; with `-f json` the `info` operation's record (`schema`, `entities`, `bytes`, `duplicates`, `type_count`, `types`) plus `file`, `schemas` (all names in the header), `header`, `units`, `index`, `open_seconds` |
-| `validate FILE` | syntax errors, duplicate ids, dangling references; with `--schema` the IFC schema; with `--rules` / `--rule` the data against rules, see [validate](#validate) |
+| `validate FILE` | syntax errors, duplicate ids, dangling references; with `--schema` the IFC schema; with `--quality` what is valid and may be wrong all the same; with `--rules` / `--rule` the data against rules, see [validate](#validate) |
 | `index FILE [-o PATH]` | rarely needed (the first commands on a file do it by themselves; not in `--help`): build and save the index and the table for queries in the cache, or only the index at `PATH` (`FILE.ifcx` next to the file is used too) |
 | `query FILE SEL...` | raw STEP entities by `#id`, type, or glob (`Ifc*Type`); in machine formats an entity whose arguments do not parse is an error (`ifc`, exit 2) |
 | `elements FILE` (alias `select`) | objects as flat records with filters, projection, grouping |
@@ -117,7 +117,7 @@ ifcnext convert --formats
   `--activities elements` asks for one activity per element.
 - `.duckdb` needs the `duckdb` program (`--duckdb`, else `IFCNEXT_DUCKDB`, else the `PATH`). If it is
   missing, the exit code is 3.
-- 3D formats: `IfcOpeningElement` and `IfcSpace` are left out (`--exclude` replaces that list),
+- 3D formats: `IfcOpeningElement`, `IfcSpace` and `IfcSpatialZone` are left out (`--exclude` replaces that list),
   openings are cut (`--no-openings`), GLB and glTF are Y-up, OBJ, STL and USD Z-up, and coordinates
   are in metres. A GLB is split into `.partN.glb` files past `--glb-split-mb` (1536).
 - GLB and glTF: `--instances N` writes the geometry that at least N products share
@@ -138,6 +138,7 @@ ifcnext validate --rules RULES [--rules ..]            # no model: check rule fi
 ifcnext validate FILE --rule "IfcDoor: exists([Identity Data].[Mark])" [--rule ..]
                  [--only ID,..] [--severity error|warning|info] [--no-values] [--max N]
 ifcnext validate FILE --schema                         # the IFC schema: attributes, types, WHERE rules (also with --rules)
+ifcnext validate FILE --quality                        # stated volumes against shapes, elements far away, units, types, unused and heavy geometry
 ifcnext validate FILE --eval FORMULA [-t TYPES] [-w FILTER] [--max N]
 ifcnext validate --check FORMULA
 ```
@@ -157,6 +158,8 @@ ifcnext validate --check FORMULA
   in the standard (`IFCWALL.CorrectPredefinedType`). Exit code 2 for a file of another schema.
   `schema.psets` holds the `Pset_` and `Qto_` names against the sets buildingSMART defines; its rules
   (`Pset_WallCommon.FireRating`) are warnings, left out with `--severity error`.
+- `--quality` runs `quality.volume`, `quality.shape`, `quality.far`, `quality.units`, `quality.type`, `quality.unused` (warnings) and
+  `quality.heavy` (info): the exit code stays 0. It meshes the model for the shapes; `--only quality.units,quality.type,quality.unused` does not.
 - `--eval` prints a formula's value on each element, to try a formula before writing a rule;
   `--check` compiles a formula without a model and lists the fields it reads.
 - Sample rule sets: `crates/ifcnext-validate/rules/`.
@@ -242,10 +245,21 @@ ifcnext validate flat-v2.ifc
 echo '[{"op":"set_property","element":51,"pset":"Pset_WallCommon","name":"FireRating","value":"REI90"}]' | ifcnext edit flat-v2.ifc -
 ```
 
-Operations: `set_attribute`, `set_property`, `set_quantity`, `delete_element`, and the
+Operations: `set_attribute`, `set_property`, `set_quantity`, `set_material`, `set_map_position`,
+`remove_unused`, `delete_element`, and the
 `create` operations (`wall`, `slab`, `column`, ...) with `storey` naming an existing
 storey; see docs/ABI.md, Editor. A GlobalId that another object of the file already
 has is refused (`duplicate GlobalId`).
+
+## Merging
+
+`ifcnext merge FILE FILE ... -o OUT` puts files into one: the first with all objects of the others, in its units. Sites,
+buildings and storeys of the same name become one (`--separate`: not), models that say where they are on the map are
+moved to their places (`--coordinates model`: not). See docs/ABI.md, Merging files.
+
+```sh
+ifcnext merge architecture.ifc structure.ifc mep.ifc -o building.ifc
+```
 
 ## HTTP API (`ifcnext serve`)
 

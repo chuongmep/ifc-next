@@ -125,13 +125,13 @@ TASKPRED: 0 rows, 11 columns
 
 ## 3D
 
-The products are meshed in parallel and streamed to the file, so models of any size convert in bounded memory. The defaults match IfcOpenShell's `IfcConvert`: `IfcOpeningElement` and `IfcSpace` are left out, and openings are cut from walls and slabs.
+The products are meshed in parallel and streamed to the file, so models of any size convert in bounded memory. The defaults follow IfcOpenShell's `IfcConvert`: `IfcOpeningElement`, `IfcSpace` and `IfcSpatialZone` are left out, and openings are cut from walls and slabs.
 
 <Video name="convert-3d" />
 
 | Format | Structure | Back to the element |
 |---|---|---|
-| GLB, glTF | One node per product, instanced meshes for repeated items, materials from the IFC styles, with their names and roughness. A `.gltf` has a `.bin` next to it, or the buffer inside with `--embed`. | Node name = GlobalId; `extras`: `id`, `type`, `name` |
+| GLB, glTF | One node per product, instanced meshes for repeated items, materials from the IFC styles, with their names and roughness. A `.gltf` has a `.bin` next to it, or the buffer inside with `--embed`. Textures of face sets are in it, see [Textures](geometry.html#textures). | Node name = GlobalId; `extras`: `id`, `type`, `name` |
 | OBJ + MTL | One group per product | Group name = GlobalId |
 | STL | One binary triangle soup | none |
 | USD | One `Xform` per product under `/Model`, a `Mesh` per colour | `ifc:globalId`, `ifc:class`, `ifc:name`, `ifc:id` |
@@ -157,7 +157,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
 | `-s C,…` | `select` | built-in columns (+ properties) | The columns of `elements`, in order |
 | `--no-properties` | `properties` | `true` | Include property and quantity values |
 | `--activities` | `activities` | `tasks` | XER: the model's tasks, or one activity per element |
-| `--exclude T,…` | `exclude` | `IfcOpeningElement,IfcSpace` | 3D: classes to leave out |
+| `--exclude T,…` | `exclude` | `IfcOpeningElement,IfcSpace,IfcSpatialZone` | 3D: classes to leave out |
 | `--no-openings` | `openings` | `true` | 3D: cut openings from their hosts |
 | `--segments N` | `segments` | 24 | 3D: fewest segments per full circle; large radii get more, to stay within 1 mm |
 | `--y-up` / `--z-up` | `y_up` | Y-up for glTF and GLB | 3D: the up axis |

@@ -7,8 +7,10 @@
 //! reads it from a file instead (the same, or an Excel workbook of check
 //! tables).
 //! `"rules": "schema"` checks the model against its IFC schema instead, with
-//! the same report.
-//! A file that is cut off (no `END-ISO-10303-21;`) is said in `"warnings"`.
+//! the same report. `"rules": "quality"` checks what is valid IFC and may be wrong all
+//! the same: stated volumes against the shapes, elements far away, units and types.
+//! A file that is cut off (no `END-ISO-10303-21;`) is said in `"warnings"`, and
+//! next to the schema or quality checks also elements in no storey or other place.
 //! `"format": "csv"` or `"text"` returns `{"text": ..}` in place of the
 //! JSON report.
 //!
@@ -31,9 +33,28 @@ fn bad(e: impl Into<String>) -> OpError {
     OpError::new(ErrorCode::BadRequest, e)
 }
 
-/// Whether `req` asks for the rules of the IFC schema (`"rules": "schema"`).
-pub fn is_schema(req: &Json) -> bool {
-    req.get("rules").and_then(Json::as_str).is_some_and(|s| s.trim().eq_ignore_ascii_case("schema"))
+/// The checks that are built in, and need no rules.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BuiltIn {
+    /// `"rules": "schema"`
+    Schema,
+    /// `"rules": "quality"`
+    Quality,
+}
+
+impl BuiltIn {
+    fn of(req: &Json) -> Option<BuiltIn> {
+        match req.get("rules")?.as_str()?.trim().to_ascii_lowercase().as_str() {
+            "schema" => Some(BuiltIn::Schema),
+            "quality" => Some(BuiltIn::Quality),
+            _ => None,
+        }
+    }
+}
+
+/// Whether `req` asks for checks that are built in, and has no rules to read.
+pub fn is_built_in(req: &Json) -> bool {
+    BuiltIn::of(req).is_some()
 }
 
 /// The rule set of `req`: `rules` (JSON or text) or `rules_file`.
@@ -59,16 +80,18 @@ pub fn rule_set(req: &Json) -> OpResult<RuleSet> {
 /// Run the rules of `req` on `m`.
 pub fn run(m: &Model, req: &Json) -> OpResult<Json> {
     let o = Options::from_json(req).map_err(bad)?;
-    let report = if is_schema(req) {
-        ifcnext_validate::check_schema(m, &o).map_err(bad)?
-    } else {
-        ifcnext_validate::validate(m, &rule_set(req)?, &o)
+    let built_in = BuiltIn::of(req);
+    let report = match built_in {
+        Some(BuiltIn::Schema) => ifcnext_validate::check_schema(m, &o).map_err(bad)?,
+        Some(BuiltIn::Quality) => ifcnext_validate::check_quality(m, &o),
+        None => ifcnext_validate::validate(m, &rule_set(req)?, &o),
     };
     match req.get("format").and_then(Json::as_str).unwrap_or("json") {
         "json" => {
             let mut out = report.to_json();
-            if let Some(w) = super::model::incomplete_warning(m) {
-                out["warnings"] = json!([w]);
+            let warnings = warnings(m, built_in.is_some());
+            if !warnings.is_empty() {
+                out["warnings"] = json!(warnings);
             }
             Ok(out)
         }
@@ -76,6 +99,13 @@ pub fn run(m: &Model, req: &Json) -> OpResult<Json> {
         "text" => Ok(json!({"ok": report.ok(), "text": report.to_text(o.max_failures.unwrap_or(10))})),
         f => Err(bad(format!("format is \"json\", \"csv\" or \"text\", not {f:?}"))),
     }
+}
+
+/// What no rule says about the file: that it is cut off or has lines that cannot be read, and, next to the checks
+/// that are built in, that elements are in no place (the schema allows it).
+pub fn warnings(m: &Model, built_in: bool) -> Vec<String> {
+    let unplaced = if built_in { super::model::unplaced_warning(m) } else { None };
+    super::model::file_warnings(m).into_iter().chain(unplaced).collect()
 }
 
 /// The static `validate`: open `path`, run the rules.

@@ -610,6 +610,9 @@ fn geometry_options() {
         let (_, r) = convert_bytes(&far, &Options { format: Some(Format::Glb), center, ..opts() }).unwrap();
         assert_eq!(r.warnings.iter().filter(|w| w.contains("from the origin")).count(), told, "{:?}", r.warnings);
     }
+    // OBJ is text and keeps the shape there
+    let r = convert_file(&far, &d.join("far.obj"), &opts()).unwrap();
+    assert!(r.warnings.iter().all(|w| !w.contains("from the origin")), "{:?}", r.warnings);
     assert!(convert_bytes(&m, &Options { format: Some(Format::Glb), ..opts() }).unwrap().1.warnings.is_empty());
     // a .gltf on disk has its buffer next to it
     let r = convert_file(&m, &d.join("m.gltf"), &opts()).unwrap();

@@ -27,8 +27,8 @@ use std::sync::Arc;
 
 pub(super) const MAGIC: &[u8; 8] = b"IFCNFACT";
 /// Raise it when the layout, or what a record holds, changes.
-pub(super) const VERSION: u64 = 4;
-pub(super) const WORDS: usize = 14;
+pub(super) const VERSION: u64 = 7;
+pub(super) const WORDS: usize = 15;
 const HEAD: usize = MAGIC.len() + WORDS * 8;
 /// Built-in fields with a column (all but `id`).
 pub(super) const CELLS: usize = FIELDS.len() - 1;
@@ -62,6 +62,8 @@ pub(crate) struct Facts {
     mismatches: Store<u8>,
     /// The types of the rows.
     types: Vec<(String, Code)>,
+    /// Whether every line of the file could be read when the table was made.
+    readable: bool,
 }
 
 /// The table of a model once it is there.
@@ -143,6 +145,7 @@ impl Facts {
             text: r.u8s(size(9)?)?,
             mismatches: r.u8s(size(10)?)?,
             types: vec![],
+            readable: words[13] == 1,
         };
         r.u8s(size(11)?)?;
         if !r.at_end() {
@@ -315,6 +318,14 @@ pub(crate) fn prepare(m: &Model) {
     }
     if let Some(origin) = m.origin() {
         facts_later::ask(origin, &cell.progress);
+    }
+}
+
+impl Model {
+    /// Whether it is known without reading them that every line of the file can be read: the
+    /// saved table says so. `false` when there is no table (yet), or a line cannot be read.
+    pub fn is_known_readable(&self) -> bool {
+        self.facts_cell().get(self).is_some_and(|facts| facts.readable)
     }
 }
 

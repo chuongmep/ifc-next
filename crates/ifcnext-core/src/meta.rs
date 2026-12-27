@@ -59,7 +59,7 @@ pub struct Node {
     pub name: String,
     /// GlobalId (empty when absent).
     pub guid: String,
-    /// Aggregated, nested and contained objects, sorted by id.
+    /// Aggregated, nested and contained objects, and referenced ones without another place, sorted by id.
     pub children: Vec<Node>,
 }
 
@@ -72,6 +72,10 @@ fn rel_children(m: &Model) -> FxMap<u64, Vec<u64>> {
                 map.entry(parent).or_default().extend(a.get(rel.children).map(|v| v.as_refs()).unwrap_or_default());
             }
         }
+    }
+    let placed: FxSet<u64> = map.values().flatten().copied().collect();
+    for (object, place) in crate::query::referenced_pairs(m, |o| placed.contains(&o)) {
+        map.entry(place).or_default().push(object);
     }
     map
 }
@@ -100,7 +104,35 @@ fn node(m: &Model, id: u64, kids: &FxMap<u64, Vec<u64>>, depth: usize, seen: &mu
     Node { id, ty: e.map(|e| e.type_name().to_string()).unwrap_or_default(), name: s(attr::NAME), guid: s(attr::GLOBAL_ID), children }
 }
 
-/// Spatial trees rooted at each `IfcProject`. Each object appears at most once.
+/// The ids of the objects in the [`spatial_tree`]s, sorted: what a check of all elements needs,
+/// without the names and the nodes of the trees.
+pub fn placed_ids(m: &Model) -> Vec<u64> {
+    let mut pairs: Vec<(u64, u64)> = attr::SPATIAL_RELS.into_iter().flat_map(|rel| crate::query::rel_pairs(m, rel)).map(|(child, parent)| (parent, child)).collect();
+    if m.count_of(attr::REFERENCED.ty) > 0 {
+        let placed: FxSet<u64> = pairs.iter().map(|p| p.1).collect();
+        pairs.extend(crate::query::referenced_pairs(m, |o| placed.contains(&o)).into_iter().map(|(object, place)| (place, object)));
+    }
+    pairs.par_sort_unstable();
+    // few objects have children: only these are looked up
+    let mut children: FxMap<u64, &[(u64, u64)]> = pairs.chunk_by(|a, b| a.0 == b.0).map(|c| (c[0].0, c)).collect();
+    let mut level: Vec<u64> = m.by_type("IFCPROJECT").map(|p| p.id()).collect();
+    let mut placed = level.clone();
+    for _ in 0..MAX_TREE_DEPTH {
+        // taken out, so that a cycle ends
+        let below: Vec<&[(u64, u64)]> = level.iter().filter_map(|id| children.remove(id)).collect();
+        level = below.into_iter().flatten().map(|p| p.1).collect();
+        if level.is_empty() {
+            break;
+        }
+        placed.extend(&level);
+    }
+    placed.par_sort_unstable();
+    placed.dedup();
+    placed
+}
+
+/// Spatial trees rooted at each `IfcProject`. Each object appears at most once; one that a
+/// place only refers to (`IfcRelReferencedInSpatialStructure`) is there when it has no other.
 pub fn spatial_tree(m: &Model) -> Vec<Node> {
     let kids = rel_children(m);
     let mut seen = FxSet::default();
@@ -183,7 +215,21 @@ pub fn pset_index(m: &Model) -> FxMap<u64, Vec<u64>> {
             *entry = merged;
         }
     }
+    // the properties of materials name their material themselves
+    for (ty, material_at) in crate::pset::MATERIAL_PROPERTIES {
+        for e in m.by_type(ty) {
+            if let Some(material) = e.args().ok().and_then(|a| a.get(material_at)?.as_ref()) {
+                map.entry(material).or_default().push(e.id());
+            }
+        }
+    }
     map
+}
+
+/// The GlobalId and the name of an entity of the type `ty` with the arguments `a`.
+pub fn guid_and_name(ty: &str, a: &[crate::Value]) -> (Option<String>, Option<String>) {
+    let (guid, name, _) = attr::identity(ty);
+    (guid.and_then(|i| attr::text(a, i)), name.and_then(|i| attr::text(a, i)))
 }
 
 /// JSON object `{"Pset": {"Prop": value}}` for one object.
@@ -312,6 +358,26 @@ mod tests {
         let a = crate::step::parse_args(b"(IFCLABEL('x'),.T.,.ELEMENT.,(1,2.5),$,#3)").unwrap();
         let j: Vec<String> = a.iter().map(value_json).collect();
         assert_eq!(j, vec![r#""x""#, "true", r#""ELEMENT""#, "[1,2.5]", "null", r##""#3""##]);
+    }
+
+    #[test]
+    fn placed_ids_are_those_of_the_tree() {
+        fn ids(n: &Node, out: &mut Vec<u64>) {
+            out.push(n.id);
+            n.children.iter().for_each(|c| ids(c, out));
+        }
+        // a storey with a wall that has a part, a cycle back to the storey, a zone it only refers
+        // to, one that the building has already, and a wall and a part of it in no place
+        let data = "#1=IFCPROJECT('p',$,'P',$,$,$,$,$,$);\n#2=IFCBUILDINGSTOREY('s',$,'S',$,$,$,$,$,$,$);\n#3=IFCWALL('w',$,'W',$,$,$,$,$,$);\n\
+            #4=IFCBUILDINGELEMENTPART('a',$,'A',$,$,$,$,$,$);\n#5=IFCSPATIALZONE('z',$,'Z',$,$,$,$,$,$);\n#6=IFCWALL('u',$,'U',$,$,$,$,$,$);\n#7=IFCBUILDINGELEMENTPART('v',$,'V',$,$,$,$,$,$);\n\
+            #10=IFCRELAGGREGATES('r0',$,$,$,#1,(#2));\n#11=IFCRELCONTAINEDINSPATIALSTRUCTURE('r1',$,$,$,(#3),#2);\n#12=IFCRELAGGREGATES('r2',$,$,$,#3,(#4));\n#13=IFCRELNESTS('r3',$,$,$,#4,(#2,#3));\n\
+            #14=IFCRELREFERENCEDINSPATIALSTRUCTURE('r4',$,$,$,(#5,#3,#7),#2);\n#15=IFCRELAGGREGATES('r5',$,$,$,#6,(#7));\n";
+        let m = Model::from_bytes(format!("ISO-10303-21;\nHEADER;\nFILE_SCHEMA(('IFC4'));\nENDSEC;\nDATA;\n{data}ENDSEC;\nEND-ISO-10303-21;\n").into_bytes()).unwrap();
+        let mut in_tree = vec![];
+        spatial_tree(&m).iter().for_each(|r| ids(r, &mut in_tree));
+        in_tree.sort_unstable();
+        assert_eq!(in_tree, [1, 2, 3, 4, 5]);
+        assert_eq!(placed_ids(&m), in_tree);
     }
 
     /// Cyclic and heavily shared aggregation relations must stay linear:

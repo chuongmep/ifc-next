@@ -227,6 +227,8 @@ class Model extends Handle {
   _append(piece) { if (piece && piece.byteLength !== 0) this.call("append", undefined, typeof piece === "string" ? Buffer.from(piece) : piece); }
   _finish() { this.description = this.call("finish"); return this; }
   info() { return this.call("info"); }
+  /** [east, north, height] of each point [x, y, z] of the model, in metres. */
+  toMap(points) { return this.call("info", { top: 1, points }).map_position.points; }
   count({ types, where } = {}) { return this.call("count", { types, where }).count; }
   get(ids) { return this.call("get", { ids: Array.from(ids) }); }
   elements({ types, where, select, limit } = {}) { return this.stream("elements", { types, where, select, limit }); }
@@ -352,6 +354,15 @@ class Editor extends Building {
     return this.call("set_quantity", { element, qto, quantities: { [name]: v } });
   }
   setQuantities(element, qto, quantities) { return this.call("set_quantity", { element, qto, quantities }); }
+  /** Give elements or types a material: a name (added when new), the id of a material or layer set, or null to take it off. */
+  setMaterial(elements, material, category) {
+    // null fields are left out of a request: say it with `remove`
+    return this.call("set_material", { elements: Array.isArray(elements) ? elements : [elements], material, category, remove: material === null ? true : undefined });
+  }
+  /** Say where the model is on the map: metres, and the angle from east to its x axis in degrees. */
+  setMapPosition(crs, { east, north, height, rotation }) { return this.call("set_map_position", { crs, east, north, height, rotation }); }
+  /** Remove shapes, profiles, placements and styles that nothing uses, such as those of deleted elements. */
+  removeUnused() { return this.call("remove_unused"); }
   /** Delete elements with their openings, fillings and parts. */
   delete(ids) { return this.call("delete_element", { ids: Array.isArray(ids) ? ids : [ids] }); }
   get(ids) { return this.call("get", { ids: Array.from(ids) }); }
@@ -362,6 +373,11 @@ class Editor extends Building {
   save(file, { overwrite = false } = {}) {
     return file === undefined || file === null ? this.call("save") : this.call("save", { path: String(file), overwrite });
   }
+}
+
+/** Put several files into one: the first with all objects of the others, in its units. */
+function merge(files, output, { join = true, coordinates = "map", overwrite = false } = {}) {
+  return call("merge", { models: files.map(String), output: String(output), join, coordinates, overwrite });
 }
 
 /** Edit a file in one call: open, run `ops`, save to options.output (default: in place). */
@@ -375,8 +391,8 @@ function create(file, ops, options = {}) {
 }
 
 /** Clash detection across files: `models` = paths or { path, name }, `tests` as in Model.clash. */
-function clash(models, tests) {
-  return call("clash", { models: Array.from(models, (m) => (typeof m === "object" && m !== null ? m : String(m))), tests });
+function clash(models, tests, options = {}) {
+  return call("clash", { models: Array.from(models, (m) => (typeof m === "object" && m !== null ? m : String(m))), tests, coordinates: options.coordinates });
 }
 
 /** Convert the IFC file `file` to `output` without keeping it open (options as in Model.convert). */
@@ -480,7 +496,7 @@ async function openStream(source, { size, name } = {}) {
 }
 
 module.exports = {
-  ABI_VERSION, IfcError, Handle, Model, Writer, Editor, call, create, edit, clash, convert, convertFormats, validate, checkFormula, openBytes, openStream,
+  ABI_VERSION, IfcError, Handle, Model, Writer, Editor, call, create, edit, merge, clash, convert, convertFormats, validate, checkFormula, openBytes, openStream,
   open: (file) => new Model(file),
   version: () => call("version"),
   setLog, logRecords, diagnostics,

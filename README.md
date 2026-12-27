@@ -106,6 +106,7 @@ ifcnext convert  house.ifc house.glb
 ifcnext convert  house.ifc house.xlsx -t IfcWall
 ifcnext create   spec.json -o out.ifc
 ifcnext edit     house.ifc changes.json -o house-v2.ifc
+ifcnext merge    house.ifc pipes.ifc -o building.ifc
 ifcnext validate house.ifc --rules requirements.ids
 ```
 

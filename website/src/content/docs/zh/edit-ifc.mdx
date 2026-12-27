@@ -3,7 +3,7 @@ title: "编辑 IFC 文件"
 badge: "新"
 description: "在任意语言、CLI 或 AI 智能体（MCP）中修改已有 IFC 文件的特性、属性和工程量，删除构件并添加新构件，无需将文件载入内存。"
 updated: "2026-12-08"
-source: "a19830335b4f"
+source: "08fe51afa7d1"
 ---
 
 <p class="lead">打开已有的 IFC2X3、IFC4 或 IFC4X3 文件，修改特性（attribute）值、属性和工程量，删除构件，向其楼层添加新的墙、楼板或柱，然后保存到原文件或新文件。文件从不整体载入内存：你没有改动的每个实体都从原文件逐字节复制。</p>
@@ -27,6 +27,9 @@ source: "a19830335b4f"
 | `set_attribute` | `id`、`attribute`（名称或索引）和 `value`，或 `attributes` \{name: value\} | 设置直接特性（`Name`、`Description`、`Tag`、`PredefinedType`…）。接受字符串、数字、枚举（`".SOLID."`）、引用（`"#12"`）和 `null`（`$`）。 |
 | `set_property` | `element`、`pset`、`name` 和 `value`，或 `properties` \{name: value\} | 更新单个值、将其加入构件的属性集，或新建属性集。与其他构件共享的属性集会先被复制，因此其他构件的值保持不变。`null` 删除属性，空的属性集会被删除。 |
 | `set_quantity` | `element`、`qto`、`name` 和 `value`（`kind`：length、area、volume、count、weight、time），或 `quantities` | 对工程量集（`IfcElementQuantity`）做同样的操作。未指定 kind 时，沿用已有工程量的类型，或根据名称推断（`…Area` → area）。 |
+| `set_material` | `element` 或 `elements`、`material`、`category`? | 为构件或类型指定材料，替换原有材料：名称（文件中没有该名称的材料时会添加）、材料或层集的 id，或用 `null` 去掉材料，此时构件重新采用其类型的材料。其他构件的材料不变。几何中的颜色不变。 |
+| `set_map_position` | `crs`、`east`、`north`、`height`?、`rotation`? | 写入模型在地图上的位置，替换文件中原有的位置：坐标参考系（`EPSG:25832`）、模型原点（米），以及从正东方向到模型 x 轴的角度（度，逆时针）。模型中的坐标不变。 |
+| `remove_unused` | | 删除没有任何内容使用的形状、截面、定位和样式，例如已删除构件留下的。对象、类型、材料和属性保持不变。 |
 | `delete_element`（`delete`） | `id` 或 `ids` | 删除构件及仅属于它们的内容：洞口及填充洞口的门窗、它们的部件、附加的特征和端口、定位和形状，以及没有其他构件使用的属性集。所有引用它们的关系都会更新，变空时则被删除。被删除的楼层或建筑所包含的内容会移到其上级。如果上级只剩项目，构件将不属于任何位置（项目不能包含构件），结果会在 `without_place` 中列出它们。 |
 | `wall`, `slab`, `space`, `column`, `beam`, `box`, `element`, `pset`, … | 与[创建 IFC 文件](create-ifc.html)中相同，`storey` 指定一个已有楼层 | 添加新构件。坐标相对于楼层的定位，因此无论场地坐标如何，都能与已有模型对齐。会复用已有的所有者历史、几何上下文、楼层、材料和类型。 |
 | `get`, `status` | `ids` | 读取实体的当前状态（包含你的修改），并统计变更情况。 |
@@ -54,11 +57,11 @@ source: "a19830335b4f"
 
 ```sh verify
 $ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc --overwrite
-wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 401 entities
+wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 403 entities
 $ ifcnext edit flat.ifc crates/ifcnext-edit/examples/renovate.json -o flat2.ifc
-wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 29 deleted; 394 entities, 21000 bytes
+wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 29 deleted; 396 entities, 21154 bytes
 $ ifcnext validate flat2.ifc
-394 entities checked, 0 problem(s)
+396 entities checked, 0 problem(s)
 $ ifcnext elements flat2.ifc -t IfcWall,IfcSlab,IfcColumn,IfcDoor -s type,name,Pset_WallCommon.FireRating
 IFCWALL	South	REI60
 IFCDOOR	Entrance
@@ -71,6 +74,59 @@ IFCCOLUMN	New column
 ```
 
 省略 `-o` 即原地修改文件。只有指定 `--overwrite` 时才会替换已存在的输出文件，`-` 表示从 stdin 读取操作。
+
+## 地图位置与更小的文件 {#map}
+
+测量人员发来画在原点处的那个角点的坐标。`set_map_position` 将其写为 `IfcMapConversion`（IFC2X3 中则为 buildingSMART 建议的属性集），之后 `ifcnext info --point` 就能给出模型中任意其他点在地图上的位置。删除之后执行 `remove_unused`，会去掉只有已删除构件才使用的内容：
+
+```json source="crates/ifcnext-edit/examples/map.json"
+{
+  "ops": [
+    {"op": "delete_element", "id": 245},
+    {"op": "remove_unused"},
+    {"op": "set_map_position", "crs": "EPSG:25832", "east": 691000.5, "north": 5334000.25, "height": 512, "rotation": 30}
+  ]
+}
+```
+
+```sh verify
+$ ifcnext create crates/ifcnext-write/examples/apartment.json -o plot.ifc --overwrite
+wrote plot.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 403 entities
+$ ifcnext edit plot.ifc crates/ifcnext-edit/examples/map.json -o plot2.ifc
+wrote plot2.ifc: 3 operation(s); 1 entities changed, 3 added, 46 deleted; 360 entities, … bytes
+$ ifcnext info plot2.ifc --point 6,4,0
+…
+map position  east 691000.500 m, north 5334000.250 m, height 512.000 m, turned by 30.0000° in EPSG:25832 (IFCMAPCONVERSION #406)
+  6,4,0  east 691003.696 m, north 5334006.714 m, height 512.000 m
+…
+```
+
+## 将多个文件合并为一个 {#merge}
+
+业主希望整栋建筑只有一个文件，而各专业各有自己的文件。`ifcnext merge` 将它们合并。第一个文件原样复制，其余文件的对象接在后面：
+
+```sh verify
+$ ifcnext create crates/ifcnext-write/examples/apartment.json -o arch.ifc --overwrite
+wrote arch.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 403 entities
+$ ifcnext create crates/ifcnext-edit/examples/pipes.json -o pipes.ifc --overwrite
+wrote pipes.ifc: 1 elements, 0 openings, 0 spaces, 1 storeys, 41 entities
+$ ifcnext merge arch.ifc pipes.ifc -o building.ifc
+wrote building.ifc: 2 files, 433 entities, … bytes
+  arch.ifc: 403 entities
+  pipes.ifc: 30 entities; joined with IFCSITE "Site", IFCBUILDING "Block A", IFCBUILDINGSTOREY "Level 1"; units converted
+```
+
+- 只保留一个项目；位置相同且同名的场地、建筑和楼层也各只保留一个（楼层还需标高相同）。`--separate` 保留每个文件自己的。共用楼层的信息（包括属性）以第一个文件为准。
+- 长度、面积、角度等数值换算为第一个文件的单位。
+- 如果所有模型都在同一坐标参考系中给出了地图位置，它们会被移动到各自的位置。`--coordinates model` 让每个文件保持自己的坐标。
+- 如果对象的 GlobalId 已被前面的文件使用，它会得到新的 GlobalId。输出会给出数量。
+- 所有文件必须使用同一 schema：IFC2X3 与 IFC4 不能混合。
+
+```python
+r = ifcnext.merge(["arch.ifc", "structure.ifc", "mep.ifc"], "building.ifc")
+for m in r["models"]:
+    print(m["path"], m["entities"], m["joined"], m["moved"])
+```
 
 ## 在代码中使用 {#from-code}
 
