@@ -55,6 +55,8 @@ when the minor version goes up, and each one is listed here.
 
 - Holes in the faces of breps and face sets that overlap each other or cross the outline are left out. Before, they were
   filled or covered twice: a public model had 116 m² of holes filled in one slab.
+- Face sets with corners that are not in their list of points, as in files that count the points from 0, have a warning that tells
+  how many faces are missing or incomplete. Before, these faces were left out without a word.
 - `create`: the quantities of walls and slabs count a part that openings or holes share once, and leave out what
   reaches over the edge. Those of a wall include `extend_start` and `extend_end`.
 - `create`: a `seed` or `project_key` given as a number is used. Before, it had no effect and the GlobalIds were new each time.
