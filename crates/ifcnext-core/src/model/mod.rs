@@ -181,15 +181,26 @@ impl Model {
 
     /// Instances of exactly the given type (case-insensitive, no subtypes).
     pub fn by_type<'a>(&'a self, name: &str) -> impl ExactSizeIterator<Item = Entity<'a>> + 'a {
-        let (t, r) = match self.type_ids.get(&name.to_ascii_uppercase()) {
+        let (t, r) = self.range_of(name);
+        r.map(move |i| self.typed(t, i))
+    }
+    /// The same as [`Model::by_type`], in parallel.
+    pub fn par_by_type<'a>(&'a self, name: &str) -> impl ParallelIterator<Item = Entity<'a>> + 'a {
+        let (t, r) = self.range_of(name);
+        r.into_par_iter().map(move |i| self.typed(t, i))
+    }
+    /// Number of a type, and where its instances are in `pos`.
+    fn range_of(&self, name: &str) -> (u32, std::ops::Range<usize>) {
+        match self.type_ids.get(&name.to_ascii_uppercase()) {
             Some(&t) => (t, self.type_off[t as usize] as usize..self.type_off[t as usize + 1] as usize),
             None => (0, 0..0),
-        };
-        r.map(move |i| {
-            // (a damaged saved index: an entity without arguments, see `entity`)
-            let slot = self.table.at(self.pos.get(i)).and_then(|(id, packed)| self.entity(id, packed));
-            slot.unwrap_or(Entity { m: self, id: 0, packed: pack(0, t) })
-        })
+        }
+    }
+    /// The entity at `i` of `pos`, which is one of type `t`.
+    fn typed(&self, t: u32, i: usize) -> Entity<'_> {
+        // (a damaged saved index: an entity without arguments, see `entity`)
+        let slot = self.table.at(self.pos.get(i)).and_then(|(id, packed)| self.entity(id, packed));
+        slot.unwrap_or(Entity { m: self, id: 0, packed: pack(0, t) })
     }
     /// Number of instances of exactly this type.
     pub fn count_of(&self, name: &str) -> usize {
