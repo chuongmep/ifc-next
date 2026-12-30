@@ -1093,6 +1093,41 @@ fn lines_of(ed: &mut Editor, ty: &str) -> Vec<String> {
     text(ed).lines().filter(|l| l.split_once('=').is_some_and(|(_, l)| l.starts_with(ty))).map(|l| l.split_once('=').unwrap().1.to_string()).collect()
 }
 
+/// These were written, and broke a rule of the schema or could not be found again.
+#[test]
+fn names_and_values_that_ifc_does_not_have_are_refused() {
+    let data = "#30=IFCPROPERTYSET('0000000000000000000030',$,'P',$,(#31,#32,#33,#34));\n#31=IFCPROPERTYSINGLEVALUE('On',$,IFCBOOLEAN(.T.),$);\n#32=IFCPROPERTYSINGLEVALUE('N',$,IFCINTEGER(3),$);\n\
+                #33=IFCPROPERTYSINGLEVALUE('L',$,IFCLABEL('a'),$);\n#34=IFCPROPERTYSINGLEVALUE('',$,IFCLABEL('old'),$);\n#40=IFCELEMENTQUANTITY('0000000000000000000040',$,'Q',$,$,(#41));\n#41=IFCQUANTITYLENGTH('Width',$,$,500.,$);\n";
+    let mut ed = measured("#30,#40", "$", data);
+    let long = "x".repeat(256);
+    for (op, set_name, name, value, says) in [
+        ("set_property", "P", "", json!(1), "a property of P needs a name"),
+        ("set_property", " ", "A", json!(1), "the property set needs a name"),
+        ("set_property", "P", long.as_str(), json!(1), "256 characters"),
+        ("set_quantity", "Q", "Width", json!(-1), "no quantity below 0"),
+        ("set_quantity", "Q", "", json!(1), "needs a name"),
+    ] {
+        let refused = set(&mut ed, op, set_name, name, value).unwrap_err();
+        assert!(refused.contains(says), "{refused}");
+    }
+    assert!(set_attr(&mut ed, 10, "Name", json!(long)).unwrap_err().contains("256 characters"));
+    set_attr(&mut ed, 10, "Description", json!(long)).unwrap();
+    assert!(ed.warnings().is_empty(), "{:?}", ed.warnings());
+
+    // written as asked, and said
+    set(&mut ed, "set_property", "P", "On", json!("yes")).unwrap();
+    set(&mut ed, "set_property", "P", "N", json!({"type": "IfcLabel", "value": "three"})).unwrap();
+    set(&mut ed, "set_property", "P", "L", json!(long)).unwrap();
+    set(&mut ed, "set_property", "P", "", Json::Null).unwrap();
+    set(&mut ed, "set_property", "P", "None", Json::Null).unwrap();
+    set(&mut ed, "set_quantity", "Q9", "Width", Json::Null).unwrap();
+    let said = ed.warnings();
+    assert_eq!(said.len(), 3, "{said:?}");
+    assert!(said[0].starts_with("P.On was an IFCBOOLEAN and is now an IFCLABEL"), "{said:?}");
+    assert_eq!(said[1..], ["#10 has no P.None: nothing was removed", "#10 has no Q9.Width: nothing was removed"]);
+    assert!(!text(&mut ed).contains("'old'"));
+}
+
 /// A length of the type was written as `IFCINTEGER(900)` for the element: no longer a length.
 #[test]
 fn a_value_that_replaces_the_one_of_the_type_is_like_it() {
@@ -1168,39 +1203,4 @@ fn a_value_of_another_kind_does_not_keep_the_unit() {
     let mut ed = measured("#30", "$", "#30=IFCPROPERTYSET('0000000000000000000030',$,'P',$,(#31));\n#31=IFCPROPERTYSINGLEVALUE('L',$,IFCLENGTHMEASURE(2.),#5);\n");
     set(&mut ed, "set_property", "P", "L", json!({"type": "IfcAreaMeasure", "value": 4})).unwrap();
     assert_eq!(lines_of(&mut ed, "IFCPROPERTYSINGLEVALUE"), ["IFCPROPERTYSINGLEVALUE('L',$,IFCAREAMEASURE(4.),$);"]);
-}
-
-/// These were written, and broke a rule of the schema or could not be found again.
-#[test]
-fn names_and_values_that_ifc_does_not_have_are_refused() {
-    let data = "#30=IFCPROPERTYSET('0000000000000000000030',$,'P',$,(#31,#32,#33,#34));\n#31=IFCPROPERTYSINGLEVALUE('On',$,IFCBOOLEAN(.T.),$);\n#32=IFCPROPERTYSINGLEVALUE('N',$,IFCINTEGER(3),$);\n\
-                #33=IFCPROPERTYSINGLEVALUE('L',$,IFCLABEL('a'),$);\n#34=IFCPROPERTYSINGLEVALUE('',$,IFCLABEL('old'),$);\n#40=IFCELEMENTQUANTITY('0000000000000000000040',$,'Q',$,$,(#41));\n#41=IFCQUANTITYLENGTH('Width',$,$,500.,$);\n";
-    let mut ed = measured("#30,#40", "$", data);
-    let long = "x".repeat(256);
-    for (op, set_name, name, value, says) in [
-        ("set_property", "P", "", json!(1), "a property of P needs a name"),
-        ("set_property", " ", "A", json!(1), "the property set needs a name"),
-        ("set_property", "P", long.as_str(), json!(1), "256 characters"),
-        ("set_quantity", "Q", "Width", json!(-1), "no quantity below 0"),
-        ("set_quantity", "Q", "", json!(1), "needs a name"),
-    ] {
-        let refused = set(&mut ed, op, set_name, name, value).unwrap_err();
-        assert!(refused.contains(says), "{refused}");
-    }
-    assert!(set_attr(&mut ed, 10, "Name", json!(long)).unwrap_err().contains("256 characters"));
-    set_attr(&mut ed, 10, "Description", json!(long)).unwrap();
-    assert!(ed.warnings().is_empty(), "{:?}", ed.warnings());
-
-    // written as asked, and said
-    set(&mut ed, "set_property", "P", "On", json!("yes")).unwrap();
-    set(&mut ed, "set_property", "P", "N", json!({"type": "IfcLabel", "value": "three"})).unwrap();
-    set(&mut ed, "set_property", "P", "L", json!(long)).unwrap();
-    set(&mut ed, "set_property", "P", "", Json::Null).unwrap();
-    set(&mut ed, "set_property", "P", "None", Json::Null).unwrap();
-    set(&mut ed, "set_quantity", "Q9", "Width", Json::Null).unwrap();
-    let said = ed.warnings();
-    assert_eq!(said.len(), 3, "{said:?}");
-    assert!(said[0].starts_with("P.On was an IFCBOOLEAN and is now an IFCLABEL"), "{said:?}");
-    assert_eq!(said[1..], ["#10 has no P.None: nothing was removed", "#10 has no Q9.Width: nothing was removed"]);
-    assert!(!text(&mut ed).contains("'old'"));
 }
