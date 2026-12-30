@@ -215,6 +215,12 @@ impl Editor {
         // argument 0 of a rooted entity is its GlobalId, by index as by name
         let kind = if index == 0 && kind == Kind::Any && self.rooted(id) { Kind::Guid } else { kind };
         let text = step_value(value, kind, schema)?;
+        if let Json::String(s) = value {
+            let of_type = schema.tables().attributes(&ty).into_iter().find(|(at, _)| *at == index).and_then(|(_, a)| a.value_type());
+            if of_type.is_some_and(|t| matches!(t, "IFCLABEL" | "IFCIDENTIFIER")) {
+                check_length(s, "it")?;
+            }
+        }
         if kind == Kind::Guid && !is_quoted_guid(&text) {
             bail!("{value} is not a valid value here (expected {})", expected(kind));
         }
@@ -564,8 +570,12 @@ impl Editor {
 
     fn set_properties_unguarded(&mut self, obj: u64, pset: &str, props: &[(String, Json)]) -> Result<(u64, bool)> {
         self.flush()?;
-        if pset.is_empty() {
-            bail!("the property set needs a name");
+        check_name(pset, "the property set")?;
+        for (name, value) in props {
+            // one without a name that a file has can be removed
+            if !value.is_null() {
+                check_name(name, &format!("a property of {pset}"))?;
+            }
         }
         // every value is checked before anything changes
         let values = props
@@ -593,8 +603,13 @@ impl Editor {
 
     fn set_quantities_unguarded(&mut self, obj: u64, qto: &str, quantities: &[(String, Option<f64>, Option<QuantityKind>)]) -> Result<(u64, bool)> {
         self.flush()?;
-        if qto.is_empty() {
-            bail!("the quantity set needs a name");
+        check_name(qto, "the quantity set")?;
+        for (name, value, _) in quantities {
+            let Some(value) = value else { continue };
+            check_name(name, &format!("a quantity of {qto}"))?;
+            if *value < 0.0 {
+                bail!("quantity {name:?} is {value}: IFC has no quantity below 0");
+            }
         }
         let schema = self.layouts();
         let values = quantities.iter().map(|(name, value, kind)| (name.as_str(), value.map(|v| (v, *kind)))).collect();
@@ -609,7 +624,7 @@ impl Editor {
                 (None, None) => QuantityKind::guess(name).entity(),
             };
             let value = layout::quantity_value(entity, value, schema).map_err(|e| e.within(format!("quantity {name:?}")))?;
-            Ok(Member { entity: entity.into(), args: layout::quantity(name, &value, schema), changes: vec![(QUANTITY_VALUE, value)] })
+            Ok(Member { entity: entity.into(), args: layout::quantity(name, &value, schema), changes: vec![(QUANTITY_VALUE, value)], retyped: None })
         })
     }
 
@@ -632,7 +647,7 @@ impl Editor {
         if values.iter().all(|(_, value)| value.is_none()) && self.set_of(obj, kind, set_name, None).is_none() {
             // only removals from a set that is not there: nothing to do
             for (name, _) in values {
-                self.note_inherited(obj, kind, set_name, name);
+                self.note_inherited(obj, kind, set_name, name, false);
             }
             return Ok((0, false));
         }
@@ -641,6 +656,7 @@ impl Editor {
         let mut changed = vec![first.0];
         for (name, value) in values {
             let Some(value) = value else {
+                let before = changed.len();
                 // from all of them, else the value of another would show
                 while let Some(set) = self.set_of(obj, kind, set_name, Some(name)) {
                     if self.member_of(set, name).is_none() {
@@ -650,7 +666,7 @@ impl Editor {
                     changed.push(set);
                     self.take_member(set, name)?;
                 }
-                self.note_inherited(obj, kind, set_name, name);
+                self.note_inherited(obj, kind, set_name, name, changed.len() > before);
                 continue;
             };
             let (set, _) = self.set_owned_by(obj, kind, set_name, Some(name))?;
@@ -678,8 +694,12 @@ impl Editor {
     }
 
     /// Say so when a removed member can still be read, from the type of `obj`.
-    fn note_inherited(&mut self, obj: u64, kind: SetKind, set_name: &str, name: &str) {
+    /// Or, when nothing was `removed`, that there was nothing.
+    fn note_inherited(&mut self, obj: u64, kind: SetKind, set_name: &str, name: &str, removed: bool) {
         if self.inherited_member(obj, kind, set_name, name).is_none() {
+            if !removed {
+                self.note(format!("#{obj} has no {set_name}.{name}: nothing was removed"));
+            }
             return;
         }
         let ty = self.type_object_of(obj).unwrap_or_default();
@@ -696,6 +716,9 @@ impl Editor {
     /// of `old` if there is one. What it does not change is as in `like`. `shown`: what
     /// queries call it.
     fn put_member(&mut self, holder: u64, old: Option<u64>, like: Option<u64>, name: &str, member: Member, shown: &str) -> Result<()> {
+        if let (Some(_), Some(retyped)) = (old, &member.retyped) {
+            self.note(format!("{shown} {retyped}"));
+        }
         if let Some(like) = like {
             // of the same type: only its value changes, its unit and description stay
             if self.type_of(like) == Some(member.entity.as_str()) {
@@ -1278,6 +1301,25 @@ fn expected(kind: Kind) -> &'static str {
         Kind::Guid => "a GlobalId string",
         Kind::Any => "a value",
     }
+}
+
+/// The longest `IfcLabel` or `IfcIdentifier`.
+const LABEL_MAX: usize = 255;
+
+fn check_length(text: &str, what: &str) -> Result<()> {
+    let n = text.chars().count();
+    if n > LABEL_MAX {
+        bail!("{what} has {n} characters: IFC allows {LABEL_MAX} here");
+    }
+    Ok(())
+}
+
+/// Refuse a name that is empty or too long, of `what` (a property set).
+fn check_name(name: &str, what: &str) -> Result<()> {
+    if name.trim().is_empty() {
+        bail!("{what} needs a name");
+    }
+    check_length(name, &format!("the name of {what}"))
 }
 
 /// JSON → STEP parameter text for an attribute.

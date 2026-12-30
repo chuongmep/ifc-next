@@ -67,6 +67,9 @@ impl<W: Write> Writer<W> {
         self.check_sets(&[], std::slice::from_ref(q))?;
         let mut qs = Vec::with_capacity(q.quantities.len());
         for (name, kind, v) in &q.quantities {
+            if *v < 0.0 {
+                self.warn(format!("quantity {name:?} of {:?} is {v}: IFC has no quantity below 0", q.name));
+            }
             let value = layout::quantity_value(kind.entity(), *v, self.opts.schema)?;
             qs.push(self.write_entity(&format!("{}{}", kind.entity(), layout::quantity(name, &value, self.opts.schema)))?);
         }
