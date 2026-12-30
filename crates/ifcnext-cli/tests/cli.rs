@@ -782,3 +782,27 @@ fn results_as_a_table() {
     // a command without a table prints its text
     assert_eq!(run(&["-f", "table", "tree", &file]), run(&["tree", &file]));
 }
+
+#[test]
+fn convert_to_standard_output() {
+    let f = data("wall_opening.ifc");
+    let o = run(&["convert", &f, "-", "--to", "csv", "-s", "id,name", "-t", "IfcWall"]);
+    assert_eq!((o.status.code(), stdout(&o).replace("\r\n", "\n").as_str()), (Some(0), "id,name\n100,Wall 'A'\n"));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("standard output"));
+    for bad in [vec!["convert", &f, "-"], vec!["convert", &f, "-", "--to", "obj"], vec!["-f", "json", "convert", &f, "-", "--to", "csv"]] {
+        let o = run(&bad);
+        assert!(o.status.code() == Some(2) && o.stdout.is_empty(), "{bad:?}");
+    }
+    assert!(!std::path::Path::new("-").exists());
+}
+
+#[test]
+fn convert_names_the_flags_without_effect() {
+    let f = data("wall_opening.ifc");
+    let err = |args: &[&str]| String::from_utf8_lossy(&run(&[&["convert", &f], args].concat()).stderr).into_owned();
+    let book = tmp("flags.xlsx");
+    let said = err(&[book.to_str().unwrap(), "--for-excel", "--z-up"]);
+    assert!(said.contains("--for-excel has no effect on xlsx: it is for csv and tsv") && said.contains("--z-up has no effect"), "{said}");
+    let said = err(&[tmp("flags.stl").to_str().unwrap(), "--exclude", ""]);
+    assert!(!said.contains("warning:"), "{said}");
+}

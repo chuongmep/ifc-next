@@ -41,14 +41,17 @@ pub fn run(m: &Model, path: &str, req: &Json) -> OpResult<Out> {
     if o.source.is_none() && !path.is_empty() {
         o.source = Some(super::clash::model_name(path));
     }
+    let ignored = |r: &Report| -> Vec<String> { o.without_effect(r.format).iter().map(|(key, used_by)| format!("the option {key} has no effect on {}: it is for {used_by}", r.format.name())).collect() };
     match req.get("output") {
         None | Some(Json::Null) => {
             let (bytes, mut report) = ifcnext_convert::convert_bytes(m, &o).map_err(op_err)?;
+            report.warnings.extend(ignored(&report));
             report.warnings.extend(model_warnings(m, req, &report)?);
             Ok(Out { json: report.to_json().to_string().into_bytes(), bin: bytes })
         }
         Some(Json::String(out)) => {
             let mut report = ifcnext_convert::convert_file(m, Path::new(out), &o).map_err(op_err)?;
+            report.warnings.extend(ignored(&report));
             report.warnings.extend(model_warnings(m, req, &report)?);
             Ok(Out::json(report.to_json()))
         }
@@ -68,7 +71,7 @@ pub fn model_warnings(m: &Model, req: &Json, report: &Report) -> OpResult<Vec<St
         let keys = o.iter().filter(|(_, v)| !v.is_null()).map(|(k, _)| k.as_str());
         warnings.extend(unknown_keys("options", keys, &[OPTION_KEYS, REQUEST_KEYS].concat()));
     }
-    let excluded = super::model::element_query(&json!({"types": req.get("exclude")}))?;
+    let excluded = super::model::element_query(&json!({"types": options(&json!({"exclude": req.get("exclude")}))?.exclude}))?;
     warnings.extend(super::model::name_hints(m, &excluded, &[], true).into_iter().map(|h| format!("exclude: {h}")));
     warnings.extend(super::model::name_hints(m, &q, q.select.as_deref().unwrap_or_default(), !empty));
     let properties = req.get("properties").and_then(Json::as_bool) != Some(false);
@@ -108,6 +111,18 @@ mod tests {
         };
         assert!(warnings(cut).contains("may be cut off"), "{}", warnings(cut));
         assert!(!warnings(&whole).contains("cut off"));
+    }
+
+    #[test]
+    fn what_has_no_effect_is_said() {
+        let warnings = |req: Json| {
+            let mut req = req;
+            req["path"] = json!(WALL);
+            serde_json::from_slice::<Json>(&run_file(&req).unwrap().json).unwrap()["warnings"].clone()
+        };
+        assert_eq!(warnings(json!({"format": "csv", "center": true})), json!(["the option center has no effect on csv: it is for 3D formats"]));
+        assert_eq!(warnings(json!({"format": "stl", "exclude": [""]})), json!([]));
+        assert_eq!(warnings(json!({"format": "stl", "exclude": ["IfcWal"]}))[0].as_str().map(|w| w.starts_with("exclude: the model has no IfcWal")), Some(true));
     }
 
     #[test]
