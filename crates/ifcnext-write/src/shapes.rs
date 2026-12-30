@@ -547,42 +547,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wall_quantities_and_openings() {
-        let r = expand(
-            "wall",
-            &json!({"start":[0,0],"end":[4000,0],"thickness":200,"height":3000,"external":true,"storey":"L1",
-                    "openings":[{"offset":500,"width":900,"height":2100},{"offset":2000,"width":1200,"height":1200,"sill":900,"name":"W1"}],
-                    "psets":{"Pset_WallCommon":{"FireRating":"EI60"}}}),
-            1000.0,
-            0.001,
-        )
-        .unwrap();
-        assert_eq!(r["class"], "IfcWall");
-        assert_eq!(r["predefined_type"], "SOLIDWALL");
-        assert_eq!(r["psets"]["Pset_WallCommon"]["IsExternal"], true);
-        assert_eq!(r["psets"]["Pset_WallCommon"]["FireRating"], "EI60");
-        let q = &r["quantities"]["Qto_WallBaseQuantities"];
-        assert_eq!(q["Length"], 4000.0);
-        assert_eq!(q["GrossSideArea"]["value"], 12.0);
-        assert!((q["NetSideArea"]["value"].as_f64().unwrap() - (12.0 - 0.9 * 2.1 - 1.2 * 1.2)).abs() < 1e-9);
-        // body at the storey elevation, centred on the axis
-        assert_eq!(r["extrusions"][0]["position"]["origin"], json!([2000.0, 0.0, 1000.0]));
-        let o = r["openings"].as_array().unwrap();
-        assert_eq!(o.len(), 2);
-        assert_eq!(o[0]["fill"]["class"], "IfcDoor");
-        assert_eq!(o[0]["fill"]["storey"], "L1");
-        assert_eq!(o[1]["fill"]["class"], "IfcWindow");
-        assert_eq!(o[1]["fill"]["name"], "W1");
-        assert_eq!(o[1]["extrusions"][0]["position"]["origin"], json!([2600.0, 0.0, 1900.0]));
-        assert!(r.get("openings").is_some() && r.get("start").is_none());
-    }
-
-    #[test]
-    fn bad_input_is_explained() {
-        let e = expand("wall", &json!({"start":[0,0],"end":[1,0],"thickness":0.2,"height":3,"openings":[{"offset":0.5,"width":1,"height":2}]}), 0.0, 1.0).unwrap_err();
-        assert!(e.message.contains("outside the wall"), "{}", e.message);
-        assert!(expand("slab", &json!({"thickness":0.2}), 0.0, 1.0).unwrap_err().message.contains("outline"));
-        assert!(expand("wall", &json!({"start":[0,0],"end":[0,0],"thickness":0.2,"height":3}), 0.0, 1.0).is_err());
+    fn openings_where_the_wall_was_cut_off() {
+        let wall = |start: f64, end: f64, offset: f64| json!({"start": [0, 0], "end": [4, 0], "thickness": 0.2, "height": 3, "extend_start": start, "extend_end": end, "openings": [{"offset": offset, "width": 1, "height": 2}]});
+        for (start, end, offset) in [(-1.5, 0.0, 0.0), (0.0, -1.0, 3.0)] {
+            let e = expand("wall", &wall(start, end, offset), 0.0, 1.0).unwrap_err().message;
+            assert!(e.contains("there is no wall at offset"), "{e}");
+        }
+        for (start, end, offset, said) in [(-0.1, 0.0, 0.0, 1), (0.0, -0.1, 3.0, 1), (0.1, 0.1, 0.0, 0), (-0.1, -0.1, 1.0, 0)] {
+            let req = wall(start, end, offset);
+            expand("wall", &req, 0.0, 1.0).unwrap();
+            assert_eq!(doubtful("wall", &req).len(), said, "{req}");
+        }
     }
 
     #[test]
@@ -620,17 +595,42 @@ mod tests {
     }
 
     #[test]
-    fn openings_where_the_wall_was_cut_off() {
-        let wall = |start: f64, end: f64, offset: f64| json!({"start": [0, 0], "end": [4, 0], "thickness": 0.2, "height": 3, "extend_start": start, "extend_end": end, "openings": [{"offset": offset, "width": 1, "height": 2}]});
-        for (start, end, offset) in [(-1.5, 0.0, 0.0), (0.0, -1.0, 3.0)] {
-            let e = expand("wall", &wall(start, end, offset), 0.0, 1.0).unwrap_err().message;
-            assert!(e.contains("there is no wall at offset"), "{e}");
-        }
-        for (start, end, offset, said) in [(-0.1, 0.0, 0.0, 1), (0.0, -0.1, 3.0, 1), (0.1, 0.1, 0.0, 0), (-0.1, -0.1, 1.0, 0)] {
-            let req = wall(start, end, offset);
-            expand("wall", &req, 0.0, 1.0).unwrap();
-            assert_eq!(doubtful("wall", &req).len(), said, "{req}");
-        }
+    fn wall_quantities_and_openings() {
+        let r = expand(
+            "wall",
+            &json!({"start":[0,0],"end":[4000,0],"thickness":200,"height":3000,"external":true,"storey":"L1",
+                    "openings":[{"offset":500,"width":900,"height":2100},{"offset":2000,"width":1200,"height":1200,"sill":900,"name":"W1"}],
+                    "psets":{"Pset_WallCommon":{"FireRating":"EI60"}}}),
+            1000.0,
+            0.001,
+        )
+        .unwrap();
+        assert_eq!(r["class"], "IfcWall");
+        assert_eq!(r["predefined_type"], "SOLIDWALL");
+        assert_eq!(r["psets"]["Pset_WallCommon"]["IsExternal"], true);
+        assert_eq!(r["psets"]["Pset_WallCommon"]["FireRating"], "EI60");
+        let q = &r["quantities"]["Qto_WallBaseQuantities"];
+        assert_eq!(q["Length"], 4000.0);
+        assert_eq!(q["GrossSideArea"]["value"], 12.0);
+        assert!((q["NetSideArea"]["value"].as_f64().unwrap() - (12.0 - 0.9 * 2.1 - 1.2 * 1.2)).abs() < 1e-9);
+        // body at the storey elevation, centred on the axis
+        assert_eq!(r["extrusions"][0]["position"]["origin"], json!([2000.0, 0.0, 1000.0]));
+        let o = r["openings"].as_array().unwrap();
+        assert_eq!(o.len(), 2);
+        assert_eq!(o[0]["fill"]["class"], "IfcDoor");
+        assert_eq!(o[0]["fill"]["storey"], "L1");
+        assert_eq!(o[1]["fill"]["class"], "IfcWindow");
+        assert_eq!(o[1]["fill"]["name"], "W1");
+        assert_eq!(o[1]["extrusions"][0]["position"]["origin"], json!([2600.0, 0.0, 1900.0]));
+        assert!(r.get("openings").is_some() && r.get("start").is_none());
+    }
+
+    #[test]
+    fn bad_input_is_explained() {
+        let e = expand("wall", &json!({"start":[0,0],"end":[1,0],"thickness":0.2,"height":3,"openings":[{"offset":0.5,"width":1,"height":2}]}), 0.0, 1.0).unwrap_err();
+        assert!(e.message.contains("outside the wall"), "{}", e.message);
+        assert!(expand("slab", &json!({"thickness":0.2}), 0.0, 1.0).unwrap_err().message.contains("outline"));
+        assert!(expand("wall", &json!({"start":[0,0],"end":[0,0],"thickness":0.2,"height":3}), 0.0, 1.0).is_err());
     }
 
     #[test]
