@@ -34,6 +34,16 @@ pub fn element_query(req: &Json) -> OpResult<Query> {
     Ok(Query { types: str_list(req, "types")?.unwrap_or_default(), filters, select, limit: req.get("limit").and_then(Json::as_u64).map(|l| l as usize) })
 }
 
+/// How many records `offset` leaves out before the first; `q` finds that many more.
+pub(super) fn skipped(req: &Json, q: &mut Query) -> OpResult<usize> {
+    let skip = match req.get("offset") {
+        None | Some(Json::Null) => 0,
+        Some(n) => n.as_u64().and_then(|n| usize::try_from(n).ok()).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "offset must be a whole number"))?,
+    };
+    q.limit = q.limit.map(|l| l.saturating_add(skip));
+    Ok(skip)
+}
+
 fn ids(req: &Json) -> OpResult<Vec<u64>> {
     let v = req.get("ids").and_then(Json::as_array).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "missing array argument \"ids\""))?;
     v.iter().map(|x| x.as_u64().ok_or_else(|| OpError::new(ErrorCode::BadRequest, "ids must be integers"))).collect()
@@ -420,12 +430,17 @@ pub fn group(m: &Model, req: &Json) -> OpResult<Json> {
 }
 
 /// `elements` as one JSON array (for hosts that cannot stream records, such as
-/// the browser): `{"types"?,"where"?,"select"?,"limit"?}` → `[record, ..]`.
+/// the browser): `{"types"?,"where"?,"select"?,"limit"?,"offset"?}` → `[record, ..]`.
 pub fn elements_array(m: &Model, req: &Json) -> OpResult<String> {
-    let q = element_query(req)?;
+    let mut q = element_query(req)?;
+    let mut skip = skipped(req, &mut q)?;
     let sel = q.select.clone();
     let mut out = String::from("[");
     q.run(m, |r| {
+        if skip > 0 {
+            skip -= 1;
+            return true;
+        }
         if out.len() > 1 {
             out.push(',');
         }

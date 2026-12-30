@@ -7,7 +7,11 @@
 
 use super::Config;
 use ifcnext_ops::ops::model::{model_op, MODEL_OPS};
+use ifcnext_ops::{ErrorCode, OpError, OpResult};
+use ifcnext_write::names::{did_you_mean, similar};
 use serde_json::{json, Map, Value as Json};
+use std::collections::HashMap;
+use std::sync::LazyLock;
 
 /// An argument of the query string, or a field of a JSON body.
 struct Field {
@@ -186,7 +190,7 @@ const OPERATIONS: &[(&str, &str, &[Field])] = &[
     ("units", "The units of the project, and of each field given", &[MODEL, takes("fields", Kind::Texts, "Pset.Property names")]),
     ("materials", "What the elements are made of: layers, profiles and constituents, with volume and weight per material", &[MODEL, TYPES, WHERE, takes("shapes", Kind::Flag, "Measure the shape of an element that states no volume (default true)"), takes("list", Kind::Flag, "Return the elements too, not only the totals (default true)")]),
     ("entities", "Raw entities, one JSON record a line", &[MODEL, takes("type", Kind::Text, "Only entities of this IFC class")]),
-    ("elements", "Element records, one JSON record a line", &[MODEL, TYPES, WHERE, takes("select", Kind::Texts, "Fields to return (default: all fields and properties)"), takes("limit", Kind::Integer, "Records (default: all)")]),
+    ("elements", "Element records, one JSON record a line", &[MODEL, TYPES, WHERE, takes("select", Kind::Texts, "Fields to return (default: all fields and properties)"), takes("limit", Kind::Integer, "Records (default: all)"), takes("offset", Kind::Integer, "Records skipped before the first")]),
 ];
 
 /// An operation as the document shows it.
@@ -252,6 +256,52 @@ impl Operation {
         op["responses"] = responses(if self.name == "create" { 201 } else { 200 }, reply);
         op
     }
+}
+
+/// Arguments that are read but not in the document: `batch` is for the bindings, the options of
+/// a conversion are described by `formats`, and `rule_ids` is an old name.
+fn undocumented(op: &str) -> Vec<&'static str> {
+    match op {
+        "elements" | "entities" => vec!["batch"],
+        "convert" => [ifcnext_convert::json::OPTION_KEYS, &["output", "max_bytes", "formats", "model", "dry_run"]].concat(),
+        "validate" => vec!["rules_file", "rule_ids", "ids", "values", "format"],
+        _ => Vec::new(),
+    }
+}
+
+/// The arguments operation `op` takes; `None` when there is no such operation.
+fn arguments_of(op: &str) -> Option<&'static [String]> {
+    static ALL: LazyLock<HashMap<String, Vec<String>>> = LazyLock::new(|| {
+        let names = |o: &Operation| o.arguments["properties"].as_object().into_iter().flatten().map(|(k, _)| k.clone()).collect::<Vec<_>>();
+        Operation::all().iter().map(|o| (o.name.clone(), names(o).into_iter().chain(undocumented(&o.name).iter().map(ToString::to_string)).collect())).collect()
+    });
+    ALL.get(op).map(Vec::as_slice)
+}
+
+/// Refuse names in the query string of operation `op` that it does not read: `offset`
+/// on an operation without pages would give the first page again and again.
+pub(super) fn check_arguments(op: &str, query: &Map<String, Json>) -> OpResult<()> {
+    match (op, arguments_of(op)) {
+        ("models" | "version", _) => check_query(&format!("/api/v1/{op}"), query),
+        (_, Some(known)) => only_known(op, query, known.iter().map(String::as_str)),
+        // the operation itself is refused
+        (_, None) => Ok(()),
+    }
+}
+
+/// The same for the endpoint `GET path`.
+pub(super) fn check_query(path: &str, query: &Map<String, Json>) -> OpResult<()> {
+    let endpoint = ENDPOINTS.iter().find(|e| e.path == path && e.method == "GET");
+    endpoint.map_or(Ok(()), |e| only_known(path, query, e.query.iter().map(|f| f.name)))
+}
+
+fn only_known<'a>(place: &str, query: &Map<String, Json>, known: impl Iterator<Item = &'a str> + Clone) -> OpResult<()> {
+    // `_=123` is how pages keep a proxy from answering
+    let Some(name) = query.keys().find(|k| !k.starts_with('_') && !known.clone().any(|n| n == *k)) else { return Ok(()) };
+    let like = did_you_mean(&similar(&name.to_ascii_uppercase(), known.clone()));
+    let all: Vec<&str> = known.collect();
+    let takes = if all.is_empty() { "nothing".into() } else { all.join(", ") };
+    Err(OpError::new(ErrorCode::BadRequest, format!("{place} has no argument {name:?}.{like} It takes {takes}")))
 }
 
 /// Whether `op` writes, or takes what only a JSON body can hold: no GET.

@@ -174,10 +174,17 @@ fn stream_entities(o: Arc<ModelObj>, req: &Json) -> OpResult<Records> {
 }
 
 fn stream_elements(o: Arc<ModelObj>, req: &Json) -> OpResult<Records> {
-    let q = element_query(req)?;
+    let mut q = element_query(req)?;
+    let mut skip = query::skipped(req, &mut q)?;
     worker_records("elements", move |emit| {
         let sel = q.select.clone();
-        q.run(&o.model, |r| emit(Out::raw(r.to_json(sel.as_deref()))))?;
+        q.run(&o.model, |r| {
+            if skip > 0 {
+                skip -= 1;
+                return true;
+            }
+            emit(Out::raw(r.to_json(sel.as_deref())))
+        })?;
         Ok(())
     })
 }

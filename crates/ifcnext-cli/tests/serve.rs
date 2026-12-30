@@ -75,6 +75,24 @@ fn http_api() {
     let (_, _, body) = http(a, "GET", "/api/v1/elements?model=wall_opening.ifc&where=storey%3DLevel+1&where=name~wall&select=id", &[], b"");
     assert_eq!(body, "{\"id\":100}\n");
 
+    // pages, and names that are not read are refused instead of giving the first page again
+    let page = |q: &str| http(a, "GET", &format!("/api/v1/elements?model=wall_opening.ifc&types=IfcWall,IfcSlab&select=id&{q}"), &[], b"");
+    assert_eq!(page("offset=1").2, "{\"id\":300}\n");
+    assert_eq!(page("limit=1&offset=1").2, "{\"id\":300}\n");
+    assert_eq!(page("limit=1").2, "{\"id\":100}\n");
+    assert_eq!((page("offset=2").2.as_str(), page("offset=x").0, page("_=17").0), ("", 400, 200));
+    for (query, says) in [
+        ("elements?model=wall_opening.ifc&type=IfcWall", "Did you mean types?"),
+        ("props?model=wall_opening.ifc&offset=5", "has no argument \"offset\""),
+        ("models?sort=path", "Did you mean sort_by?"),
+        ("projects?serch=x", "Did you mean search?"),
+        ("models?fields=path,colour", "there is no \"colour\""),
+    ] {
+        let (st, v) = get(a, &format!("/api/v1/{query}"));
+        let message = v["error"]["message"].as_str().unwrap_or_default();
+        assert!(st == 400 && message.contains(says), "{query}: {st} {v}");
+    }
+
     // errors: JSON with a code and a matching status
     let (st, v) = get(a, "/api/v1/elements?model=wall_opening.ifc&where=bad+filter");
     assert_eq!((st, v["error"]["code"].as_str()), (400, Some("bad_request")));
@@ -1446,6 +1464,8 @@ fn projects_keys_and_rate_limits() {
     let (_, _, v) = call(token, "GET", "/api/v1/projects/hospital/models?created_after=2000-01-01&created_before=2000-01-02", b"");
     assert_eq!(v["pagination"]["total"], 0);
     assert_eq!(call(token, "GET", "/api/v1/projects/hospital/models?sort_by=colour", b"").0, 400);
+    let (st, _, v) = call(token, "PATCH", "/api/v1/projects/hospital", br#"{"project_name":"  "}"#);
+    assert!(st == 400 && v["error"]["message"].as_str().unwrap().contains("is empty"), "{v}");
     assert_eq!(call(token, "GET", "/api/v1/projects/hospital/models?limit=5000", b"").0, 400);
 
     // a key that may read one folder of one project
