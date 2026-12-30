@@ -108,6 +108,13 @@ pub fn first_crossing(t: &[V3; 3], u: &[V3; 3]) -> Option<V3> {
     (0..3).find_map(|k| segment_triangle(t[k], t[(k + 1) % 3], u[0], u[1], u[2]).or_else(|| segment_triangle(u[k], u[(k + 1) % 3], t[0], t[1], t[2])))
 }
 
+/// Closest point of the segment `a`–`b` to `p`.
+pub fn closest_on_segment(p: V3, a: V3, b: V3) -> V3 {
+    let d = b - a;
+    let l = d.dot(d);
+    if l > 0.0 { a + d * ((p - a).dot(d) / l).clamp(0.0, 1.0) } else { a }
+}
+
 /// Closest point of triangle `a b c` to `p` (Ericson, Real-Time Collision Detection 5.1.5).
 pub fn closest_on_triangle(p: V3, a: V3, b: V3, c: V3) -> V3 {
     let ab = b - a;
