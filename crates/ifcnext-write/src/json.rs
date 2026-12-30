@@ -691,6 +691,7 @@ impl<W: Write> Session<W> {
         let res = self.run_op(op, req, bin);
         if res.is_ok() {
             self.warn_all(crate::keys::unread(op, req));
+            self.warn_all(crate::shapes::doubtful(op, req));
         }
         if let Err(e) = &res {
             if self.w.as_ref().map(|w| w.next_id()) != before || e.kind == ErrorKind::Io {

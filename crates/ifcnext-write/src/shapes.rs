@@ -39,6 +39,17 @@ fn polygon(v: &Json, what: &str) -> Result<Vec<[f64; 2]>> {
     if pts.len() < 3 {
         return err(format!("{what} needs at least 3 points"));
     }
+    // round a point it crosses at, an outline turns the other way: its parts take each other
+    // away in one sum and not in the other
+    let (sum, inside) = (area(&pts), area_left(&pts, &[]));
+    let largest = |of: &dyn Fn(&[f64; 2]) -> f64| pts.iter().map(of).fold(0.0, f64::max);
+    let size = largest(&|p| (p[0] - pts[0][0]).abs().max((p[1] - pts[0][1]).abs()));
+    if inside <= size * largest(&|p| p[0].abs().max(p[1].abs())) * AREA_EPS {
+        return err(format!("{what} has no area: its points are on one line"));
+    }
+    if (sum - inside).abs() > inside * CROSSING_EPS {
+        return err(format!("{what} crosses itself: list the corners in the order they are met going round"));
+    }
     Ok(pts)
 }
 /// `outline` or `rect` (`[x0,y0,x1,y1]`).
@@ -58,8 +69,9 @@ fn footprint(v: &Json, op: &str) -> Result<Vec<[f64; 2]>> {
     err(format!("{op} needs \"outline\" ([[x,y],...]) or \"rect\" ([x0,y0,x1,y1])"))
 }
 fn area(p: &[[f64; 2]]) -> f64 {
-    let n = p.len();
-    (0..n).map(|i| p[i][0] * p[(i + 1) % n][1] - p[(i + 1) % n][0] * p[i][1]).sum::<f64>().abs() / 2.0
+    // from the first point: on map coordinates the products would lose the digits that count
+    let at = |i: usize| [p[i % p.len()][0] - p[0][0], p[i % p.len()][1] - p[0][1]];
+    (0..p.len()).map(|i| at(i)[0] * at(i + 1)[1] - at(i + 1)[0] * at(i)[1]).sum::<f64>().abs() / 2.0
 }
 /// The part of `outer` that none of `holes` takes away. Holes may overlap each other
 /// and reach over the outline: what they share counts once, what is outside not at all.
@@ -212,6 +224,11 @@ const SPACE_COLOR: &str = "#7FD3FF33";
 /// Tolerance of the "opening inside the wall" checks and of "vertical beam".
 const EPS: f64 = 1e-9;
 
+/// An outline has no area below this part of its size times its coordinates: rounding.
+const AREA_EPS: f64 = 1e-14;
+/// The two sums of the area of an outline that does not cross itself differ by less.
+const CROSSING_EPS: f64 = 1e-6;
+
 /// Area and volume of one length unit, in m² and m³.
 #[derive(Clone, Copy)]
 struct Scale {
@@ -238,6 +255,26 @@ pub fn expand(op: &str, req: &Json, elev: f64, m: f64) -> Result<Json> {
         "beam" => beam(req, elev, s),
         "box" => cuboid(req, elev),
         _ => err(format!("unknown building operation {op:?}")),
+    }
+}
+
+/// What an operation that was done has asked for in vain, as warnings.
+pub fn doubtful(op: &str, req: &Json) -> Vec<String> {
+    let number = |v: &Json, k: &str| optional_number(v, k).ok().flatten().unwrap_or(0.0);
+    match op {
+        "slab" => {
+            let (Ok(outer), Ok(holes)) = (footprint(req, "slab"), list(req, "holes")) else { return vec![] };
+            let gross = area(&outer);
+            let outside = |hole: &Json| polygon(hole, "hole").is_ok_and(|h| area_left(&outer, &[h]) >= gross * (1.0 - AREA_EPS));
+            holes.iter().enumerate().filter(|(_, h)| outside(h)).map(|(i, _)| format!("slab.holes[{i}] is outside the slab and cuts nothing")).collect()
+        }
+        "wall" => {
+            let (Ok(a), Ok(b), Ok(openings)) = (get_point::<2>(req, "start", op), get_point::<2>(req, "end", op), list(req, "openings")) else { return vec![] };
+            let (from, to) = (-number(req, "extend_start"), (b[0] - a[0]).hypot(b[1] - a[1]) + number(req, "extend_end"));
+            let beyond = |o: &Json| number(o, "offset") < from - EPS || number(o, "offset") + number(o, "width") > to + EPS;
+            openings.iter().enumerate().filter(|(_, o)| beyond(o)).map(|(i, _)| format!("wall.openings[{i}] reaches over the end of the wall, which extend_start or extend_end makes shorter")).collect()
+        }
+        _ => vec![],
     }
 }
 
@@ -289,6 +326,9 @@ fn wall(req: &Json, elev: f64, s: Scale) -> Result<Json> {
     let mut cuts = vec![];
     for (i, o) in list(req, "openings")?.iter().enumerate() {
         let (opening, [u, z, width, height]) = wall_opening(&w, i, o, base_req.get("storey"), s)?;
+        if u + width <= -es + EPS || u >= len + ee - EPS {
+            return err(format!("wall.openings[{i}]: there is no wall at offset {u}: extend_start or extend_end cuts it off there"));
+        }
         cuts.push(vec![[u, z], [u + width, z], [u + width, z + height], [u, z + height]]);
         openings.push(opening);
     }
@@ -397,6 +437,9 @@ fn slab(req: &Json, elev: f64, s: Scale) -> Result<Json> {
     }
     let gross = area(&outer);
     let net = if holes.is_empty() { gross } else { area_left(&outer, &holes) };
+    if net <= gross * CROSSING_EPS {
+        return err("slab.holes leave nothing of the slab");
+    }
     let ex = json!({"profile": {"type": "polygon", "points": outer, "holes": holes}, "depth": t,
                     "position": {"origin": [0.0, 0.0, top - t]}});
     let (m2, m3) = (s.m2, s.m3);
@@ -540,6 +583,54 @@ mod tests {
         assert!(e.message.contains("outside the wall"), "{}", e.message);
         assert!(expand("slab", &json!({"thickness":0.2}), 0.0, 1.0).unwrap_err().message.contains("outline"));
         assert!(expand("wall", &json!({"start":[0,0],"end":[0,0],"thickness":0.2,"height":3}), 0.0, 1.0).is_err());
+    }
+
+    #[test]
+    fn outlines_that_make_no_shape_are_refused() {
+        let slab = |outline: Json, holes: Json| expand("slab", &json!({"outline": outline, "thickness": 0.2, "holes": holes}), 0.0, 1.0).map_err(|e| e.message);
+        let refused = |outline: Json, holes: Json, why: &str| {
+            let e = slab(outline.clone(), holes).unwrap_err();
+            assert!(e.contains(why), "{outline}: {e}");
+        };
+        let none = || json!([]);
+        // a bow tie, also with the crossing as a corner, one of unequal halves, and a star
+        refused(json!([[0, 0], [4, 4], [4, 0], [0, 4]]), none(), "slab.outline crosses itself");
+        refused(json!([[0, 0], [2, 2], [4, 4], [4, 0], [2, 2], [0, 4]]), none(), "crosses itself");
+        refused(json!([[0, 0], [6, 6], [6, 0], [0, 2]]), none(), "crosses itself");
+        refused(json!([[0, 3], [2, -3], [-3, 1], [3, 1], [-2, -3]]), none(), "crosses itself");
+        refused(json!([[0, 0], [1, 1], [2, 2]]), none(), "has no area");
+        refused(json!([[1000000, 1000000], [1000000.1, 1000000.1], [1000000.3, 1000000.3]]), none(), "has no area");
+        let square = || json!([[0, 0], [4, 0], [4, 4], [0, 4]]);
+        refused(square(), json!([[[1, 1], [2, 2], [2, 1], [1, 2]]]), "slab.holes[0] crosses itself");
+        refused(square(), json!([[[-1, -1], [5, -1], [5, 5], [-1, 5]]]), "leave nothing");
+        assert!(expand("space", &json!({"outline": [[0, 0], [4, 4], [4, 0], [0, 4]], "height": 3}), 0.0, 1.0).unwrap_err().message.contains("space.outline crosses itself"));
+        // fine: either way round, corners that go in, a hole joined to the edge by a cut, small and far away
+        for outline in [
+            json!([[0, 4], [4, 4], [4, 0], [0, 0]]),
+            json!([[0, 0], [4, 0], [4, 4], [2, 1], [0, 4]]),
+            json!([[0, 0], [4, 0], [4, 4], [0, 4], [0, 0.0], [1, 1], [1, 3], [3, 3], [3, 1], [1, 1]]),
+            json!([[500000.0, 4000000.0], [500000.01, 4000000.0], [500000.01, 4000000.01], [500000.0, 4000000.01]]),
+        ] {
+            slab(outline.clone(), none()).unwrap_or_else(|e| panic!("{outline}: {e}"));
+        }
+        // outside: said, since it does no harm
+        let outside = json!({"outline": square(), "thickness": 0.2, "holes": [[[1, 1], [2, 1], [2, 2]], [[6, 6], [7, 6], [7, 7]]]});
+        expand("slab", &outside, 0.0, 1.0).unwrap();
+        assert_eq!(doubtful("slab", &outside), ["slab.holes[1] is outside the slab and cuts nothing"]);
+    }
+
+    #[test]
+    fn openings_where_the_wall_was_cut_off() {
+        let wall = |start: f64, end: f64, offset: f64| json!({"start": [0, 0], "end": [4, 0], "thickness": 0.2, "height": 3, "extend_start": start, "extend_end": end, "openings": [{"offset": offset, "width": 1, "height": 2}]});
+        for (start, end, offset) in [(-1.5, 0.0, 0.0), (0.0, -1.0, 3.0)] {
+            let e = expand("wall", &wall(start, end, offset), 0.0, 1.0).unwrap_err().message;
+            assert!(e.contains("there is no wall at offset"), "{e}");
+        }
+        for (start, end, offset, said) in [(-0.1, 0.0, 0.0, 1), (0.0, -0.1, 3.0, 1), (0.1, 0.1, 0.0, 0), (-0.1, -0.1, 1.0, 0)] {
+            let req = wall(start, end, offset);
+            expand("wall", &req, 0.0, 1.0).unwrap();
+            assert_eq!(doubtful("wall", &req).len(), said, "{req}");
+        }
     }
 
     #[test]

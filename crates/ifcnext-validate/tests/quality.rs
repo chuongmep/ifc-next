@@ -51,11 +51,12 @@ fn volumes_and_places_that_are_off() {
     let mut w = GOOD;
     w[1].1 = 0.5;
     w[2].1 = 12.0;
+    w[3].1 = 0.0;
     w[4].0 = 3000.0;
     let r = check_quality(&model("IFC4", "#1,#2", &walls(&w)), &Options::default());
     assert_eq!(
         hits(&r, "quality.volume"),
-        [(200, "NetVolume says 0.5 m³, its shape has 1 m³ (50 %)".into()), (300, "NetVolume says 12 m³, its shape has 1 m³ (12 times)".into())]
+        [(200, "NetVolume says 0.5 m³, its shape has 1 m³ (50 %)".into()), (300, "NetVolume says 12 m³, its shape has 1 m³ (12 times)".into()), (400, "NetVolume says 0 m³, its shape has 1 m³ (0 %)".into())]
     );
     let far = hits(&r, "quality.far");
     assert!(far.len() == 1 && far[0].0 == 500 && far[0].1.starts_with("is 2996 m from the middle"), "{far:?}");
