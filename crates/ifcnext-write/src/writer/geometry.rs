@@ -246,8 +246,9 @@ impl<W: Write> Writer<W> {
             (true, Kind::Surface) => "SurfaceModel",
             (true, Kind::Swept) => "SweptSolid",
             (false, _) if kinds.iter().all(|k| matches!(k, Kind::Brep | Kind::Swept)) => "SolidModel",
-            (false, _) if !kinds.contains(&Kind::Tessellation) => "SurfaceModel",
-            _ => "Tessellation",
+            // solids next to surfaces; IFC2X3 has no name for that
+            (false, _) if self.ifc4() && kinds.iter().any(|k| matches!(k, Kind::Brep | Kind::Swept)) => "SurfaceOrSolidModel",
+            (false, _) => "SurfaceModel",
         };
         let rep = self.write_entity(&format!("IFCSHAPEREPRESENTATION(#{},'Body','{rt}',{})", self.body_context, step::refs(items)))?;
         Ok(format!("#{}", self.write_entity(&format!("IFCPRODUCTDEFINITIONSHAPE($,$,(#{rep}))"))?))

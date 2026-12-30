@@ -277,3 +277,33 @@ fn a_write_error_in_an_operation_is_told_from_a_refused_request() {
     let e = build(FullDisk(100), &json!({"ops": [{"op": "wall"}]})).unwrap_err();
     assert!(e.kind == ErrorKind::Refused && e.message.starts_with("ops[0] (wall): "), "{e}");
 }
+
+/// What `create` says of one operation, and the file.
+fn created(schema: &str, op: serde_json::Value) -> (Vec<String>, String) {
+    let mut buf = Vec::new();
+    let summary = ifcnext_write::json::build(&mut buf, &json!({"schema": schema, "ops": [op]})).unwrap();
+    (summary["summary"]["warnings"].as_array().into_iter().flatten().map(|w| w.as_str().unwrap().to_string()).collect(), String::from_utf8(buf).unwrap())
+}
+
+#[test]
+fn a_class_the_schema_has_is_not_said_to_be_missing() {
+    let of = |schema: &str, class: &str| created(schema, json!({"op": "box", "class": class, "name": "B", "min": [0, 0, 0], "max": [1, 1, 1]})).0.join(" ");
+    for (schema, class) in [("IFC4", "IfcVoidingFeature"), ("IFC4", "IfcProjectionElement"), ("IFC4X3", "IfcEarthworksCut")] {
+        let said = of(schema, class);
+        assert!(said.contains("is a class of") && !said.contains("has no class"), "{class}: {said}");
+    }
+    assert!(of("IFC4", "IfcBearing").contains("IFC4 has no class \"IfcBearing\""));
+    // classes with a rule that the file cannot meet
+    for (schema, class, plain) in [("IFC4", "IfcWallStandardCase", "IfcWall"), ("IFC2X3", "IfcWallStandardCase", "IfcWall"), ("IFC4", "IfcBeamStandardCase", "IfcBeam"), ("IFC4", "IfcSlabElementedCase", "IfcSlab")] {
+        let said = of(schema, class);
+        assert!(said.contains(&format!("the file breaks a rule of {schema}: {plain} has no such rule")), "{class}: {said}");
+    }
+    assert_eq!(of("IFC4X3", "IfcSlab") + &of("IFC4", "IfcDoorStandardCase"), "");
+}
+
+#[test]
+fn line_breaks_in_a_text_are_said() {
+    let (said, text) = created("IFC4", json!({"op": "box", "name": "A", "description": "one\ntwo", "min": [0, 0, 0], "max": [1, 1, 1]}));
+    assert_eq!(said, ["box: line breaks and tabs in a text are written as spaces: \"one\\ntwo\""]);
+    assert!(text.contains("'one two'"));
+}
