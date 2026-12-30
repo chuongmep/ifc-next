@@ -479,14 +479,14 @@ pub struct ElementsArgs {
     /// Count per value of these fields, e.g. storey
     #[arg(short, long, value_delimiter = ',', value_name = "FIELDS")]
     pub group_by: Vec<String>,
-    /// Add up these numbers in each group
+    /// Add up these numbers in each group; without -g: in all
     #[arg(long, value_delimiter = ',', value_name = "FIELDS")]
     pub sum: Vec<String>,
     /// Show at most N elements
     #[arg(short, long, value_name = "N")]
     pub limit: Option<usize>,
     /// Show only how many there are
-    #[arg(long)]
+    #[arg(long, conflicts_with_all = ["group_by", "sum"])]
     pub count: bool,
 }
 

@@ -74,8 +74,7 @@ pub fn read_model_max(mut r: impl std::io::Read, max_bytes: Option<u64>) -> OpRe
             Err(e) => return Err(OpError::io(format!("read failed: {e}"), &e)),
         }
     }
-    let (buf, ix) = l.finish()?;
-    Ok(ix.finish(buf)?)
+    l.model()
 }
 
 /// Whether the file at `path` starts like a gzip file or a zip archive.

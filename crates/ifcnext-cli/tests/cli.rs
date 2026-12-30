@@ -782,3 +782,45 @@ fn results_as_a_table() {
     // a command without a table prints its text
     assert_eq!(run(&["-f", "table", "tree", &file]), run(&["tree", &file]));
 }
+
+/// Options that go together badly must not be dropped in silence.
+#[test]
+fn elements_options_are_used_or_refused() {
+    let f = data("wall_opening.ifc");
+    let count = run(&["elements", &f, "--count", "-l", "1"]);
+    let all = stdout(&run(&["elements", &f, "--count"]));
+    assert_ne!(all.trim(), "1");
+    assert_eq!(stdout(&count), all, "the number of matches, whatever the limit");
+    for other in [["-g", "type"], ["--sum", "id"]] {
+        assert_eq!(run(&["elements", &f, "--count", other[0], other[1]]).status.code(), Some(2));
+    }
+    let sum = run(&["-f", "csv", "elements", &f, "-t", "IfcWall", "--sum", "Qto_WallBaseQuantities.Length"]);
+    let text = stdout(&sum);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], "count,sum(Qto_WallBaseQuantities.Length)");
+    assert!(lines.len() == 2 && lines[1].starts_with("1,"), "{text}");
+    let twice = run(&["-f", "ndjson", "elements", &f, "-t", "IfcWall", "-s", "name,name"]);
+    assert_eq!(stdout(&twice).trim(), r#"{"name":"Wall 'A'"}"#);
+}
+
+#[test]
+fn an_id_that_does_not_exist_is_named() {
+    let o = run(&["query", &data("wall_opening.ifc"), "#1", "#99999"]);
+    assert!(o.status.success() && stdout(&o).starts_with("#1=IFCPROJECT"));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("no entity #99999"));
+}
+
+#[test]
+fn tree_and_info_as_csv() {
+    let f = data("wall_opening.ifc");
+    let tree = stdout(&run(&["-f", "csv", "tree", &f]));
+    let lines: Vec<&str> = tree.lines().collect();
+    assert_eq!(lines[0], "id,parent_id,depth,type,name,guid");
+    assert!(lines[1].starts_with("1,,0,IFCPROJECT,"), "{tree}");
+    assert!(lines[5].starts_with("100,50,4,IFCWALL,Wall 'A',"), "{tree}");
+    let info = stdout(&run(&["-f", "csv", "info", &f]));
+    assert!(info.starts_with("key,value\n"), "{info}");
+    for row in ["schema,IFC4", "units.length_m,0.001", "types.IFCBUILDING,1", "header.author,Tester"] {
+        assert!(info.lines().any(|l| l == row), "{row}: {info}");
+    }
+}

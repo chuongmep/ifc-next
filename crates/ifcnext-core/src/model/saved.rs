@@ -525,7 +525,7 @@ impl Model {
             return None;
         }
         // the file buffer is attached by the caller
-        let m = Model { buf: Buf::Owned(Vec::new()), header: Header::default(), table, count, type_names, type_ids, type_off, pos, duplicates, origin: None, facts: Default::default() };
+        let m = Model { buf: Buf::Owned(Vec::new()), header: Header::default(), table, count, type_names, type_ids, type_off, pos, duplicates, not_read: None, origin: None, facts: Default::default() };
         let sound = match trust {
             Trust::None => m.index_is_consistent(buf),
             Trust::Own => m.sizes_agree(),

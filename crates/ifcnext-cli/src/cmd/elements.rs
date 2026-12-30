@@ -13,19 +13,24 @@ use std::io::Write;
 
 pub fn run(cx: &Ctx, a: ElementsArgs) -> CommandResult {
     // the request of the `count` / `group` / `elements` operations (ABI, HTTP, MCP)
-    let req = json!({"types": a.types, "where": a.filters, "select": a.select, "limit": a.limit, "by": a.group_by, "sum": a.sum});
+    let req = json!({"types": a.types, "where": a.filters, "select": a.select, "limit": a.limit.filter(|_| !a.count), "by": a.group_by, "sum": a.sum});
     let query = model_ops::element_query(&req).map_err(op_fail)?;
     let (m, _) = cx.load(&a.file)?;
     let out = Out::new(cx.fmt);
+    // sums without a group: one row, of all elements
+    let grouped = !a.group_by.is_empty() || !a.sum.is_empty();
+    if grouped && a.select.is_some() {
+        eprintln!("warning: -s has no effect with -g or --sum: the columns are the groups, the count and the sums");
+    }
     // people in a terminal get a table unless they ask for something else
     let as_table = cx.shown == Some(Shown::Table) || (cx.shown.is_none() && table::is_read_by_people());
     if a.count {
         print_count(out, &m, &req)
-    } else if as_table && !a.group_by.is_empty() {
+    } else if as_table && grouped {
         group_table(out, &m, &req, &a)
     } else if as_table {
         element_table(out, &m, query)
-    } else if !a.group_by.is_empty() {
+    } else if grouped {
         print_groups(out, &m, &req, &a)
     } else {
         print_elements(out, &m, query)
