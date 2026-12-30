@@ -122,6 +122,36 @@ fn validate_rules() {
 }
 
 #[test]
+fn validate_says_what_does_nothing() {
+    let f = data("wall_opening.ifc");
+    let said = |args: &[&str]| {
+        let o = run(&[&["validate", &f], args].concat());
+        (o.status.code().unwrap(), stdout(&o), String::from_utf8_lossy(&o.stderr).into_owned())
+    };
+    // no rule left: not a file without mistakes
+    for source in [&["--quality"][..], &["--schema"], &["--rule", "IfcWall: true"]] {
+        let (code, _, e) = said(&[source, &["--only", "quality.volumes"]].concat());
+        assert!(code == 2 && e.contains("--only: no rule has the id \"quality.volumes\"."), "{source:?}: {e}");
+    }
+    let (code, out, e) = said(&["--quality", "--schema", "--only", "quality.far,quality.volum,schema.unique"]);
+    assert!(code == 0 && e.contains("warning: --only: no rule has the id \"quality.volum\". Did you mean quality.volume?") && out.contains("schema.unique"), "{e}{out}");
+    assert_eq!(said(&["--rule", ""]).0, 2);
+    // options of another kind of check
+    let (code, _, e) = said(&["-t", "IfcWall", "--only", "x", "--severity", "error"]);
+    assert_eq!((code, e.matches("was ignored: it goes with").count()), (0, 3), "{e}");
+    assert_eq!(said(&["--max", "5"]).2, "");
+    // a formula that starts with a minus
+    assert_eq!(said(&["--eval", "-7 % 3", "-t", "IfcWall"]).0, 0);
+    assert_eq!(said(&["--rule", "-1 < 0"]).0, 0);
+    assert!(run(&["validate", "--check", "-[A.B]"]).status.success());
+    // nothing found
+    let (code, out, e) = said(&["--eval", "[Name]", "-t", "IfcWal"]);
+    assert!(code == 1 && out.contains("no element matches") && e.contains("Did you mean IFCWALL?"), "{e}");
+    let o = run(&["-f", "csv", "validate", &data("broken.ifc")]);
+    assert!(stdout(&o).starts_with("problem\n") && stdout(&o).lines().count() == 4 && !stdout(&o).contains('{'), "{}", stdout(&o));
+}
+
+#[test]
 fn validate_eval_and_check() {
     let f = data("wall_opening.ifc");
     let o = run(&["validate", &f, "--eval", "len([Name]) * 2", "-t", "IfcWall"]);

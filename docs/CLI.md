@@ -150,7 +150,7 @@ ifcnext validate --check FORMULA
   (`rule,severity,id,guid,type,name,result,message`), `-f ndjson` one failure per line.
 - Exit code 1 when a rule of severity `error` did not pass (warnings and info do not count), 2 for
   a rule that does not compile: the message shows the line and column with a caret, before the
-  model is read.
+  model is read. Also 2 when no rule has any of the ids in `--only`; one unknown id among others is a warning.
 - `--schema` checks the file against IFC2X3 TC1, IFC4 ADD2 TC1 or IFC4X3 ADD2, whichever its header
   names. For IFC2X3 the WHERE rules, inverse attributes and list sizes are not checked; the report
   lists the first two as `N/A`. The report has one line for each group that holds (`schema.entities`, `schema.attributes`,

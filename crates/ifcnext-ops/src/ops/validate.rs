@@ -26,6 +26,7 @@ use crate::args::str_list;
 use crate::{ErrorCode, OpError, OpResult};
 use ifcnext::query::Filter;
 use ifcnext::Model;
+use ifcnext_validate::only::{unknown_ids, Source};
 use ifcnext_validate::{evaluate as eval_formula, Formula, Options, RuleSet};
 use serde_json::{json, Value as Json};
 
@@ -81,15 +82,27 @@ pub fn rule_set(req: &Json) -> OpResult<RuleSet> {
 pub fn run(m: &Model, req: &Json) -> OpResult<Json> {
     let o = Options::from_json(req).map_err(bad)?;
     let built_in = BuiltIn::of(req);
-    let report = match built_in {
-        Some(BuiltIn::Schema) => ifcnext_validate::check_schema(m, &o).map_err(bad)?,
-        Some(BuiltIn::Quality) => ifcnext_validate::check_quality(m, &o),
-        None => ifcnext_validate::validate(m, &rule_set(req)?, &o),
+    let unknown = |source: Source| unknown_ids(o.only.as_deref().unwrap_or_default(), &[source]).map_err(bad);
+    let (report, unknown) = match built_in {
+        Some(BuiltIn::Schema) => {
+            let unknown = unknown(Source::Schema(m))?;
+            (ifcnext_validate::check_schema(m, &o).map_err(bad)?, unknown)
+        }
+        Some(BuiltIn::Quality) => {
+            let unknown = unknown(Source::Quality)?;
+            (ifcnext_validate::check_quality(m, &o), unknown)
+        }
+        None => {
+            let set = rule_set(req)?;
+            let unknown = unknown(Source::Rules(&set))?;
+            (ifcnext_validate::validate(m, &set, &o), unknown)
+        }
     };
     match req.get("format").and_then(Json::as_str).unwrap_or("json") {
         "json" => {
             let mut out = report.to_json();
-            let warnings = warnings(m, built_in.is_some());
+            let mut warnings = warnings(m, built_in.is_some());
+            warnings.extend(unknown);
             if !warnings.is_empty() {
                 out["warnings"] = json!(warnings);
             }
@@ -180,6 +193,13 @@ mod tests {
         let e = run(&m, &json!({"rules": ["IfcDoor: [Tag] =="]})).unwrap_err();
         assert!(e.message.starts_with("bad rules:"), "{}", e.message);
         assert!(run(&m, &json!({})).is_err());
+        // ids that no rule has: some are said, only those are refused
+        let r = run(&m, &json!({"rules": "quality", "only": ["quality.type", "quality.far1"]})).unwrap();
+        assert!(r["warnings"].to_string().contains("no rule has the id"), "{r}");
+        for rules in [json!("quality"), json!("schema"), json!(["IfcDoor: true"])] {
+            let e = run(&m, &json!({"rules": rules, "only": ["quality.far1"]})).unwrap_err();
+            assert!(e.message.ends_with("Nothing would be checked"), "{}", e.message);
+        }
         assert!(run(&m, &json!({"rules": [], "rules_file": "x"})).is_err());
     }
 
