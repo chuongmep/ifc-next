@@ -35,7 +35,7 @@ use serde_json::{json, Map, Value as Json};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// One mesh piece in the source, in source coordinates.
@@ -56,6 +56,13 @@ struct Object {
     matrix: [f64; 16],
     parts: Vec<Part>,
     extras: Option<Json>,
+}
+
+/// What a source file holds.
+struct Source {
+    objects: Vec<Object>,
+    /// The files read next to it: the buffers of a glTF file, the materials of an OBJ file.
+    files: Vec<PathBuf>,
 }
 
 const IDENTITY: [f64; 16] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.];
@@ -203,6 +210,8 @@ fn component_value(ty: u64, b: &[u8], normalized: bool) -> f64 {
 struct GltfDoc {
     doc: Json,
     buffers: Vec<Vec<u8>>,
+    /// The files of the buffers.
+    files: Vec<PathBuf>,
 }
 
 impl GltfDoc {
@@ -218,6 +227,7 @@ impl GltfDoc {
         }
         let dir = path.parent().unwrap_or(Path::new("."));
         let mut buffers: Vec<Vec<u8>> = vec![];
+        let mut files = vec![];
         for (i, b) in doc.get("buffers").and_then(Json::as_array).into_iter().flatten().enumerate() {
             buffers.push(match b.get("uri").and_then(Json::as_str) {
                 None if i == 0 => glb_bin.take().ok_or_else(|| input_error("glTF buffer 0 has no data"))?,
@@ -225,12 +235,14 @@ impl GltfDoc {
                 Some(u) if u.starts_with("data:") => base64(u.split_once(',').map(|x| x.1).unwrap_or(""))?,
                 Some(u) => {
                     let u = u.replace("%20", " ");
-                    let rel = buffer_path(&u)?;
-                    std::fs::read(dir.join(rel)).map_err(|e| input_error(format!("glTF buffer {u}: {e}")))?
+                    let file = dir.join(buffer_path(&u)?);
+                    let bytes = std::fs::read(&file).map_err(|e| input_error(format!("glTF buffer {u}: {e}")))?;
+                    files.push(file);
+                    bytes
                 }
             });
         }
-        Ok(GltfDoc { doc, buffers })
+        Ok(GltfDoc { doc, buffers, files })
     }
 
     /// Top-level array `k` (empty when absent).
@@ -386,8 +398,9 @@ fn node_matrix(n: &Json) -> [f64; 16] {
     [r[0] * s[0], r[1] * s[0], r[2] * s[0], 0.0, r[3] * s[1], r[4] * s[1], r[5] * s[1], 0.0, r[6] * s[2], r[7] * s[2], r[8] * s[2], 0.0, t[0], t[1], t[2], 1.0]
 }
 
-fn read_gltf(path: &Path) -> Result<Vec<Object>, Fail> {
-    GltfDoc::load(path)?.objects()
+fn read_gltf(path: &Path) -> Result<Source, Fail> {
+    let doc = GltfDoc::load(path)?;
+    Ok(Source { objects: doc.objects()?, files: doc.files })
 }
 
 // ------------------------------------------------------------------ OBJ
@@ -510,15 +523,14 @@ fn part_with_material(object: &mut Object, material: &Option<String>, colors: &H
     object.parts.len() - 1
 }
 
-fn read_obj(path: &Path) -> Result<Vec<Object>, Fail> {
+fn read_obj(path: &Path) -> Result<Source, Fail> {
     let text = std::fs::read_to_string(path)?;
     let by_object = text.lines().any(|l| l.starts_with("o "));
     let split = if by_object { "o" } else { "g" };
     let mut colors = HashMap::new();
     let dir = path.parent().unwrap_or(Path::new("."));
-    for l in text.lines().filter(|l| l.starts_with("mtllib ")) {
-        read_mtl(&dir.join(l[7..].trim()), &mut colors);
-    }
+    let files: Vec<PathBuf> = text.lines().filter_map(|l| l.strip_prefix("mtllib ")).map(|f| dir.join(f.trim())).collect();
+    files.iter().for_each(|f| read_mtl(f, &mut colors));
     let mut reader = ObjReader { path, colors, vertices: vec![], material: None, open: None, objects: vec![] };
     for (i, line) in text.lines().enumerate() {
         let mut words = line.split_whitespace();
@@ -534,7 +546,7 @@ fn read_obj(path: &Path) -> Result<Vec<Object>, Fail> {
         }
     }
     reader.finish_object();
-    Ok(reader.objects)
+    Ok(Source { objects: reader.objects, files })
 }
 
 // ------------------------------------------------------------------ command
@@ -565,7 +577,10 @@ fn merge(dst: &mut Map<String, Json>, src: &Json) {
 }
 
 pub fn run(fmt: Format, a: WriteArgs) -> CommandResult {
-    let objects = read_objects(&a.input)?;
+    let Source { objects, files } = read_source(&a.input)?;
+    for read in [&a.input].into_iter().chain(&a.meta).chain(&files) {
+        crate::cmd::not_the_input(read, &a.output)?;
+    }
     let sidecar = read_sidecar(&a)?;
     let options = wj::options(&sidecar).map_err(|e| input_error(e.message))?;
     let conversion = Conversion::new(a.up.as_deref(), a.input_units.as_deref(), options.length_unit)?;
@@ -599,8 +614,8 @@ pub fn run(fmt: Format, a: WriteArgs) -> CommandResult {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The objects of the source file.
-fn read_objects(input: &Path) -> Result<Vec<Object>, Fail> {
+/// The source file, by its extension.
+fn read_source(input: &Path) -> Result<Source, Fail> {
     let ext = input.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     match ext.as_str() {
         "glb" | "gltf" => read_gltf(input),

@@ -183,6 +183,41 @@ fn obj_input() {
 }
 
 #[test]
+fn a_file_that_is_read_is_not_written_over() {
+    let d = tmp("own_input");
+    std::fs::create_dir_all(&d).unwrap();
+    let file = |name: &str, bytes: &[u8]| {
+        std::fs::write(d.join(name), bytes).unwrap();
+        d.join(name)
+    };
+    let obj = file("a.obj", b"mtllib a.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl Red\nf 1 2 3\n");
+    let mtl = file("a.mtl", b"newmtl Red\nKd 1 0 0\n");
+    let meta = file("meta.json", b"{}");
+    let mut bin = vec![];
+    [0f32, 0., 0., 1., 0., 0., 0., 1., 0.].iter().for_each(|x| bin.extend_from_slice(&x.to_le_bytes()));
+    let buffer = file("a.bin", &bin);
+    let doc = json!({
+        "asset": {"version": "2.0"}, "nodes": [{"name": "T", "mesh": 0}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}], "bufferViews": [{"buffer": 0, "byteLength": 36}],
+        "buffers": [{"uri": "a.bin", "byteLength": 36}],
+    });
+    let gltf = file("a.gltf", doc.to_string().as_bytes());
+    for (input, output) in [(&obj, &obj), (&obj, &mtl), (&obj, &meta), (&gltf, &gltf), (&gltf, &buffer)] {
+        let before = std::fs::read(output).unwrap();
+        let o = run(&["write", p(input), p(output), "--meta", p(&meta)]);
+        assert_eq!(o.status.code(), Some(2), "{output:?}");
+        assert!(String::from_utf8_lossy(&o.stderr).contains("is the input: write the output to another file"), "{o:?}");
+        assert_eq!(std::fs::read(output).unwrap(), before, "{output:?}");
+    }
+    // an older result is replaced, as before
+    let out = file("old.ifc", b"old");
+    for input in [&obj, &gltf] {
+        ok(&["write", p(input), p(&out), "--meta", p(&meta)]);
+        ok(&["validate", p(&out)]);
+    }
+}
+
+#[test]
 fn write_errors() {
     assert_eq!(run(&["write", "x.dae", p(&tmp("x.ifc"))]).status.code(), Some(2));
     assert_eq!(run(&["write", "missing.glb", p(&tmp("x.ifc"))]).status.code(), Some(2));
