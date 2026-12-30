@@ -141,6 +141,13 @@ pub fn unread_options(v: &Json) -> Vec<String> {
     c.0
 }
 
+/// The same for the metadata file of `ifcnext write`, whose elements are those of the source.
+pub fn unread_sidecar(v: &Json) -> Vec<String> {
+    let mut c = Check(Vec::new());
+    c.keys("--meta", v, &[FILE, &["storeys", "materials", "types", "default", "elements"]]);
+    c.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

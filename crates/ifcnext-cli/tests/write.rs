@@ -217,6 +217,76 @@ fn a_file_that_is_read_is_not_written_over() {
     }
 }
 
+/// The sum of the triangles of `ifc`, in m².
+fn surface(ifc: &Path) -> f64 {
+    let obj = ifc.with_extension("out.obj");
+    ok(&["convert", p(ifc), p(&obj)]);
+    let text = std::fs::read_to_string(obj).unwrap();
+    let numbers = |l: &str| -> Vec<f64> { l.split_whitespace().skip(1).map(|w| w.split('/').next().unwrap().parse().unwrap()).collect() };
+    let v: Vec<Vec<f64>> = text.lines().filter(|l| l.starts_with("v ")).map(numbers).collect();
+    let area = |f: Vec<f64>| {
+        let c: Vec<&Vec<f64>> = f.iter().map(|i| &v[*i as usize - 1]).collect();
+        let e = |k: usize| [c[k][0] - c[0][0], c[k][1] - c[0][1], c[k][2] - c[0][2]];
+        let (a, b) = (e(1), e(2));
+        (0..3).map(|i| a[(i + 1) % 3] * b[(i + 2) % 3] - a[(i + 2) % 3] * b[(i + 1) % 3]).map(|x| x * x).sum::<f64>().sqrt() / 2.0
+    };
+    text.lines().filter(|l| l.starts_with("f ")).map(|l| area(numbers(l))).sum()
+}
+
+#[test]
+fn obj_faces_may_be_concave() {
+    // an arrow head from either side, one from another first corner, and an L
+    for (name, points, area) in [
+        ("arrow", vec![[0, 0], [4, 0], [4, 4], [2, 1], [0, 4]], 10.0),
+        ("turned", vec![[0, 4], [2, 1], [4, 4], [4, 0], [0, 0]], 10.0),
+        ("dart", vec![[4, 0], [0, 4], [1, 0], [0, -4]], 12.0),
+        ("l", vec![[3, 1], [1, 1], [1, 3], [0, 3], [0, 0], [3, 0]], 5.0),
+    ] {
+        let obj = tmp(&format!("concave_{name}.obj"));
+        let mut text = String::new();
+        points.iter().for_each(|[x, y]| text += &format!("v {x} {y} 0\n"));
+        text += &format!("f {}\n", (1..=points.len()).map(|i| i.to_string()).collect::<Vec<_>>().join(" "));
+        std::fs::write(&obj, text).unwrap();
+        let out = obj.with_extension("ifc");
+        ok(&["write", p(&obj), p(&out)]);
+        assert!((surface(&out) - area).abs() < 1e-6, "{name}: {}", surface(&out));
+    }
+}
+
+#[test]
+fn obj_text_of_other_programs() {
+    let obj = tmp("other.obj");
+    // Latin-1, a face over two lines, no material file
+    std::fs::write(&obj, b"mtllib gone.mtl\no T\xfcr\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 \\\n 3 4\nf 1 x 3\n").unwrap();
+    let out = tmp("other.ifc");
+    let o = run(&["write", p(&obj), p(&out)]);
+    assert!(String::from_utf8_lossy(&o.stderr).contains("other.obj:9: bad face"), "{o:?}");
+    let text = std::fs::read(&obj).unwrap();
+    std::fs::write(&obj, &text[..text.len() - b"f 1 x 3\n".len()]).unwrap();
+    let said = ok(&["write", p(&obj), p(&out)]);
+    assert!(said.contains("is not UTF-8: its names are read as Latin-1") && said.contains("gone.mtl cannot be read"), "{said}");
+    assert!(said.contains("2 triangles"), "{said}");
+    assert!(ok(&["elements", p(&out)]).contains("T\u{fc}r"));
+}
+
+#[test]
+fn a_sidecar_that_does_nothing_is_said() {
+    let (obj, meta, out) = (tmp("side.obj"), tmp("side.json"), tmp("side.ifc"));
+    std::fs::write(&obj, "o Wall 1\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+    let with = |v: Value| {
+        std::fs::write(&meta, v.to_string()).unwrap();
+        run(&["write", p(&obj), p(&out), "--meta", p(&meta)])
+    };
+    let said = |v: Value| String::from_utf8(with(v).stdout).unwrap();
+    assert!(said(json!({"elments": []})).contains("warning: --meta: \"elments\" is not known and was ignored. Did you mean elements?"));
+    let two = said(json!({"_note": "x", "elements": [{"match": "Wall*", "class": "IfcWall"}, {"match": "Dor*", "class": "IfcDoor"}]}));
+    assert!(two.contains("warning: --meta: elements[1]: no object has a name like \"Dor*\"") && !two.contains("elements[0]") && !two.contains("_note"), "{two}");
+    let o = with(json!({"elements": {"match": "*"}}));
+    assert!(o.status.code() == Some(2) && String::from_utf8_lossy(&o.stderr).contains("\"elements\" is a list"), "{o:?}");
+    std::fs::write(&obj, "o Nothing\nv 0 0 0\n").unwrap();
+    assert!(said(json!({})).contains("has no object with faces"));
+}
+
 #[test]
 fn write_errors() {
     assert_eq!(run(&["write", "x.dae", p(&tmp("x.ifc"))]).status.code(), Some(2));
