@@ -22,8 +22,12 @@ pub fn open(req: &Json) -> OpResult<Arc<dyn Object>> {
 /// [`ErrorCode::TooLarge`] before much more than that is held in memory: a
 /// small packed file can unpack to many gigabytes.
 pub fn open_model(path: &str, max_bytes: Option<u64>) -> OpResult<Model> {
+    if std::path::Path::new(path).is_dir() {
+        return Err(OpError::new(ErrorCode::Io, format!("{path} is a folder, not a file")));
+    }
+    // a file that is not there or may not be read is `io`; from here on it is the data that is wrong
+    let f = std::fs::File::open(path).map_err(|e| OpError::io(format!("{path}: {e}"), &e))?;
     if is_packed_file(path) {
-        let f = std::fs::File::open(path).map_err(|e| OpError::io(format!("{path}: {e}"), &e))?;
         let packed = f.metadata().map(|m| m.len()).unwrap_or(0);
         crate::log::record(log::Level::Debug, "ifcnext::open", format_args!("{path}: {packed} bytes, unpacked into memory{}", max_bytes.map(|m| format!(" (at most {m} bytes)")).unwrap_or_default()));
         return read_model_max(f, max_bytes).map_err(|e| OpError { message: format!("{path}: {}", e.message), ..e });
@@ -89,6 +93,20 @@ mod tests {
     use super::super::stream_open::tests::{gzip, sample};
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn what_is_not_there_is_an_io_error() {
+        let dir = std::env::temp_dir();
+        let missing = dir.join("ifcnext_no_such_file.ifc");
+        let code = |p: &std::path::Path| open_model(&p.to_string_lossy(), None).err().map(|e| (e.code, e.message)).unwrap();
+        assert_eq!(code(&missing).0, ErrorCode::Io);
+        let folder = code(&dir);
+        assert!(folder.0 == ErrorCode::Io && folder.1.ends_with("is a folder, not a file"), "{folder:?}");
+        let text = dir.join(format!("ifcnext_not_ifc_{}.ifc", std::process::id()));
+        std::fs::write(&text, "hello").unwrap();
+        assert_eq!(code(&text).0, ErrorCode::Ifc);
+        let _ = std::fs::remove_file(&text);
+    }
 
     #[test]
     fn max_bytes_in_open_counts_the_file_or_the_unpacked_data() {

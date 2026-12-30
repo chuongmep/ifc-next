@@ -435,6 +435,8 @@ export interface ValidationReport {
   ms: number;
   summary: Record<string, unknown>;
   rules: RuleResult[];
+  /** What no rule says: a file that is cut off, options that are not known. */
+  warnings?: string[];
 }
 
 /** Reply of {@link Model.validate} with `format` `"csv"` or `"text"`. */
