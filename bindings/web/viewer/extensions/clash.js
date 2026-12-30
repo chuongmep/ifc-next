@@ -687,11 +687,13 @@ function fmtMs(ms) {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
 }
 
-/** A clash distance for people: "−120 mm" deep, "35 mm" apart, "same" for duplicates. */
-function fmtDist(d, kind, long = false) {
+/** A clash distance for people: "−120 mm" deep, "35 mm" apart, "−0.3 mm" when that is all, "=" for duplicates. */
+export function fmtDist(d, kind, long = false) {
   if (d == null) return "–";
   if (kind === "duplicate") return long ? "duplicate" : "=";
-  const mm = Math.round(Math.abs(d) * 1000);
-  const v = mm >= 1000 ? `${(Math.abs(d)).toFixed(2)} m` : `${mm} mm`;
+  const mm = Math.abs(d) * 1000;
+  // less than a millimetre keeps a decimal, else a clash would read "−0 mm"
+  if (mm > 0 && mm < 0.05) return "<0.1 mm";
+  const v = mm >= 999.5 ? `${Math.abs(d).toFixed(2)} m` : mm > 0 && mm < 0.95 ? `${mm.toFixed(1)} mm` : `${Math.round(mm)} mm`;
   return d < 0 ? `−${v}` : v;
 }

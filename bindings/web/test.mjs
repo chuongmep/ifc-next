@@ -630,6 +630,14 @@ END-ISO-10303-21;
   m.close();
 });
 
+test("viewer: a clash under a millimetre does not read as 0", async () => {
+  const { fmtDist } = await import("./viewer/extensions/clash.js");
+  const shown = [-0.12, -0.0003, -0.00001, 0, 0.0004, 0.00097, 0.035, 0.9996, -1.25].map((d) => fmtDist(d, "hard"));
+  assert.deepEqual(shown, ["−120 mm", "−0.3 mm", "<0.1 mm", "0 mm", "0.4 mm", "1 mm", "35 mm", "1.00 m", "−1.25 m"]);
+  assert.equal(fmtDist(0, "duplicate"), "=");
+  assert.equal(fmtDist(null, "hard"), "–");
+});
+
 test("formatValue: a bounded value shows its range and its set point", async () => {
   const { formatValue } = await import("./viewer/core/dom.js");
   const show = (v, unit) => formatValue(v, { unit, plain: true });
