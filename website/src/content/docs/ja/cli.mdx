@@ -2,7 +2,7 @@
 title: "CLI リファレンス"
 description: "ifcnext コマンドラインの完全なリファレンス。グローバルオプション、すべてのコマンド、引数、出力の形、例。"
 updated: "2026-12-13"
-source: "9cf09ecec75e"
+source: "2d4c4cbd0324"
 ---
 
 <p class="lead">`ifcnext` コマンドの完全なリファレンスです。同じ情報はバイナリからも得られます。 `ifcnext --help`、`ifcnext <command> --help`、JSON なら `ifcnext describe` を実行してください。</p>
@@ -185,9 +185,9 @@ ifcnext elements FILE [-t TYPES] [-w FILTER]... [-s FIELDS] [-g FIELDS [--sum FI
 | `-w, --where <FILTER>` | フィルター式（繰り返し指定可。すべてに一致する必要があります） |
 | `-s, --select <FIELDS>` | 出力するフィールド、カンマ区切り（既定: 値のあるすべてのフィールド） |
 | `-g, --group-by <FIELDS>` | これらのフィールドでグループ化して数える |
-| `--sum <FIELDS>` | `-g` と併用: これらの数値フィールドも合計する |
+| `--sum <FIELDS>` | これらの数値フィールドを合計する: `-g` があればグループごと、なければ一致したすべて |
 | `-l, --limit <N>` | N 件のレコードで停止する |
-| `--count` | 一致した数だけを表示する |
+| `--count` | 一致した数だけを表示する（`-l` を付けても変わらず、`-g` は件数を含む） |
 
 何も一致しない場合は終了コード 1 で終了します。すべての演算子を含む完全なガイドは[要素のクエリ](querying.html)にあります。
 
@@ -217,7 +217,7 @@ Qto_WallBaseQuantities.Length	1
 ifcnext tree FILE
 ```
 
-`IfcRelAggregates`、`IfcRelNests`、 `IfcRelContainedInSpatialStructure` をたどって空間構造を表示します。JSON では、各ノードは `{"id", "type", "guid", "name", "children": [..]}` です。
+`IfcRelAggregates`、`IfcRelNests`、 `IfcRelContainedInSpatialStructure` をたどって空間構造を表示します。JSON では、各ノードは `{"id", "type", "guid", "name", "children": [..]}` です。`-f csv` では、オブジェクトごとに 1 行です: `id,parent_id,depth,type,name,guid`。
 
 どの階にも場所にも属さない要素はツリーに含まれません。標準エラーの警告がその要素を示し、JSON では最初のルートの `unplaced` に入ります。
 
@@ -257,7 +257,7 @@ ifcnext convert INPUT OUTPUT [--to FORMAT] [-n] [-t TYPES] [-w FILTER]
 ifcnext convert --formats
 ```
 
-出力の拡張子（または `--to`）の形式でモデルを書き出します：テーブル、Primavera P6 スケジュール、または 3D。 既存の出力は `-n` を指定しない限り置き換えられ、ファイルは完成した時点で初めて現れます。概要は stderr に出力され、 `-f json` を付けるとレポートが stdout に出力されます。テーブル、すべてのオプション、形式は [変換](convert.html)に、3D のオプションは[ジオメトリ](geometry.html)にあります。
+出力の拡張子（または `--to`）の形式でモデルを書き出します：テーブル、Primavera P6 スケジュール、または 3D。 既存の出力は `-n` を指定しない限り置き換えられ、ファイルは完成した時点で初めて現れます。出力 `-` は標準出力で、形式は `--to` で指定します: `ifcnext convert model.ifc - --to csv`。概要は stderr に出力され、 `-f json` を付けるとレポートが stdout に出力されます。テーブル、すべてのオプション、形式は [変換](convert.html)に、3D のオプションは[ジオメトリ](geometry.html)にあります。
 
 すべての要素の変換に失敗して 3D ファイルが空になった場合、終了コードは 1 です。警告は、ソリッドも面も持たない要素と、3D ファイルが空になった理由を示します。
 

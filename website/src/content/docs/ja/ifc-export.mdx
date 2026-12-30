@@ -3,7 +3,7 @@ title: "あらゆるアプリから IFC を書き出す"
 badge: "ベータ"
 description: "ifcnext の IFC ライターと、Revit、ArchiCAD、Blender、SketchUp、Rhino、Tekla、そしてあらゆる glTF/OBJ ソース向けのエクスポーター。"
 updated: "2026-12-08"
-source: "195020e76d47"
+source: "c6bb94686274"
 ---
 
 <p class="lead">ifcnext は独自のストリーミング IFC ライターを備えています。エクスポーターはホストアプリケーションの API からジオメトリとデータを取り出し、ライターに渡します。ライターは C ABI 経由で呼び出せるため、C#（Revit、Tekla）、Python（ArchiCAD、Blender、Rhino）、Ruby（SketchUp）など、どの言語からでも使えます。</p>
@@ -85,7 +85,7 @@ w.finish()?;   // writes the relationships and closes the file
 | ホスト | 言語 / API | 方式 | 状況 |
 |---|---|---|---|
 | ライターライブラリ | Rust | `crates/ifcnext-write` | <span class="badge ok">実装済み</span>、往復テスト済み |
-| glTF/OBJ 経由で任意のツール | CLI | `ifcnext write model.glb meta.json out.ifc` | <span class="badge wip">開発中</span> |
+| glTF/OBJ 経由で任意のツール | CLI | `ifcnext write model.glb out.ifc --meta meta.json` | <span class="badge wip">開発中</span> |
 | Autodesk Revit | C# アドイン、Revit API | 要素のジオメトリ（`GeometryElement` → 三角形分割した面）、レベル、カテゴリー → IFC クラス、パラメーター → pset | <span class="badge wip">開発中</span>。実際の Revit セッションで検証済み（ロールバックのみ） |
 | Graphisoft ArchiCAD | Python、ArchiCAD JSON API | 要素、階、プロパティは API から、ジオメトリは glTF/OBJ 書き出しとメタデータで | <span class="badge wip">開発中</span> |
 | Blender | Python アドオン | メッシュオブジェクトとコレクション → 要素と階、カスタムプロパティ → pset | <span class="badge wip">開発中</span> |

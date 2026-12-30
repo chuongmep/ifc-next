@@ -8,6 +8,57 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Added
+
+- `elements` takes `offset` next to `limit`, over HTTP and in every binding that streams. HTTP ignored it and gave the
+  first page forever.
+- `ifcnext convert model.ifc - --to csv` writes to standard output.
+- `ifcnext tree -f csv` gives one row per object and `ifcnext info -f csv` rows of key and value. Both printed JSON.
+- `ifcnext elements --sum FIELD` without `-g` gives the sum of all matches. `--sum` was ignored there.
+- Python: numbers and arrays of numpy, and paths, may be used anywhere in a request.
+- Warnings for what was silent before: the other models of an `.ifczip` that are not read, options of `convert` and
+  `validate` that have no effect or are not known, a filter of `validate --eval` that matches nothing, an id in `query`
+  that does not exist, keys and rules of `write --meta` that match nothing, an OBJ material file that is missing, line
+  breaks in a text that `create` and `edit` write as spaces, `StandardCase` classes that need a material usage, holes
+  outside their slab, and a property whose type `edit` changes.
+
+### Changed
+
+- HTTP: a parameter in the query string that the operation or list does not take is refused with 400 and the name that was
+  meant. Before, `type=IfcWall` in place of `types` counted every element. Names that start with `_` are let through.
+- `validate` with `only`: when no rule has any of the ids, the check is refused instead of passed.
+- `ifcnext write` refuses an output that is one of the files it reads (model, buffer, materials, `--meta`).
+- `create` refuses outlines that cross themselves or have no area, holes that leave nothing of a slab, and openings where
+  a negative `extend_start` or `extend_end` cuts the wall off.
+- `edit` refuses empty names, names and labels of more than 255 characters, quantities below 0, and deleting a grid on
+  whose axes an element is placed.
+- Opening a file that is not there or may not be read has the error code `io` in every binding, not `ifc`. A folder says
+  that it is one.
+- The output `-` of `ifcnext convert` is standard output, not a file of that name. `ifcnext elements --count` is refused
+  next to `-g` or `--sum`.
+
+### Fixed
+
+- `write`: faces of an OBJ file with corners that go in were built too large (14 instead of 10 m2 for an arrow head).
+  Names that are not UTF-8 and faces that go on in the next line are read.
+- `create`: areas and volumes of small parts keep six digits. They were rounded to 1 cm3, 11 % off for a bar of 3 x 3 x
+  100 mm and 0 for a thin wire.
+- `create`: an element with `extrusions` and `meshes` has the representation type `SurfaceOrSolidModel`; `Tessellation`
+  broke a rule of the schema.
+- `clash`: elements that fit exactly into a notch or hole of another are no hard clash.
+- `merge`: a list of allowed values that both files have is there once, and a duplicate GlobalId that is not 22 characters
+  long gets a new one.
+- `edit`: deleting a grid takes its axes with it, and deleting a door or window type its lining and panel sets. What was
+  left broke the schema.
+- `ifcnext elements --count -l N` counts all matches. A field asked for twice in `select` is one column; the JSON had the
+  same key twice.
+- Excel files keep numbers as numbers in a column that has text too.
+- `ifcnext validate --eval`, `--check` and `--rule` take a formula that starts with a minus.
+- Python: a NaN in a request says where it is.
+- Web viewer: the model is framed in the part of the view that the toolbar leaves free, and a clash under 1 mm is not
+  shown as 0.
+- The page on exporting to IFC had a wrong `ifcnext write` command, in every language.
+
 ## [0.9.0] - 2026-12-27
 
 ### Added

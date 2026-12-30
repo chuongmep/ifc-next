@@ -75,7 +75,7 @@ On your own machine no token is needed: the server listens on `127.0.0.1` only. 
 | `units` | `model`, `fields` | Units of the project, and of each `fields` (`Pset.Property`) |
 | `props` | `model`, `ids` (or `types`, `where`, `limit`) | Every property and quantity set of each object: `[{"id","type","guid","name","properties":{"Pset":{"Prop":value}}}]`; A value that is not in the unit of the project because it has one of its own is in `own_units` too: `{"Pset":{"Prop":"mm"}}`; 100 objects by default, at most 1000 |
 | `fields` | `model`, `types`, `where` | What `select` and `where` can name for those objects: the built-in fields, and each `Pset.Property` with the number of objects that have it |
-| `elements` | `model`, `types`, `where`, `select`, `limit` | NDJSON stream of records |
+| `elements` | `model`, `types`, `where`, `select`, `limit`, `offset` | NDJSON stream of records, without the first `offset` ones |
 | `entities` | `model`, `type` | NDJSON stream of raw entities |
 | `version` | none | Library and ABI versions |
 
