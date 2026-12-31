@@ -183,6 +183,9 @@ pub(crate) struct Dataset<'m> {
     source: Option<String>,
     /// The columns of `elements` were chosen (`select`).
     selected: bool,
+    /// Numbers and booleans stay what they are in a column of text, for a format whose cells have
+    /// a type each (Excel); elsewhere a column has one type.
+    pub typed_cells: bool,
 }
 
 /// Every built-in field is text but `id`.
@@ -315,7 +318,7 @@ impl<'m> Dataset<'m> {
                 property_columns.entry(set.clone()).or_default().insert(name.clone(), i);
             }
         }
-        Ok(Dataset { m, query, props, elements, property_columns, unit_fields, units: OnceLock::new(), sets_apart, source: o.source.clone(), selected: select.is_some() })
+        Ok(Dataset { m, query, props, elements, property_columns, unit_fields, units: OnceLock::new(), sets_apart, source: o.source.clone(), selected: select.is_some(), typed_cells: false })
     }
 
     /// The model.
@@ -485,6 +488,9 @@ impl<'m> Dataset<'m> {
                 (ColType::Real, FieldValue::Num(n)) if n.is_finite() => Cell::Real(*n),
                 (ColType::Real, FieldValue::Num(_)) => Cell::Null,
                 (ColType::Bool, FieldValue::Bool(b)) => Cell::Bool(*b),
+                // numbers and text in one column: a spreadsheet can add up the numbers all the same
+                (_, FieldValue::Num(n)) if self.typed_cells && n.is_finite() => Cell::Real(*n),
+                (_, FieldValue::Bool(b)) if self.typed_cells => Cell::Bool(*b),
                 (_, v) => Cell::Text(v.to_text()),
             },
         };

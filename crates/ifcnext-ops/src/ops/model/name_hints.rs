@@ -23,7 +23,9 @@ pub fn name_hints(m: &Model, q: &Query, fields: &[String], found: bool) -> Vec<S
     let mut out = Vec::new();
     let mut objects: Option<Vec<String>> = None;
     for t in &q.types {
-        if of_type(m, t) == 0 {
+        if t.trim().is_empty() {
+            out.push("an empty name in the types matches nothing: leave the types out for all objects".to_string());
+        } else if of_type(m, t) == 0 {
             let have = objects.get_or_insert_with(|| object_types(m));
             out.extend(absent_type(t, have));
         }

@@ -61,7 +61,8 @@ fn default_wide(format: Format) -> bool {
 pub(crate) fn write(m: &Model, format: Format, o: &Options, out: &mut Output, report: &mut Report) -> Result<()> {
     let tables = tables(format, o)?;
     let wide = o.wide.unwrap_or_else(|| default_wide(format));
-    let ds = Dataset::new(m, o, wide, &tables)?;
+    let mut ds = Dataset::new(m, o, wide, &tables)?;
+    ds.typed_cells = format == Format::Xlsx;
     if format == Format::Duckdb {
         return duckdb::write(&ds, &tables, o, out, report);
     }

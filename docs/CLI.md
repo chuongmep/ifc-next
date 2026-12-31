@@ -110,6 +110,9 @@ ifcnext convert --formats
   `--tables` picks them. `--wide` adds one column per property to `elements` (the default for CSV,
   TSV, Excel and Parquet), and `--narrow` keeps the built-in columns only (the default for SQLite and
   DuckDB). `-s` picks the columns and their order, and `--no-properties` leaves property values out.
+- `OUT` may be `-` for standard output, with the format in `--to`: `ifcnext convert model.ifc - --to csv | head`.
+  Not for formats of several files (obj) or made by another program (duckdb).
+- A flag that changes nothing in the format written (`--center` for a table, `--for-excel` for xlsx) is named in a warning.
 - `--for-excel` is for a `.csv` or `.tsv` that people open in Excel: the file starts with a byte order
   mark, so accented letters show right, and text that Excel would run as a formula (`=1+2`) gets a `'`
   in front. Leave it out for a file that another program reads.

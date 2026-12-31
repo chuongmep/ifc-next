@@ -548,6 +548,8 @@ pub struct ConvertArgs {
     #[arg(required_unless_present = "formats")]
     pub input: Option<PathBuf>,
     /// The new file; its ending gives the format, e.g. .xlsx
+    ///
+    /// - writes to standard output, with the format in --to.
     #[arg(required_unless_present = "formats")]
     pub output: Option<PathBuf>,
     /// Give the format by name, e.g. xlsx
