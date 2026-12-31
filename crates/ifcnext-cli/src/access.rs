@@ -406,7 +406,10 @@ pub fn create_key(ws: &Session, req: &Json) -> OpResult<Json> {
 pub fn list_keys(ws: &Session, q: &Map<String, Json>) -> OpResult<Json> {
     ws.caller().require_admin("listing API keys")?;
     let all: Vec<Json> = ws.keys.all(store(ws)?)?.values().filter_map(Key::from_json).map(|k| k.to_json()).collect();
-    List::new(q, "created_at", &["created_at", "name", "expires_at"])?.text("search").run(all, |k, n| k["name"].as_str().unwrap_or("").to_lowercase().contains(n))
+    List::new(q, "created_at", &["created_at", "name", "expires_at"])?
+        .only_fields(&["key_id", "key_preview", "name", "permissions", "scopes", "created_at", "expires_at", "rate_limit", "status"])?
+        .text("search")
+        .run(all, |k, n| k["name"].as_str().unwrap_or("").to_lowercase().contains(n))
 }
 
 pub fn get_key(ws: &Session, id: &str) -> OpResult<Json> {
@@ -462,6 +465,7 @@ fn apply_project_fields(v: &mut Json, req: &Json) -> OpResult<()> {
         match req.get(k) {
             None | Some(Json::Null) => {}
             Some(Json::String(s)) if s.chars().count() <= max && !(k == "project_name" && s.trim().is_empty()) => v[k] = json!(s.trim()),
+            Some(Json::String(s)) if s.trim().is_empty() => return Err(OpError::new(ErrorCode::BadRequest, format!("\"{k}\" is empty: 1 to {max} characters"))),
             Some(_) => return Err(OpError::new(ErrorCode::BadRequest, format!("\"{k}\": text of at most {max} characters"))),
         }
     }
@@ -500,6 +504,7 @@ pub fn list_projects(ws: &Session, q: &Map<String, Json>) -> OpResult<Json> {
         }
     }
     List::new(q, "created_at", &["created_at", "updated_at", "project_id", "project_name", "model_count"])?
+        .only_fields(&["project_id", "project_name", "description", "created_at", "updated_at", "model_count"])?
         .text("search")
         .run(all, |p, s| p["project_id"].as_str().unwrap_or("").contains(s) || p["project_name"].as_str().unwrap_or("").to_lowercase().contains(s))
 }
@@ -584,6 +589,14 @@ impl List {
         };
         let fields = s("fields").map(|f| f.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect());
         Ok(List { limit, offset, sort_by, desc, fields, text: None, text_key: "search", filters: Map::new(), q: q.clone() })
+    }
+
+    /// Refuse a name in `fields` that is not among those the items can have.
+    pub fn only_fields(self, known: &[&str]) -> OpResult<List> {
+        match self.fields.iter().flatten().find(|f| !known.contains(&f.as_str())) {
+            Some(f) => Err(OpError::new(ErrorCode::BadRequest, format!("fields: there is no {f:?}, only {}", known.join(", ")))),
+            None => Ok(self),
+        }
     }
 
     /// The text filter is the argument `key` (`search`), compared without case.

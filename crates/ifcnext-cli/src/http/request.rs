@@ -133,8 +133,8 @@ pub(super) fn query_args(q: &str) -> Result<Map<String, Json>, OpError> {
                     a.push(item);
                 }
             }
-        } else if k == "limit" {
-            let n = v.parse::<u64>().map_err(|_| OpError::new(ErrorCode::BadRequest, format!("limit must be an integer: {v:?}")))?;
+        } else if k == "limit" || k == "offset" {
+            let n = v.parse::<u64>().map_err(|_| OpError::new(ErrorCode::BadRequest, format!("{k} must be an integer: {v:?}")))?;
             m.insert(k, Json::from(n));
         } else {
             m.insert(k, Json::String(v));
