@@ -62,6 +62,7 @@ pub mod eval;
 mod function;
 pub mod graph;
 pub mod ids;
+pub mod only;
 pub mod quality;
 pub mod report;
 pub mod rule;

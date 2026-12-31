@@ -10,6 +10,7 @@ use ifcnext_write::schema::tables;
 use ifcnext_ops::ops::model::{incomplete_warning, unplaced_warning};
 use rayon::prelude::*;
 use serde_json::json;
+use ifcnext_validate::only::{unknown_ids, Source};
 use ifcnext_validate::{evaluate, is_global_id, Formula, Options, Report, RuleSet, Severity, V};
 use std::hash::Hasher;
 use std::io::{Read, Write};
@@ -116,7 +117,13 @@ fn syntax(cx: &Ctx, file: &Path, max: usize) -> CommandResult {
             }
             out.line(&format!("{} entities checked, {} problem(s)", m.len(), n))?;
         }
-        Format::Ndjson | Format::Csv => {
+        Format::Csv => {
+            out.line("problem")?;
+            for p in all.iter().take(max) {
+                out.line(&ifcnext_validate::csv_cell(p))?;
+            }
+        }
+        Format::Ndjson => {
             for p in all.iter().take(max) {
                 out.line(&json!({"problem": p}).to_string())?;
             }
@@ -181,6 +188,7 @@ pub fn run(cx: &Ctx, a: ValidateArgs) -> CommandResult {
         return lint(cx, &a);
     }
     let file = a.file.as_deref().ok_or_else(|| Fail::input("validate needs a model (or --rules FILE alone, to check rule files)"))?;
+    unused_options(&a);
     if let Some(src) = &a.eval {
         return eval(cx, file, src, &a);
     }
@@ -200,6 +208,12 @@ pub fn run(cx: &Ctx, a: ValidateArgs) -> CommandResult {
     for w in ifcnext_ops::ops::validate::warnings(&m, a.schema || a.quality) {
         eprintln!("warning: {w}");
     }
+    let mut sources: Vec<Source> = sets.iter().map(|s| Source::Rules(&s.1)).collect();
+    sources.extend(a.schema.then_some(Source::Schema(&m)));
+    sources.extend(a.quality.then_some(Source::Quality));
+    for w in unknown_ids(&a.only, &sources).map_err(|e| Fail::input(format!("--{e}")))? {
+        eprintln!("warning: --{w}");
+    }
     let mut reports = vec![];
     if a.schema {
         reports.push(SourceReport { source: "--schema".into(), report: ifcnext_validate::check_schema(&m, &o).map_err(Fail::input)? });
@@ -212,6 +226,20 @@ pub fn run(cx: &Ctx, a: ValidateArgs) -> CommandResult {
     Ok(if reports.iter().all(|r| r.report.ok()) { ExitCode::SUCCESS } else { ExitCode::from(1) })
 }
 
+/// Say which of the options that are given do nothing in this kind of check.
+fn unused_options(a: &ValidateArgs) {
+    let with_eval = [("--type", !a.r#type.is_empty()), ("--where", !a.r#where.is_empty())];
+    let with_rules = [("--only", !a.only.is_empty()), ("--severity", a.severity.is_some()), ("--no-values", a.no_values)];
+    let rules = !(a.rules.is_empty() && a.rule.is_empty()) || a.schema || a.quality;
+    let unused = |options: &[(&str, bool)], used: bool, needs: &str| {
+        for (option, _) in options.iter().filter(|(_, given)| *given && !used) {
+            eprintln!("warning: {option} was ignored: it goes with {needs}");
+        }
+    };
+    unused(&with_eval, a.eval.is_some(), "--eval");
+    unused(&with_rules, rules, "--rules, --rule, --schema or --quality");
+}
+
 /// The rule sets of `--rules` and `--rule`, each with where it is from.
 fn rule_sets(a: &ValidateArgs) -> Result<Vec<(String, RuleSet)>, Fail> {
     let mut sets = vec![];
@@ -220,6 +248,9 @@ fn rule_sets(a: &ValidateArgs) -> Result<Vec<(String, RuleSet)>, Fail> {
     }
     if !a.rule.is_empty() {
         let mut set = RuleSet::parse(&a.rule.join("\n")).map_err(|e| Fail::input(format!("--rule:\n{e}")))?;
+        if set.rules.is_empty() {
+            return Err(Fail::input("--rule: there is no rule in it, e.g. \"IfcDoor: exists([Name])\""));
+        }
         set.name = "command line".into();
         sets.push(("--rule".into(), set));
     }
@@ -310,6 +341,12 @@ fn eval(cx: &Ctx, file: &Path, src: &str, a: &ValidateArgs) -> CommandResult {
     let filters = a.r#where.iter().map(|w| ifcnext::query::Filter::parse(w).map_err(|e| Fail::input(e.0))).collect::<Result<Vec<_>, _>>()?;
     let (m, _) = cx.load(file)?;
     let values = evaluate(&m, &f, &a.r#type, &filters, a.max);
+    if values.is_empty() {
+        let q = ifcnext::query::Query { types: a.r#type.clone(), filters, ..Default::default() };
+        for h in ifcnext_ops::ops::model::name_hints(&m, &q, &[], false) {
+            eprintln!("warning: {h}");
+        }
+    }
     let mut out = Out::new(cx.fmt);
     let show = |v: &V| match v {
         V::Str(s) => s.to_string(),
@@ -357,5 +394,5 @@ fn eval(cx: &Ctx, file: &Path, src: &str, a: &ValidateArgs) -> CommandResult {
         }
     }
     out.w.flush()?;
-    Ok(ExitCode::SUCCESS)
+    Ok(super::found(values.len()))
 }

@@ -137,6 +137,34 @@ pub fn check_schema(m: &Model, o: &Options) -> Result<Report, String> {
     Ok(Report { name: "IFC schema".into(), schema: m.schema(), elements: m.len(), rules: reports(m, rules, &hits, schema, o), ms })
 }
 
+/// The ids under which something of the whole file is reported.
+const FILE_IDS: [&str; 2] = ["syntax", "duplicate id"];
+
+/// The ids of the groups, and of the rules with a name in the schema of `m`.
+pub(crate) fn rule_ids(m: &Model) -> Vec<String> {
+    let Ok(schema) = schema_of(m) else { return vec![] };
+    let rules = rules::rules(schema);
+    let mut ids: Vec<String> = GROUPS.iter().map(|g| g.0).chain(FILE_IDS).map(str::to_string).collect();
+    ids.extend(rules.wheres.values().flatten().map(|w| w.id.clone()));
+    ids.extend(rules.uniques.iter().map(|u| format!("{}.{}", u.entity, u.label)));
+    ids.extend(rules.inverses.iter().map(|i| format!("{}.{}", i.entity, i.name)));
+    ids.extend(rules.globals.iter().flat_map(|g| g.checks.iter().map(|c| format!("{}.{}", g.name, c.0))));
+    ids
+}
+
+/// Whether [`check_schema`] may report something of `m` as `id`. All ids when the schema is
+/// not known: that is an error of its own.
+pub(crate) fn has_rule(m: &Model, id: &str) -> bool {
+    let Ok(schema) = schema_of(m) else { return true };
+    let tables = rules::rules(schema).tables;
+    // an entity, one of its attributes, a property set or a property
+    let (owner, name) = id.split_once('.').map_or((id, None), |(o, n)| (o, Some(n)));
+    let entity = owner.to_ascii_uppercase();
+    let of_entity = tables.has(&entity) && name.is_none_or(|n| !rules::complete(schema) || tables.attributes(&entity).iter().any(|(_, a)| a.name.eq_ignore_ascii_case(n)));
+    let of_set = psets::templates(schema).all().iter().find(|t| t.name.eq_ignore_ascii_case(owner)).is_some_and(|t| name.is_none_or(|n| t.properties.iter().any(|p| p.name.eq_ignore_ascii_case(n))));
+    of_entity || of_set || rule_ids(m).iter().any(|k| k.eq_ignore_ascii_case(id))
+}
+
 /// Whether `o` asks for the rule or group `id`.
 fn wanted(o: &Options, id: &str) -> bool {
     o.only.as_ref().is_none_or(|only| only.iter().any(|x| x.eq_ignore_ascii_case(id)))

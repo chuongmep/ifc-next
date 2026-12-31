@@ -904,7 +904,7 @@ pub struct ValidateArgs {
     #[arg(short, long, value_name = "FILE")]
     pub rules: Vec<PathBuf>,
     /// One rule, e.g. "IfcDoor: exists([Name])"
-    #[arg(long, value_name = "RULE")]
+    #[arg(long, allow_hyphen_values = true, value_name = "RULE")]
     pub rule: Vec<String>,
     /// Check the file against its IFC schema, WHERE rules included
     #[arg(long, conflicts_with_all = ["eval", "check"])]
@@ -917,10 +917,10 @@ pub struct ValidateArgs {
     #[arg(long, conflicts_with_all = ["eval", "check"])]
     pub quality: bool,
     /// Show the value of a formula for each element
-    #[arg(short, long, conflicts_with_all = ["rules", "rule", "check"], value_name = "FORMULA")]
+    #[arg(short, long, allow_hyphen_values = true, conflicts_with_all = ["rules", "rule", "check"], value_name = "FORMULA")]
     pub eval: Option<String>,
     /// Only check that a formula is written correctly
-    #[arg(long, conflicts_with_all = ["rules", "rule"], value_name = "FORMULA")]
+    #[arg(long, allow_hyphen_values = true, conflicts_with_all = ["rules", "rule"], value_name = "FORMULA")]
     pub check: Option<String>,
     /// With --eval: only these types, e.g. IfcDoor
     #[arg(short, long, value_delimiter = ',', value_name = "TYPES")]

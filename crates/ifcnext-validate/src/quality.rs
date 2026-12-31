@@ -47,6 +47,11 @@ const CHECKS: [(&str, &str, Severity); 7] = [
     ("quality.heavy", "No element has a large part of all triangles", Severity::Info),
 ];
 
+/// The ids of the checks.
+pub(crate) fn ids() -> impl Iterator<Item = &'static str> {
+    CHECKS.iter().map(|c| c.0)
+}
+
 /// What a check looked at, and what it found: STEP id and message.
 #[derive(Default)]
 struct Found {
