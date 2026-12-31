@@ -16,6 +16,7 @@
 //! | `wall`, `slab`, `space`, `column`, `beam`, `box` | see [`crate::shapes`] | as `element` |
 //! | `finish` | | summary |
 
+pub use crate::keys::unread_sidecar;
 use crate::args::{self, optional_number, optional_string};
 use crate::*;
 use serde_json::{json, Map, Value as Json};
