@@ -2,7 +2,7 @@
 
 use crate::bvh::CONTACT;
 use crate::cache::ElementGeometry;
-use crate::geo::{triangle_crossings, Aabb};
+use crate::geo::{closest_on_segment, segment_triangle, triangle_crossings, Aabb};
 use crate::rules::Kind;
 use ifcnext::math::V3;
 
@@ -30,7 +30,7 @@ pub(crate) fn find_contact(a: &ElementGeometry, b: &ElementGeometry, kind: Kind,
 }
 
 fn overlap_deeper_than(a: &ElementGeometry, b: &ElementGeometry, tolerance: f64) -> Option<Contact> {
-    overlap(a, b).filter(|(depth, _)| *depth > tolerance).map(|(depth, region)| Contact::overlapping(depth, region))
+    overlap(a, b).filter(|(depth, _)| *depth > tolerance && is_real(a, b, tolerance)).map(|(depth, region)| Contact::overlapping(depth, region))
 }
 
 /// Elements that overlap, touch or leave a gap smaller than `tolerance`.
@@ -131,6 +131,78 @@ fn sample_overlap(a: &ElementGeometry, b: &ElementGeometry, pts: &mut Vec<V3>) -
     }
     let depth = normals.iter().map(|n| extent_along(pts, *n)).fold(f64::INFINITY, f64::min);
     Some((depth, Aabb::of(pts)))
+}
+
+/// Whether two elements that [`overlap`] share some space. What fits exactly into the notch
+/// or hole of another touches its faces from all sides: the points where they touch reach as
+/// far as those of an overlap, but nothing is inside both.
+///
+/// An edge that goes through a face, well away from the border of it, tells at once. Else the
+/// space around the points where they meet is probed. A mesh with gaps has no inside, so
+/// nothing can be said against its overlaps.
+fn is_real(a: &ElementGeometry, b: &ElementGeometry, tolerance: f64) -> bool {
+    /// Where to look from a point, in margins, in every order and with every sign: along no
+    /// axis or diagonal, as faces often are.
+    const TOWARDS: [[f64; 3]; 4] = [[1.05, 1.2, 1.35], [3.1, 3.7, 4.3], [0.4, 1.7, 2.3], [1.1, 4.3, 6.1]];
+    const ORDERS: [[usize; 3]; 6] = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    const PROBED: usize = 64;
+    if !a.closed || !b.closed {
+        return true;
+    }
+    let margin = (tolerance * 0.5).max(1e-5);
+    let mut through = false;
+    let mut met: Vec<V3> = Vec::new();
+    a.bvh.pairs(&b.bvh, 0.0, |i, j| {
+        let (t, u) = (&a.bvh.tris[i], &b.bvh.tris[j]);
+        through = goes_through(t, u, margin) || goes_through(u, t, margin);
+        if !through && met.len() < 50_000 {
+            triangle_crossings(t, u, &mut met);
+        }
+        !through
+    });
+    if through {
+        return true;
+    }
+    // a corner of one deep in the other, however thin that one is
+    for (from, into) in [(a, b), (b, a)] {
+        let inner = || from.vertices.iter().copied().filter(|&v| into.bounds.contains(v));
+        let step = (inner().count() / PROBED).max(1);
+        if inner().step_by(step).any(|v| into.bvh.inside(v) && !into.bvh.is_near(v, margin)) {
+            return true;
+        }
+    }
+    // half the tolerance from every face: a space thinner than the tolerance has no such point
+    let common = a.bounds.intersect(&b.bounds, -margin);
+    let in_both = |p: V3| common.contains(p) && [a, b].iter().all(|e| e.bvh.inside(p) && !e.bvh.is_near(p, margin));
+    let near = a.bounds.intersect(&b.bounds, margin);
+    met.extend(a.vertices.iter().chain(&b.vertices).filter(|&&v| near.contains(v)));
+    met.sort_by(|p, q| p.x.total_cmp(&q.x).then(p.y.total_cmp(&q.y)).then(p.z.total_cmp(&q.z)));
+    met.dedup_by(|p, q| (*p - *q).len() < margin * 0.1);
+    let step = (met.len() / PROBED).max(1);
+    met.iter().step_by(step).any(|&p| {
+        TOWARDS.iter().any(|towards| {
+            ORDERS.iter().any(|order| {
+                (0..8).any(|signs| {
+                    let along = |axis: usize| towards[order[axis]] * margin * if signs >> axis & 1 == 0 { 1.0 } else { -1.0 };
+                    in_both(p + V3 { x: along(0), y: along(1), z: along(2) })
+                })
+            })
+        })
+    })
+}
+
+/// Whether an edge of `t` goes through the triangle `u`: both of its ends are further than
+/// `margin` from the plane, and it passes the edges of `u` at that distance.
+fn goes_through(t: &[V3; 3], u: &[V3; 3], margin: f64) -> bool {
+    let Some(n) = (u[1] - u[0]).cross(u[2] - u[0]).normalized() else { return false };
+    let side = t.map(|p| (p - u[0]).dot(n));
+    (0..3).any(|k| {
+        let l = (k + 1) % 3;
+        side[k].abs() > margin
+            && side[l].abs() > margin
+            && (side[k] > 0.0) != (side[l] > 0.0)
+            && segment_triangle(t[k], t[l], u[0], u[1], u[2]).is_some_and(|x| (0..3).all(|e| (closest_on_segment(x, u[e], u[(e + 1) % 3]) - x).len() > margin))
+    })
 }
 
 /// How far the points reach along `direction`.
