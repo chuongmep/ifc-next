@@ -2,10 +2,10 @@
 title: "AI アシスタントにモデルについて聞く（MCP）"
 description: "ifcnext の MCP サーバーで Claude、ChatGPT、VS Code を IFC モデルにつなぎ、ふだんの言葉で質問します。"
 updated: "2026-12-26"
-source: "7b818d4e102e"
+source: "0c148e5108ca"
 ---
 
-<p class="lead">MCP を使うと、AI アシスタントが ifcnext をツールとして使えます。「各階にドアはいくつある？」と聞くと、アシスタントがモデルから正確な答えを取ってきます。</p>
+<p class="lead">IFC ファイルのあるフォルダーに AI アシスタントを接続し、各階のドアの数を聞いてみましょう。</p>
 
 <Video name="mcp-ask" />
 
@@ -98,8 +98,8 @@ source: "7b818d4e102e"
    </Tab>
    </Tabs>
 
-4. **接続を確かめます。** *どの IFC モデルが見えますか？* と聞きます。アシスタントがフォルダーのファイルをサイズ付きで一覧にします。
-5. **質問します。** 例：*apartment.ifc の各階にドアはいくつありますか？* アシスタントが階ごとの数を答えます。どの階にも属さないドアがあれば、その数も伝えます。
+4. **接続を確認します。** 「どの IFC モデルを参照できますか？」と聞いてみてください。指定したフォルダー内のファイル名とサイズが表示されれば接続できています。
+5. **階別の集計を試します。** 「apartment.ifc には各階にドアが何枚ありますか？」と聞きます。階ごとの枚数に加え、階が未設定のドアの数も確認しましょう。
 
 </Steps>
 
@@ -109,6 +109,6 @@ source: "7b818d4e102e"
 
 - アシスタントは読み取りしかできません。変更を頼むと、何が変わるかだけを答え（[ドライラン](mcp.html#dry-run)）、書き込みはしません。ファイルの作成・編集・変換を許可するには、`args` に `"--allow-write"` を加えます（コマンドなら `--allow-write`）。信頼できるフォルダーだけにしてください。モデルの中の文字がアシスタントを誘導することがあります。
 - 他に試せる質問：*外壁の正味体積の合計*、*耐火等級のないドアは？*、*梁にぶつかっているダクトはある？*
-- Web ブラウザ版の ChatGPT は、パソコンのプログラムを起動できません。デスクトップアプリを使うか、OpenAI の [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) で両者をつなぎます。
+- Web ブラウザー版の ChatGPT は、パソコンのプログラムを起動できません。デスクトップアプリを使うか、OpenAI の [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) で両者をつなぎます。
 - Cursor などのクライアントや、チーム用のサーバー：[MCP サーバー](mcp.html#connect-a-client) を見てください。
 - アシスタントに ifcnext が見えない？ [トラブルシューティング](troubleshooting.html#ai-assistant) を見てください。

@@ -4,7 +4,7 @@ description: "Copy-paste ifcnext commands for common BIM questions: schedules, q
 updated: "2026-12-08"
 ---
 
-<p class="lead">Ready-to-use answers to questions BIM teams ask every day. Replace `model.ifc` with your file. Property set names follow the buildingSMART standard (`Pset_…Common`, `Qto_…BaseQuantities`). Your authoring tool may use different names: check one full record first with `-l 1`.</p>
+<p class="lead">Replace `model.ifc` with your filename. Check one record with `-l 1` first. Your model may use different names for `Pset_…Common` or `Qto_…BaseQuantities`.</p>
 
 <Callout>
 
@@ -59,7 +59,7 @@ $ ifcnext -f json elements model.ifc -t "IfcWall*" -g type_name --sum Qto_WallBa
 $ ifcnext -f json elements model.ifc -w "material~concrete" -g storey --sum Qto_WallBaseQuantities.NetVolume,Qto_SlabBaseQuantities.NetVolume,Qto_ColumnBaseQuantities.NetVolume
 ```
 
-Groups sum whichever of the listed quantities each element has. Elements without a value contribute nothing to that column.
+Each group totals the available values in each column. If an element lacks one quantity, it still contributes to the other totals.
 
 ## Data quality checks
 

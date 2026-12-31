@@ -1,11 +1,11 @@
 ---
 title: "Hướng dẫn SDK C# / .NET"
-description: "Dùng ifcnext từ C# / .NET: cài đặt, nạp thư viện, truy vấn phần tử, stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
+description: "Dùng ifcnext từ C# / .NET: cài đặt, nạp thư viện, truy vấn phần tử, luồng dữ liệu, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "f9ff29bb86c8"
+source: "29b950759e7c"
 ---
 
-<p class="lead">Cài bằng `dotnet add package Ifcnext`. Một package duy nhất cho Windows, Linux và macOS, dùng được từ C#, F# và VB, kể cả add-in Revit, Navisworks và Tekla trên .NET 8.</p>
+<p class="lead">Cài bằng `dotnet add package Ifcnext`. Gói hỗ trợ C#, F# và VB trên Windows, Linux và macOS, kể cả tiện ích Revit, Navisworks và Tekla trên .NET 8.</p>
 
 <Video name="sdk-csharp" />
 
@@ -15,13 +15,13 @@ source: "f9ff29bb86c8"
 dotnet add package Ifcnext
 ```
 
-Package chứa assembly `Ifcnext` và thư viện native cho Windows x64 và ARM64, Linux x64 và ARM64 (glibc 2.17+), macOS x64 và ARM64 (`runtimes/<rid>/native/`); .NET tự chép đúng bản vào thư mục output. .NET 8+, project của bạn không cần unsafe code.
+Gói chứa assembly `Ifcnext` và thư viện gốc cho Windows x64 và ARM64, Linux x64 và ARM64 (glibc 2.17+), macOS x64 và ARM64 (`runtimes/<rid>/native/`); .NET tự chép đúng bản vào thư mục kết quả. .NET 8+, dự án của bạn không cần unsafe mã.
 
 Yêu cầu: .NET 8+.
 
 ## 2. Ví dụ đầy đủ {#2-complete-example}
 
-Ví dụ mở một mô hình, in schema, đếm số tường, stream các bản ghi tường và sàn, nhóm chúng theo tầng và cho thấy lỗi được trả về thế nào. Các phần sau giải thích từng đoạn.
+Ví dụ này hiển thị phiên bản IFC và số tường, đọc lần lượt dữ liệu tường và sàn rồi nhóm theo tầng. Bước cuối minh họa cách xử lý lỗi.
 
 ```csharp source="bindings/dotnet/Example/Program.cs"
 // ifcnext from C#: the example used in the docs (ifcnext.org/docs/sdk-csharp.html).
@@ -87,16 +87,18 @@ Mọi ngôn ngữ dùng chung mô hình truy vấn của [hướng dẫn truy v�
 
 | Tham số | Ý nghĩa | Giá trị ví dụ |
 |---|---|---|
-| `types` | Đúng các lớp IFC; tự liệt kê các kiểu con ([vì sao](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `types` | Nhập đúng tên lớp hoặc dùng [ký tự đại diện](querying.html) để chọn cả các lớp con. | `["IfcWall", "IfcSlab"]` |
 | `where` | Bộ lọc, tất cả phải khớp ([cú pháp](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
 | `select` | Các trường của mỗi bản ghi (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
 | `limit` | Dừng sau N bản ghi | `100` |
 
-Các thao tác chưa có helper định kiểu thì đi qua lời gọi chung, với tên thao tác và tham số như trong [tham chiếu thao tác](c-abi.html). Ví dụ làm như vậy với `group`. Thao tác mới thêm vào thư viện dùng được ngay, không cần cập nhật binding.
+Các thao tác chưa có hàm hỗ trợ định kiểu thì đi qua lời gọi chung, với tên thao tác và tham số như trong [tham chiếu thao tác](c-abi.html). Ví dụ làm như vậy với `group`. Thao tác mới thêm vào thư viện dùng được ngay, không cần cập nhật lớp liên kết.
 
 ### Giá trị thuộc tính, có và không có đơn vị {#units}
 
-Giá trị của property và quantity trả về dạng thô: số theo đơn vị của dự án, chữ và true/false. Chọn `props` để lấy mọi property set của một phần tử, hoặc một trường dạng `Pset.Property`. Muốn hiện số kèm đơn vị, gọi `m.Units(fields)`: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị của dự án cho loại giá trị đó: giá trị có đơn vị riêng được quy đổi sang đơn vị này). Chữ, true/false và số đếm không có đơn vị. Gọi không kèm trường thì chỉ nhận đơn vị của dự án.
+Chọn `props` để lấy tất cả bộ thuộc tính hoặc dùng `Pset.Property` để lấy một trường cụ thể. Các đại lượng được quy đổi về đơn vị của dự án.
+
+Gọi `m.Units(fields)` để tra đơn vị của các trường đã chọn. Nếu không truyền tên trường, bạn chỉ nhận được danh sách đơn vị của dự án. Văn bản, giá trị đúng/sai và số đếm không có đơn vị.
 
 ```csharp
 string[] fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"];
@@ -113,7 +115,7 @@ foreach (var w in m.Elements(types: ["IfcWall"], select: ["name", .. fields]))
 Console.WriteLine($"length unit: {m.Units().Project["LENGTHUNIT"]}");
 ```
 
-Với mô hình mẫu, kết quả là:
+Kết quả trên mô hình mẫu
 
 ```text
 Wall 'A' Qto_WallBaseQuantities.Length = 4000
@@ -123,11 +125,11 @@ Wall 'A' Pset_WallCommon.FireRating = REI60
 length unit: mm
 ```
 
-Chiều dài trong mô hình tính bằng milimét là milimét. Xem [Giá trị và đơn vị](querying.html#units) để biết bộ lọc so sánh giá trị thế nào.
+Trong ví dụ này, giá trị 4000 tương ứng với 4 m vì dự án dùng milimét. Xem [Giá trị và đơn vị](querying.html#units) để biết bộ lọc so sánh giá trị thế nào.
 
 ## 4. Cây không gian {#tree}
 
-`m.Tree()` trả về cấu trúc của mô hình dưới dạng cây: project, rồi site, building, các tầng và không gian, rồi các phần tử trong từng cấp. Mỗi node có `id`, `type`, `name` và `guid`, cùng các `children`. Dùng nó để hiển thị tree view trong ứng dụng hoặc duyệt mô hình theo từng tầng.
+`m.Tree()` trả về cấu trúc của mô hình dưới dạng cây: dự án, rồi site, công trình, các tầng và không gian, rồi các phần tử trong từng cấp. Mỗi nút có `id`, `type`, `name` và `guid`, cùng các `children`. Dùng nó để hiển thị tree view trong ứng dụng hoặc duyệt mô hình theo từng tầng.
 
 ```csharp
 void Show(TreeNode node, int depth = 0)
@@ -139,7 +141,7 @@ void Show(TreeNode node, int depth = 0)
 foreach (var root in m.Tree()) Show(root);
 ```
 
-Với mô hình mẫu, kết quả in ra:
+Kết quả trên mô hình mẫu
 
 ```text
 IFCPROJECT Demo École
@@ -152,7 +154,13 @@ IFCPROJECT Demo École
 
 ## 5. Phát hiện va chạm {#clash}
 
-`m.Clash(tests)` kiểm tra các phần tử của một mô hình với nhau. Mỗi test có một `kind`: `hard` (phần tử chồng lên nhau), `clearance` (gần nhau hơn `tolerance` mét) hoặc `duplicate` (cùng một phần tử hai lần). `a` và `b` chọn hai phía bằng `types` và `where`, như trong truy vấn; không có `b` thì mọi cặp trong `a` đều được kiểm tra. `Ifc.Clash(models, tests)` kiểm tra nhiều file cùng lúc, ví dụ kiến trúc với MEP.
+`m.Clash(tests)` kiểm tra các phần tử của một mô hình với nhau. Chọn kiểu kiểm tra bằng `kind`.
+
+- `hard` tìm các phần tử giao nhau.
+- `clearance` tìm các cặp có khoảng cách nhỏ hơn `tolerance` mét.
+- `duplicate` tìm các phần tử trùng nhau.
+
+Dùng `types` và `where` để chọn hai nhóm `a` và `b`. Nếu bỏ qua `b`, chương trình so sánh từng cặp trong nhóm `a`. `Ifc.Clash(models, tests)` kiểm tra nhiều tệp cùng lúc, ví dụ kiến trúc với MEP.
 
 ```csharp
 var tests = new object[]
@@ -181,23 +189,27 @@ rail near wall: 2 clashes
   Wall A copy x Rail 1, distance 0.03 m
 ```
 
-Khoảng cách tính bằng mét, bất kể đơn vị của file: số âm là độ sâu hai phần tử chồng lên nhau, số dương là khoảng hở còn lại. Mỗi va chạm còn có `id`, `guid`, `type` và `storey` của cả hai phần tử, cùng `point` và `box` để zoom tới. Mọi tùy chọn của test có trong [tài liệu tham khảo clash](cli.html#clash).
+Khoảng cách luôn tính bằng mét. Giá trị âm cho biết độ sâu phần giao nhau. Giá trị dương cho biết khoảng hở.
 
-## 6. Stream và giải phóng {#6-streaming-and-cleanup}
+Dùng `id`, `guid`, `type` và `storey` để nhận diện hai phần tử, rồi dùng `point` và `box` để phóng to vùng va chạm. Xem [các tùy chọn kiểm tra](cli.html#clash).
 
-`Elements()` là lazy; khi thoát khỏi `foreach`, enumerator được dispose và native stream được đóng. `using` đóng mô hình.
+## 6. Luồng dữ liệu và giải phóng {#6-streaming-and-cleanup}
 
-Hãy mở mô hình một lần và dùng lại: khi có chỉ mục đã lưu, việc mở chỉ mất vài mili giây kể cả với file rất lớn (xem [mô hình lớn](large-models.html)).
+Hàm `Elements()` đọc từng bản ghi khi cần. Thoát khỏi `foreach` sẽ đóng luồng dữ liệu. Dùng `using` để đóng mô hình.
+
+Hãy mở mô hình một lần và dùng lại: khi có chỉ mục đã lưu, việc mở chỉ mất vài mili giây kể cả với tệp rất lớn (xem [mô hình lớn](large-models.html)).
 
 ## 7. Lỗi {#7-errors}
 
-Lỗi ném ra `IfcException` kèm `.Code`; lỗi request được ném ngay khi tạo stream.
+Khi gặp lỗi, SDK phát sinh ngoại lệ `IfcException` kèm `.Code`; lỗi yêu cầu được báo ngay khi tạo luồng dữ liệu.
 
 Mã lỗi giống nhau ở mọi ngôn ngữ: `bad_request`, `io`, `ifc`, `unknown_op`, … Xem [tham chiếu lỗi](errors.html).
 
-### Log và báo lỗi {#logging}
+### Nhật ký và báo lỗi {#logging}
 
-Thư viện giữ 500 bản ghi log gần nhất trong bộ nhớ và có thể ghi chúng ra file hoặc stderr, áp dụng cho toàn bộ tiến trình; nó không bao giờ ghi log nội dung mô hình hay thông tin bí mật. Biến môi trường `IFCNEXT_LOG` và `IFCNEXT_LOG_FILE` thiết lập điều tương tự lúc khởi động. Báo cáo chẩn đoán (phiên bản, nền tảng, cấu hình log, các bản ghi gần đây, lỗi cuối cùng) là thứ cần đính kèm khi báo lỗi. Chi tiết tại [Log và chẩn đoán](logging.html).
+Thư viện lưu 500 dòng nhật ký gần nhất trong bộ nhớ. Đặt `IFCNEXT_LOG` và `IFCNEXT_LOG_FILE` khi khởi động để chọn mức chi tiết và tệp ghi nhật ký cho toàn bộ tiến trình.
+
+Khi báo lỗi, hãy đính kèm báo cáo chẩn đoán. Báo cáo gồm phiên bản, nền tảng, cấu hình nhật ký, các dòng gần nhất và lỗi cuối cùng. Xem [Nhật ký và chẩn đoán](logging.html).
 
 ```csharp
 Ifc.SetLog(level: "debug", file: "ifcnext.log");   // null keeps a value
@@ -211,39 +223,39 @@ Console.WriteLine(report.Json.GetRawText());
 
 | Lời gọi | Trả về | Ghi chú |
 |---|---|---|
-| `Model.Open(path)` | Model | `IDisposable`: `using var m = …` |
+| `Model.Open(path)` | Mô hình | `IDisposable`: `using var m = …` |
 | `m.Info()` | JsonElement |   |
 | `m.Count(types:, where:)` | long |   |
 | `m.Get(params long[] ids)` | JsonElement |   |
 | `m.Elements(types:, where:, select:, limit:)` | IEnumerable\<JsonElement\> | Lazy |
-| `m.Entities(type)` | IEnumerable\<JsonElement\> | Entity thô |
+| `m.Entities(type)` | IEnumerable\<JsonElement\> | Thực thể thô |
 | `m.Clash(tests, name: null)` | ClashReport | Phát hiện va chạm: `tests` như trong [ifcnext clash](cli.html#clash) |
-| `Ifc.Clash(models, tests)` | ClashReport | Kiểm tra nhiều file cùng lúc; `models` là đường dẫn hoặc `{path, name}` |
-| `m.Convert(output, options: null)` | ConvertReport | Chuyển đổi ra file: bảng, tiến độ P6 hoặc 3D, định dạng lấy theo phần mở rộng; tùy chọn giống như trong [Chuyển đổi](convert.html) |
+| `Ifc.Clash(models, tests)` | ClashReport | Kiểm tra nhiều tệp cùng lúc; `models` là đường dẫn hoặc `{path, name}` |
+| `m.Convert(output, options: null)` | ConvertReport | Chuyển đổi ra tệp: bảng, tiến độ P6 hoặc 3D, định dạng lấy theo phần mở rộng; tùy chọn giống như trong [Chuyển đổi](convert.html) |
 | `m.ConvertBytes(format, options: null)` | ConvertedBytes(Data, Report) | Chuyển đổi trong bộ nhớ (mọi định dạng trừ obj và duckdb) |
-| `Ifc.Convert(path, output, options: null)` | ConvertReport | Chuyển đổi một file mà không giữ nó mở; `Ifc.ConvertFormats()` liệt kê các định dạng |
-| `m.Validate(rules, options: null)` | ValidationReport | Kiểm tra dữ liệu theo quy tắc (công thức, đối tượng quy tắc, bộ quy tắc, văn bản quy tắc hoặc file IDS); tùy chọn giống như trong [Kiểm tra](validate.html) |
+| `Ifc.Convert(path, output, options: null)` | ConvertReport | Chuyển đổi một tệp mà không giữ nó mở; `Ifc.ConvertFormats()` liệt kê các định dạng |
+| `m.Validate(rules, options: null)` | ValidationReport | Kiểm tra dữ liệu theo quy tắc (công thức, đối tượng quy tắc, bộ quy tắc, văn bản quy tắc hoặc tệp IDS); tùy chọn giống như trong [Kiểm tra](validate.html) |
 | `m.Evaluate(formula, types, where, limit)` | IReadOnlyList\<EvaluatedValue\> | Giá trị của một công thức trên từng phần tử |
-| `Ifc.Validate(path, rules, options: null)` | ValidationReport | Kiểm tra một file mà không giữ nó mở; `Ifc.CheckFormula(formula)` biên dịch một công thức |
+| `Ifc.Validate(path, rules, options: null)` | ValidationReport | Kiểm tra một tệp mà không giữ nó mở; `Ifc.CheckFormula(formula)` biên dịch một công thức |
 | `m.Call(op, args), m.Stream(op, args)` | JsonElement, IEnumerable | `args` là một đối tượng bất kỳ, ví dụ anonymous type |
 | `Ifc.Call(op, args), Ifc.Version()` | JsonElement | Thao tác không trạng thái |
 | `m.Units(fields)` | UnitsResult | [Giá trị thuộc tính và đơn vị](#units) |
-| `IfcException` | exception | `.Code`, `.Detail` |
+| `IfcException` | ngoại lệ | `.Code`, `.Detail` |
 | `m.Tree()` | IReadOnlyList\<TreeNode\> | [Cây không gian](#tree) |
 
-## 9. Tạo file IFC {#writing}
+## 9. Tạo tệp IFC {#writing}
 
-Binding cũng ghi được IFC: một `Writer` có một method cho mỗi thao tác dựng (tầng, tường có cửa đi và cửa sổ, sàn, không gian, cột, dầm, khối hộp, phần tử, lỗ mở, pset) và hàm gọi một lần `create(path, ops)`. Smoke test của binding ghi một bức tường có cửa đi và cửa sổ cùng một sàn rồi đọc lại. Code C# / .NET và ngôn ngữ thao tác có trong [Tạo file IFC](create-ifc.html).
+Lớp liên kết cũng ghi được IFC: một `Writer` có một phương thức cho mỗi thao tác dựng (tầng, tường có cửa đi và cửa sổ, sàn, không gian, cột, dầm, khối hộp, phần tử, lỗ mở, bộ thuộc tính) và hàm gọi một lần `create(path, ops)`. Kiểm thử cơ bản của lớp liên kết ghi một bức tường có cửa đi và cửa sổ cùng một sàn rồi đọc lại. Mã C# / .NET và ngôn ngữ thao tác có trong [Tạo tệp IFC](create-ifc.html).
 
 ## Bạn đang phát triển chính ifcnext? {#from-source}
 
-Mọi thứ ở trên đều dùng package đã phát hành. Để sửa engine hoặc binding, hoặc nhắm tới một nền tảng chưa có thư viện build sẵn, xem [Build từ mã nguồn: C# / .NET](build-from-source.html#csharp).
+Mọi thứ ở trên đều dùng gói đã phát hành. Để sửa bộ xử lý hoặc lớp liên kết, hoặc nhắm tới một nền tảng chưa có thư viện biên dịch sẵn, xem [Biên dịch từ mã nguồn: C# / .NET](build-from-source.html#csharp).
 
 ## Bước tiếp theo {#next-steps}
 
 <Cards>
 <Card href="querying.html" title="Truy vấn phần tử">Chi tiết về bộ lọc, trường và nhóm.</Card>
-<Card href="create-ifc.html" title="Tạo file IFC">Tường, cửa đi, cửa sổ, sàn và phòng.</Card>
+<Card href="create-ifc.html" title="Tạo tệp IFC">Tường, cửa đi, cửa sổ, sàn và phòng.</Card>
 <Card href="c-abi.html" title="Thao tác">Mọi thao tác và tham số của chúng.</Card>
-<Card href="bindings.html" title="Tất cả SDK">Trạng thái của 12 binding ngôn ngữ.</Card>
+<Card href="bindings.html" title="Tất cả SDK">So sánh yêu cầu cài đặt của 12 SDK.</Card>
 </Cards>

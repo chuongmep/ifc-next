@@ -62,7 +62,7 @@ viewer/
   extensions/            extension.js (base class), nav-cube.js, model-tree.js,
                          model-browser.js, properties.js, section.js,
                          section-box.js, settings.js, stats.js, models.js
-  i18n/                  en.js, vi.js
+  i18n/                  en.js, vi.js, ja.js, zh.js
   styles/                tokens.css, base.css, controls.css, toolbar.css, panel.css,
                          forms.css, lists.css, tree.css, loading.css, navcube.css,
                          menu.css, hud.css, motion.css

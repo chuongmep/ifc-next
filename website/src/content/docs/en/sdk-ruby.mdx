@@ -31,7 +31,7 @@ Requirements: Ruby 3.1+, no gems.
 
 ## 2. Complete example
 
-The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey and shows how an error arrives. The sections after it explain each part.
+The example prints the IFC schema and wall count, reads walls and slabs as a stream, then groups them by storey. The last step shows how to handle an error.
 
 ```ruby source="bindings/ruby/example.rb"
 # ifcnext from Ruby (3.1+, Fiddle from the standard library): the example used in the docs
@@ -98,20 +98,22 @@ error: bad_request
 
 ## 3. Queries
 
-All languages share the query model of the [querying guide](querying.html):
+Choose which elements to include and which fields to return. The [query guide](querying.html) explains how to combine filters.
 
 | Argument | Meaning | Example value |
 |---|---|---|
-| `types` | Exact IFC classes; list subtypes yourself ([why](querying.html)) | `["IfcWall", "IfcSlab"]` |
-| `where` | Filters, all must match ([syntax](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
+| `types` | Use exact class names or a wildcard to include subtypes ([why](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `where` | All filters must match ([syntax](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
 | `select` | Fields of each record (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
-| `limit` | Stop after N records | `100` |
+| `limit` | Maximum number of records | `100` |
 
-Operations without a typed helper go through the generic call with the operation name and its arguments as in the [operation reference](c-abi.html). The example does this for `group`. New operations added to the library work right away, without updating the binding.
+If the SDK has no dedicated method for an operation, pass its name and arguments to the generic call, as the example does for `group`. See the [operation reference](c-abi.html) for accepted arguments.
 
 ### Property values, with and without units {#units}
 
-Property and quantity values come back as plain values: numbers in the units of the project, text and booleans. Select `props` for every property set of an element, or one field as `Pset.Property`. To show a number with its unit, ask `m.units(fields)`: it gives the unit of each field that has one (the project's unit for that kind of value: a value with a unit of its own is converted to it). Text, booleans and counts have no unit. Without fields it gives only the project's units.
+Select `props` to read all property sets for an element, or `Pset.Property` to read one field. Numeric values use the project units. If a property specifies another unit, ifcnext converts the value to the project unit.
+
+Use `m.units(fields)` to look up the unit for each field. Text, booleans and counts have no unit. Without fields it gives only the project's units.
 
 ```ruby
 fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
@@ -126,7 +128,7 @@ end
 puts "length unit: #{m.units["project"]["LENGTHUNIT"]}"
 ```
 
-For the sample model it prints:
+The sample model produces this output.
 
 ```text
 Wall 'A' Qto_WallBaseQuantities.Length = 4000
@@ -136,11 +138,11 @@ Wall 'A' Pset_WallCommon.FireRating = REI60
 length unit: mm
 ```
 
-A length in a model in millimetres is in millimetres. See [Values and units](querying.html#units) for how filters compare values.
+In this example, the wall is 4 metres long. The result is 4000 because the project uses millimetres. See [Values and units](querying.html#units) before comparing measurements across models.
 
 ## 4. Spatial tree {#tree}
 
-`m.tree` returns the model's structure as a tree: the project, then site, building, storeys and spaces, then the elements in each. Every node has an `id`, its `type`, `name` and `guid`, and its `children`. Use it to fill a tree view in an app or to walk a model storey by storey.
+`m.tree` returns the spatial tree. Start at the project and follow `children` through sites, buildings, storeys and spaces to the elements they contain. Each node includes its `id`, `type`, `name` and `guid`.
 
 ```ruby
 def show(node, depth = 0)
@@ -151,7 +153,7 @@ end
 m.tree.each { |root| show(root) }
 ```
 
-For the sample model it prints:
+The sample model produces this output.
 
 ```text
 IFCPROJECT Demo École
@@ -164,7 +166,15 @@ IFCPROJECT Demo École
 
 ## 5. Clash detection {#clash}
 
-`m.clash(tests)` checks the elements of a model against each other. Each test has a `kind`: `hard` (elements overlap), `clearance` (closer than `tolerance` metres) or `duplicate` (the same element twice). Its `a` and `b` pick the two sides with `types` and `where`, as in queries; without `b`, every pair within `a` is checked. `Ifcnext.clash(models, tests)` checks several files together, for example architecture against MEP.
+`m.clash(tests)` checks the elements of a model against each other. Set `kind` to choose what to check.
+
+- `hard` finds elements that overlap.
+- `clearance` finds pairs separated by less than `tolerance` metres.
+- `duplicate` finds duplicate elements.
+
+Use `types` and `where` to define groups `a` and `b`. Omit `b` to check every pair within `a`.
+
+`Ifcnext.clash(models, tests)` checks several files together. For example, you can compare an architectural model with an MEP model.
 
 ```ruby
 tests = [
@@ -190,13 +200,15 @@ rail near wall: 2 clashes
   Wall A copy x Rail 1, distance 0.03 m
 ```
 
-Distances are in metres whatever the file's units: negative is how deep the elements overlap, positive the gap left. Each clash also has both elements' `id`, `guid`, `type` and `storey`, and a `point` and `box` to zoom to. Every test option is in the [clash reference](cli.html#clash).
+Distances are always in metres. A negative value gives the depth of overlap. A positive value gives the gap between the elements.
+
+Identify each element by its `id`, `guid`, `type` and `storey`. Use `point` and `box` to zoom to the clash. See the [clash reference](cli.html#clash) for all test options.
 
 ## 6. Streaming and cleanup
 
 `elements` is a lazy Enumerable: `each`, `lazy.select`, `first(10)` all read only what they need. The block form of `open` closes the model.
 
-Open a model once and reuse it: with a saved index opening takes milliseconds even for very large files (see [large models](large-models.html)).
+Keep the model open while you run several queries. A saved index speeds up subsequent opens, especially for [large models](large-models.html).
 
 ## 7. Errors
 
@@ -206,7 +218,9 @@ Codes are the same in every language: `bad_request`, `io`, `ifc`, `unknown_op`, 
 
 ### Logging and bug reports {#logging}
 
-The library keeps its last 500 log records in memory and can also write them to a file or to stderr, for the whole process; it never logs model contents or secrets. The `IFCNEXT_LOG` and `IFCNEXT_LOG_FILE` environment variables set the same at start-up. The diagnostics report (version, platform, log settings, recent records, last error) is what to attach to a bug report. Details on [Logging and diagnostics](logging.html).
+The library keeps the last 500 log entries in memory. Set `IFCNEXT_LOG` and `IFCNEXT_LOG_FILE` at startup to control the log level and destination for the whole process. You can log to a file or to stderr. Logs exclude model contents and secrets.
+
+When reporting a bug, attach the diagnostic report. It includes the version, platform, logging settings, recent entries and last error. See [Logging and diagnostics](logging.html) for details.
 
 ```ruby
 Ifcnext.set_log(level: "debug", file: "ifcnext.log")  # file: nil stops writing to a file
@@ -241,11 +255,11 @@ Leaving `file` out keeps the current file (`Ifcnext::KEEP`).
 
 ## 9. Create IFC files {#writing}
 
-The binding also writes IFC: a `Writer` with one method per building operation (storey, wall with doors and windows, slab, space, column, beam, box, element, opening, pset) and a one-call `create(path, ops)`. The smoke test of the binding writes a wall with a door and a window plus a slab and reads it back. The Ruby code and the operation language are on [Create IFC files](create-ifc.html).
+Use `Writer` to add storeys, walls, doors, windows and slabs one step at a time. If you already have a list of operations, pass it to `create(path, ops)`. See [Create IFC files](create-ifc.html) for examples in Ruby.
 
 ## Working on ifcnext itself? {#from-source}
 
-Everything above uses the published packages. To change the engine or the binding, or to target a platform without a prebuilt library, see [Build from source: Ruby](build-from-source.html#ruby).
+To modify the engine or SDK, or to target a platform without a prebuilt library, follow the [Ruby build instructions](build-from-source.html#ruby).
 
 ## Next steps
 

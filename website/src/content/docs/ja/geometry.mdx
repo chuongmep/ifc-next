@@ -2,10 +2,10 @@
 title: "ジオメトリと変換"
 description: "ifcnext で IFC ジオメトリを GLB、glTF、OBJ、STL、USD に変換する：オプション、座標系、対応範囲、性能。"
 updated: "2026-12-13"
-source: "f6cb4ee8427a"
+source: "2396b91049ac"
 ---
 
-<p class="lead">`ifcnext convert` は IFC モデルのプロダクトを三角形メッシュに変換し、 **GLB**（バイナリ glTF 2.0）、**glTF**、**OBJ**（+ MTL）、**STL**、**USD** として書き出します（テーブルやスケジュールも 書き出せます：[変換](convert.html)を参照）。開口は差し引かれ、すべてのメッシュは 外向きに揃えられます。出力はストリーミングされるので、非常に大きなモデルでも限られたメモリで変換できます。</p>
+<p class="lead">`ifcnext convert` で三角形メッシュを GLB、glTF、OBJ、STL、USD に書き出します。表や工程表については[変換](convert.html)を参照してください。</p>
 
 ## 基本的な使い方 {#basic-usage}
 
@@ -15,7 +15,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
 … bytes in model.glb | parse …
 ```
 
-出力形式はファイルの拡張子で決まります。デフォルトは IfcOpenShell の `IfcConvert` に準じます： `IfcOpeningElement`、`IfcSpace` と `IfcSpatialZone` は書き出されず、開口は差し引かれ、GLB は Y-up です。
+出力形式は拡張子で決まります。`IfcConvert` と同様に、壁などの形状から開口部をくり抜きます。既定では `IfcOpeningElement`、`IfcSpace`、`IfcSpatialZone` は出力しません。GLB では Y 軸の正方向が上です。
 
 ## オプション {#options}
 
@@ -52,7 +52,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no
 | STL | 1 つのバイナリの三角形の集まり | なし | 3D プリントやメッシュツール向け。三角形の数はストリームの最後に書き込まれる |
 | USD（`.usda`） | `/Model` の下にプロダクトごとに 1 つの `Xform`、色ごとに 1 つの `Mesh` | 属性 `ifc:globalId`、`ifc:class`、`ifc:name`、`ifc:id` | Omniverse、Reality Composer、USD パイプライン向け。`metersPerUnit = 1` |
 
-色はフェースセットの面ごとの色（`IfcIndexedColourMap`）、次に表現に付いたスタイル付きアイテム、次にマテリアルのスタイル、最後に型ごとのデフォルトの順で決まります。 たとえば窓はガラス風、スラブはグレーになります。
+色はフェースセットの面ごとの色（`IfcIndexedColourMap`）、次に表現に付いたスタイル付きアイテム、次にマテリアルのスタイル、最後に型ごとのデフォルトの順で決まります。たとえば窓はガラス風、スラブはグレーになります。
 
 ## テクスチャ {#textures}
 
@@ -77,7 +77,7 @@ GLB と glTF には、モデルがフェイスセットに貼ったテクスチ�
 
 ## プログラムから使う {#from-code}
 
-すべての SDK でも変換できます。出力先はファイルまたはメモリ上のバイト列で、オプションは上記のものを JSON フィールド （`types`、`exclude`、`openings`、`y_up`、`center`、...）として渡します。各言語での呼び出し方、 返されるレポート、HTTP と MCP のルートは [変換](convert.html#from-code) を参照してください。
+すべての SDK でも変換できます。出力先はファイルまたはメモリ上のバイト列で、オプションは上記のものを JSON フィールド （`types`、`exclude`、`openings`、`y_up`、`center`、...）として渡します。各言語での呼び出し方、返されるレポート、HTTP と MCP のルートは [変換](convert.html#from-code) を参照してください。
 
 <Tabs>
 <Tab label="Python">
@@ -116,7 +116,7 @@ Console.WriteLine($"{report.Geometry!.Products} products, {report.Geometry.Faile
 
 ## 大規模な変換 {#large-conversions}
 
-`convert` はプロダクトを 4,096 個ずつのバッチにして全コアで処理します。次のバッチをメッシュ化している間に、別の書き込みスレッドが前のバッチを書き出します。 出力のメモリは一定の範囲に収まります。1 GB のモデル（1.48 M プロダクト、113 M 三角形）では、STL 変換は 54 s、プライベートメモリ 334 MB で完了し、 出力は以前のエンジンとバイト単位で同一でした。GLB が 4 GiB を超えそうな場合は、 `model.part1.glb`、`model.part2.glb` のように分割され、それぞれが単独で完結します。
+`convert` はプロダクトを 4,096 個ずつのバッチにして全コアで処理します。次のバッチをメッシュ化している間に、別の書き込みスレッドが前のバッチを書き出します。出力のメモリは一定の範囲に収まります。1 GB のモデル（1.48 M プロダクト、113 M 三角形）では、STL 変換は 54 s、プライベートメモリ 334 MB で完了し、出力は以前のエンジンとバイト単位で同一でした。GLB が 4 GiB を超えそうな場合は、 `model.part1.glb`、`model.part2.glb` のように分割され、それぞれが単独で完結します。
 
 1 つのプロダクトが失敗しても変換は止まりません。失敗は `failed` に数えられ（ `-v` で表示されます）、モデルの残りは書き出されます。`-f json` を付けると、概要は stdout に JSON オブジェクトとして出力され、 `products`、`triangles`、`failed`、`warnings`、`errors`、 `files`、`seconds` を含みます。
 
@@ -140,7 +140,7 @@ Console.WriteLine($"{report.Geometry!.Products} products, {report.Geometry.Faile
 
 ## 堅牢性 {#robustness}
 
-実際に書き出されたファイルには、そのままでは穴、裏返った面、クラッシュの原因になる欠陥が含まれています。ifcnext はそれらを検出して修復します： 直交していない軸、負の押し出し深さ、裏返ったシェル、誤ったリングの向き、ラジアンのモデル中の度の値、 ブーリアン演算後の T 字接合などです。全一覧は[ジオメトリの修正](geometry-fixes.html)にあります。
+実際に書き出されたファイルには、そのままでは穴、裏返った面、クラッシュの原因になる欠陥が含まれています。ifcnext はそれらを検出して修復します：直交していない軸、負の押し出し深さ、裏返ったシェル、誤ったリングの向き、ラジアンのモデル中の度の値、ブーリアン演算後の T 字接合などです。全一覧は[ジオメトリの修正](geometry-fixes.html)にあります。
 
 ## 性能 {#performance}
 

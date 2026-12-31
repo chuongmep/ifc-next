@@ -2,5 +2,7 @@
 
 import en from "./en.js";
 import vi from "./vi.js";
+import ja from "./ja.js";
+import zh from "./zh.js";
 
-export const STRINGS = { en, vi };
+export const STRINGS = { en, vi, ja, zh };

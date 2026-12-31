@@ -781,3 +781,25 @@ test("several models: viewer.data merges the queries of every model", async () =
   a.close();
   c.close();
 });
+
+test("viewer languages cover every label and preserve interpolation fields", async () => {
+  const { Viewer } = await import("./ifcnext-viewer.js");
+  const { en } = Viewer.strings;
+  const fields = (s) => (s.match(/\{\w+\}/g) ?? []).sort();
+  for (const locale of ["vi", "ja", "zh"]) {
+    const strings = Viewer.strings[locale];
+    assert.deepEqual(Object.keys(strings).sort(), Object.keys(en).sort(), locale);
+    for (const [key, value] of Object.entries(strings)) {
+      assert.ok(value.trim(), key);
+      assert.deepEqual(fields(value), fields(en[key]), locale + " " + key);
+    }
+    const v = Object.assign(Object.create(Viewer.prototype), { options: {}, locale });
+    assert.notEqual(v.t("toolbar.properties"), en["toolbar.properties"]);
+    assert.match(v.t("loading.title", { name: "sample.ifc" }), /sample\.ifc/);
+    assert.equal(v.errorText(new Error("no model is open")), strings["error.model"]);
+    assert.equal(v.errorText({ code: "too_large" }), strings["error.size"]);
+    assert.equal(v.errorText({ code: "changed" }), strings["error.changed"]);
+    assert.equal(v.errorText({ code: "ifc" }), strings["error.file"]);
+    assert.match(v.errorText(new Error("cannot download sample.ifc: HTTP 404")), /HTTP 404/);
+  }
+});

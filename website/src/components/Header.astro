@@ -5,7 +5,7 @@ interface Props { lang: string; slug: string; kind: string }
 const { lang, slug, kind } = Astro.props;
 const links = [
   ["introduction", t(lang, "docs")], ["cli", "CLI"], ["bindings", "SDK"], ["http-api", "API"], ["mcp", "MCP"],
-  ["web-viewer", "Viewer"], ["benchmarks", t(lang, "benchmarks")],
+  ["web-viewer", t(lang, "viewer")], ["benchmarks", t(lang, "benchmarks")],
 ];
 const here = kind === "doc" ? slug : "index";
 ---
@@ -19,7 +19,7 @@ const here = kind === "doc" ? slug : "index";
     <img src="/assets/logo.svg" width="28" height="28" alt="" />
     <span>ifcnext</span><small>v{VERSION}</small>
   </a>
-  <nav class="topnav" aria-label="Main">
+  <nav class="topnav" aria-label={t(lang, "mainNav")}>
     {links.map(([s, label]) => <a href={href(lang, s)} aria-current={s === slug ? "page" : undefined}>{label}</a>)}
   </nav>
   <span class="spacer"></span>

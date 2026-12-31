@@ -2,10 +2,10 @@
 title: "コマンドラインをインストール"
 description: "1 つのコマンドで Windows、macOS、Linux に ifcnext のコマンドラインをインストールし、動くことを確かめます。"
 updated: "2026-12-22"
-source: "23a6156e3da0"
+source: "856afebd6eaf"
 ---
 
-<p class="lead">1 つのコマンドで、あなたのユーザーだけに `ifcnext` というファイルを 1 つインストールします。管理者権限も、他のものも必要ありません。</p>
+<p class="lead">Windows、macOS、Linux に `ifcnext` をインストールし、ターミナルでバージョンを確認します。</p>
 
 <Tabs>
 <Tab label="Windows (PowerShell)">
@@ -14,8 +14,8 @@ source: "23a6156e3da0"
 
 <Steps>
 
-1. **PowerShell を開きます。** スタートキーを押し、`PowerShell` と入力して Enter を押します。カーソルが点滅するウィンドウが開きます。
-2. **この行を貼り付けて Enter を押します：**
+1. **PowerShell を開きます。** スタートメニューで `PowerShell` と入力し、Enter キーを押します。
+2. **インストールします。** 次のコマンドを貼り付けて Enter キーを押します。
 
    ```powershell
    $ irm https://ifcnext.org/install.ps1 | iex
@@ -23,7 +23,7 @@ source: "23a6156e3da0"
 
    `Downloading ifcnext …`、続いて `Installed ifcnext … to …\ifcnext.exe` と表示されます。
 3. **PowerShell を閉じて、もう一度開きます。** 新しいウィンドウでは `ifcnext` が見つかります。
-4. **これを入力して Enter を押します：**
+4. **インストールを確認します。** 次のコマンドでバージョンを表示します。
 
    ```powershell
    $ ifcnext --version
@@ -48,7 +48,7 @@ source: "23a6156e3da0"
    ```
 
    `Installed ifcnext … to …/.local/bin/ifcnext` と表示されます。`Add … to your PATH` も表示された場合は、示された行を実行してから、新しいターミナルウィンドウを開きます。
-3. **これを入力して Enter を押します：**
+3. **インストールしたバージョンを確認します。**
 
    ```sh
    $ ifcnext --version
@@ -73,7 +73,7 @@ source: "23a6156e3da0"
    ```
 
    `Installed ifcnext … to …/.local/bin/ifcnext` と表示されます。`Add … to your PATH` も表示された場合は、示された行を実行してから、新しいターミナルを開きます。
-3. **これを入力して Enter を押します：**
+3. **インストールしたバージョンを確認します。**
 
    ```sh
    $ ifcnext --version

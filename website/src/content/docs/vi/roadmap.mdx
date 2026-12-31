@@ -2,24 +2,24 @@
 title: "Lộ trình & giới hạn"
 description: "Những gì ifcnext chưa bao phủ, các giới hạn đã biết, và những gì được lên kế hoạch tiếp theo."
 updated: "2026-12-08"
-source: "d36de828e5f0"
+source: "e0b9cd189156"
 ---
 
-<p class="lead">Trang này liệt kê những gì chưa được bao phủ và những gì chúng tôi định xây dựng tiếp theo. Biết trước các giới hạn sẽ giúp bạn tiết kiệm thời gian.</p>
+<p class="lead">Xem các giới hạn hiện tại và những tính năng dự kiến bổ sung.</p>
 
 ## Đã phát hành trong 0.1 {#shipped-in-0-1}
 
 <div class="checks">
 
-- Bộ đọc STEP không phụ thuộc schema cho IFC2X3, IFC4 và IFC4X3
-- Engine out-of-core: file memory-mapped, chỉ mục song song, chỉ mục lưu sẵn (đã đo tới 35.8 GB)
-- CLI cho agent và dữ liệu: `info`, `validate`, `index`, `query`, `elements`, `tree`, `props`, `convert`, `describe`
-- Engine truy vấn phần tử với lọc, chọn trường, nhóm và tính tổng
-- Geometry kernel có phép boolean và các bản sửa tăng độ bền; GLB, OBJ và STL dạng stream
+- Bộ đọc STEP không phụ thuộc lược đồ cho IFC2X3, IFC4 và IFC4X3
+- Ánh xạ tệp vào bộ nhớ, tạo chỉ mục song song và lưu để dùng lại (đã đo với tệp 35,8 GB)
+- CLI cho trợ lý AI và dữ liệu: `info`, `validate`, `index`, `query`, `elements`, `tree`, `props`, `convert`, `describe`
+- Truy vấn phần tử với các tùy chọn lọc, chọn trường, nhóm và tính tổng
+- Bộ xử lý hình học có phép toán Boolean và các bản sửa tăng độ bền; GLB, OBJ và STL theo luồng
 - C ABI v1 cố định với thao tác JSON
-- Binding đã test cho Rust, C, C++, Python, Node.js, Bun và .NET
-- Bộ ghi IFC: thư viện, thao tác ABI và `ifcnext write` (glTF / GLB / OBJ sang IFC), kèm test round-trip
-- [HTTP API](http-api.html) và [MCP server](mcp.html) (`ifcnext serve`, `ifcnext mcp`), đã test đầu cuối và với MCP Python SDK chính thức
+- Lớp liên kết đã kiểm thử cho Rust, C, C++, Python, Node.js, Bun và .NET
+- Bộ ghi IFC: thư viện, thao tác ABI và `ifcnext write` (glTF / GLB / OBJ sang IFC), kèm kiểm thử ghi và đọc lại
+- [HTTP API](http-api.html) và [máy chủ MCP](mcp.html) (`ifcnext serve`, `ifcnext mcp`), đã kiểm thử đầu cuối và với MCP Python SDK chính thức
 
 </div>
 
@@ -27,12 +27,12 @@ source: "d36de828e5f0"
 
 <div class="checks">
 
-- Sửa file có sẵn với mọi kích thước (`ifcnext edit`) và tạo mô hình từ một danh sách JSON (`ifcnext create`)
+- Sửa tệp có sẵn với mọi kích thước (`ifcnext edit`) và tạo mô hình từ một danh sách JSON (`ifcnext create`)
 - [Chuyển đổi](convert.html) sang bảng (CSV, Excel, SQLite, Parquet, DuckDB), tiến độ Primavera P6, glTF và USD
-- [Kiểm tra dữ liệu](validate.html) bằng luật của bạn hoặc file IDS 1.0, và phát hiện va chạm
-- [Server](http-api.html): dự án, API key, phiên bản của từng file, bucket làm kho lưu trữ, tài liệu OpenAPI, và Docker image cho amd64 và arm64
-- Package WebAssembly và [web viewer](web-viewer.html)
-- Các binding Java, Kotlin, Go, Swift, Ruby và PHP chạy trong CI như các binding khác
+- [Kiểm tra dữ liệu](validate.html) theo quy tắc riêng hoặc tệp IDS 1.0, và phát hiện va chạm
+- [Máy chủ](http-api.html): dự án, khóa API, phiên bản của từng tệp, vùng lưu trữ làm kho lưu trữ, tài liệu OpenAPI, và Docker image cho amd64 và arm64
+- Gói WebAssembly và [web trình xem](web-viewer.html)
+- Các lớp liên kết Java, Kotlin, Go, Swift, Ruby và PHP chạy trong CI như các lớp liên kết khác
 
 </div>
 
@@ -40,26 +40,26 @@ source: "d36de828e5f0"
 
 | Hạng mục | Trạng thái |
 |---|---|
-| Exporter cho Revit, ArchiCAD, Blender, SketchUp, Rhino và Tekla | <span class="badge wip">Đã viết; chưa chạy bên trong các ứng dụng chủ</span> |
-| Các vấn đề hình học tồn đọng lâu ở upstream, mỗi vấn đề kèm một regression test | <span class="badge wip">Đang thực hiện</span> |
+| Công cụ xuất cho Revit, ArchiCAD, Blender, SketchUp, Rhino và Tekla | <span class="badge wip">Đã viết; chưa chạy bên trong các ứng dụng chủ</span> |
+| Các vấn đề hình học tồn đọng lâu ở upstream, mỗi vấn đề kèm một regression kiểm thử | <span class="badge wip">Đang thực hiện</span> |
 
 ## Tiếp theo {#next}
 
-1. **Thêm registry.** Đã phát hành trên PyPI, npm, NuGet, crates.io, RubyGems, GHCR, cùng tag Go module và các gói lưu trữ công cụ dòng lệnh. Sắp tới: Maven Central, Packagist, một binary target SwiftPM và các trình quản lý gói cho công cụ dòng lệnh (Homebrew, winget). Xem [CI/CD & phát hành](releasing.html).
-2. **Hình học out-of-core.** Giải placement theo yêu cầu, để `convert` mở rộng được như các truy vấn.
-3. **Bổ sung ABI.** `ifcnext_free_ptr` cho các hệ FFI không truyền được struct theo giá trị; export allocator cho WASI; các thao tác hình học (lưới dưới dạng buffer nhị phân).
+1. **Thêm kho phát hành.** Đã phát hành trên PyPI, npm, NuGet, crates.io, RubyGems, GHCR, cùng tag Go mô-đun và các gói lưu trữ công cụ dòng lệnh. Sắp tới: Maven Central, Packagist, một tệp thực thi target SwiftPM và các trình quản lý gói cho công cụ dòng lệnh (Homebrew, winget). Xem [CI/CD & phát hành](releasing.html).
+2. **Hình học out-of-core.** Giải phép định vị theo yêu cầu, để `convert` mở rộng được như các truy vấn.
+3. **Bổ sung ABI.** `ifcnext_free_ptr` cho các hệ FFI không truyền được struct theo giá trị; xuất allocator cho WASI; các thao tác hình học (lưới dưới dạng bộ đệm nhị phân).
 4. **Đo trên 36 GB.** Một lượt chạy 100+ GB trên máy có đủ dung lượng ổ đĩa.
 
-## Chưa bao phủ (so với IfcOpenShell) {#not-covered-compared-with-ifcopenshell}
+## Các tính năng chưa hỗ trợ so với IfcOpenShell {#not-covered-compared-with-ifcopenshell}
 
 | Mảng | Ghi chú |
 |---|---|
-| Python API chỉnh sửa (`ifcopenshell.api`) | Phần chỉnh sửa gồm thuộc tính, property set và quantity set, xóa phần tử và thêm cấu kiện. Nó không di chuyển hay đổi hình dạng hình học có sẵn. |
+| Python API chỉnh sửa (`ifcopenshell.api`) | Phần chỉnh sửa gồm thuộc tính, bộ thuộc tính và bộ khối lượng, xóa phần tử và thêm cấu kiện. Nó không di chuyển hay đổi hình dạng hình học có sẵn. |
 | BCF | Chưa có kế hoạch |
-| Output SVG, Collada, STEP, IGES và HDF5 | Output 3D gồm GLB, glTF, OBJ, STL và USD |
+| Kết quả SVG, Collada, STEP, IGES và HDF5 | Kết quả 3D gồm GLB, glTF, OBJ, STL và USD |
 
 ## Các giới hạn đã biết {#known-limits}
 
-- Kích thước file tới 1 TiB, và tới 16 triệu tên kiểu khác nhau (xem [Mô hình lớn](large-models.html#limits)).
-- Phép boolean BSP chính xác với tường và lỗ mở thông thường. Với các toán hạng rất phức tạp, chúng có thể sinh nhiều tam giác hơn OpenCASCADE.
-- File chỉ mục giả định nền tảng 64 bit little-endian.
+- Kích thước tệp tới 1 TiB, và tới 16 triệu tên kiểu khác nhau (xem [Mô hình lớn](large-models.html#limits)).
+- Phép Boolean BSP chính xác với tường và lỗ mở thông thường. Với các toán hạng rất phức tạp, chúng có thể sinh nhiều tam giác hơn OpenCASCADE.
+- Tệp chỉ mục giả định nền tảng 64 bit little-endian.

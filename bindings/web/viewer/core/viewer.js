@@ -101,7 +101,7 @@ export class Viewer extends Emitter {
     this.renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio ?? 1, o.maxPixelRatio));
     this.canvas = this.renderer.domElement;
     this.canvas.classList.add("ifc-canvas");
-    this.canvas.setAttribute("aria-label", "3D view"); // set again in the viewer's language by setLocale
+    this.canvas.setAttribute("aria-label", this.t("a11y.view"));
     this.layers = {
       panels: el("div.ifc-panels"),
       progress: el("div.ifc-progress", {}, el("i")),
@@ -154,6 +154,22 @@ export class Viewer extends Emitter {
   t(key, vars = {}) {
     const s = this.options.strings?.[key] ?? STRINGS[this.locale]?.[key] ?? STRINGS.en[key] ?? key;
     return s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+  }
+
+  /** Translate known loading errors without changing the error returned to callers. */
+  errorText(error) {
+    const message = error?.message ?? String(error);
+    if (this.locale === "en") return message;
+    if (message === "no model is open") return this.t("error.model");
+    if (/cannot download|failed to fetch|networkerror|load failed/i.test(message)) {
+      const status = message.match(/HTTP \d{3}/)?.[0];
+      return this.t("error.network") + (status ? ` (${status})` : "");
+    }
+    if (/invalid IFC|not an IFC|ISO-10303-21|missing (?:HEADER|DATA)|invalid STEP|no IFC/i.test(message)) return this.t("error.file");
+    if (error?.code === "ifc") return this.t("error.file");
+    if (error?.code === "too_large") return this.t("error.size");
+    if (error?.code === "changed") return this.t("error.changed");
+    return message;
   }
 
   /** Change the language; every part redraws its texts. */
@@ -948,7 +964,7 @@ export class Viewer extends Emitter {
       const [, title, phase, sbar, btn] = splash.firstChild.children;
       title.textContent = this.t("loading.title", { name: this.modelName ?? "" });
       title.title = this.modelName ?? "";
-      phase.textContent = L.error ? this.t("loading.error", { name: this.modelName ?? "", message: L.error.message }) : L.text ?? "";
+      phase.textContent = L.error ? this.t("loading.error", { name: this.modelName ?? "", message: this.errorText(L.error) }) : L.text ?? "";
       sbar.classList.toggle("indeterminate", L.fraction == null);
       sbar.firstChild.style.width = L.fraction == null ? "" : pct(L.fraction);
       btn.hidden = !L.error;

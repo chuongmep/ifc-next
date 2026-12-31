@@ -2,16 +2,16 @@
 title: "向模型提出你的第一批问题"
 description: "用 ifcnext 命令行工具统计模型中的墙，列出门及其所在楼层，并把模型导出为 Excel 和 CSV。"
 updated: "2026-12-22"
-source: "02ce5960d869"
+source: "1472f5d4e84f"
 ---
 
-<p class="lead">六条命令回答日常的 BIM 问题。你需要 [命令行工具](install-cli.html)。在终端中输入每条命令，然后按 Enter。</p>
+<p class="lead">用[命令行工具](install-cli.html)统计墙的数量，按楼层列出门，并导出 Excel 或 CSV 文件。</p>
 
 <Video name="first-questions" />
 
 <Steps>
 
-1. **下载示例模型。** 它是一个小公寓，有 6 面墙和 3 扇门。
+1. **下载公寓示例模型。** 模型里有 6 面墙和 3 扇门，稍后可以用这两个数字核对查询结果。
 
    <Tabs>
    <Tab label="Windows (PowerShell)">
@@ -39,7 +39,7 @@ source: "02ce5960d869"
 
    不会打印任何内容。文件 `apartment.ifc` 现在位于终端当前所在的文件夹中。
 
-2. **查看模型内部。** 你会看到它的 IFC 版本、单位以及包含的内容：
+2. **查看模型信息。** 在输出中核对 IFC 版本和单位。
 
    ```sh verify
    $ ifcnext info apartment.ifc
@@ -49,14 +49,14 @@ source: "02ce5960d869"
    …
    ```
 
-3. **统计墙的数量。** `-t` 选择 IFC 类：
+3. **统计墙的数量。** 用 `-t` 指定 IFC 类，结果应为 6。
 
    ```sh verify
    $ ifcnext elements apartment.ifc -t IfcWall --count
    6
    ```
 
-4. **列出门及其所在楼层。** `-s` 选择列，`-f csv` 打印成表格：
+4. **查看每扇门所在的楼层。** 用 `-s` 选择名称和楼层两列，再用 `-f csv` 输出为 CSV，每扇门占一行。
 
    ```sh verify
    $ ifcnext -f csv elements apartment.ifc -t IfcDoor -s name,storey
@@ -66,7 +66,7 @@ source: "02ce5960d869"
    Bedroom door D3,Level 1
    ```
 
-5. **按楼层统计门的数量。** `-g` 对它们分组：
+5. **按楼层统计门的数量。** 用 `-g` 按楼层分组。三扇门都在 Level 1。
 
    ```sh verify
    $ ifcnext -f json elements apartment.ifc -t IfcDoor -g storey
@@ -75,7 +75,7 @@ source: "02ce5960d869"
    ]
    ```
 
-6. **把整个模型导出到 Excel。** 每一行是文件中的一个工作表：
+6. **导出到 Excel。** 输出中的每一行都列出了一个工作表的行数和列数。
 
    ```sh verify
    $ ifcnext convert apartment.ifc apartment.xlsx

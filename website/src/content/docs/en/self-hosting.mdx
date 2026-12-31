@@ -5,7 +5,7 @@ description: "Run your own ifcnext server for a team: one binary or Docker, HTTP
 updated: "2026-12-10"
 ---
 
-<p class="lead">You can run ifcnext on your own machine or server. Your models never leave your infrastructure. One binary serves the [HTTP API](http-api.html) and the [MCP server](mcp.html) on one port. There is no database, no account and no telemetry.</p>
+<p class="lead">Run the [HTTP API](http-api.html) and [MCP server](mcp.html) on one port. Choose a local setup or configure access for your team.</p>
 
 ## Choose a setup
 
@@ -25,7 +25,7 @@ updated: "2026-12-10"
 ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine only
 ```
 
-For an agent on the same computer, you don't need a server: `ifcnext mcp --root DIR` runs over stdio (see [MCP](mcp.html#connect-a-client)).
+If your AI assistant runs on the same computer, use `ifcnext mcp --root DIR` to connect over standard input and output. See [MCP setup](mcp.html#connect-a-client) for client settings.
 
 ## Docker
 

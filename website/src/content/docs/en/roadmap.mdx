@@ -4,14 +4,14 @@ description: "What ifcnext does not cover yet, known limits, and what is planned
 updated: "2026-12-08"
 ---
 
-<p class="lead">This page lists what is not covered yet and what we plan to build next. Knowing the limits up front saves you time.</p>
+<p class="lead">Check current limitations and see which features are planned.</p>
 
 ## Shipped in 0.1
 
 <div class="checks">
 
 - Schema-agnostic STEP reader for IFC2X3, IFC4 and IFC4X3
-- Out-of-core engine: memory-mapped files, parallel index, saved index (measured up to 35.8 GB)
+- Open local files through memory mapping and reuse an index built in parallel. Benchmarks cover files up to 35.8 GB.
 - Agent and data CLI: `info`, `validate`, `index`, `query`, `elements`, `tree`, `props`, `convert`, `describe`
 - Element query engine with filters, projection, grouping and sums
 - Geometry kernel with booleans and robustness repairs; streaming GLB, OBJ and STL
@@ -26,7 +26,7 @@ updated: "2026-12-08"
 
 <div class="checks">
 
-- Editing existing files of any size (`ifcnext edit`) and creating models from a JSON list (`ifcnext create`)
+- Edit an existing model with `ifcnext edit` or create one from a JSON list of operations with `ifcnext create`.
 - [Conversion](convert.html) to tables (CSV, Excel, SQLite, Parquet, DuckDB), Primavera P6 schedules, glTF and USD
 - [Data checks](validate.html) with your own rules or IDS 1.0 files, and clash detection
 - [Server](http-api.html): projects, API keys, versions of every file, buckets as the store, an OpenAPI document, and a Docker image for amd64 and arm64

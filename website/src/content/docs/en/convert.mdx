@@ -4,7 +4,7 @@ description: "Convert IFC models to CSV, Excel, SQLite, Parquet, DuckDB, JSON, P
 updated: "2026-12-13"
 ---
 
-<p class="lead">`ifcnext convert` writes an IFC model in another format: **tables** for spreadsheets and databases, a **Primavera P6 schedule**, or **3D** for viewers and game engines. The format comes from the output's extension. The same conversion is available in every SDK, over HTTP, to AI agents through MCP, and in the browser.</p>
+<p class="lead">Run `ifcnext convert` with the output filename you want. Its extension determines whether you get a table, a Primavera P6 schedule or a 3D model.</p>
 
 <table>
 <tr><th>Kind</th><th>Format</th><th>Extensions</th><th>Use it for</th></tr>
@@ -21,7 +21,7 @@ updated: "2026-12-13"
 <tr><td>USD</td><td>`.usda`</td><td>NVIDIA Omniverse, Apple Reality Composer, USD pipelines</td></tr>
 </table>
 
-Every table format holds the same tables (see [The tables](#tables)), and `ifcnext convert --formats` lists the formats.
+Run `ifcnext convert --formats` to list the output formats. Each tabular format provides the same [tables](#tables).
 
 ## Quick start
 
@@ -44,7 +44,11 @@ id,name,Pset_WallCommon.FireRating
 100,Wall 'A',REI60
 ```
 
-An existing output is replaced. With `-n` (`--no-clobber`) it is kept and the command exits with 2. The file appears only when it is complete: it is written next to its target and renamed into place, so a failed conversion never leaves a half-written file. The files of one output (OBJ and its `.mtl`, glTF and its `.bin`) are replaced together or not at all, and the output is never the input or another IFC file. `-t` (types, `*` globs) and `-w` ([filters](querying.html)) choose the objects in every format.
+By default, conversion replaces existing output files. To keep them, use `-n` (`--no-clobber`). If the destination already exists, the command exits with code 2.
+
+ifcnext writes a temporary file in the destination folder and renames it only after conversion succeeds. Related files, such as OBJ and its `.mtl` or glTF and its `.bin`, are replaced together. Conversion never overwrites the input or another IFC file.
+
+For any format, select objects by type with `-t` (use `*` as a wildcard) or apply [filters](querying.html) with `-w`.
 
 ## The tables {#tables}
 

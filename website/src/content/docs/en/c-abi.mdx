@@ -4,7 +4,7 @@ description: "The frozen 8-function C ABI of ifcnext and the JSON operation prot
 updated: "2026-12-13"
 ---
 
-<p class="lead">One native library exposes **8 frozen C functions**. Every feature is a JSON *operation* sent through those functions. A language binding only marshals strings and buffers, so it is written once and gains each new feature automatically.</p>
+<p class="lead">Use eight C functions to open a model, send JSON requests, stream results and release resources.</p>
 
 ```text
  your code (Python, C#, Java, Go, JS, …)
@@ -27,7 +27,7 @@ updated: "2026-12-13"
 <tr><td>macOS</td><td>`libifcnext.dylib`</td><td>`libifcnext.a`</td></tr>
 </table>
 
-Every release attaches `ifcnext-c-<version>-<platform>.zip` with the header and these libraries ([GitHub Releases](https://github.com/chuongmep/ifc-next/releases)). To build them yourself, see [Build from source](build-from-source.html#native-library).
+Download `ifcnext-c-<version>-<platform>.zip` from [GitHub Releases](https://github.com/chuongmep/ifc-next/releases). The archive contains the header and libraries for your platform. To compile them yourself, follow [Build from source](build-from-source.html#native-library).
 
 ## Functions
 

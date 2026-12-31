@@ -2,10 +2,10 @@
 title: "レシピ"
 description: "BIM でよくある質問にそのまま使える ifcnext のコマンド集：集計表、数量、データ品質、調整、パイプライン。"
 updated: "2026-12-08"
-source: "4c754af0aea8"
+source: "caa9b22ac374"
 ---
 
-<p class="lead">BIM チームが毎日のように尋ねる質問への、すぐに使える答えです。`model.ifc` を自分のファイルに置き換えてください。 プロパティセットの名前は buildingSMART の標準（`Pset_…Common`、`Qto_…BaseQuantities`）に従っています。オーサリングツールによっては別の名前を使うことがあるため、まず `-l 1` で完全なレコードを 1 件確認してください。</p>
+<p class="lead">`model.ifc` を手元のファイル名に置き換えます。まず `-l 1` で 1 件表示し、`Pset_…Common` や `Qto_…BaseQuantities` の名前が例と同じか確認してください。</p>
 
 <Callout>
 
@@ -60,7 +60,7 @@ $ ifcnext -f json elements model.ifc -t "IfcWall*" -g type_name --sum Qto_WallBa
 $ ifcnext -f json elements model.ifc -w "material~concrete" -g storey --sum Qto_WallBaseQuantities.NetVolume,Qto_SlabBaseQuantities.NetVolume,Qto_ColumnBaseQuantities.NetVolume
 ```
 
-グループは、列挙した数量のうち各要素が持っているものを合計します。値のない要素はその列に何も加えません。
+グループごとに各列の値を合計します。ある要素に一つの数量がなくても、ほかの列の値は集計に含まれます。
 
 ## データ品質のチェック {#data-quality-checks}
 

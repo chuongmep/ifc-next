@@ -1,0 +1,185 @@
+---
+source: "46b736f5d75d"
+title: "ドキュメントの書き方"
+description: "MDX でページを作成し、3D モデルを埋め込み、公開前に内容を確認する手順を紹介します。"
+updated: "2026-12-26"
+---
+
+<p class="lead">各ページは <code>website/src/content/docs/</code> にある MDX ファイルです。本文や表は Markdown で書き、タブや動画、3D モデルは専用のコンポーネントで追加します。</p>
+
+## ローカルでプレビューする {#run-the-site}
+
+<Steps>
+
+1. 最初に `sh bindings/web/build.sh` を実行してブラウザー用のエンジンをビルドします。Windows では `bindings/web/build.ps1` を使います。
+2. 依存パッケージをインストールし、開発サーバーを起動します。
+
+   ```sh
+   cd website
+   bun install
+   bun run dev
+   ```
+
+3. 表示されたアドレスをブラウザーで開きます。ファイルを保存するとページが自動で更新されます。
+
+</Steps>
+
+`bun run build` で静的サイトを `website/dist/` に出力します。内容の[チェック](#checks)には `bun run check` を使います。
+
+## ページを追加する {#add-a-page}
+
+<Steps>
+
+1. `website/src/content/docs/en/my-page.mdx` を作成します。ページの URL は `/docs/my-page.html` になります。
+2. タイトルと短い説明を冒頭に書きます。説明は検索結果やリンクのプレビューに使われます。
+
+   ```md
+   ---
+   title: "My page"
+   description: "What a reader learns here, in one sentence."
+   updated: "2026-12-22"
+   ---
+
+   <p class="lead">The first paragraph, a little larger.</p>
+
+   ## A section
+
+   Text, `code`, [a link](quickstart.html), **bold**.
+   ```
+
+3. `website/src/data/nav.json` で、サイドバーの該当するグループにページを追加します。この並び順で前後のページへのリンクが決まります。
+
+</Steps>
+
+`##` と `###` の見出しは目次に表示されます。たとえば `## Query elements` の ID は `#query-elements` です。見出しを変えてもリンクを維持するには、`## Doors, windows and openings {#openings}` のように ID を指定します。ほかのページには `[CLI reference](cli.html#elements)` のように相対パスでリンクします。
+
+## コードブロック {#code-blocks}
+
+開始記号の後に言語名を書くと、構文に応じて色が付きます。コマンドの先頭には `$ ` を付けます。実行結果は薄い色で表示され、コピーボタンではコマンドだけをコピーできます。
+
+````md
+```sh
+$ ifcnext elements model.ifc -t IfcWall --count
+```
+````
+
+言語名の後に次のオプションを指定できます。
+
+| オプション | 用途 |
+|---|---|
+| `title="main.rs"` | コードの上にファイル名を表示します |
+| `verify` | `bun run check` で `$ ` から始まるコマンドを `ifcnext` で実行し、続く行と結果を照合します。`…` は行の一部に一致し、`…` だけの行は任意の行数を読み飛ばします |
+| `source="bindings/c/example.c"` | リポジトリ内のファイルと内容が一致するか確認します |
+
+次の例では、サンプルに壁が一つあることを確認します。
+
+````md
+```sh verify
+$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall --count
+1
+```
+````
+
+## コンポーネント {#components}
+
+どのページでもインポートせずに使えます。
+
+### タブ {#tabs}
+
+タブを選ぶと、同じページ内でラベルが一致するタブも切り替わります。選択内容はブラウザーに保存されます。
+
+````md
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$ irm https://ifcnext.org/install.ps1 | iex
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+$ curl -fsSL https://ifcnext.org/install.sh | sh
+```
+
+</Tab>
+</Tabs>
+````
+
+Markdown を正しく表示するには、`<Tab ...>` の直後と `</Tab>` の直前に空行を入れます。
+
+### 注記 {#callouts}
+
+<Callout>補足は `<Callout>` と `</Callout>` の間に書きます。</Callout>
+
+<Callout type="warn">注意を促すときは `<Callout type="warn">` を使います。</Callout>
+
+<Callout type="tip">ヒントには `<Callout type="tip">` を使います。</Callout>
+
+### リンクカードと手順 {#cards-and-steps}
+
+```md
+<Cards>
+<Card href="querying.html" title="Querying elements">Filters, fields and grouping.</Card>
+<Card href="cli.html" title="CLI reference">Every command and option.</Card>
+</Cards>
+```
+
+<Cards>
+<Card href="querying.html" title="要素の検索">絞り込み、項目の選択、集計の方法。</Card>
+<Card href="cli.html" title="CLI リファレンス">コマンドとオプションの一覧。</Card>
+</Cards>
+
+番号付きリストを `<Steps>` で囲むと、このページの冒頭のように手順として表示されます。
+
+## 3D モデルを埋め込む {#view3d}
+
+`<View3D>` は WebAssembly を使い、ページ内で IFC ファイルを開きます。
+
+```md
+<View3D src="/samples/wall_opening.ifc" height="360" caption="One wall with an opening, and a slab" />
+```
+
+<View3D src="/samples/wall_opening.ifc" height="360" caption="開口部のある壁とスラブ" />
+
+| 属性 | 既定値 | 用途 |
+|---|---|---|
+| `src` | | `website/public/` 内のファイルのパス、またはブラウザーから取得できる URL |
+| `height` | `420` | 表示領域の高さ。ピクセル数または CSS の長さで指定します |
+| `caption` | | モデルの下に表示する説明 |
+| `tools` | オフ | ツールバー全体と、モデルツリー、プロパティ、断面などのパネルを表示します |
+| `open` | オフ | **IFC ファイルを開く** ボタンとドラッグ操作で手元のファイルを開けます。ファイルはブラウザー内で読み込まれます |
+
+モデルが画面に近づくと、エンジンと three.js が読み込まれます。左ドラッグで回転、右ドラッグまたは指 2 本で移動、Ctrl（Mac では ⌘）を押しながらスクロールすると拡大・縮小できます。要素を選ぶと名前と種類が表示されます。**全体表示**でモデル全体に戻ります。
+
+独自のモデルは `website/public/samples/` に置きます。閲覧時の待ち時間を短くするため、小さなファイルを選んでください。リポジトリ内にあるファイルを使う場合は `website/tools/copy-engine.mjs` の `SAMPLES` に追加します。
+
+## 動画を追加する {#video}
+
+`<Video>` に登録名を指定すると、[ifcnext の YouTube チャンネル](https://www.youtube.com/@ifcnext)の動画を表示できます。
+
+```md
+<Video name="overview" />
+```
+
+<Video name="overview" />
+
+`website/src/data/videos.json` に YouTube の動画 ID、再生時間、各言語のタイトルを登録し、英語版と各翻訳に `<Video>` を追加します。最初に表示されるのはサムネイルだけです。再生時にプレーヤーが読み込まれます。
+
+## 翻訳 {#translations}
+
+翻訳は `website/src/content/docs/vi/`、`zh/`、`ja/` に同じファイル名で保存し、コード、見出しの ID、リンクは維持します。翻訳後に `website/` で `bun tools/i18n.mjs stamp vi my-page` を実行すると、対応する英語版が `source` に記録されます。未翻訳のページには英語版が表示されます。
+
+## チェック {#checks}
+
+`website/` で `bun run check` を実行すると、次の項目がチェックされます。
+
+- リンク先のページ、ファイル、`#anchor` が存在するか。
+- サイドバーの項目と実際のページが一致するか。
+- `verify` の結果が `ifcnext` の出力と一致するか。事前に `cargo build --release` を実行するか、`IFCNEXT_BIN` を設定します。実行を省略するには `bun run check -- --no-run` を使います。
+- `source` の内容が参照先のファイルと一致するか。
+- 翻訳でコード、見出し ID、リンク、動画が抜けていないか。
+- `<Video>` の指定と `videos.json` の登録内容が一致するか。
+
+英語版の SDK ガイド（`sdk-*.mdx`）と `build-from-source.mdx` は自動生成されます。`website/tools/sdk-pages.mjs` を編集してから `bun run gen-sdk` を実行してください。

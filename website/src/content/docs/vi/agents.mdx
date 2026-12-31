@@ -1,15 +1,15 @@
 ---
-title: "AI agent & tự động hóa"
-description: "Dùng ifcnext như một công cụ đáng tin cậy cho AI agent, script và CI: tự mô tả, lỗi có kiểu, mã thoát ổn định và output dạng stream."
+title: "Trợ lý AI và tự động hóa"
+description: "Dùng ifcnext như một công cụ đáng tin cậy cho trợ lý AI, tập lệnh và CI: tự mô tả, lỗi có kiểu, mã thoát ổn định và kết quả theo luồng."
 updated: "2026-12-08"
-source: "60674592a957"
+source: "f581161e3d9b"
 ---
 
-<p class="lead">ifcnext được thiết kế để các chương trình gọi tới, kể cả LLM agent. Nó tự mô tả được chính mình, không bao giờ trộn dữ liệu với thông báo thừa, báo lỗi theo một dạng cố định và dùng mã thoát ổn định. Agent có thể học cách dùng nó chỉ qua một lời gọi và dùng mà không phải đoán.</p>
+<p class="lead">Tự động hóa truy vấn IFC bằng dòng lệnh. Đọc kết quả từ đầu ra chuẩn và dùng mã thoát để quyết định bước tiếp theo.</p>
 
 <Callout>
 
-**Bạn đang dùng một MCP client?** Claude Desktop, Claude Code, VS Code và các MCP client khác có thể kết nối trực tiếp tới `ifcnext mcp`. Các tool đã có sẵn, nên bạn không cần lớp bọc function calling ở dưới. Xem [MCP server](mcp.html).
+**Bạn đang dùng một ứng dụng khách MCP?** Claude Desktop, Claude Code, VS Code và các ứng dụng khách MCP khác có thể kết nối trực tiếp tới `ifcnext mcp`. Các công cụ đã có sẵn, nên bạn không cần lớp bọc function calling ở dưới. Xem [máy chủ MCP](mcp.html).
 
 </Callout>
 
@@ -17,12 +17,12 @@ source: "60674592a957"
 
 | Bảo đảm | Chi tiết |
 |---|---|
-| Tự mô tả | `ifcnext describe` in ra mọi lệnh, tham số, giá trị mặc định, trường bản ghi, toán tử lọc, định dạng và mã thoát dưới dạng JSON. Nội dung được sinh từ bộ phân tích tham số, nên không thể lệch khỏi binary. |
+| Tự mô tả | `ifcnext describe` in ra mọi lệnh, tham số, giá trị mặc định, trường bản ghi, toán tử lọc, định dạng và mã thoát dưới dạng JSON. Nội dung được sinh từ bộ phân tích tham số, nên không thể lệch khỏi tệp thực thi. |
 | Dữ liệu chỉ ra stdout | Với `json`, `ndjson` và `csv`, stdout chỉ chứa kết quả. Tiến trình và tóm tắt ghi ra stderr. |
 | Lỗi có kiểu | Trên stderr: `{"error":{"code":"…","message":"…"}}` với các mã `bad_input`, `io`, `ifc`, `internal` |
 | Mã thoát | `0` thành công · `1` không tìm thấy gì / có vấn đề khi kiểm tra hợp lệ · `2` đầu vào sai · `3` lỗi nội bộ |
-| Output có giới hạn | ndjson và csv được stream theo từng lô. Dùng `-l N` hoặc `\| head` để giới hạn kích thước kết quả của tool. |
-| Chỉ đọc | Không lệnh nào sửa file IFC. Chỉ có chỉ mục của file lớn được lưu, trong cache riêng của ifcnext. |
+| Kết quả có giới hạn | ndjson và csv được luồng dữ liệu theo từng lô. Dùng `-l N` hoặc `\| head` để giới hạn kích thước kết quả của công cụ. |
+| Truy vấn | Các lệnh truy vấn giữ nguyên tệp IFC. Với tệp lớn, ifcnext có thể lưu chỉ mục vào bộ nhớ đệm. |
 
 ## Khám phá giao diện {#discover-the-interface}
 
@@ -39,13 +39,13 @@ Các khóa cấp cao nhất: `name`, `version`, `commands` (mỗi lệnh có `na
 
 <Callout>
 
-**Mẹo cho người xây dựng agent** Đưa output của `ifcnext describe` vào system prompt hoặc mô tả tool. Nó chỉ khoảng 15 KB, nên agent biết mọi tùy chọn mà không phải thử và sai.
+**Mẹo cho người xây dựng trợ lý AI** Đưa kết quả của `ifcnext describe` vào lời nhắc hệ thống hoặc mô tả công cụ. Nó chỉ khoảng 15 KB, nên trợ lý AI biết mọi tùy chọn mà không phải thử và sai.
 
 </Callout>
 
-## Định nghĩa tool cho function calling {#a-tool-definition-for-function-calling}
+## Khai báo công cụ để trợ lý gọi hàm {#a-tool-definition-for-function-calling}
 
-Hầu hết framework agent cần một JSON Schema cho mỗi tool. Một cách làm tốt là cung cấp một tool cho mỗi loại câu hỏi thay vì một shell thô. Đây là ví dụ cho `elements`:
+Khai báo một công cụ cho mỗi nhóm câu hỏi. Dùng JSON Schema để giới hạn những tham số mà trợ lý có thể truyền vào. Ví dụ dưới đây mô tả công cụ `elements`.
 
 ```text title="tool: ifc_elements"
 {
@@ -68,7 +68,7 @@ Hầu hết framework agent cần một JSON Schema cho mỗi tool. Một cách 
 }
 ```
 
-Handler của tool chuyển đầu vào thành danh sách tham số rồi chạy binary. Hãy truyền tham số dưới dạng danh sách, đừng bao giờ ghép thành một chuỗi shell, để các bộ lọc chứa `<`, `>` hay `!` không bị shell diễn giải:
+Hàm xử lý của công cụ chuyển đầu vào thành danh sách tham số rồi chạy tệp thực thi. Hãy truyền tham số dưới dạng danh sách, đừng bao giờ ghép thành một chuỗi shell, để các bộ lọc chứa `<`, `>` hay `!` không bị shell diễn giải:
 
 <Tabs>
 <Tab label="Python">
@@ -115,22 +115,22 @@ export function ifcElements(file: string, o: { types?: string[]; where?: string[
 </Tab>
 </Tabs>
 
-Bên trong một ứng dụng, hãy gọi [C ABI](c-abi.html) hoặc một [binding ngôn ngữ](bindings.html) thay vào đó. Chúng nhận cùng các tham số dưới dạng JSON và không cần khởi động tiến trình.
+Bên trong một ứng dụng, hãy gọi [C ABI](c-abi.html) hoặc một [SDK](bindings.html) thay vào đó. Chúng nhận cùng các tham số dưới dạng JSON và không cần khởi động tiến trình.
 
-## Chiến lược khuyến nghị cho agent {#recommended-agent-strategy}
+## Chiến lược khuyến nghị cho trợ lý AI {#recommended-agent-strategy}
 
 <Steps>
 
-1. **Định hướng.** Chạy `ifcnext -f json info FILE --top 0`. Lệnh trả về schema, đơn vị và số lượng của mọi kiểu entity. Nhờ đó agent biết, chẳng hạn, tường là `IfcWall` hay `IfcWallStandardCase`.
+1. **Định hướng.** Chạy `ifcnext -f json info FILE --top 0`. Lệnh trả về lược đồ, đơn vị và số lượng của mọi kiểu thực thể. Nhờ đó trợ lý AI biết, chẳng hạn, tường là `IfcWall` hay `IfcWallStandardCase`.
 2. **Đếm trước khi liệt kê.** Dùng `--count` hoặc `-g type` trước. Cả hai lấy từ chỉ mục và trả về tức thì. Chỉ liệt kê bản ghi khi số lượng đủ nhỏ để vừa context window.
 3. **Chọn trường.** Yêu cầu `-s id,guid,name,storey,…` thay vì bản ghi đầy đủ, vốn chứa mọi bộ thuộc tính.
 4. **Tìm tên thuộc tính.** Lấy một bản ghi đầy đủ (`-t IfcDoor -l 1`) để xem mô hình này có những bộ thuộc tính nào. Sau đó lọc theo chúng.
-5. **Tổng hợp trong tool, không phải trong mô hình AI.** Dùng `-g` và `--sum` thay vì đọc hàng nghìn dòng vào context.
-6. **Coi mã thoát 1 là "không có kết quả".** Đó không phải là lỗi.
+5. **Tổng hợp trong công cụ, không phải trong mô hình AI.** Dùng `-g` và `--sum` thay vì đọc hàng nghìn dòng vào context.
+6. **Đọc mã thoát theo từng lệnh.** Với truy vấn, mã 1 có thể nghĩa là không có kết quả. Với lệnh kiểm tra, hãy đọc báo cáo để biết yêu cầu nào chưa đạt.
 
 </Steps>
 
-## Các lỗi agent nên lường trước {#errors-an-agent-should-expect}
+## Các lỗi trợ lý AI nên lường trước {#errors-an-agent-should-expect}
 
 ```sh verify
 $ ifcnext -f json elements missing.ifc
@@ -139,9 +139,9 @@ $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "s
 {"error":{"code":"bad_input","message":"filter \"storey Level 1\": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or FIELD? / !FIELD?"}}
 ```
 
-Nội dung thông báo được viết để agent có thể tự sửa lời gọi của mình, ví dụ bằng cách thêm toán tử còn thiếu. Danh sách đầy đủ có trong [Lỗi & mã thoát](errors.html).
+Nội dung thông báo được viết để trợ lý AI có thể tự sửa lời gọi của mình, ví dụ bằng cách thêm toán tử còn thiếu. Danh sách đầy đủ có trong [Lỗi & mã thoát](errors.html).
 
-## CI và pipeline xử lý hàng loạt {#ci-and-batch-pipelines}
+## Kiểm tra tự động và xử lý hàng loạt {#ci-and-batch-pipelines}
 
 ```sh title="Validate every model in a folder (bash)"
 status=0

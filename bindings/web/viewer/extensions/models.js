@@ -30,7 +30,7 @@ export class ModelsExtension extends PanelExtension {
       try {
         await this.viewer.add(f);
       } catch (e) {
-        this.viewer.toast(e.message ?? String(e), { kind: "error" });
+        this.viewer.toast(this.viewer.errorText(e), { kind: "error" });
       }
     }
   }

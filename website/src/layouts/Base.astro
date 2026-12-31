@@ -7,7 +7,7 @@ import Search from "../components/Search.astro";
 import { t } from "../lib/site";
 interface Props { title: string; description?: string; lang: string; slug: string; kind: "home" | "doc" | "404" }
 const { title, description, lang, slug, kind } = Astro.props;
-const full = kind === "home" ? title : `${title} · ifcnext docs`;
+const full = kind === "home" ? title : `${title} · ${t(lang, "docs")} ifcnext`;
 const image = "https://ifcnext.org/assets/overview-social.png";
 ---
 <!doctype html>
@@ -38,8 +38,8 @@ const image = "https://ifcnext.org/assets/overview-social.png";
     })();
   </script>
 </head>
-<body data-copy={t(lang, "copy")} data-copied={t(lang, "copied")}>
-  <a class="skip" href="#content">Skip to content</a>
+<body data-tested={t(lang, "tested")} data-copy={t(lang, "copy")} data-copied={t(lang, "copied")}>
+  <a class="skip" href="#content">{t(lang, "skip")}</a>
   <Header lang={lang} slug={slug} kind={kind} />
   {/* without these comments Cloudflare takes "go@v0.7.0" or "three@0.160.0" for an e-mail address and hides it */}
   <Fragment set:html="<!--email_off-->" />

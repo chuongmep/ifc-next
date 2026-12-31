@@ -1,35 +1,35 @@
 ---
 title: "Mở mô hình trong trình duyệt"
-description: "Xem mô hình IFC ở dạng 3D mà không cần cài gì: xoay mô hình, chọn một phần tử và đọc thuộc tính của nó, rồi mở file của chính bạn."
+description: "Xem mô hình IFC ở dạng 3D mà không cần cài gì: xoay mô hình, chọn một phần tử và đọc thuộc tính của nó, rồi mở tệp của chính bạn."
 updated: "2026-12-26"
-source: "71577169cf2c"
+source: "a7c19ada9be2"
 ---
 
-<p class="lead">Khung 3D bên dưới là engine ifcnext đang chạy trong trình duyệt của bạn. Không cần cài gì, không có gì bị tải lên mạng.</p>
+<p class="lead">Mở mô hình mẫu trong trình duyệt và chọn một phần tử để xem thuộc tính. Sau đó, thử mở tệp IFC của bạn.</p>
 
 <View3D src="/samples/apartment.ifc" height="520" tools open caption="apartment.ifc, một căn hộ IFC4 nhỏ" />
 
 <Steps>
 
-1. **Chờ khung 3D phía trên tải xong.** Nó mở một căn hộ mẫu nhỏ. Nếu bạn thấy **Load 3D view**, hãy bấm vào đó. Bạn sẽ thấy mô hình và một thanh công cụ ở cạnh dưới.
+1. **Chờ khung 3D phía trên tải xong.** Mô hình mẫu là một căn hộ nhỏ. Nếu bạn thấy **Tải mô hình 3D**, hãy bấm vào đó. Bạn sẽ thấy mô hình và một thanh công cụ ở cạnh dưới.
 2. **Kéo bằng chuột trái.** Mô hình xoay theo. Trên điện thoại hoặc máy tính bảng, kéo bằng một ngón tay.
 3. **Giữ <kbd>Ctrl</kbd> (<kbd>⌘</kbd> trên Mac) và lăn con lăn chuột.** Khung nhìn phóng to về phía con trỏ. Không giữ phím thì con lăn cuộn trang. Trên màn hình cảm ứng, chụm hoặc mở hai ngón tay.
 4. **Kéo bằng chuột phải.** Khung nhìn di chuyển sang ngang. Trên màn hình cảm ứng, kéo bằng hai ngón tay.
-5. **Bấm vào một bức tường.** Bức tường được tô sáng, và bảng **Properties** (thuộc tính) mở ra. Bảng này hiện tên tường, lớp IFC của nó và mỗi bộ thuộc tính (property set) một mục. Thanh bên dưới khung nhìn cũng hiện lớp và tên.
-6. **Nhấn <kbd>Esc</kbd>.** Lựa chọn bị bỏ.
-7. **Bấm Fit the model** (vừa khung mô hình), biểu tượng hình vuông trên thanh bên dưới khung nhìn. Toàn bộ mô hình lại vừa trong khung nhìn.
-8. **Bấm Open your .ifc** trên thanh bên dưới khung nhìn, rồi chọn một file `.ifc` trên máy của bạn. Bạn cũng có thể kéo file thả vào khung nhìn. Mô hình của bạn thay cho căn hộ. File được đọc ngay trong trình duyệt và không rời khỏi máy của bạn.
+5. **Chọn một bức tường.** Trình xem tô sáng tường và mở bảng **Thuộc tính**. Bạn sẽ thấy tên tường, lớp IFC và các bộ thuộc tính. Tên và lớp IFC cũng hiện bên dưới khung nhìn.
+6. **Nhấn <kbd>Esc</kbd>.** Thao tác này bỏ chọn phần tử.
+7. **Bấm Vừa khung** trên thanh công cụ để xem lại toàn bộ mô hình.
+8. **Bấm Mở tệp IFC** trên thanh bên dưới khung nhìn, rồi chọn một tệp `.ifc` trên máy của bạn. Bạn cũng có thể kéo tệp thả vào khung nhìn. Mô hình của bạn thay cho căn hộ. Tệp được đọc ngay trong trình duyệt và không rời khỏi máy của bạn.
 
 </Steps>
 
-<p class="done"><b>Xong:</b> bạn đã mở một mô hình 3D, đọc thuộc tính của một phần tử và mở file của chính bạn.</p>
+<p class="done"><b>Xong:</b> bạn đã mở một mô hình 3D, đọc thuộc tính của một phần tử và mở tệp của chính bạn.</p>
 
 <Video name="viewer-select" />
 
-## Nên biết {#good-to-know}
+## Lưu ý {#good-to-know}
 
-- File lớn cần nhiều thời gian hơn. Mô hình hiện ra trước, rồi đầy dần. Bạn có thể xoay nó trong lúc tải.
-- File `.ifc` và `.ifc.gz` mở được. Hãy giải nén file `.ifczip` trước.
+- Tệp lớn cần nhiều thời gian hơn. Bạn có thể xoay mô hình ngay khi các phần tử đầu tiên xuất hiện.
+- Tệp `.ifc` và `.ifc.gz` mở được. Hãy giải nén tệp `.ifczip` trước.
 - Thanh công cụ còn nhiều thứ khác: cấu trúc mô hình, các loại phần tử, bảng dữ liệu, mặt cắt và phần cài đặt. [Dùng trình xem](web-viewer.html#using) giải thích từng thứ.
 
 <Cards>

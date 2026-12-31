@@ -7,7 +7,7 @@ const pages = pagesInOrder(lang);
 const i = pages.findIndex((p) => p.slug === slug);
 const prev = i > 0 ? pages[i - 1] : null, next = i >= 0 ? pages[i + 1] : null;
 ---
-<nav class="pager" aria-label="Pages">
+<nav class="pager" aria-label={t(lang, "pages")}>
   {prev ? <a class="prev" href={href(lang, prev.slug)}><small><Icon name="chevron-left" size={14} />{t(lang, "prev")}</small><span>{prev.title}</span></a> : <span></span>}
   {next && <a class="next" href={href(lang, next.slug)}><small>{t(lang, "next")}<Icon name="chevron-right" size={14} /></small><span>{next.title}</span></a>}
 </nav>

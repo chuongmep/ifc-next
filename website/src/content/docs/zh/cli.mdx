@@ -2,10 +2,10 @@
 title: "CLI 参考"
 description: "ifcnext 命令行完整参考：全局选项、所有命令、参数、输出结构和示例。"
 updated: "2026-12-13"
-source: "2d4c4cbd0324"
+source: "b5a979128a9a"
 ---
 
-<p class="lead">这是 `ifcnext` 命令的完整参考。要从程序本身获取相同信息，可运行 `ifcnext --help`、`ifcnext <command> --help`，或用 `ifcnext describe` 获取 JSON。</p>
+<p class="lead">用 `ifcnext --help` 列出 `ifcnext` 命令，用 `ifcnext <command> --help` 查看选项，或用 `ifcnext describe` 获取 JSON 格式的说明。</p>
 
 ```sh
 ifcnext [-j THREADS] [-f table|text|json|ndjson|csv] [--no-index] [-v…] [--log-level LEVEL] [--log-file PATH] <COMMAND> [ARGS]
@@ -13,7 +13,7 @@ ifcnext [-j THREADS] [-f table|text|json|ndjson|csv] [--no-index] [-v…] [--log
 
 ## 安装 {#install}
 
-适用于 Windows、Linux 和 macOS（x64 和 ARM64）的单个独立可执行文件：无需运行时，无需编译器。脚本会下载最新发布版本，用该版本的 `SHA256SUMS.txt` 校验，并将其放入你的 `PATH`，无需管理员权限。
+安装脚本会下载适用于 Windows、Linux 或 macOS（x64 或 ARM64）的最新可执行文件，按 `SHA256SUMS.txt` 校验后将其加入 `PATH`。安装无需管理员权限或编译器。
 
 <Tabs>
 <Tab label="Windows (PowerShell)">

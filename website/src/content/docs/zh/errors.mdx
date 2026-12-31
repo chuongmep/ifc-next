@@ -2,10 +2,10 @@
 title: "错误与退出码"
 description: "ifcnext CLI 和 C ABI 的错误码、JSON 错误格式和退出码。"
 updated: "2026-12-08"
-source: "04362ffe63e4"
+source: "074f233b1a95"
 ---
 
-<p class="lead">ifcnext 在所有地方都以相同的格式报告失败，因此脚本和智能体无需解析文字就能处理它们。</p>
+<p class="lead">根据错误码查找原因，确定脚本应如何处理。</p>
 
 ## CLI 退出码 {#cli-exit-codes}
 
@@ -18,7 +18,7 @@ source: "04362ffe63e4"
 
 ## CLI 错误格式 {#cli-error-shape}
 
-使用 `-f json`、`ndjson` 或 `csv` 时，错误以一行 JSON 输出到 **stderr**。此时 stdout 只包含数据，或者什么都没有：
+使用 `-f json`、`ndjson` 或 `csv` 时，从标准输出读取结果，从标准错误流读取错误。每条错误占一行 JSON。没有结果时，标准输出为空。
 
 ```sh verify
 $ ifcnext -f json info no/such/file.ifc
@@ -36,7 +36,7 @@ $ echo "hello" > notifc.ifc && ifcnext -f json info notifc.ifc
 
 <Callout type="warn">
 
-**一个例外：参数语法** 未知选项和缺失的参数在 ifcnext 运行之前就会被参数解析器拒绝。它们始终以文本形式输出并附带用法说明，退出码为 2，即使指定了 `-f json` 也是如此。智能体可以根据 `ifcnext describe` 构造调用来避免这类错误。
+**先检查参数。** 如果选项无法识别或缺少参数，即使指定了 `-f json`，程序也会用纯文本显示用法并返回退出码 2。生成命令前，可用 `ifcnext describe` 查询支持的选项。
 
 </Callout>
 

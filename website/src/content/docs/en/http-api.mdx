@@ -4,7 +4,7 @@ description: "The ifcnext REST API: one URL pattern for every operation, bearer-
 updated: "2026-12-13"
 ---
 
-<p class="lead">`ifcnext serve` turns a folder of IFC files into a small JSON API. It has one URL pattern for every operation, one way to authorize and one error format. The operations are the same ones the CLI, the [SDKs](bindings.html) and the [MCP server](mcp.html) run, so they return the same answers.</p>
+<p class="lead">Start `ifcnext serve` to query models over HTTP. The [SDKs](bindings.html) and [MCP server](mcp.html) use the same operations.</p>
 
 ## Quick start
 
@@ -16,7 +16,7 @@ curl 'http://localhost:8080/api/v1/count?model=house.ifc&types=IfcWall'
 # {"count":128}
 ```
 
-On your own machine no token is needed: the server listens on `127.0.0.1` only. To open it to a network, add a token (see [Authorization](#authorization)). For a team server, the [Docker image](self-hosting.html#docker) runs with `docker compose up -d`.
+The example listens only on `127.0.0.1`, so you can try it locally without a token. Configure [authorization](#authorization) before sharing it over a network. For a team deployment, start the [Docker image](self-hosting.html#docker) with `docker compose up -d`.
 
 ## Overview
 
@@ -137,7 +137,7 @@ curl -X POST https://ifc.example.com/api/v1/auth/api-keys -H "Authorization: Bea
 ```
 
 - `POST /api/v1/auth/login` answers `{"access_token", "token_type": "bearer", "expires_in": 43200, "expires_at", "username"}`. A wrong username or password is `401`.
-- The access token may do what the server's token may do, until it expires; then log in again. It still works after a restart and on every server of the same store, and changing the password ends every access token at once.
+- An access token inherits the server token’s permissions and works across restarts and servers that share the same store. Sign in again when it expires. Changing the password invalidates all access tokens immediately.
 - Every login request counts, right or wrong: 10 a minute per client address, then `429`.
 - On a non-local `--bind` the server refuses to start with a password shorter than 12 characters, or with a username without a password.
 

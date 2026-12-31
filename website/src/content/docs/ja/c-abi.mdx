@@ -2,10 +2,10 @@
 title: "C ABI と操作"
 description: "ifcnext の凍結された 8 関数の C ABI と、すべての言語バインディングが使う JSON 操作プロトコル。"
 updated: "2026-12-13"
-source: "004164089cb4"
+source: "f49e646206b3"
 ---
 
-<p class="lead">1 つのネイティブライブラリが**凍結された 8 つの C 関数**を公開しています。すべての機能は、これらの関数を通して送る JSON の*操作*です。 言語バインディングは文字列とバッファーを受け渡すだけなので、一度書けば新しい機能は自動的に使えるようになります。</p>
+<p class="lead">8 つの C 関数でモデルを開き、JSON リクエストを送り、結果を順に読み取ってリソースを解放します。</p>
 
 ```text
  your code (Python, C#, Java, Go, JS, …)
@@ -28,7 +28,7 @@ source: "004164089cb4"
 <tr><td>macOS</td><td>`libifcnext.dylib`</td><td>`libifcnext.a`</td></tr>
 </table>
 
-各リリースには、ヘッダーとこれらのライブラリを収めた `ifcnext-c-<version>-<platform>.zip` が添付されます（[GitHub Releases](https://github.com/chuongmep/ifc-next/releases)）。自分でビルドする場合は[ソースからのビルド](build-from-source.html#native-library)を参照してください。
+[GitHub Releases](https://github.com/chuongmep/ifc-next/releases) から環境に合った `ifcnext-c-<version>-<platform>.zip` をダウンロードしてください。ヘッダーとライブラリが同梱されています。自分でビルドする場合は[ソースからのビルド](build-from-source.html#native-library)を参照してください。
 
 ## 関数 {#functions}
 
@@ -61,7 +61,7 @@ void     ifcnext_free(ifcnext_bytes bytes);
 | `ifcnext_abi_version` | ABI バージョンを返します。`IFCNEXT_ABI_VERSION` と一致する必要があり、バインディングはライブラリの読み込み時にこれを確認します。 |
 | `ifcnext_new` | オブジェクトを作成します。`{"op":"open","path":…}` はモデルを開き、`{"op":"writer.new",…}` は IFC ライターを作成し、`{"op":"editor.open","path":…}` はファイルを編集用に開きます。`out_json` が新しいオブジェクトを説明します。 |
 | `ifcnext_call` | 操作を 1 つ実行します。`version` のような状態を持たない操作では `h` を `NULL` にできます。`in` は任意のバイナリ入力です。 |
-| `ifcnext_stream` | レコードの遅延ストリームを開始します。`ifcnext_next` が呼ばれるまで何も計算しません。 リクエストに `"batch": n` を付けると、レコードは最大 `n` 件 (上限 4096) ずつの JSON 配列で届き、レコードごとの呼び出しを省けます。 |
+| `ifcnext_stream` | レコードの遅延ストリームを開始します。`ifcnext_next` が呼ばれるまで何も計算しません。リクエストに `"batch": n` を付けると、レコードは最大 `n` 件 (上限 4096) ずつの JSON 配列で届き、レコードごとの呼び出しを省けます。 |
 | `ifcnext_next` | 次のレコードを返します。データがあれば `IFCNEXT_OK`、尽きれば `IFCNEXT_END`、それ以外は負のエラーです。途中で失敗したストリームはエラーで終わり、決して `IFCNEXT_END` では終わらないので、`IFCNEXT_END` は常に結果が完全であることを意味します。 |
 | `ifcnext_stream_close`、`ifcnext_close` | ストリームまたはオブジェクトを解放します。ストリームは元のオブジェクトを生かしておくので、先にモデルを閉じても安全です。 |
 | `ifcnext_free` | 返されたすべての `ifcnext_bytes` を解放します。空のものを渡しても構いません。 |
@@ -75,12 +75,12 @@ void     ifcnext_free(ifcnext_bytes bytes);
 ## プロトコル {#protocol}
 
 - **リクエスト**は `"op"` フィールドを持つ UTF-8 の JSON オブジェクトです。未知のフィールドは無視されるので、新しい任意引数が古い呼び出し側を壊すことはありません。
-- **レスポンス**は UTF-8 の JSON です。大量データ（頂点、インデックス、GLB のバイト列）はバイナリのサイドバッファーで渡され、 その内容を JSON が記述します。例：`{"bin":{"layout":…,"offsets":…}}`。
-- **エラー**はステータス `-1` を返し、JSON 出力に `{"error":{"code":"…","message":"…"}}` が入ります。 コードは `bad_request`、`unknown_op`、`not_implemented`、`ifc`、 `io`、`too_large` です。ステータス `-2` とコード `panic` は、内部エラーが境界で捕捉されたことを意味します。 パニックが呼び出し元のプロセスに波及することはありません。
-- **メモリ**：受け取ったバッファーはすべて呼び出し側のもので、`ifcnext_free` で解放します。 渡した文字列はコピーされるので、所有権は呼び出し側に残ります。
+- **レスポンス**は UTF-8 の JSON です。大量データ（頂点、インデックス、GLB のバイト列）はバイナリのサイドバッファーで渡され、その内容を JSON が記述します。例：`{"bin":{"layout":…,"offsets":…}}`。
+- **エラー**はステータス `-1` を返し、JSON 出力に `{"error":{"code":"…","message":"…"}}` が入ります。コードは `bad_request`、`unknown_op`、`not_implemented`、`ifc`、 `io`、`too_large` です。ステータス `-2` とコード `panic` は、内部エラーが境界で捕捉されたことを意味します。パニックが呼び出し元のプロセスに波及することはありません。
+- **メモリ**：受け取ったバッファーはすべて呼び出し側のもので、`ifcnext_free` で解放します。渡した文字列はコピーされるので、所有権は呼び出し側に残ります。
 - **スレッド**：1 つのハンドルに対する読み取り操作は、複数のスレッドから同時に実行できます。各ストリームは一度に 1 つのスレッドから使ってください。
-- **機能の検出**：`{"op":"version"}`（`NULL` ハンドルで呼ぶ）は、ABI バージョン、 クレートのバージョン、操作の一覧を返します。
-- **ログ**：既定では何も出力しません。`IFCNEXT_LOG` と `IFCNEXT_LOG_FILE`、または 静的な `log` 操作（`IFCNEXT_OP_LOG`）で有効にします。`diagnostics` （`IFCNEXT_OP_DIAGNOSTICS`）はバグ報告用のレポートを返します。どちらも ABI バージョン 1 の範囲内で追加されました。 [ログとバグ報告](logging.html)を参照してください。
+- **機能の検出**：`{"op":"version"}`（`NULL` ハンドルで呼ぶ）は、ABI バージョン、クレートのバージョン、操作の一覧を返します。
+- **ログ**：既定では何も出力しません。`IFCNEXT_LOG` と `IFCNEXT_LOG_FILE`、または静的な `log` 操作（`IFCNEXT_OP_LOG`）で有効にします。`diagnostics` （`IFCNEXT_OP_DIAGNOSTICS`）はバグ報告用のレポートを返します。どちらも ABI バージョン 1 の範囲内で追加されました。 [ログとバグ報告](logging.html)を参照してください。
 
 ## 操作（ABI v1） {#operations-abi-v1}
 
@@ -107,7 +107,7 @@ void     ifcnext_free(ifcnext_bytes bytes);
 | writer | `writer.new`、`writer.*` | new / call | IFC の書き出し。[IFC のエクスポート](ifc-export.html)を参照 <span class="tag">beta</span> |
 | editor | `editor.open`、`set_attribute`、`set_property`、`set_quantity`、`set_material`、`set_map_position`、`remove_unused`、`delete_element`、ライターの各操作、`save`。静的な `edit`、`merge` | new / call | 既存ファイルの編集。[IFC ファイルの編集](edit-ifc.html)を参照 <span class="tag">new</span> |
 
-`max_bytes` は受け付けるモデルの最大サイズ（バイト）です。`.ifc.gz` では展開後のデータで数えるので、 展開すると数 GB になる小さなファイルはその量に達した時点で拒否されます。非圧縮ファイルではファイルサイズです。それより大きいモデルは `too_large` で失敗します。省略、`null`、`0` は無制限を意味します。信頼できない入手元のモデルには設定してください。
+`max_bytes` は受け付けるモデルの最大サイズ（バイト）です。`.ifc.gz` では展開後のデータで数えるので、展開すると数 GB になる小さなファイルはその量に達した時点で拒否されます。非圧縮ファイルではファイルサイズです。それより大きいモデルは `too_large` で失敗します。省略、`null`、`0` は無制限を意味します。信頼できない入手元のモデルには設定してください。
 
 生のエンティティレコードは `{"id":12,"type":"IFCWALL","args":[…]}` のような形です。`args` では、参照は `"#12"` のような文字列、未設定の値は `null`、列挙値はそのままの文字列になります。 `ifcnext -f json query` と同じ形式です。
 
@@ -215,7 +215,7 @@ ifcnext = { path = "path/to/ifc-next/crates/ifcnext" }
 
 ## 互換性 {#compatibility}
 
-- **0.x リリース。**破壊的変更はマイナーバージョンが上がるとき（0.1 から 0.2）にだけ行い、そのすべてを [変更履歴](https://github.com/chuongmep/ifc-next/blob/main/CHANGELOG.md)に記載します。パッチリリースで何かが壊れることはありません。
+- <strong>0.x リリース。</strong>破壊的変更はマイナーバージョンが上がるとき（0.1 から 0.2）にだけ行い、そのすべてを [変更履歴](https://github.com/chuongmep/ifc-next/blob/main/CHANGELOG.md)に記載します。パッチリリースで何かが壊れることはありません。
 - <b>C 関数は安定しています。</b>8 つの関数、そのシグネチャ、ABI バージョン 1 は変わりません。これらに破壊的変更を加える場合は ABI バージョン 2 として出荷し、バインディングは `ifcnext_abi_version()` で理解できないライブラリを拒否できます。
-- **JSON 操作はマイナーバージョン内では増えるだけです。**新機能は、新しい操作、新しい任意のリクエストフィールド、 新しい結果フィールドとして追加されます。古いバインディングはそのまま動き、`version` で新しい操作を見つけられます。 操作やフィールドの削除・改名は破壊的変更とみなします。
-- **知らないものは無視します。**クライアントは認識できない結果フィールドを無視しなければならず、ライブラリも 未知のリクエストフィールドを無視します。
+- <strong>JSON 操作はマイナーバージョン内では増えるだけです。</strong>新機能は、新しい操作、新しい任意のリクエストフィールド、新しい結果フィールドとして追加されます。古いバインディングはそのまま動き、`version` で新しい操作を見つけられます。操作やフィールドの削除・改名は破壊的変更とみなします。
+- <strong>未知のフィールドは無視します。</strong>クライアントは認識できない結果フィールドを無視しなければならず、ライブラリも未知のリクエストフィールドを無視します。

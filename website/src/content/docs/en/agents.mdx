@@ -4,7 +4,7 @@ description: "Use ifcnext as a reliable tool for AI agents, scripts and CI: self
 updated: "2026-12-08"
 ---
 
-<p class="lead">ifcnext was designed to be called by programs, including LLM agents. It can describe itself, it never mixes data with chatter, it reports errors in a fixed shape, and it uses stable exit codes. An agent can learn it from one call and use it without guessing.</p>
+<p class="lead">Automate IFC queries with the CLI. Read results from standard output and use exit codes to decide what to do next.</p>
 
 <Callout>
 
@@ -21,7 +21,7 @@ updated: "2026-12-08"
 | Typed errors | On stderr: `{"error":{"code":"…","message":"…"}}` with codes `bad_input`, `io`, `ifc`, `internal` |
 | Exit codes | `0` success · `1` nothing found / validation problems · `2` bad input · `3` internal error |
 | Bounded output | ndjson and csv stream in batches. Use `-l N` or `\| head` to cap the size of a tool result. |
-| Read-only | No command modifies the IFC file. Only the index of a large file is saved, in ifcnext's own cache. |
+| Queries | Queries leave the IFC file unchanged. ifcnext may cache an index for large files. |
 
 ## Discover the interface
 
@@ -38,13 +38,13 @@ Top-level keys: `name`, `version`, `commands` (each with `name`, `about`, `alias
 
 <Callout>
 
-**Tip for agent builders** Put the output of `ifcnext describe` into the system prompt or the tool description. It is about 15 KB, so the agent knows every option without trial and error.
+**Discover the available commands.** Include the output of `ifcnext describe` in your tool definition or system prompt so the agent can check options before it runs a command.
 
 </Callout>
 
 ## A tool definition for function calling
 
-Most agent frameworks need a JSON Schema for each tool. A good pattern is to expose one tool per question type rather than a raw shell. This is an example for `elements`:
+Define one tool for each task and describe its inputs with JSON Schema. This example limits the arguments an agent can pass to `elements`.
 
 ```text title="tool: ifc_elements"
 {
@@ -67,7 +67,7 @@ Most agent frameworks need a JSON Schema for each tool. A good pattern is to exp
 }
 ```
 
-The tool handler turns the input into an argument list and runs the binary. Pass the arguments as a list, never as one shell string, so filters with `<`, `>` or `!` are not interpreted by a shell:
+Pass the arguments directly to the executable as a list. This keeps the shell from interpreting `<`, `>` or `!` in filters.
 
 <Tabs>
 <Tab label="Python">
@@ -125,7 +125,7 @@ Inside an application, call the [C ABI](c-abi.html) or a [language binding](bind
 3. **Select fields.** Ask for `-s id,guid,name,storey,…` instead of full records, which include every property set.
 4. **Discover property names.** Get one full record (`-t IfcDoor -l 1`) to see which property sets exist in this model. Then filter on them.
 5. **Aggregate in the tool, not in the model.** Use `-g` and `--sum` rather than reading thousands of rows into the context.
-6. **Treat exit code 1 as "no results".** It is not a failure.
+6. **Interpret exit code 1 in context.** A query may have no matches. For validation, read the report to see which checks failed.
 
 </Steps>
 

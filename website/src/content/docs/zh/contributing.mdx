@@ -2,10 +2,10 @@
 title: "参与贡献"
 description: "如何构建、测试并为 ifcnext 做贡献：开发环境、质量标准、代码位置，以及如何更新本文档。"
 updated: "2026-12-08"
-source: "9b2a89d73806"
+source: "fe42a2f0f002"
 ---
 
-<p class="lead">欢迎各种贡献：附带示例文件的问题报告、几何修复、绑定、导出器和文档。本页介绍如何参与代码开发，以及一项改动在合并前需要满足什么条件。</p>
+<p class="lead">了解如何附上示例模型报告问题、测试修复并提交拉取请求。</p>
 
 ## 开发环境 {#development-setup}
 
@@ -26,10 +26,10 @@ $ (cd website && bun run check)                              # docs: links, exam
 
 ## 质量标准 {#the-quality-bar}
 
-我们的原则是**“拿出证据，而不是空口声明”**。每项改动都要附带证据：
+我们的原则是<strong>“拿出证据，而不是空口声明”</strong>。每项改动都要附带证据：
 
-- **缺陷修复**要附带一个测试：修复前失败，修复后通过。对于几何问题，在 `crates/ifcnext-core/tests/` 下添加一个最小的 IFC 测试文件，并对体积、包围盒或封闭性做断言，而不只是“不 panic”。
-- **性能改动**要附带 `bench/measure.ps1` 或 `bench/scale.ps1` 的前后对比数据，并证明输出没有变化（例如转换后文件的 SHA-256 哈希一致）。
+- **修复缺陷。** 添加一个修复前失败、修复后通过的测试。涉及几何时，将能复现问题的最小 IFC 文件放在 `crates/ifcnext-core/tests/` 下，检查体积、包围盒或网格是否封闭。
+- **性能改进。** 用 `bench/measure.ps1` 或 `bench/scale.ps1` 分别测量改动前后的性能，并确认输出一致。例如，可以比较导出文件的 SHA-256 哈希值。
 - **新的 CLI 选项**会自动出现在 `ifcnext describe` 中。请在 `crates/ifcnext-cli/tests/cli.rs` 中添加 CLI 测试，并在本网站上为该选项编写文档。
 - **新的 ABI 操作**添加在 `crates/ifcnext-ops/src/ops/` 中，列入 `docs/ABI.md`，并由 ABI 往返测试覆盖。8 个 C 函数保持稳定（参见[兼容性](c-abi.html#compatibility)）。模型操作是 `MODEL_OPS` 中的一行：所有前端都读取这张表，并有测试要求它在 HTTP 文档中有对应的一行。
 - **绑定**必须在真实工具链上通过 `bindings/test_all.ps1`（报告 PASS），才能称为“已测试”。

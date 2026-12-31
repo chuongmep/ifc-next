@@ -2,10 +2,10 @@
 title: "変換：テーブル、スケジュール、3D"
 description: "ifcnext で IFC モデルを CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL、USD に変換する：CLI、SDK、HTTP、MCP、ブラウザーから。"
 updated: "2026-12-13"
-source: "1bc0e8337197"
+source: "5d10f2884c32"
 ---
 
-<p class="lead">`ifcnext convert` は IFC モデルを別の形式で書き出します：スプレッドシートやデータベース向けの**テーブル**、 **Primavera P6 スケジュール**、ビューアーやゲームエンジン向けの **3D** です。形式は出力の拡張子で決まります。 同じ変換は、すべての SDK、HTTP、MCP 経由の AI エージェント、ブラウザーでも使えます。</p>
+<p class="lead">`ifcnext convert` に出力ファイル名を指定します。拡張子に応じて表、Primavera P6 の工程表、3D モデルを出力します。</p>
 
 <table>
 <tr><th>種類</th><th>形式</th><th>拡張子</th><th>用途</th></tr>
@@ -22,7 +22,7 @@ source: "1bc0e8337197"
 <tr><td>USD</td><td>`.usda`</td><td>NVIDIA Omniverse、Apple Reality Composer、USD パイプライン</td></tr>
 </table>
 
-どのテーブル形式にも同じテーブルが入ります（[テーブル](#tables)を参照）。 `ifcnext convert --formats` で形式の一覧を表示できます。
+`ifcnext convert --formats` で出力形式の一覧を確認できます。どの表形式を選んでも、出力される[テーブル](#tables)は共通です。
 
 ## クイックスタート {#quick-start}
 
@@ -45,7 +45,11 @@ id,name,Pset_WallCommon.FireRating
 100,Wall 'A',REI60
 ```
 
-既存の出力は置き換えられます。`-n`（`--no-clobber`）を付けると既存の出力は残され、コマンドは終了コード 2 で終了します。 ファイルは完成した時点で初めて現れます：出力先の隣に書き込んでから所定の名前に変更するので、変換が失敗しても 書きかけのファイルが残ることはありません。1 つの出力を構成する複数のファイル（OBJ と `.mtl`、glTF と `.bin`）はまとめて置き換えられるか、どれも置き換えられないかのどちらかで、出力が入力ファイルや別の IFC ファイルになることはありません。`-t`（型、`*` グロブ）と `-w` （[フィルター](querying.html)）は、どの形式でも対象のオブジェクトを選びます。
+変換先に同名のファイルがあると、既定では上書きされます。元のファイルを残すには `-n`（`--no-clobber`）を指定してください。同名のファイルがある場合は終了コード 2 で処理が止まります。
+
+ifcnext は出力先のフォルダーに一時ファイルを作成し、変換に成功してからファイル名を変更します。OBJ と `.mtl`、glTF と `.bin` のように対になるファイルはまとめて更新します。入力ファイルやほかの IFC ファイルが上書きされることはありません。
+
+どの形式でも、`-t` でタイプを指定し（ワイルドカード `*` が使えます）、`-w` で[条件を指定](querying.html)して対象を絞り込めます。
 
 ## テーブル {#tables}
 
@@ -66,7 +70,7 @@ id,name,Pset_WallCommon.FireRating
 
 - `--tables properties,model` でテーブルを選びます。1 テーブルの形式では 1 つだけ指定できます： `--tables properties` でプロパティ値の CSV になります。
 - `--wide` / `--narrow` はレイアウトを変え、`-s`（`--select`）は `elements` の列とその順序を選び、`--no-properties` はプロパティ値を省きます。
-- 値は型を保ちます：SQLite、Parquet、Excel、JSON では数値は数値のままです。数量はファイル自身の単位で、 その単位は `unit` 列と `model` テーブルに記載されます。
+- 値は型を保ちます：SQLite、Parquet、Excel、JSON では数値は数値のままです。数量はファイル自身の単位で、その単位は `unit` 列と `model` テーブルに記載されます。
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc model.sqlite
@@ -90,12 +94,12 @@ GROUP BY e.storey;
 | 形式 | 詳細 |
 |---|---|
 | CSV, TSV | RFC 4180 のクォート、CRLF の改行、バイトオーダーマークなしの UTF-8 |
-| Excel | ヘッダー行は太字で、固定され、フィルターが付きます。Excel の上限 1,048,576 行を超えるテーブルは 別のシート（`elements 2`）に続き、セルに入りきらないテキストは切り詰められます。どちらも警告として報告されます。 |
-| SQLite | `elements.id` は `INTEGER PRIMARY KEY` なので、id による要素の検索は高速です。 クエリに必要なら `CREATE INDEX` でほかのインデックスを追加してください。 |
-| Parquet | 型付きの列（`STRING`、`INT64`、`DOUBLE`、`BOOLEAN`）、gzip 圧縮のページ。 プロパティ列の単位はファイルのメタデータ（`ifcnext.units`）に入ります |
-| DuckDB | DuckDB のファイル形式は文書化されていないため、テーブルを Parquet として書き出し、`duckdb` プログラムがそれを読み込みます。プログラムは `--duckdb`、`IFCNEXT_DUCKDB`、`PATH` の順で探され、 見つからなければコマンドは終了コード 3 で終了します。DuckDB は Parquet をそのまま読むこともできます：`SELECT * FROM 'walls.parquet'`。 |
+| Excel | ヘッダー行は太字で、固定され、フィルターが付きます。Excel の上限 1,048,576 行を超えるテーブルは別のシート（`elements 2`）に続き、セルに入りきらないテキストは切り詰められます。どちらも警告として報告されます。 |
+| SQLite | `elements.id` は `INTEGER PRIMARY KEY` なので、id による要素の検索は高速です。クエリに必要なら `CREATE INDEX` でほかのインデックスを追加してください。 |
+| Parquet | 型付きの列（`STRING`、`INT64`、`DOUBLE`、`BOOLEAN`）、gzip 圧縮のページ。プロパティ列の単位はファイルのメタデータ（`ifcnext.units`）に入ります |
+| DuckDB | DuckDB のファイル形式は文書化されていないため、テーブルを Parquet として書き出し、`duckdb` プログラムがそれを読み込みます。プログラムは `--duckdb`、`IFCNEXT_DUCKDB`、`PATH` の順で探され、見つからなければコマンドは終了コード 3 で終了します。DuckDB は Parquet をそのまま読むこともできます：`SELECT * FROM 'walls.parquet'`。 |
 
-すべてのライターは ifcnext の一部で、SQLite、Arrow、Excel のライブラリを下に使っていません。そのため ブラウザーでも変換できます。
+すべてのライターは ifcnext の一部で、SQLite、Arrow、Excel のライブラリを下に使っていません。そのためブラウザーでも変換できます。
 
 ## スケジュール：Primavera P6 XER {#schedules}
 
@@ -105,7 +109,7 @@ GROUP BY e.storey;
 
 - プロジェクトが WBS のルートで、各作業スケジュール（`IfcWorkSchedule`、`IfcWorkPlan`）はその下の WBS ノードになります。
 - 入れ子のタスクを持つタスクは WBS ノードになります。持たないタスクはアクティビティ、またはマイルストーンになります。
-- 日付、期間、進捗は `IfcTaskTime`（IFC4）または `IfcScheduleTimeControl`（IFC2X3）から取られ、 関係とそのラグは `IfcRelSequence`（FS、SS、FF、SF）から取られます。
+- 日付、期間、進捗は `IfcTaskTime`（IFC4）または `IfcScheduleTimeControl`（IFC2X3）から取られ、関係とそのラグは `IfcRelSequence`（FS、SS、FF、SF）から取られます。
 - 作業カレンダー（`IfcWorkCalendar`）は、稼働時間と休日を持つ P6 カレンダーになり、割り当てられたタスクまたは作業スケジュールに使われます。それ以外のタスクは P6 の標準カレンダー（週 5 日、08:00〜12:00 と 13:00〜17:00）を使います。
 - 期間は P6 の数え方どおり、タスクのカレンダーでの作業時間で、時刻も保たれます：13:00 から 8 時間の作業は翌日 12:00 に終わります。経過時間（elapsed）の期間は実時間で数えます。
 - P6 が受け付けないものは警告付きで整理されます：重複したアクティビティコードには接尾辞（`-2`）が付き、自分自身へのリンク、重複したリンク、ループを作るリンクは省かれます。
@@ -126,18 +130,18 @@ TASKPRED: 0 rows, 11 columns
 
 ## 3D
 
-プロダクトは並列にメッシュ化されてファイルにストリーミングされるので、どんな大きさのモデルも限られたメモリで変換できます。 デフォルトは IfcOpenShell の `IfcConvert` に準じます：`IfcOpeningElement`、`IfcSpace` と `IfcSpatialZone` は省かれ、 開口は壁とスラブから差し引かれます。
+プロダクトは並列にメッシュ化されてファイルにストリーミングされるので、どんな大きさのモデルも限られたメモリで変換できます。デフォルトは IfcOpenShell の `IfcConvert` に準じます：`IfcOpeningElement`、`IfcSpace` と `IfcSpatialZone` は省かれ、開口は壁とスラブから差し引かれます。
 
 <Video name="convert-3d" />
 
 | 形式 | 構造 | 要素への対応 |
 |---|---|---|
-| GLB, glTF | プロダクトごとに 1 ノード、繰り返しのアイテムはインスタンス化されたメッシュ、マテリアルは IFC スタイルから（名前と粗さを含む）。 `.gltf` には隣に `.bin` が付きます（`--embed` ならバッファーは中に入ります）。 フェイスセットのテクスチャも含まれます。[テクスチャ](geometry.html#textures)を参照してください。 | ノード名 = GlobalId。`extras`：`id`、`type`、`name` |
+| GLB, glTF | プロダクトごとに 1 ノード、繰り返しのアイテムはインスタンス化されたメッシュ、マテリアルは IFC スタイルから（名前と粗さを含む）。 `.gltf` には隣に `.bin` が付きます（`--embed` ならバッファーは中に入ります）。フェイスセットのテクスチャも含まれます。[テクスチャ](geometry.html#textures)を参照してください。 | ノード名 = GlobalId。`extras`：`id`、`type`、`name` |
 | OBJ + MTL | プロダクトごとに 1 グループ | グループ名 = GlobalId |
 | STL | 1 つのバイナリの三角形の集まり | なし |
 | USD | `/Model` の下にプロダクトごとに 1 つの `Xform`、色ごとに 1 つの `Mesh` | `ifc:globalId`、`ifc:class`、`ifc:name`、`ifc:id` |
 
-座標はどの形式でもメートルです。GLB と glTF は glTF の要件どおり Y-up、OBJ、STL、USD は IFC と同じく Z-up です。 `--y-up` / `--z-up` で軸を変更でき、`--center` はジオリファレンス済みモデルを 原点に移動します。すべてのジオメトリオプションと IFC ジオメトリの対応範囲は[ジオメトリ](geometry.html)にあります。
+座標はどの形式でもメートルです。GLB と glTF は glTF の要件どおり Y-up、OBJ、STL、USD は IFC と同じく Z-up です。 `--y-up` / `--z-up` で軸を変更でき、`--center` はジオリファレンス済みモデルを原点に移動します。すべてのジオメトリオプションと IFC ジオメトリの対応範囲は[ジオメトリ](geometry.html)にあります。
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
@@ -172,7 +176,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
 
 ## プログラムから使う {#from-code}
 
-すべての SDK に `convert`（ファイルへ）と、ファイルをメモリ上で返すバイト列版があり、さらに 1 回の呼び出しのために IFC ファイルを開く静的な `convert` もあります。オプションは上記の JSON フィールドです。ファイルへの変換は レポートを返します：
+すべての SDK に `convert`（ファイルへ）と、ファイルをメモリ上で返すバイト列版があり、さらに 1 回の呼び出しのために IFC ファイルを開く静的な `convert` もあります。オプションは上記の JSON フィールドです。ファイルへの変換はレポートを返します：
 
 ```sh verify
 $ ifcnext -f json convert crates/ifcnext-core/tests/data/wall_opening.ifc walls.glb -t IfcWall
@@ -253,7 +257,7 @@ let (data, _) = convert_bytes(&m, &Options { format: Some(Format::Parquet), ..Op
 </Tab>
 </Tabs>
 
-各言語のメソッド名は [SDK ガイド](bindings.html)にあります。バイト列版は 1 ファイルで完結するすべての形式を扱えます。 つまり OBJ（2 ファイル）と DuckDB 以外のすべてです。メモリ上では GLB は分割されず、glTF はバッファーを埋め込みます。
+各言語のメソッド名は [SDK ガイド](bindings.html)にあります。バイト列版は 1 ファイルで完結するすべての形式を扱えます。つまり OBJ（2 ファイル）と DuckDB 以外のすべてです。メモリ上では GLB は分割されず、glTF はバッファーを埋め込みます。
 
 ### HTTP と MCP から {#over-http-and-mcp}
 

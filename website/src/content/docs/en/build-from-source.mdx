@@ -4,11 +4,11 @@ description: "For contributors: build the ifcnext command line and native librar
 updated: "2026-12-11"
 ---
 
-<p class="lead">For contributors and for platforms without a prebuilt package: build the command line and the native library from the repository, and use each language binding straight from a checkout.</p>
+<p class="lead">Build the CLI and native library from source if you are modifying ifcnext or need a build for another platform.</p>
 
 <Callout>
 
-**Just using ifcnext?** You do not need any of this. Install the command line or the package for your language as shown on [Installation](installation.html): every package already contains the native library.
+**Looking for an installer?** Follow the [installation guide](installation.html) to get the CLI or a package for your language. You can skip the build steps below.
 
 </Callout>
 
@@ -17,7 +17,7 @@ updated: "2026-12-11"
 | Component | Version | Notes |
 |---|---|---|
 | Rust toolchain | 1.88 or newer | Install with [rustup](https://rustup.rs). Stable channel. |
-| C compiler / linker | Platform default | MSVC Build Tools on Windows, `cc` on Linux, Xcode CLT on macOS. Rust needs one anyway. |
+| C compiler / linker | Platform default | MSVC Build Tools on Windows, `cc` on Linux, Xcode CLT on macOS. Rust uses it to link the executable. |
 | Disk | \~1.5 GB | For the `target/` build directory |
 | Everything else | — | No OpenCASCADE, CGAL, Boost or Python. No code generation step. |
 

@@ -3,14 +3,14 @@ title: "あらゆるアプリから IFC を書き出す"
 badge: "ベータ"
 description: "ifcnext の IFC ライターと、Revit、ArchiCAD、Blender、SketchUp、Rhino、Tekla、そしてあらゆる glTF/OBJ ソース向けのエクスポーター。"
 updated: "2026-12-08"
-source: "c6bb94686274"
+source: "5e7d15d1a1fe"
 ---
 
-<p class="lead">ifcnext は独自のストリーミング IFC ライターを備えています。エクスポーターはホストアプリケーションの API からジオメトリとデータを取り出し、ライターに渡します。ライターは C ABI 経由で呼び出せるため、C#（Revit、Tekla）、Python（ArchiCAD、Blender、Rhino）、Ruby（SketchUp）など、どの言語からでも使えます。</p>
+<p class="lead">アプリから形状と属性を読み取り、IFC ファイルに書き出すエクスポーターを作成します。</p>
 
 <Callout type="warn">
 
-**状況** ライターライブラリ（`crates/ifcnext-write`）、その ABI 操作、すべての SDK のライター、 `ifcnext write` / `ifcnext create` コマンドは利用可能でテスト済みです。ホスト向けエクスポーターはまだ開発中で、何が使えるかは下の状況表に正確に示しています。建物をゼロからモデリングする場合（壁、ドア、窓、スラブ、部屋）は[IFC ファイルの作成](create-ifc.html)を参照してください。
+**対応状況**　書き出しライブラリ（`crates/ifcnext-write`）、ABI 操作、各 SDK、`ifcnext write` と `ifcnext create` はテスト済みです。アプリごとに対応状況が異なるため、下表を確認してください。モデルを一から作る場合は [IFC ファイルの作成](create-ifc.html)を参照してください。
 
 </Callout>
 

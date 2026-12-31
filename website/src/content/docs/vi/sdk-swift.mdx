@@ -1,24 +1,24 @@
 ---
-title: "Hướng dẫn Swift SDK"
+title: "Hướng dẫn SDK Swift"
 badge: "bản nháp"
-description: "Dùng ifcnext từ Swift: cài đặt, nạp thư viện, truy vấn phần tử, đọc dạng stream, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
+description: "Dùng ifcnext từ Swift: cài đặt, nạp thư viện, truy vấn phần tử, đọc theo luồng, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "a995562e5f3e"
+source: "c37829a47d0f"
 ---
 
-<p class="lead">Dùng ifcnext từ Swift: lỗi được throw và bản ghi đến dưới dạng một sequence để bạn lặp qua.</p>
+<p class="lead">Đọc từng phần tử IFC trong Swift và xử lý lỗi ngay tại bản ghi gặp sự cố.</p>
 
 <Video name="sdk-swift" />
 
 <Callout type="warn">
 
-**SDK mới** SDK Swift còn mới và được dùng ít hơn các SDK khác. Nếu có gì không chạy, hãy [mở một issue](https://github.com/chuongmep/ifc-next/issues/new/choose).
+**SDK mới** SDK Swift còn mới và được dùng ít hơn các SDK khác. Nếu có gì không chạy, hãy [mở một báo cáo lỗi](https://github.com/chuongmep/ifc-next/issues/new/choose).
 
 </Callout>
 
 ## 1. Cài đặt {#1-install}
 
-SwiftPM không lấy được package từ thư mục con của một repository, nên hãy tải mã nguồn của release (`git clone --depth 1 --branch v0.9.0 https://github.com/chuongmep/ifc-next`, hoặc gói mã nguồn trên [GitHub Releases](https://github.com/chuongmep/ifc-next/releases)) rồi thêm `bindings/swift` làm phụ thuộc cục bộ trong `Package.swift`:
+SwiftPM không lấy được gói từ thư mục con của một kho mã nguồn, nên hãy tải mã nguồn của bản phát hành (`git clone --depth 1 --branch v0.9.0 https://github.com/chuongmep/ifc-next`, hoặc gói mã nguồn trên [GitHub Releases](https://github.com/chuongmep/ifc-next/releases)) rồi thêm `bindings/swift` làm phụ thuộc cục bộ trong `Package.swift`:
 
 ```swift
 .package(path: "../ifc-next/bindings/swift"),
@@ -28,13 +28,13 @@ SwiftPM không lấy được package từ thư mục con của một repository
 
 ### Đặt thư viện ở đâu {#where-the-library-goes}
 
-Binding này link thư viện lúc build (`-lifcnext`), nên không có `IFCNEXT_LIB`. Lúc chạy, trình nạp của hệ điều hành phải tìm thấy thư viện: đặt nó cạnh file thực thi, hoặc thêm thư mục chứa nó vào `PATH` (Windows), `LD_LIBRARY_PATH` (Linux) hoặc `DYLD_LIBRARY_PATH` (macOS). Truyền thư mục cho linker bằng `-Xlinker -L<dir>`.
+Lớp liên kết này liên kết thư viện lúc biên dịch (`-lifcnext`), nên không có `IFCNEXT_LIB`. Lúc chạy, trình nạp của hệ điều hành phải tìm thấy thư viện: đặt nó cạnh tệp thực thi, hoặc thêm thư mục chứa nó vào `PATH` (Windows), `LD_LIBRARY_PATH` (Linux) hoặc `DYLD_LIBRARY_PATH` (macOS). Truyền thư mục cho trình liên kết bằng `-Xlinker -L<dir>`.
 
 Yêu cầu: Swift 5.9+ (macOS, Linux, Windows).
 
 ## 2. Ví dụ đầy đủ {#2-complete-example}
 
-Ví dụ mở một mô hình, in schema, đếm số tường, đọc dạng stream các bản ghi tường và sàn, nhóm chúng theo tầng và cho thấy lỗi được trả về thế nào. Các phần sau giải thích từng bước.
+Ví dụ này hiển thị phiên bản IFC và số tường, đọc lần lượt dữ liệu tường và sàn rồi nhóm theo tầng. Bước cuối minh họa cách xử lý lỗi.
 
 ```swift source="bindings/swift/Sources/Example/main.swift"
 // ifcnext from Swift: the example used in the docs (ifcnext.org/docs/sdk-swift.html).
@@ -110,20 +110,22 @@ error: bad_request
 
 ## 3. Truy vấn {#3-queries}
 
-Mọi ngôn ngữ dùng chung mô hình truy vấn trong [hướng dẫn truy vấn](querying.html):
+Bảng dưới đây tóm tắt các tham số. Xem [hướng dẫn truy vấn](querying.html) để kết hợp nhiều điều kiện.
 
 | Tham số | Ý nghĩa | Giá trị ví dụ |
 |---|---|---|
-| `types` | Đúng các lớp IFC được liệt kê; tự liệt kê các kiểu con ([vì sao](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `types` | Nhập đúng tên lớp hoặc dùng [ký tự đại diện](querying.html) để chọn cả các lớp con. | `["IfcWall", "IfcSlab"]` |
 | `where` | Bộ lọc, phải khớp tất cả ([cú pháp](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
 | `select` | Các trường của mỗi bản ghi (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
 | `limit` | Dừng sau N bản ghi | `100` |
 
-Các operation chưa có hàm hỗ trợ riêng được gọi qua lời gọi chung, với tên operation và các tham số như trong [tài liệu tham chiếu operation](c-abi.html). Ví dụ làm vậy với `group`. Operation mới thêm vào thư viện dùng được ngay, không cần cập nhật binding.
+Nếu SDK chưa có hàm riêng cho một thao tác, hãy truyền tên và tham số của thao tác đó vào hàm gọi chung. Ví dụ trên dùng cách này với `group`. Xem [danh sách thao tác và tham số](c-abi.html).
 
 ### Giá trị thuộc tính, có và không có đơn vị {#units}
 
-Giá trị của property và quantity trả về dạng thô: số theo đơn vị của dự án, chữ và true/false. Chọn `props` để lấy mọi property set của một phần tử, hoặc một trường dạng `Pset.Property`. Muốn hiện số kèm đơn vị, gọi `try m.units(fields)`: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị của dự án cho loại giá trị đó: giá trị có đơn vị riêng được quy đổi sang đơn vị này). Chữ, true/false và số đếm không có đơn vị. Gọi không kèm trường thì chỉ nhận đơn vị của dự án.
+Chọn `props` để lấy tất cả bộ thuộc tính hoặc dùng `Pset.Property` để lấy một trường cụ thể. Các đại lượng được quy đổi về đơn vị của dự án.
+
+Gọi `try m.units(fields)` để tra đơn vị của các trường đã chọn. Nếu không truyền tên trường, bạn chỉ nhận được danh sách đơn vị của dự án. Văn bản, giá trị đúng/sai và số đếm không có đơn vị.
 
 ```swift
 let fields = ["Qto_WallBaseQuantities.Length", "Pset_WallCommon.FireRating"]
@@ -141,7 +143,7 @@ let project = try m.units().project
 print("length unit: \(project["LENGTHUNIT"] ?? "")")
 ```
 
-Với mô hình mẫu, kết quả là:
+Kết quả trên mô hình mẫu
 
 ```text
 Wall 'A' Qto_WallBaseQuantities.Length = 4000
@@ -151,11 +153,11 @@ Wall 'A' Pset_WallCommon.FireRating = REI60
 length unit: mm
 ```
 
-Chiều dài trong mô hình tính bằng milimét là milimét. Xem [Giá trị và đơn vị](querying.html#units) để biết bộ lọc so sánh giá trị thế nào.
+Trong ví dụ này, giá trị 4000 tương ứng với 4 m vì dự án dùng milimét. Xem [Giá trị và đơn vị](querying.html#units) để biết bộ lọc so sánh giá trị thế nào.
 
 ## 4. Cây không gian {#tree}
 
-`try m.tree()` trả về cấu trúc của mô hình dưới dạng cây: dự án, rồi khu đất, công trình, các tầng và không gian, rồi các phần tử trong từng mục. Mỗi nút có `id`, `type`, `name` và `guid`, cùng `children`. Dùng nó để hiển thị cây trong ứng dụng hoặc duyệt mô hình theo từng tầng.
+`try m.tree()` trả về cây phân cấp của mô hình. Từ dự án, bạn có thể duyệt qua khu đất, công trình, từng tầng và không gian để tìm các phần tử. Mỗi nút có `id`, `type`, `name` và `guid`, cùng `children`. Duyệt danh sách nút con để hiển thị từng nhánh trong ứng dụng.
 
 ```swift
 func show(_ node: TreeNode, _ depth: Int = 0) {
@@ -166,7 +168,7 @@ func show(_ node: TreeNode, _ depth: Int = 0) {
 try m.tree().forEach { show($0) }
 ```
 
-Với mô hình mẫu, kết quả in ra:
+Kết quả trên mô hình mẫu
 
 ```text
 IFCPROJECT Demo École
@@ -179,7 +181,13 @@ IFCPROJECT Demo École
 
 ## 5. Phát hiện va chạm {#clash}
 
-`try m.clash(tests:)` kiểm tra các phần tử của một mô hình với nhau. Mỗi test có một `kind`: `hard` (phần tử chồng lên nhau), `clearance` (gần nhau hơn `tolerance` mét) hoặc `duplicate` (cùng một phần tử hai lần). `a` và `b` chọn hai phía bằng `types` và `where`, như trong truy vấn; không có `b` thì mọi cặp trong `a` đều được kiểm tra. `try clash(models:tests:)` kiểm tra nhiều file cùng lúc, ví dụ kiến trúc với MEP.
+`try m.clash(tests:)` kiểm tra các phần tử của một mô hình với nhau. Chọn kiểu kiểm tra bằng `kind`.
+
+- `hard` tìm các phần tử giao nhau.
+- `clearance` tìm các cặp có khoảng cách nhỏ hơn `tolerance` mét.
+- `duplicate` tìm các phần tử trùng nhau.
+
+Dùng `types` và `where` để chọn hai nhóm `a` và `b`. Nếu bỏ qua `b`, chương trình so sánh từng cặp trong nhóm `a`. `try clash(models:tests:)` kiểm tra nhiều tệp cùng lúc, ví dụ kiến trúc với MEP.
 
 ```swift
 let tests: [[String: Any]] = [
@@ -205,13 +213,15 @@ rail near wall: 2 clashes
   Wall A copy x Rail 1, distance 0.03 m
 ```
 
-Khoảng cách tính bằng mét, bất kể đơn vị của file: số âm là độ sâu hai phần tử chồng lên nhau, số dương là khoảng hở còn lại. Mỗi va chạm còn có `id`, `guid`, `type` và `storey` của cả hai phần tử, cùng `point` và `box` để zoom tới. Mọi tùy chọn của test có trong [tài liệu tham khảo clash](cli.html#clash).
+Khoảng cách luôn tính bằng mét. Giá trị âm cho biết độ sâu phần giao nhau. Giá trị dương cho biết khoảng hở.
 
-## 6. Stream và giải phóng tài nguyên {#6-streaming-and-cleanup}
+Dùng `id`, `guid`, `type` và `storey` để nhận diện hai phần tử, rồi dùng `point` và `box` để phóng to vùng va chạm. Xem [các tùy chọn kiểm tra](cli.html#clash).
 
-Mỗi phần tử của `Records` là một `Result`, nên lỗi xảy ra giữa stream sẽ hiện ở đúng phần tử đó (`try item.get()`). Stream đóng khi kết thúc hoặc khi `Records` được giải phóng.
+## 6. Đọc dữ liệu theo luồng và giải phóng tài nguyên {#6-streaming-and-cleanup}
 
-Mở mô hình một lần rồi dùng lại: khi có chỉ mục đã lưu, việc mở chỉ mất vài mili giây kể cả với file rất lớn (xem [mô hình lớn](large-models.html)).
+Mỗi phần tử của `Records` là một `Result`. Gọi `try item.get()` để lấy dữ liệu hoặc nhận lỗi tại bản ghi hiện tại. Luồng đóng khi đọc hết hoặc khi `Records` được giải phóng.
+
+Khi chạy nhiều truy vấn, bạn chỉ cần mở mô hình một lần. Với [mô hình lớn](large-models.html), chỉ mục đã lưu giúp rút ngắn thời gian mở lại.
 
 ## 7. Lỗi {#7-errors}
 
@@ -219,9 +229,11 @@ Các hàm `throw` `IfcError`; bắt nó bằng `catch let e as IfcError` rồi �
 
 Mã lỗi giống nhau ở mọi ngôn ngữ: `bad_request`, `io`, `ifc`, `unknown_op`, … Xem [tài liệu tham chiếu lỗi](errors.html).
 
-### Ghi log và báo lỗi {#logging}
+### Ghi nhật ký và báo lỗi {#logging}
 
-Thư viện giữ 500 bản ghi log gần nhất trong bộ nhớ và có thể ghi chúng ra file hoặc stderr, cho toàn bộ tiến trình; nó không bao giờ ghi nội dung mô hình hay thông tin bí mật. Các biến môi trường `IFCNEXT_LOG` và `IFCNEXT_LOG_FILE` đặt cùng các thiết lập đó khi khởi động. Báo cáo chẩn đoán (phiên bản, nền tảng, thiết lập log, các bản ghi gần đây, lỗi cuối cùng) là thứ cần đính kèm khi báo lỗi. Chi tiết tại [Ghi log và chẩn đoán](logging.html).
+Thư viện lưu 500 dòng nhật ký gần nhất trong bộ nhớ. Đặt `IFCNEXT_LOG` và `IFCNEXT_LOG_FILE` khi khởi động để chọn mức chi tiết và tệp ghi nhật ký cho toàn bộ tiến trình.
+
+Khi báo lỗi, hãy đính kèm báo cáo chẩn đoán. Báo cáo gồm phiên bản, nền tảng, cấu hình nhật ký, các dòng gần nhất và lỗi cuối cùng. Xem [Nhật ký và chẩn đoán](logging.html).
 
 ```swift
 _ = try setLog(level: "debug", file: "ifcnext.log") // nil keeps a value
@@ -234,38 +246,40 @@ print(try diagnostics(recent: 200))                 // attach this to bug report
 
 | Lời gọi | Trả về | Ghi chú |
 |---|---|---|
-| `try Model(path:)` | Model | Gọi `close()` (hoặc `defer`) |
-| `try m.info()` | \[String: Any\] |   |
+| `try Model(path:)` | Mô hình | Gọi `close()` (hoặc `defer`) |
+| `try m.info()` | \[Chuỗi: Any\] |   |
 | `try m.count(types:, where:)` | Int |   |
 | `try m.get([ids])` | \[Any\] |   |
 | `try m.elements(types:, where:, select:, limit:)` | Records | `Sequence` gồm các `Result<Any, Error>` |
-| `try m.clash(tests:name:)` | ClashReport | Phát hiện va chạm (clash): `tests` như trong [ifcnext clash](cli.html#clash) |
-| `try clash(models:tests:)` | ClashReport | Kiểm tra nhiều file cùng lúc; `models` là đường dẫn hoặc `{path, name}` |
-| `try m.convert(output, options:)` | ConvertReport | Chuyển đổi ra file: bảng, tiến độ P6 hoặc 3D, định dạng lấy theo phần mở rộng; tùy chọn giống như trong [Chuyển đổi](convert.html) |
+| `try m.clash(tests:name:)` | ClashReport | Phát hiện va chạm: `tests` như trong [ifcnext clash](cli.html#clash) |
+| `try clash(models:tests:)` | ClashReport | Kiểm tra nhiều tệp cùng lúc; `models` là đường dẫn hoặc `{path, name}` |
+| `try m.convert(output, options:)` | ConvertReport | Chuyển đổi ra tệp: bảng, tiến độ P6 hoặc 3D, định dạng lấy theo phần mở rộng; tùy chọn giống như trong [Chuyển đổi](convert.html) |
 | `try m.convertBytes(format, options:)` | (data: Data, report: ConvertReport) | Chuyển đổi trong bộ nhớ (mọi định dạng trừ obj và duckdb) |
-| `try convert(path:output:options:)` | ConvertReport | Chuyển đổi một file mà không giữ nó mở; `convertFormats()` liệt kê các định dạng |
-| `try m.validate(_:options:)` | ValidationReport | Kiểm tra dữ liệu theo quy tắc (công thức, đối tượng quy tắc, bộ quy tắc, văn bản quy tắc hoặc file IDS); tùy chọn giống như trong [Kiểm tra](validate.html) |
+| `try convert(path:output:options:)` | ConvertReport | Chuyển đổi một tệp mà không giữ nó mở; `convertFormats()` liệt kê các định dạng |
+| `try m.validate(_:options:)` | ValidationReport | Kiểm tra dữ liệu theo quy tắc (công thức, đối tượng quy tắc, bộ quy tắc, văn bản quy tắc hoặc tệp IDS); tùy chọn giống như trong [Kiểm tra](validate.html) |
 | `try m.evaluate(_:types:where:limit:)` | \[FormulaValue\] | Giá trị của một công thức trên từng phần tử |
-| `try validate(path:rules:options:)` | ValidationReport | Kiểm tra một file mà không giữ nó mở; `checkFormula(_:)` biên dịch một công thức |
-| `try m.call(op, args), try m.stream(op, args)` | Any?, Records | Mọi operation |
-| `try call(op, args)` | Any? | Operation không cần trạng thái, như `version` |
-| `IfcError` | Error | `.code`, `.message` |
+| `try validate(path:rules:options:)` | ValidationReport | Kiểm tra một tệp mà không giữ nó mở; `checkFormula(_:)` biên dịch một công thức |
+| `try m.call(op, args), try m.stream(op, args)` | Any?, Records | Mọi thao tác |
+| `try call(op, args)` | Any? | Thao tác không cần trạng thái, như `version` |
+| `IfcError` | Lỗi | `.code`, `.message` |
 | `try m.units(fields)` | UnitsResult | [Giá trị thuộc tính và đơn vị](#units) |
 | `try m.tree()` | \[TreeNode\] | [Cây không gian](#tree) |
 
-## 9. Tạo file IFC {#writing}
+## 9. Tạo tệp IFC {#writing}
 
-Binding cũng ghi được IFC: một `Writer` với một phương thức cho mỗi thao tác dựng hình (tầng, tường có cửa đi và cửa sổ, sàn, không gian, cột, dầm, khối hộp, phần tử, lỗ mở, pset) và hàm `create(path, ops)` chỉ cần một lời gọi. Smoke test của binding ghi một bức tường có một cửa đi và một cửa sổ cùng một sàn, rồi đọc lại. Mã Swift và ngôn ngữ operation có tại [Tạo file IFC](create-ifc.html).
+Dùng `Writer` để tạo từng tầng, tường, sàn và lỗ mở. Nếu đã có sẵn danh sách thao tác, bạn có thể gọi `create(path, ops)` một lần để ghi cả mô hình.
 
-## Phát triển chính ifcnext? {#from-source}
+Xem ví dụ Swift trong [Tạo tệp IFC](create-ifc.html).html).
 
-Mọi thứ ở trên dùng các package đã phát hành. Để sửa engine hoặc binding, hoặc nhắm tới một nền tảng chưa có thư viện build sẵn, xem [Build từ mã nguồn: Swift](build-from-source.html#swift).
+## Khi nào cần biên dịch từ mã nguồn? {#from-source}
+
+Các ví dụ trên dùng gói đã phát hành. Nếu bạn muốn sửa thư viện hoặc dùng nền tảng chưa có gói cài đặt, hãy xem [Biên dịch từ mã nguồn: Swift](build-from-source.html#swift).
 
 ## Bước tiếp theo {#next-steps}
 
 <Cards>
 <Card href="querying.html" title="Truy vấn phần tử">Chi tiết về bộ lọc, trường và nhóm.</Card>
-<Card href="create-ifc.html" title="Tạo file IFC">Tường, cửa đi, cửa sổ, sàn và phòng.</Card>
-<Card href="c-abi.html" title="Operation">Mọi operation và tham số của chúng.</Card>
-<Card href="bindings.html" title="Tất cả SDK">Trạng thái của 12 binding ngôn ngữ.</Card>
+<Card href="create-ifc.html" title="Tạo tệp IFC">Tường, cửa đi, cửa sổ, sàn và phòng.</Card>
+<Card href="c-abi.html" title="Thao tác">Tra tên thao tác và các tham số.</Card>
+<Card href="bindings.html" title="Tất cả SDK">So sánh yêu cầu cài đặt của 12 SDK.</Card>
 </Cards>

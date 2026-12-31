@@ -52,7 +52,7 @@ export class PropertiesExtension extends PanelExtension {
     try {
       r = await this.viewer.properties(p);
     } catch (e) {
-      if (this.product === p) body.replaceChildren(el("div.ifc-empty", { text: e.message }));
+      if (this.product === p) body.replaceChildren(el("div.ifc-empty", { text: this.viewer.errorText(e) }));
       return;
     }
     if (this.product !== p || this.selection?.length > 1) return; // the selection changed while reading

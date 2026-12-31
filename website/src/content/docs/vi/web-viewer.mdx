@@ -1,12 +1,12 @@
 ---
-title: "Trình xem web & UI framework"
+title: "Trình xem 3D và các thành phần giao diện"
 badge: "mới"
-description: "Trình xem IFC dựng sẵn cho trình duyệt, chạy trên ifcnext WebAssembly: thanh công cụ, panel, menu ngữ cảnh, khối điều hướng, thuộc tính, mặt cắt, cài đặt, giao diện tải cho hình học dạng stream, theme, ngôn ngữ và hệ thống extension."
+description: "Trình xem IFC dựng sẵn cho trình duyệt, chạy trên ifcnext WebAssembly: thanh công cụ, bảng điều khiển, trình đơn ngữ cảnh, khối điều hướng, thuộc tính, mặt cắt, cài đặt, giao diện tải cho hình học theo luồng, giao diện, ngôn ngữ và hệ thống tiện ích mở rộng."
 updated: "2026-12-26"
-source: "8c348676295a"
+source: "2630da579648"
 ---
 
-<p class="lead">`ifcnext-viewer.js` là một trình xem IFC hoàn chỉnh cho trình duyệt chỉ với một lệnh gọi: khung nhìn 3D với xoay, kéo và thu phóng, thanh công cụ, các panel nổi, menu ngữ cảnh, khối điều hướng, cây cấu trúc mô hình, loại phần tử, thuộc tính, mặt cắt, hộp cắt, cài đặt và giao diện tải hiển thị hình học ngay khi nó được stream về. Mọi phần đều thay được: màu sắc và kích thước là CSS token, văn bản là các bảng bạn có thể dịch, và tính năng là các extension bạn có thể gỡ bỏ, cấu hình hoặc tự viết.</p>
+<p class="lead">Dùng `ifcnext-viewer.js` để nhúng trình xem IFC 3D vào trang web. Mở một mô hình rồi tùy chỉnh thanh công cụ, các bảng và thao tác điều khiển.</p>
 
 <Callout type="tip">
 
@@ -17,37 +17,37 @@ source: "8c348676295a"
 <Cards>
 <Card title="">
 
-**Viewer**
+**Trình xem**
 
 Khung nhìn 3D, mô hình, chọn, hiển thị, camera, lệnh và sự kiện.
 
 </Card>
 <Card title="">
 
-**Extension**
+**Tiện ích mở rộng**
 
-Mỗi tính năng là một extension. Nạp, gỡ, cấu hình hoặc tự viết.
-
-</Card>
-<Card title="">
-
-**Thành phần UI**
-
-Thanh công cụ, panel, menu ngữ cảnh, thông báo và giao diện tải, tất cả đều định kiểu bằng token.
+Mỗi tính năng là một tiện ích mở rộng. Nạp, gỡ, cấu hình hoặc tự viết.
 
 </Card>
 <Card title="">
 
-**Theme**
+**Thành phần giao diện**
 
-Sáng, tối, tự động hoặc của riêng bạn; token nào cũng đổi được lúc chạy.
+Thanh công cụ, bảng điều khiển, trình đơn ngữ cảnh, thông báo và giao diện tải, tất cả đều định kiểu bằng biến giao diện.
+
+</Card>
+<Card title="">
+
+**Giao diện**
+
+Sáng, tối, tự động hoặc của riêng bạn; biến giao diện nào cũng đổi được lúc chạy.
 
 </Card>
 </Cards>
 
 ## Bắt đầu nhanh {#quick-start}
 
-Trình xem là gói npm `@chuongmep/ifcnext-web` và cần three.js (0.160 trở lên). Hãy cung cấp cho nó một phần tử có kích thước, rồi mở một mô hình. Với bundler (Vite, webpack, esbuild, Next.js):
+Cài gói npm `@chuongmep/ifcnext-web` cùng three.js từ phiên bản 0.160. Đặt chiều rộng và chiều cao cho phần tử chứa trình xem trước khi mở mô hình. Ví dụ sau dùng được với Vite, webpack, esbuild hoặc Next.js.
 
 <Video name="viewer-embed" />
 
@@ -62,7 +62,7 @@ const viewer = await Viewer.create("#app");
 await viewer.load("models/house.ifc");       // a URL, File, Blob or ArrayBuffer; .ifc, .ifc.gz or .ifczip
 ```
 
-Hoặc trong một trang HTML thuần, không cần bước build, từ CDN:
+Hoặc trong một trang HTML thuần, không cần bước biên dịch, từ CDN:
 
 ```html
 <div id="app" style="height: 100vh"></div>
@@ -97,47 +97,47 @@ Hoặc trong một trang HTML thuần, không cần bước build, từ CDN:
 </script>
 ```
 
-Thẻ script nhận `data-three="URL"` để dùng một module three.js khác và `data-auto="false"` để không tự mở gì. `IfcNext.Viewer` và `IfcNext.THREE` có giá trị sau khi `IfcNext.load()` xong; mỗi phần tử phát sự kiện `ifcnext:ready` (hoặc `ifcnext:error`) và giữ trình xem của nó trong `element.ifcnextViewer`.
+Thẻ tập lệnh nhận `data-three="URL"` để dùng một mô-đun three.js khác và `data-auto="false"` để không tự mở gì. `IfcNext.Viewer` và `IfcNext.THREE` có giá trị sau khi `IfcNext.load()` xong; mỗi phần tử phát sự kiện `ifcnext:ready` (hoặc `ifcnext:error`) và giữ trình xem của nó trong `element.ifcnextViewer`.
 
-Gói này mang theo engine (`ifcnext.wasm`, `ifcnext-mt.wasm`) và tìm nó cạnh các script của mình, dù từ `node_modules` hay từ CDN; các worker cũng khởi động từ CDN. Bundler phải sao chép các file của gói nguyên trạng (Vite: thêm gói vào `optimizeDeps.exclude`), vì các script nạp file `.wasm` và worker theo URL.
+Gói này mang theo bộ xử lý (`ifcnext.wasm`, `ifcnext-mt.wasm`) và tìm nó cạnh các tập lệnh của mình, dù từ `node_modules` hay từ CDN; các worker cũng khởi động từ CDN. Bundler phải sao chép các tệp của gói nguyên trạng (Vite: thêm gói vào `optimizeDeps.exclude`), vì các tập lệnh nạp tệp `.wasm` và worker theo URL.
 
-`Viewer.create` nạp stylesheet (`ifcnext-viewer.css`, cạnh script), khởi động engine trong các worker và nạp các extension mặc định. Không có gì được tải lên: file được WebAssembly đọc ngay trong trình duyệt. `examples/web-viewer/index.html` là một trang đầy đủ xây dựng theo cách này (chọn file, kéo thả, `?file=` trên URL).
+`Viewer.create` nạp stylesheet (`ifcnext-viewer.css`, cạnh tập lệnh), khởi động bộ xử lý trong các worker và nạp các tiện ích mở rộng mặc định. Không có gì được tải lên: tệp được WebAssembly đọc ngay trong trình duyệt. `examples/web-viewer/index.html` là một trang đầy đủ xây dựng theo cách này (chọn tệp, kéo thả, `?file=` trên URL).
 
 <Callout>
 
-**Thread** Phục vụ trang với các header `Cross-Origin-Opener-Policy: same-origin` và `Cross-Origin-Embedder-Policy: require-corp` thì engine dùng mọi nhân CPU (`examples/web-viewer/serve.mjs` làm vậy). Thiếu chúng nó vẫn chạy, với một thread cho mỗi worker.
+**Luồng xử lý** Phục vụ trang với các trường tiêu đề `Cross-Origin-Opener-Policy: same-origin` và `Cross-Origin-Embedder-Policy: require-corp` thì bộ xử lý dùng mọi nhân CPU (`examples/web-viewer/serve.mjs` làm vậy). Thiếu chúng nó vẫn chạy, với một luồng xử lý cho mỗi worker.
 
 </Callout>
 
 
 ### Dùng thử {#try-it}
 
-Viewer đầy đủ, đúng như `Viewer.create` tạo ra: thanh công cụ, cây mô hình, thuộc tính, mặt cắt. Trong Markdown của tài liệu, đây là `<View3D tools>` ([Viết tài liệu](writing-docs.html)). Ở đây con lăn chuột cuộn trang: giữ <kbd>Ctrl</kbd> (<kbd>⌘</kbd> trên Mac) để thu phóng.
+Trình xem đầy đủ, đúng như `Viewer.create` tạo ra: thanh công cụ, cây mô hình, thuộc tính, mặt cắt. Trong Markdown của tài liệu, đây là `<View3D tools>` ([Viết tài liệu](writing-docs.html)). Ở đây con lăn chuột cuộn trang: giữ <kbd>Ctrl</kbd> (<kbd>⌘</kbd> trên Mac) để thu phóng.
 
-<View3D src="/samples/apartment.ifc" height="520" tools caption="apartment.ifc trong viewer đầy đủ" />
+<View3D src="/samples/apartment.ifc" height="520" tools caption="apartment.ifc trong trình xem đầy đủ" />
 
 ## Sử dụng trình xem {#using}
 
 Phần này dành cho người xem mô hình trong trình xem; phần còn lại của trang dành cho lập trình viên muốn nhúng nó vào một trang. Mọi thứ dưới đây hoạt động như mô tả trong `examples/web-viewer` với các tùy chọn mặc định.
 
-Thanh công cụ ở dưới cùng chứa, từ trái sang phải: **Về góc nhìn ban đầu**, **Xoay**, **Di chuyển**, **Chọn theo khung**, **Góc nhìn** · **Cấu trúc mô hình**, **Loại phần tử**, **Bảng dữ liệu** · **Mặt cắt**, **Hộp cắt** · **Thuộc tính** · **Cài đặt**, sau đó là một mũi tên để thu gọn thanh công cụ. Trỏ vào một nút để xem tên và phím tắt của nó. Mỗi panel có thể di chuyển bằng thanh tiêu đề, đổi kích thước từ góc, thu gọn bằng mũi tên ở đầu panel và đóng bằng ×; lần mở sau nó hiện lại đúng chỗ bạn để.
+Thanh công cụ ở dưới cùng chứa, từ trái sang phải: **Về góc nhìn ban đầu**, **Xoay**, **Di chuyển**, **Chọn theo khung**, **Góc nhìn** · **Cấu trúc mô hình**, **Loại phần tử**, **Bảng dữ liệu** · **Mặt cắt**, **Hộp cắt** · **Thuộc tính** · **Cài đặt**, sau đó là một mũi tên để thu gọn thanh công cụ. Trỏ vào một nút để xem tên và phím tắt của nó. Mỗi bảng điều khiển có thể di chuyển bằng thanh tiêu đề, đổi kích thước từ góc, thu gọn bằng mũi tên ở đầu bảng điều khiển và đóng bằng ×; lần mở sau nó hiện lại đúng chỗ bạn để.
 
 ### Mở mô hình {#use-open}
 
 <Video name="viewer-open" />
 
-1. Bấm **Open .ifc** ở góc trên bên phải và chọn file, hoặc thả một file `.ifc` (hoặc `.ifc.gz`, `.ifczip`) vào bất kỳ đâu trên trang. Một liên kết cũng có thể mở mô hình: `?file=models/house.ifc`.
-2. Một nhãn tròn ở góc dưới bên trái cho biết tiến độ tải. Mô hình xuất hiện sau giây lát rồi dần đầy đủ; bạn có thể xoay, chọn và mở panel trong khi phần còn lại đang về.
+1. Bấm **Mở tệp IFC** ở góc trên bên phải và chọn tệp, hoặc thả một tệp `.ifc` (hoặc `.ifc.gz`, `.ifczip`) vào bất kỳ đâu trên trang. Một liên kết cũng có thể mở mô hình: `?file=models/house.ifc`.
+2. Một nhãn tròn ở góc dưới bên trái cho biết tiến độ tải. Mô hình xuất hiện sau giây lát rồi dần đầy đủ; bạn có thể xoay, chọn và mở bảng điều khiển trong khi phần còn lại đang về.
 
-File không bao giờ rời khỏi máy bạn: nó được đọc ngay trong trình duyệt.
+Tệp không bao giờ rời khỏi máy bạn: nó được đọc ngay trong trình duyệt.
 
 ### Nhiều mô hình trong một khung nhìn {#use-models}
 
 <Video name="viewer-models" />
 
-1. Mở mô hình đầu tiên như trên. Sau đó mở **Mô hình** trên thanh công cụ và bấm **Thêm mô hình**, hoặc giữ <kbd>Shift</kbd> khi thả thêm file. Chọn hay thả nhiều file cùng lúc thì chúng được mở chung; một đường link có nhiều file cũng vậy: `?file=arch.ifc&file=mep.ifc`.
+1. Mở mô hình đầu tiên như trên. Sau đó mở **Mô hình** trên thanh công cụ và bấm **Thêm mô hình**, hoặc giữ <kbd>Shift</kbd> khi thả thêm tệp. Chọn hay thả nhiều tệp cùng lúc thì chúng được mở chung; một đường liên kết có nhiều tệp cũng vậy: `?file=arch.ifc&file=mep.ifc`.
 2. Mỗi mô hình được đặt theo toạ độ của chính nó, nên các mô hình của cùng một dự án (kiến trúc, kết cấu, MEP) khớp vào nhau như lúc được vẽ.
-3. Trong bảng Mô hình, mỗi dòng là một mô hình kèm số phần tử: con mắt để hiện hoặc ẩn, biểu tượng đích để phóng tới, dấu x để đóng. Mô hình đầu tiên là gốc toạ độ của khung nhìn nên không có nút đóng: mở file khác để bắt đầu lại.
+3. Trong bảng Mô hình, mỗi dòng là một mô hình kèm số phần tử: con mắt để hiện hoặc ẩn, biểu tượng đích để phóng tới, dấu x để đóng. Mô hình đầu tiên là gốc toạ độ của khung nhìn nên không có nút đóng: mở tệp khác để bắt đầu lại.
 4. Mọi thứ khác đều chạy trên tất cả mô hình: chọn, ẩn và cô lập, cây cấu trúc (mỗi mô hình một gốc), bảng dữ liệu (thêm cột **Mô hình**), thuộc tính (kèm tên mô hình) và kiểm tra va chạm (các mô hình trong khung nhìn được kiểm tra với nhau).
 
 ### Di chuyển {#use-move}
@@ -156,12 +156,12 @@ Mọi thao tác chuột và phím được liệt kê ở [Điều hướng và 
 <Video name="viewer-select" />
 
 1. Bấm vào một phần tử. Nó chuyển sang màu xanh; mọi thứ khác giữ nguyên. (Muốn làm mờ phần còn lại, hãy bật **Cài đặt › Làm mờ phần còn lại khi chọn**.)
-2. Panel **Thuộc tính** mở ra với tên, lớp IFC và `[STEP id]`, rồi một mục thu gọn cho mỗi bộ thuộc tính và bộ khối lượng, cuối cùng là các định danh (GlobalId, …). Gõ vào **Lọc thuộc tính** để tìm một giá trị; bấm vào giá trị, hoặc biểu tượng sao chép bên phải, để sao chép.
-3. Ctrl + bấm (hoặc Shift + bấm) để thêm hoặc bớt phần tử. Khi chọn nhiều, panel đếm chúng theo loại và liệt kê ra: bấm vào một phần tử để xem thuộc tính của nó.
+2. Bảng điều khiển **Thuộc tính** mở ra với tên, lớp IFC và `[STEP id]`, rồi một mục thu gọn cho mỗi bộ thuộc tính và bộ khối lượng, cuối cùng là các định danh (GlobalId, …). Gõ vào **Lọc thuộc tính** để tìm một giá trị; bấm vào giá trị, hoặc biểu tượng sao chép bên phải, để sao chép.
+3. Ctrl + bấm (hoặc Shift + bấm) để thêm hoặc bớt phần tử. Khi chọn nhiều, bảng điều khiển đếm chúng theo loại và liệt kê ra: bấm vào một phần tử để xem thuộc tính của nó.
 4. Để chọn một vùng, nhấn <kbd>R</kbd> (hoặc giữ Ctrl) và kéo một hình chữ nhật. Kéo từ trái sang phải sẽ lấy những gì nằm trọn bên trong; từ phải sang trái, lấy cả những gì nó chạm vào.
 5. <kbd>Esc</kbd> bỏ chọn.
 
-Bấm chuột phải mở menu cho phần tử dưới con trỏ: **Chỉ hiện phần tử này**, **Ẩn**, **Ẩn tất cả** cùng loại, **Phóng tới vùng chọn**, **Hộp cắt quanh đối tượng chọn**, **Hiện trong cấu trúc**, **Thuộc tính**, **Hiện tất cả**.
+Bấm chuột phải mở trình đơn cho phần tử dưới con trỏ: **Chỉ hiện phần tử này**, **Ẩn**, **Ẩn tất cả** cùng loại, **Phóng tới vùng chọn**, **Hộp cắt quanh đối tượng chọn**, **Hiện trong cấu trúc**, **Thuộc tính**, **Hiện tất cả**.
 
 ### Tìm phần tử trong cấu trúc {#use-tree}
 
@@ -183,7 +183,7 @@ Theo chiều ngược lại, bấm vào một phần tử trong khung nhìn sẽ
 ### Ẩn, cô lập và hiện lại {#use-hide}
 
 - <kbd>H</kbd> ẩn phần chọn; <kbd>Shift</kbd>+<kbd>I</kbd> chỉ hiện phần chọn.
-- <kbd>Shift</kbd>+<kbd>H</kbd> (hoặc **Hiện tất cả** trong menu chuột phải) hiện lại mọi thứ.
+- <kbd>Shift</kbd>+<kbd>H</kbd> (hoặc **Hiện tất cả** trong trình đơn chuột phải) hiện lại mọi thứ.
 
 ### Làm việc với bảng dữ liệu {#use-table}
 
@@ -199,10 +199,10 @@ Theo chiều ngược lại, bấm vào một phần tử trong khung nhìn sẽ
 ### Cắt mô hình bằng mặt cắt {#use-section}
 
 1. Bấm **Mặt cắt**. Mô hình bị cắt ngang ở giữa chiều cao: một mặt cắt bằng. Một đường viền nét đứt cho thấy vị trí mặt phẳng.
-2. Để di chuyển mặt phẳng, kéo **mũi tên hai chiều** ở tâm lên hoặc xuống, hoặc dùng **Vị trí** trong panel.
+2. Để di chuyển mặt phẳng, kéo **mũi tên hai chiều** ở tâm lên hoặc xuống, hoặc dùng **Vị trí** trong bảng điều khiển.
 3. Để nghiêng, kéo một trong **hai vòng tròn** quanh tâm; giữ Shift để xoay theo bước 15°.
 4. **Trục** X, Y hoặc Z cắt theo hướng khác (và dựng thẳng lại mặt phẳng đã nghiêng); **Đảo phía cắt** giữ lại nửa còn lại; **Đặt lại** đưa một mặt phẳng thẳng về giữa.
-5. Đóng panel khi mặt cắt đã ở đúng chỗ: mô hình vẫn bị cắt, còn mũi tên và vòng tròn biến mất. Để bỏ mặt cắt, mở lại **Mặt cắt** và tắt **Mặt phẳng cắt**.
+5. Đóng bảng điều khiển khi mặt cắt đã ở đúng chỗ: mô hình vẫn bị cắt, còn mũi tên và vòng tròn biến mất. Để bỏ mặt cắt, mở lại **Mặt cắt** và tắt **Mặt phẳng cắt**.
 
 Khi bạn nhìn thẳng dọc theo mũi tên của mặt phẳng (mặt cắt bằng nhìn từ trên xuống), không kéo được mũi tên; hãy xoay khung nhìn một chút, hoặc dùng **Vị trí**.
 
@@ -211,19 +211,19 @@ Khi bạn nhìn thẳng dọc theo mũi tên của mặt phẳng (mặt cắt b�
 1. Bấm **Hộp cắt** (<kbd>B</kbd>). Một hộp bao quanh toàn bộ mô hình xuất hiện, với một hình nón trên mỗi mặt trong sáu mặt: đỏ cho X, xanh lá cho Y, xanh dương cho Z (hướng lên).
 2. Kéo một **hình nón** để đẩy hoặc kéo mặt đó. Bấm vào hình nón trước để di chuyển nó bằng phím mũi tên (Shift: nhanh hơn).
 3. Kéo **các mũi tên hoặc hình vuông ở tâm** để dời cả hộp mà không đổi kích thước.
-4. Để bao nhanh một phòng hay một bộ phận: chọn nó, rồi nhấn <kbd>Shift</kbd>+<kbd>B</kbd> (hoặc **Hộp cắt quanh đối tượng chọn** trong panel hoặc menu chuột phải).
-5. Panel có một cặp thanh trượt **từ** / **đến** cho mỗi trục, **Đường viền**, và **Đặt lại** về toàn bộ mô hình.
-6. Đóng panel để giữ hộp và ẩn các tay nắm. Để bỏ hộp, mở lại **Hộp cắt** và tắt nó.
+4. Để bao nhanh một phòng hay một bộ phận: chọn nó, rồi nhấn <kbd>Shift</kbd>+<kbd>B</kbd> (hoặc **Hộp cắt quanh đối tượng chọn** trong bảng điều khiển hoặc trình đơn chuột phải).
+5. Bảng điều khiển có một cặp thanh trượt **từ** / **đến** cho mỗi trục, **Đường viền**, và **Đặt lại** về toàn bộ mô hình.
+6. Đóng bảng điều khiển để giữ hộp và ẩn các tay nắm. Để bỏ hộp, mở lại **Hộp cắt** và tắt nó.
 
 Có thể dùng mặt cắt và hộp cắt cùng lúc; cả hai đều cắt.
 
 ### Đổi giao diện và cách điều khiển {#use-settings}
 
-**Cài đặt** chứa theme (sáng, tối hoặc tự động), màu nhấn, màu nền và màu chọn, ngôn ngữ, tốc độ thu phóng và xoay, đảo chiều con lăn, tâm xoay của khung nhìn, và những gì được hiển thị (khối điều hướng, đơn vị cạnh giá trị, làm mờ phần còn lại khi chọn, thống kê). Lựa chọn của bạn được lưu trong trình duyệt này; **Khôi phục mặc định** hoàn tác chúng.
+**Cài đặt** chứa giao diện (sáng, tối hoặc tự động), màu nhấn, màu nền và màu chọn, ngôn ngữ, tốc độ thu phóng và xoay, đảo chiều con lăn, tâm xoay của khung nhìn, và những gì được hiển thị (khối điều hướng, đơn vị cạnh giá trị, làm mờ phần còn lại khi chọn, thống kê). Lựa chọn của bạn được lưu trong trình duyệt này; **Khôi phục mặc định** hoàn tác chúng.
 
 <Video name="viewer-settings" />
 
-## Cách các phần ghép lại {#anatomy}
+## Cấu trúc trình xem {#anatomy}
 
 ```text
 Viewer                     the 3D view, model, selection, camera, commands, events
@@ -239,9 +239,9 @@ Viewer                     the 3D view, model, selection, camera, commands, even
 
 Mọi việc người dùng làm được đều là một [lệnh](#commands) (`viewer.run("view.top")`), và mọi điều xảy ra đều là một [sự kiện](#events) (`viewer.on("selection", …)`), nên UI của riêng bạn có thể điều khiển trình xem và theo dõi nó mà không đụng tới phần bên trong.
 
-### Các file {#files}
+### Các tệp {#files}
 
-Mỗi phần một module, nên từng phần có thể đọc, thay thế hoặc bỏ đi riêng. `ifcnext-viewer.js` và `ifcnext-viewer.css` là điểm vào; chúng chỉ gom các file bên dưới.
+Mỗi phần một mô-đun, nên từng phần có thể đọc, thay thế hoặc bỏ đi riêng. `ifcnext-viewer.js` và `ifcnext-viewer.css` là điểm vào; chúng chỉ gom các tệp bên dưới.
 
 ```text
 @chuongmep/ifcnext-web (bindings/web in the repository)
@@ -267,7 +267,7 @@ Mỗi phần một module, nên từng phần có thể đọc, thay thế hoặ
     ├── extensions/          extension.js (base class) and one file per built-in:
     │                        nav-cube, model-tree, model-browser, properties,
     │                        data-table, section, section-box, settings, stats, models
-    ├── i18n/                index.js, en.js, vi.js
+    ├── i18n/                index.js, en.js, vi.js, ja.js, zh.js
     └── styles/              tokens.css (every token, light and dark), base, controls,
                              toolbar, panel, forms, lists, tree, table, loading, navcube,
                              menu, hud, motion
@@ -275,7 +275,7 @@ Mỗi phần một module, nên từng phần có thể đọc, thay thế hoặ
 
 Import trực tiếp một phần khi bạn chỉ cần nó, ví dụ `import { Panel } from "./viewer/ui/panel.js"`, hoặc liên kết từng stylesheet thay cho `ifcnext-viewer.css` (luôn cần `tokens.css` và `base.css`).
 
-`ifcnext-viewer.js` export `Viewer`, `Extension`, `PanelExtension`, mọi lớp extension có sẵn (`ModelTreeExtension`, `PropertiesExtension`, …), các thành phần UI (`Toolbar`, `ToolbarGroup`, `Button`, `Panel`, `ContextMenu`, `Tooltip`, `Navigation`, `Emitter`) và các hàm tiện ích `el`, `icon`, `prettyType`, `cssColor`, `formatValue` và `shortcutKeys`. Cho nhiều mô hình: `ModelsExtension`, `ModelData`, `localId`, `globalId`, `modelIndex` và `ID_SPACE`.
+`ifcnext-viewer.js` xuất `Viewer`, `Extension`, `PanelExtension`, mọi lớp tiện ích mở rộng có sẵn (`ModelTreeExtension`, `PropertiesExtension`, …), các thành phần UI (`Toolbar`, `ToolbarGroup`, `Button`, `Panel`, `ContextMenu`, `Tooltip`, `Navigation`, `Emitter`) và các hàm tiện ích `el`, `icon`, `prettyType`, `cssColor`, `formatValue` và `shortcutKeys`. Cho nhiều mô hình: `ModelsExtension`, `ModelData`, `localId`, `globalId`, `modelIndex` và `ID_SPACE`.
 
 ## Tùy chọn {#options}
 
@@ -284,26 +284,26 @@ Tất cả đều không bắt buộc. Giá trị mặc định nằm trong `Vie
 | Tùy chọn | Mặc định | Ý nghĩa |
 |---|---|---|
 | `theme` | `"light"` | `"light"`, `"dark"`, `"auto"` (theo hệ thống), một tên từ `Viewer.defineTheme`, hoặc `{base, tokens}` |
-| `locale` | `"en"` | Ngôn ngữ của mọi văn bản: `"en"`, `"vi"` hoặc một ngôn ngữ bạn thêm ([bên dưới](#languages)) |
-| `strings` | `{}` | Ghi đè văn bản cho trình xem này, theo key, ở bất kỳ ngôn ngữ nào |
+| `locale` | `"en"` | [Ngôn ngữ giao diện](#languages) — `"en"`, `"vi"`, `"ja"`, `"zh"` |
+| `strings` | `{}` | Ghi đè văn bản cho trình xem này, theo khóa, ở bất kỳ ngôn ngữ nào |
 | `toolbar` | `"bottom"` | Cạnh đặt thanh công cụ: `bottom`, `top`, `left`, `right` (`false` ẩn nó); hoặc `{position, size}` với `size` là `"sm"`, `"md"` hoặc `"lg"` (nút 36, 44 hoặc 52px); `collapsible` (mặc định `true`: một mũi tên ở cuối thu gọn thanh về chỉ còn mũi tên đó), `collapsed` (bắt đầu ở dạng thu gọn; nếu không thì như người dùng để lại), `remember` (mặc định `true`) |
 | `homeView` | `"iso"` | Khung nhìn của các nút về gốc: `iso`, `top`, `front`, … hoặc một hướng `[x, y, z]` (theo trục của scene, Y hướng lên) |
-| `extensions` | mười extension có sẵn | Các extension nạp khi khởi động, theo thứ tự: `["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.models", "ifc.properties", "ifc.dataTable", "ifc.section", "ifc.sectionBox", "ifc.clash", "ifc.settings"]`. Thêm `"ifc.stats"` để có hộp thống kê; `[]` cho một khung nhìn trống. |
-| `extensionOptions` | `{}` | Tùy chọn theo id của từng extension, ví dụ `{"ifc.navCube": {position: "top-left"}}` |
+| `extensions` | mười tiện ích mở rộng có sẵn | Các tiện ích mở rộng nạp khi khởi động, theo thứ tự: `["ifc.navCube", "ifc.modelTree", "ifc.modelBrowser", "ifc.models", "ifc.properties", "ifc.dataTable", "ifc.section", "ifc.sectionBox", "ifc.clash", "ifc.settings"]`. Thêm `"ifc.stats"` để có hộp thống kê; `[]` cho một khung nhìn trống. |
+| `extensionOptions` | `{}` | Tùy chọn theo mã định danh của từng tiện ích mở rộng, ví dụ `{"ifc.navCube": {position: "top-left"}}` |
 | `shortcuts` | xem [phím tắt](#shortcuts) | Phím → id lệnh; được gộp với mặc định, nên `{t: null}` sẽ bỏ một phím |
 | `navigation` | `{zoomSpeed: 1, orbitSpeed: 1, invertZoom: false, pivot: true, orbitSelection: true, flySpeed: 1}` | `orbitSelection`: khi có phần tử được chọn, xoay quanh nó; `pivot`: nếu không thì xoay quanh điểm dưới con trỏ thay vì tâm |
-| `css` | `true` | Nạp `ifcnext-viewer.css`; một URL thì nạp file khác; `false` không nạp gì (tự bạn liên kết) |
-| `contextMenu` | `true` | Menu chuột phải |
-| `units` | `true` | Hiện đơn vị cạnh giá trị (`4,000 mm`, `19.74 m²`) trong thuộc tính, bảng dữ liệu và file xuất; `false`: chỉ số trần. Người dùng bật tắt trong Cài đặt; từ code dùng `viewer.setShowUnits(on)`. |
-| `ghost` | `false` | Khi có phần tử được chọn, làm mờ mọi phần tử khác (trong suốt, giữ màu riêng), để phần chọn nổi bật kể cả khi nằm sau tường. Tắt: chỉ phần chọn đổi màu. Người dùng bật tắt trong Cài đặt; từ code dùng `viewer.setGhost(on)`. |
-| `console` | `false` | Bộ lệnh ngắn cho console của trình duyệt trong `window.ifc` (một chuỗi: tên khác), để tìm hiểu mô hình và gỡ lỗi trang ([lệnh console](#console)). `ifcnext-embed.js` bật nó cho trình xem đầu tiên. |
+| `css` | `true` | Nạp `ifcnext-viewer.css`; một URL thì nạp tệp khác; `false` không nạp gì (tự bạn liên kết) |
+| `contextMenu` | `true` | Trình đơn chuột phải |
+| `units` | `true` | Hiện đơn vị cạnh giá trị (`4,000 mm`, `19.74 m²`) trong thuộc tính, bảng dữ liệu và tệp xuất; `false`: chỉ số trần. Người dùng bật tắt trong Cài đặt; từ mã dùng `viewer.setShowUnits(on)`. |
+| `ghost` | `false` | Khi có phần tử được chọn, làm mờ mọi phần tử khác (trong suốt, giữ màu riêng), để phần chọn nổi bật kể cả khi nằm sau tường. Tắt: chỉ phần chọn đổi màu. Người dùng bật tắt trong Cài đặt; từ mã dùng `viewer.setGhost(on)`. |
+| `console` | `false` | Bộ lệnh ngắn cho console của trình duyệt trong `window.ifc` (một chuỗi: tên khác), để tìm hiểu mô hình và gỡ lỗi trang ([lệnh trong bảng điều khiển](#console)). `ifcnext-embed.js` bật nó cho trình xem đầu tiên. |
 | `status`, `splash` | `true`, `false` | Nhãn trạng thái ở góc dưới bên trái, từ lúc bắt đầu tải; một thẻ ở giữa cho tới khi hình học đầu tiên hiện ra ([giao diện tải](#loading)) |
 | `maxPixelRatio` | `2` | Giới hạn tỷ lệ điểm ảnh của thiết bị (nét hơn thì chậm hơn) |
 | `memory` | 1.5 GB | Ngân sách bộ nhớ GPU cho hình học; vượt quá thì các tile ngoài tầm nhìn được giải phóng |
-| `three` | `import("three")` | Module three.js, nếu nó không có trong import map |
-| `engine`, `engineOptions` | một engine mới | Dùng chung một `IfcEngine` giữa các trình xem, hoặc truyền tùy chọn cho `IfcEngine.create` |
+| `three` | `import("three")` | Mô-đun three.js, nếu nó không có trong import map |
+| `engine`, `engineOptions` | một bộ xử lý mới | Dùng chung một `IfcEngine` giữa các trình xem, hoặc truyền tùy chọn cho `IfcEngine.create` |
 | `renderer` | `{}` | Tùy chọn bổ sung cho `WebGLRenderer` |
-| `tokens` | `{}` | Ghi đè token ngay từ đầu, như `setTokens` ([theme](#themes)) |
+| `tokens` | `{}` | Ghi đè biến giao diện ngay từ đầu, như `setTokens` ([giao diện](#themes)) |
 
 ```js
 const viewer = await Viewer.create("#app", {
@@ -327,13 +327,13 @@ Mô hình lớn về theo từng phần, nên trình xem cho người dùng bi�
 
 | Giai đoạn | Hiển thị |
 |---|---|
-| Đọc hoặc tải file | Khung nhìn 3D có ngay; nhãn ở góc dưới bên trái ghi “Đang tải 64 / 166 MB” kèm phần trăm; một thanh mảnh chạy dọc cạnh trên |
+| Đọc hoặc tải tệp | Khung nhìn 3D có ngay; nhãn ở góc dưới bên trái ghi “Đang tải 64 / 166 MB” kèm phần trăm; một thanh mảnh chạy dọc cạnh trên |
 | Chuẩn bị (chỉ mục, tile) | Nhãn: “Đang chuẩn bị mô hình…”, rồi “Đang dựng hình học: 120 / 240 phần tử”. Tile đầu tiên nhỏ (25,000 tam giác, mỗi tile sau lớn gấp đôi), nên mô hình hiện ra trong giây lát rồi dần đầy đủ |
 | Hình học lên màn hình | Nhãn ghi “Đang tải hình học: 9 / 15 phần”, và thanh trên cùng tiếp tục chạy |
 | Vẽ phần còn lại | Nhãn ghi “Đang vẽ…” cho tới khi mọi tile nhìn thấy được đã lên màn hình |
 | Lỗi | Một thẻ đỏ ở giữa với thông báo lỗi và nút Bỏ qua |
 
-Mô hình được đóng khung ngay khi biết phạm vi của nó, và bạn có thể xoay, chọn và mở panel trong khi phần còn lại đang tải. Để tự làm giao diện tải, hãy tắt giao diện có sẵn và theo dõi các sự kiện:
+Mô hình được đóng khung ngay khi biết phạm vi của nó, và bạn có thể xoay, chọn và mở bảng điều khiển trong khi phần còn lại đang tải. Để tự làm giao diện tải, hãy tắt giao diện có sẵn và theo dõi các sự kiện:
 
 ```js
 const viewer = await Viewer.create("#app", { splash: false, status: false });
@@ -345,7 +345,7 @@ viewer.on("model-loaded", ({ name }) => myBar.done());
 viewer.on("error", ({ error }) => myBar.fail(error.message));
 ```
 
-`viewer.loading` giữ cùng trạng thái đó vào bất kỳ lúc nào (`{active, name, phase, streamPhase, done, total, fraction, text, error}`; trong lúc hình học đang stream, `phase` là `"stream"` và `streamPhase` phân biệt `"stream"` với `"draw"`). Giao diện của thẻ, thanh và nhãn đến từ các lớp `.ifc-splash`, `.ifc-progress` và `.ifc-status`.
+`viewer.loading` giữ cùng trạng thái đó vào bất kỳ lúc nào (`{active, name, phase, streamPhase, done, total, fraction, text, error}`; trong lúc hình học đang luồng dữ liệu, `phase` là `"stream"` và `streamPhase` phân biệt `"stream"` với `"draw"`). Giao diện của thẻ, thanh và nhãn đến từ các lớp `.ifc-splash`, `.ifc-progress` và `.ifc-status`.
 
 ## Nhiều mô hình {#models}
 
@@ -363,9 +363,9 @@ viewer.removeModel(mep);                          // its engine and GPU memory g
 viewer.on("model-added", ({ model }) => console.log("added", model.name));
 ```
 
-Mỗi mô hình có engine riêng (worker riêng và bản IFC riêng), và tất cả được vẽ trong một cảnh: bấm chọn, chọn theo khung, ẩn, cô lập, làm mờ phần còn lại, mặt cắt và hộp cắt đều chạy trên nhiều mô hình như trên một mô hình. STEP id của mô hình thêm vào được dời trong viewer để không bao giờ trùng: id của mô hình đầu giữ nguyên, id của mô hình thứ *n* là `n * 2**32 + id`. `viewer.localId(product)` cho id trong file gốc của nó, `viewer.modelOf(product)` cho mô hình của nó.
+Mỗi mô hình có bộ xử lý riêng (worker riêng và bản IFC riêng), và tất cả được vẽ trong một cảnh: bấm chọn, chọn theo khung, ẩn, cô lập, làm mờ phần còn lại, mặt cắt và hộp cắt đều chạy trên nhiều mô hình như trên một mô hình. STEP id của mô hình thêm vào được dời trong trình xem để không bao giờ trùng: id của mô hình đầu giữ nguyên, id của mô hình thứ *n* là `n * 2**32 + id`. `viewer.localId(product)` cho id trong tệp gốc của nó, `viewer.modelOf(product)` cho mô hình của nó.
 
-`viewer.data` hỏi mọi mô hình cùng lúc, với các lệnh của engine: `elements`, `group`, `tree`, `info`, `units`, `properties`. Mỗi bản ghi có `model` (tên mô hình) và id của viewer; các con số đếm được cộng lại; cây cấu trúc có mỗi mô hình một gốc; đơn vị của một trường chỉ được đưa ra khi mọi mô hình giống nhau (`null` khi khác nhau; `models` liệt kê đơn vị của từng mô hình), và tổng cũng vậy. Khi đó mỗi dòng của bảng dữ liệu hiện đơn vị của mô hình chứa nó. Bộ lọc như `Set.Length>5` so sánh theo đơn vị của từng mô hình. Khi chỉ mở một mô hình, nó trả lời y như engine. Cây, bảng dữ liệu, panel thuộc tính và lệnh console đều dùng nó.
+`viewer.data` hỏi mọi mô hình cùng lúc, với các lệnh của bộ xử lý: `elements`, `group`, `tree`, `info`, `units`, `properties`. Mỗi bản ghi có `model` (tên mô hình) và id của trình xem; các con số đếm được cộng lại; cây cấu trúc có mỗi mô hình một gốc; đơn vị của một trường chỉ được đưa ra khi mọi mô hình giống nhau (`null` khi khác nhau; `models` liệt kê đơn vị của từng mô hình), và tổng cũng vậy. Khi đó mỗi dòng của bảng dữ liệu hiện đơn vị của mô hình chứa nó. Bộ lọc như `Set.Length>5` so sánh theo đơn vị của từng mô hình. Khi chỉ mở một mô hình, nó trả lời y như bộ xử lý. Cây, bảng dữ liệu, bảng điều khiển thuộc tính và lệnh trong bảng điều khiển đều dùng nó.
 
 ```js
 const walls = await viewer.data.elements({ types: ["IfcWall"], select: ["id", "name", "model"] });
@@ -373,38 +373,38 @@ viewer.select(walls.filter((w) => w.model === "mep.ifc").map((w) => w.id));
 const counts = await viewer.data.group({ by: ["type"] });   // the counts of every model, added up
 ```
 
-Với script một thẻ, một danh sách JSON mở nhiều mô hình trong một khung nhìn; danh sách trong `src` cũng vậy:
+Với tập lệnh một thẻ, một danh sách JSON mở nhiều mô hình trong một khung nhìn; danh sách trong `src` cũng vậy:
 
 ```html
 <div data-ifcnext='["architecture.ifc", "mep.ifc"]' style="height: 480px"></div>
 <script>IfcNext.create("#app", { src: ["architecture.ifc", "mep.ifc"] });</script>
 ```
 
-Cần biết: các mô hình chỉ khớp nhau khi file của chúng dùng chung hệ toạ độ (viewer không dời tay một mô hình); mỗi mô hình tốn bộ nhớ như khi mở riêng; bảng dữ liệu chỉ ghi đơn vị trên tiêu đề cột khi mọi mô hình dùng chung đơn vị đó (panel thuộc tính luôn ghi đúng đơn vị của từng phần tử); đóng mô hình đầu tiên là đóng tất cả.
+Cần biết: các mô hình chỉ khớp nhau khi tệp của chúng dùng chung hệ toạ độ (trình xem không dời tay một mô hình); mỗi mô hình tốn bộ nhớ như khi mở riêng; bảng dữ liệu chỉ ghi đơn vị trên tiêu đề cột khi mọi mô hình dùng chung đơn vị đó (bảng điều khiển thuộc tính luôn ghi đúng đơn vị của từng phần tử); đóng mô hình đầu tiên là đóng tất cả.
 
-## Theme và design token {#themes}
+## Màu sắc và biến giao diện {#themes}
 
-Mọi màu sắc, kích thước, bo góc, đổ bóng và thời lượng của UI đều là một CSS custom property trên `.ifc-viewer`, có tên `--ifc-*`. Nền 3D và màu chọn cũng là token, nên chỉ một thay đổi là đổi kiểu toàn bộ trình xem. Trong JavaScript, token được đặt tên theo camelCase (`--ifc-text-muted` → `textMuted`).
+Mọi màu sắc, kích thước, bo góc, đổ bóng và thời lượng của UI đều là một biến CSS trên `.ifc-viewer`, có tên `--ifc-*`. Nền 3D và màu chọn cũng là biến giao diện, nên chỉ một thay đổi là đổi kiểu toàn bộ trình xem. Trong JavaScript, biến giao diện được đặt tên theo camelCase (`--ifc-text-muted` → `textMuted`).
 
-| Token | Sáng | Công dụng |
+| Biến giao diện | Sáng | Công dụng |
 |---|---|---|
 | `accent` | `#14967e` | Nút đang bật, công tắc, thanh trượt, tiến độ, liên kết. `accentHover`, `accentSoft`, `accentInk` (chữ màu nhấn trên nền nhạt) và `focus` được pha từ nó. |
 | `onAccent` | `#ffffff` | Chữ trên nền màu nhấn |
 | `canvas` | `#eef1f0` | Nền của khung nhìn 3D |
 | `selection` | `#2563eb` | Màu của phần tử được chọn |
 | `ghostOpacity`, `ghostTint`, `ghost` | `0.25`, `0`, `#9aa3ad` | Các phần tử khác khi có phần tử được chọn (tùy chọn `ghost`): hiện rõ bao nhiêu, và pha bao nhiêu màu `ghost` vào (1 là xám trơn) |
-| `surface`, `surfaceSolid`, `surface2`, `panelBg` | trắng, 90% / trắng / `#f3f6f5` / trắng, 97% | Thanh công cụ và menu (kính mờ); bề mặt đục; ô nhập, thẻ và nền tô; panel |
+| `surface`, `surfaceSolid`, `surface2`, `panelBg` | trắng, 90% / trắng / `#f3f6f5` / trắng, 97% | Thanh công cụ và trình đơn (kính mờ); bề mặt đục; ô nhập, thẻ và nền tô; bảng điều khiển |
 | `text`, `textMuted`, `textFaint` | `#15201d` / `#5d6b67` / `#8a9692` | Chữ, nhãn, gợi ý |
 | `border`, `borderStrong`, `hover` | trong mờ | Đường kẻ, viền ô nhập, nền khi rê chuột |
 | `hoverSolid`, `selectedSolid` | pha trộn | Hàng dưới con trỏ và hàng được chọn (đục, để nút của hàng đặt lên được) |
-| `tooltipBg`, `tooltipText` | `#1b2522` / `#f3f7f6` | Tooltip |
+| `tooltipBg`, `tooltipText` | `#1b2522` / `#f3f7f6` | Chú thích |
 | `danger`, `success` | `#d93a2f` / `#16a34a` | Lỗi và xác nhận |
 | `font`, `fontMono`, `fontSize`, `fontSizeSm`, `fontSizeXs`, `line` | Inter / hệ thống, 13 / 12 / 11px | Kiểu chữ |
-| `radius`, `radiusMd`, `radiusSm`, `radiusXs` | 6 / 5 / 4 / 3px | Panel; thẻ và ô nhập; nút nhỏ và hàng; chip và phím |
-| `buttonSize`, `buttonRadius`, `iconSize`, `toolbarPadding` | 44 / 4 / 20 / 6px | Nút thanh công cụ (vuông) và biểu tượng của chúng; thanh công cụ dùng `radius` của panel |
-| `buttonSizeSm`, `iconSizeSm`, `rowHeight`, `treeIndent` | 30 / 16 / 32 / 16px | Nút nhỏ (đầu panel, form), hàng của danh sách, độ thụt mỗi cấp của cây |
+| `radius`, `radiusMd`, `radiusSm`, `radiusXs` | 6 / 5 / 4 / 3px | Bảng điều khiển; thẻ và ô nhập; nút nhỏ và hàng; chip và phím |
+| `buttonSize`, `buttonRadius`, `iconSize`, `toolbarPadding` | 44 / 4 / 20 / 6px | Nút thanh công cụ (vuông) và biểu tượng của chúng; thanh công cụ dùng `radius` của bảng điều khiển |
+| `buttonSizeSm`, `iconSizeSm`, `rowHeight`, `treeIndent` | 30 / 16 / 32 / 16px | Nút nhỏ (đầu bảng điều khiển, form), hàng của danh sách, độ thụt mỗi cấp của cây |
 | `gap` | 12px | Khoảng cách của các phần nổi tới mép |
-| `panelWidth`, `panelHeight`, `navcubeSize` | 320 / 440 / 78px | Kích thước panel mặc định, kích thước khối điều hướng |
+| `panelWidth`, `panelHeight`, `navcubeSize` | 320 / 440 / 78px | Kích thước bảng điều khiển mặc định, kích thước khối điều hướng |
 | `shadow`, `shadowSm`, `blur`, `scrim` |   | Các phần nổi; độ mờ kính; lớp phủ sau thẻ tải |
 | `ease`, `fast`, `slow` | 140 / 320ms | Chuyển động (tắt cho người dùng yêu cầu giảm chuyển động) |
 | `zHud`, `zPanel`, `zToolbar`, `zOverlay`, `zMenu` | 15 … 50 | Thứ tự xếp chồng các lớp |
@@ -436,19 +436,19 @@ Hoặc trong CSS, không cần JavaScript và dùng được với stylesheet c�
 .ifc-viewer { --ifc-panel-width: 360px; }                          /* every panel's first size */
 ```
 
-Panel cài đặt cho người dùng chọn theme, màu nhấn, màu nền và màu chọn, ngôn ngữ và tốc độ điều hướng; lựa chọn được lưu trong `localStorage` (tắt bằng `persist: false`).
+Bảng điều khiển cài đặt cho người dùng chọn giao diện, màu nhấn, màu nền và màu chọn, ngôn ngữ và tốc độ điều hướng; lựa chọn được lưu trong `localStorage` (tắt bằng `persist: false`).
 
 ## Điều hướng và phím tắt {#navigation}
 
 | Thao tác | Tác dụng |
 |---|---|
 | Kéo chuột trái | Xoay: quanh phần tử được chọn (điểm đã bấm vào) khi có phần chọn, nếu không thì quanh điểm dưới con trỏ. Với công cụ Kéo thì dịch. |
-| Kéo chuột phải, kéo chuột giữa, Shift + kéo | Dịch (bấm chuột phải không di chuyển sẽ mở menu ngữ cảnh) |
+| Kéo chuột phải, kéo chuột giữa, Shift + kéo | Dịch (bấm chuột phải không di chuyển sẽ mở trình đơn ngữ cảnh) |
 | Ctrl (Cmd) + kéo chuột trái, hoặc kéo chuột trái với công cụ Chọn (<kbd>R</kbd>) | Chọn bằng hình chữ nhật. Trái sang phải (khung liền): các phần tử nằm trọn bên trong, kể cả những phần tử bị che sau phần tử khác. Phải sang trái (khung nét đứt): cả những gì nó chạm vào, theo hình đã vẽ. Giữ Shift để thêm vào phần chọn, Alt để bớt ra. Với công cụ Chọn, chuột giữa dùng để xoay. |
 | Con lăn | Thu phóng về phía điểm dưới con trỏ; chậm lại khi gần bề mặt và không bao giờ xuyên qua |
 | Bấm; Ctrl (Cmd) / Shift + bấm | Chọn; thêm vào hoặc bớt khỏi phần chọn |
 | Nhấp đúp | Bay nửa đường về phía điểm được bấm, giữ nguyên hướng; điểm đó thành tâm xoay (không có tác dụng trên vùng trống) |
-| Bấm chuột phải | Menu ngữ cảnh |
+| Bấm chuột phải | Trình đơn ngữ cảnh |
 | Một ngón; hai ngón | Xoay; chụm để thu phóng và kéo để dịch |
 
 <p id="shortcuts">Phím mặc định (khi trình xem đang có focus):</p>
@@ -468,7 +468,7 @@ Phím được viết dạng `ctrl+alt+shift+meta+key` theo đúng thứ tự đ
 
 ## Lệnh {#commands}
 
-Lệnh là một hành động có tên: nút, mục menu và phím đều chạy lệnh, nên một id dùng được cho cả ba.
+Lệnh là một hành động có tên: nút, mục trình đơn và phím đều chạy lệnh, nên một mã định danh dùng được cho cả ba.
 
 | Id | Tác dụng |
 |---|---|
@@ -510,28 +510,28 @@ viewer.run("my.walls");
 | `selection` | `{selection, product}` | Phần chọn thay đổi (`product`: phần tử cuối, hoặc `null`) |
 | `visibility` | `{hidden}`, `{shown}`, `{isolated}`, `{all}`, `{model, visible}`, `{type, visible}` hoặc `{type, isolated: true}` | Có gì đó bị ẩn hoặc được hiện |
 | `click` | `{x, y, hit, event}` | Một cú bấm trên khung nhìn (`hit`: `{product, point}` hoặc `null`) |
-| `properties` | `{product, entity, properties, units}` | Panel thuộc tính đã đọc một phần tử |
+| `properties` | `{product, entity, properties, units}` | Bảng điều khiển thuộc tính đã đọc một phần tử |
 | `camera` | `{camera}` | Camera đã di chuyển |
 | `render` | `{complete}` | Một khung hình đã được vẽ |
 | `resize` | `{width, height}` | Khung nhìn đổi kích thước |
 | `tool` | `{tool}` | Đã chọn xoay, dịch hoặc chọn |
 | `select-rect` | `{rect, crossing, found}` | Kết thúc chọn bằng hình chữ nhật (trước đó là `selection`) |
-| `theme`, `locale` | `{theme, base}`, `{locale}` | Theme, token hoặc ngôn ngữ thay đổi |
-| `panel` | `{id, visible, collapsed}` | Một panel được mở, đóng, thu gọn hoặc mở rộng |
+| `theme`, `locale` | `{theme, base}`, `{locale}` | Giao diện, biến giao diện hoặc ngôn ngữ thay đổi |
+| `panel` | `{id, visible, collapsed}` | Một bảng điều khiển được mở, đóng, thu gọn hoặc mở rộng |
 | `toolbar` | `{collapsed}` | Thanh công cụ được thu gọn hoặc mở rộng |
 | `tree-group` | `{group}` | Cây cấu trúc được nhóm theo cách khác |
 | `table-columns` | `{columns}` | Các cột của bảng dữ liệu thay đổi |
 | `units` | `{show}` | Đơn vị được bật hoặc tắt |
 | `ghost` | `{ghost}` | Chế độ làm mờ được bật hoặc tắt |
 | `navcube` | `{visible}` | Khối điều hướng được hiện hoặc ẩn |
-| `context-menu` | `{context, items}` | Menu đã mở |
-| `section`, `section-box`, `settings` | trạng thái mới (`section-box` còn trả về `box`, một `Box3` trong hệ tọa độ thế giới) | Từ các extension mặt cắt, hộp cắt và cài đặt |
-| `extension-loaded`, `extension-unloaded` | `{id, extension}` | Một extension được nạp hoặc gỡ |
+| `context-menu` | `{context, items}` | Trình đơn đã mở |
+| `section`, `section-box`, `settings` | trạng thái mới (`section-box` còn trả về `box`, một `Box3` trong hệ tọa độ thế giới) | Từ các tiện ích mở rộng mặt cắt, hộp cắt và cài đặt |
+| `extension-loaded`, `extension-unloaded` | `{id, extension}` | Một tiện ích mở rộng được nạp hoặc gỡ |
 | `dispose` | `{}` | Trình xem đang bị gỡ bỏ |
 
-## Extension {#extensions}
+## Tiện ích mở rộng {#extensions}
 
-Extension là một lớp có `load()` và `unload()`. Những gì nó tạo bằng các hàm tiện ích của `Extension` (nút, panel, listener, mục menu, lệnh, overlay) sẽ được tự động gỡ khi nó unload.
+Tiện ích mở rộng là một lớp có `load()` và `unload()`. Những gì nó tạo bằng các hàm tiện ích của `Extension` (nút, bảng điều khiển, listener, mục trình đơn, lệnh, overlay) sẽ được tự động gỡ khi nó unload.
 
 ```js
 import { Viewer, Extension, el } from "@chuongmep/ifcnext-web/viewer";
@@ -576,18 +576,18 @@ const viewer = await Viewer.create("#app", { extensions: [...Viewer.defaults.ext
 | `viewer`, `options`, `id` | Trình xem, các tùy chọn được truyền (từ `extensionOptions` hoặc `loadExtension(id, options)`), id |
 | `load()`, `unload()` | Ghi đè; có thể là `async`. Ném lỗi hoặc trả về `false` từ `load` sẽ làm việc nạp thất bại và hoàn tác những gì nó đã tạo. |
 | `addButton(group, spec)` | Một [nút](#toolbar) trên thanh công cụ trong nhóm đó (tạo nhóm nếu chưa có) |
-| `createPanel(spec)` | Một [panel](#panels) |
+| `createPanel(spec)` | Một [bảng điều khiển](#panels) |
 | `listen(event, fn)` | Một sự kiện của trình xem |
-| `addMenuItems(fn)` | Một provider cho [menu ngữ cảnh](#context-menu) |
+| `addMenuItems(fn)` | Một provider cho [trình đơn ngữ cảnh](#context-menu) |
 | `addCommand(id, run, shortcut?)` | Một lệnh và phím tắt của nó |
 | `addOverlay(element)` | Một phần tử bất kỳ đặt trên khung nhìn |
 | `onCleanup(fn)` | Bất kỳ thứ gì khác cần hoàn tác khi unload |
 | `t(key, vars)` | Một văn bản theo ngôn ngữ của trình xem |
-| `replaceKeepingFocus(parent, ...children)` | Đổ lại nội dung một phần tử mà không mất focus bên trong (cho các panel được vẽ lại sau mỗi thay đổi) |
+| `replaceKeepingFocus(parent, ...children)` | Đổ lại nội dung một phần tử mà không mất focus bên trong (cho các bảng điều khiển được vẽ lại sau mỗi thay đổi) |
 
-Một lớp extension cũng có thể được nạp mà không cần đăng ký: `await viewer.loadExtension(WallCounter, options)`; khi đó nó được nhận diện bằng `WallCounter.id`, hoặc nếu không có thì bằng tên lớp (`viewer.unloadExtension("WallCounter")`). Với một tính năng có panel và một nút trên thanh công cụ để mở nó, hãy kế thừa `PanelExtension` và gọi `this._panelButton("tools", {id, icon, tooltip, title, shortcut, width, height, …})` trong `load()`: nó tạo cả hai (`this.panel`, `this.button`), giữ nút ở trạng thái nhấn khi panel đang hiện, và nhận các tùy chọn `open`, `panel` và `button` (ghi đè cho nút), như mọi extension có sẵn có panel.
+Một lớp tiện ích mở rộng cũng có thể được nạp mà không cần đăng ký: `await viewer.loadExtension(WallCounter, options)`; khi đó nó được nhận diện bằng `WallCounter.id`, hoặc nếu không có thì bằng tên lớp (`viewer.unloadExtension("WallCounter")`). Với một tính năng có bảng điều khiển và một nút trên thanh công cụ để mở nó, hãy kế thừa `PanelExtension` và gọi `this._panelButton("tools", {id, icon, tooltip, title, shortcut, width, height, …})` trong `load()`: nó tạo cả hai (`this.panel`, `this.button`), giữ nút ở trạng thái nhấn khi bảng điều khiển đang hiện, và nhận các tùy chọn `open`, `panel` và `button` (ghi đè cho nút), như mọi tiện ích mở rộng có sẵn có bảng điều khiển.
 
-### Các extension có sẵn {#built-in}
+### Các tiện ích mở rộng có sẵn {#built-in}
 
 #### `ifc.navCube` {#ext-ifc-navcube}
 
@@ -601,10 +601,10 @@ Phương thức
 
 #### `ifc.modelTree` {#ext-ifc-modeltree}
 
-Mô hình dưới dạng cây. Mặc định là cấu trúc không gian: dự án, khu đất, công trình, tầng, không gian và các phần tử trong đó; dưới mỗi tầng hoặc không gian, các không gian và phần tử của nó được nhóm theo lớp (IfcSpace, IfcWall, IfcDoor, …: bấm vào một nhóm để chọn tất cả), và số đếm của một vị trí là số phần tử trong đó (tùy chọn `classes: false` liệt kê chúng theo thứ tự gốc). Nút cạnh ô tìm kiếm (biểu tượng cho biết cách nhóm hiện tại) mở menu để nhóm theo cách khác: theo tầng (rồi hạng mục), theo hạng mục, theo loại, theo vật liệu, hoặc theo bất kỳ trường hay thuộc tính nào được gõ vào (`object_type`, `Pset_WallCommon.FireRating`, …, có gợi ý từ mô hình). Lựa chọn của người dùng được ghi nhớ. Bấm để chọn mọi thứ trong một nhánh, nhấp đúp để thu phóng tới nó; nút mắt, cô lập và thu phóng trên mỗi hàng; mở rộng tất cả và thu gọn tất cả ở đầu panel; lọc theo tên, loại hoặc `#id`; phím mũi tên. Bấm vào một phần tử trong 3D sẽ mở cây tới nó; menu có “Hiện trong cấu trúc”.
+Mô hình dưới dạng cây. Mặc định là cấu trúc không gian: dự án, khu đất, công trình, tầng, không gian và các phần tử trong đó; dưới mỗi tầng hoặc không gian, các không gian và phần tử của nó được nhóm theo lớp (IfcSpace, IfcWall, IfcDoor, …: bấm vào một nhóm để chọn tất cả), và số đếm của một vị trí là số phần tử trong đó (tùy chọn `classes: false` liệt kê chúng theo thứ tự gốc). Nút cạnh ô tìm kiếm (biểu tượng cho biết cách nhóm hiện tại) mở trình đơn để nhóm theo cách khác: theo tầng (rồi hạng mục), theo hạng mục, theo loại, theo vật liệu, hoặc theo bất kỳ trường hay thuộc tính nào được gõ vào (`object_type`, `Pset_WallCommon.FireRating`, …, có gợi ý từ mô hình). Lựa chọn của người dùng được ghi nhớ. Bấm để chọn mọi thứ trong một nhánh, nhấp đúp để thu phóng tới nó; nút mắt, cô lập và thu phóng trên mỗi hàng; mở rộng tất cả và thu gọn tất cả ở đầu bảng điều khiển; lọc theo tên, loại hoặc `#id`; phím mũi tên. Bấm vào một phần tử trong 3D sẽ mở cây tới nó; trình đơn có “Hiện trong cấu trúc”.
 
 Tùy chọn
-: `group` (cách nhóm ban đầu: `"structure"` (mặc định), `"level"`, `"category"` hoặc một trường như `"type_name"`, `"material"`, `"Pset_WallCommon.IsExternal"`), `groups` (các mục của menu: những giá trị đó, `"custom"` cho một trường tự gõ, hoặc `{value, label, icon}`), `remember` (mặc định `true`), `expand` (số cấp mở sẵn, mặc định 3), `page` (số con hiện cùng lúc, mặc định 200), `classes` (mặc định `true`: các nhóm theo lớp trong cấu trúc), `label(node)`, `open`, `panel`
+: `group` (cách nhóm ban đầu: `"structure"` (mặc định), `"level"`, `"category"` hoặc một trường như `"type_name"`, `"material"`, `"Pset_WallCommon.IsExternal"`), `groups` (các mục của trình đơn: những giá trị đó, `"custom"` cho một trường tự gõ, hoặc `{value, label, icon}`), `remember` (mặc định `true`), `expand` (số cấp mở sẵn, mặc định 3), `page` (số con hiện cùng lúc, mặc định 200), `classes` (mặc định `true`: các nhóm theo lớp trong cấu trúc), `label(node)`, `open`, `panel`
 
 Phương thức
 : `setGroup(group)`, `group`, `reveal(id)`, `expandAll(on)`, `idsOf(node)`, `find(id)`, `select(node, {add})`, `zoomTo(node)`, `tree`
@@ -614,24 +614,24 @@ Phương thức
 Các loại phần tử cùng màu và số lượng; lọc; hiện, ẩn và cô lập một loại
 
 Tùy chọn
-: `open`, `panel` (tùy chọn panel)
+: `open`, `panel` (tùy chọn bảng điều khiển)
 
 Phương thức
 : `isolateType(type)`, `panel`
 
 #### `ifc.models` {#ext-ifc-models}
 
-Các mô hình trong khung nhìn: mô hình đầu tiên và các mô hình thêm vào, mỗi mô hình kèm số phần tử (vòng xoay khi đang nạp). Con mắt hiện hoặc ẩn một mô hình, biểu tượng đích phóng tới nó, dấu x đóng nó (mô hình đầu tiên không có: nó là gốc toạ độ của khung nhìn). **Thêm mô hình** mở thêm file IFC vào cùng khung nhìn.
+Các mô hình trong khung nhìn: mô hình đầu tiên và các mô hình thêm vào, mỗi mô hình kèm số phần tử (vòng xoay khi đang nạp). Con mắt hiện hoặc ẩn một mô hình, biểu tượng đích phóng tới nó, dấu x đóng nó (mô hình đầu tiên không có: nó là gốc toạ độ của khung nhìn). **Thêm mô hình** mở thêm tệp IFC vào cùng khung nhìn.
 
 Tùy chọn
-: `accept` (loại file được chọn, mặc định `".ifc,.gz,.ifczip"`), `open`, `panel`
+: `accept` (loại tệp được chọn, mặc định `".ifc,.gz,.ifczip"`), `open`, `panel`
 
 Phương thức
 : `addFiles(files)`, `panel`
 
 #### `ifc.properties` {#ext-ifc-properties}
 
-Phần tử được chọn: tiêu đề panel là tên của nó, bên dưới là lớp IFC và `[STEP id]`. Tiếp theo là một mục thu gọn cho mỗi bộ thuộc tính và bộ khối lượng (giá trị kèm đơn vị; thuộc tính và khối lượng phức hợp, như của một lớp vật liệu, được làm phẳng thành `Layer: Width`), rồi các định danh (GlobalId, STEP id, lớp, mô tả, object type, tag). Mục nào người dùng đã đóng sẽ giữ nguyên đóng khi chuyển sang phần tử khác. Lọc; bấm vào giá trị, hoặc biểu tượng sao chép ở mép phải (nó chuyển thành dấu tích), để sao chép. Khi chọn nhiều: số lượng mỗi loại và danh sách, bấm vào một phần tử để xem nó.
+Phần tử được chọn: tiêu đề bảng điều khiển là tên của nó, bên dưới là lớp IFC và `[STEP id]`. Tiếp theo là một mục thu gọn cho mỗi bộ thuộc tính và bộ khối lượng (giá trị kèm đơn vị; thuộc tính và khối lượng phức hợp, như của một lớp vật liệu, được làm phẳng thành `Layer: Width`), rồi các định danh (GlobalId, STEP id, lớp, mô tả, đối tượng type, tag). Mục nào người dùng đã đóng sẽ giữ nguyên đóng khi chuyển sang phần tử khác. Lọc; bấm vào giá trị, hoặc biểu tượng sao chép ở mép phải (nó chuyển thành dấu tích), để sao chép. Khi chọn nhiều: số lượng mỗi loại và danh sách, bấm vào một phần tử để xem nó.
 
 Tùy chọn
 : `autoOpen` (mặc định `true`: mở khi có phần chọn, nhưng không mở lại sau khi người dùng đã đóng, cho tới khi họ tự mở lại), `open`, `panel`
@@ -641,17 +641,17 @@ Phương thức
 
 #### `ifc.dataTable` {#ext-ifc-datatable}
 
-Các phần tử của mô hình dưới dạng bảng (một panel dọc cạnh dưới): mỗi phần tử một hàng, mỗi trường một cột. Nút cột liệt kê các thuộc tính gốc (tên, lớp IFC, loại, tầng, vật liệu, GlobalId, …) và mọi thuộc tính, khối lượng của mô hình, theo bộ, kèm ô tìm kiếm; gõ `Pset.Property` rồi Enter cho trường bất kỳ khác. Bấm vào tiêu đề để sắp xếp (lần nữa: giảm dần, lần thứ ba: bỏ sắp xếp), kéo mép để đổi độ rộng. Lọc theo văn bản, theo loại phần tử, và theo hàng tất cả / đang hiện / đang chọn. Hàng chọn phần tử tương ứng trong 3D như trong bảng tính (hàng không có hình riêng, như một tầng, sẽ chọn những gì nó chứa): bấm một hàng, Ctrl (Cmd) + bấm để thêm hoặc bớt một hàng, Shift + bấm để chọn các hàng từ hàng bấm trước đó, Ctrl + A cho mọi hàng đang hiện; nhấp đúp hoặc Enter thu phóng tới phần tử, phím mũi tên để di chuyển (với Shift: mở rộng vùng chọn). Xuất những gì đang hiện thành file CSV hoặc sao chép để dán vào bảng tính. Số có kèm đơn vị khi bật hiển thị đơn vị (tùy chọn `units`, Cài đặt), cả trong ô lẫn file xuất; tiêu đề cột luôn hiện đơn vị. Hàng được chia trang (100, 250, 500, 1,000 hoặc tất cả, chọn ở chân bảng), và chỉ các hàng trong tầm nhìn mới được vẽ: sắp xếp, lọc và chuyển trang chỉ mất vài mili giây với mười nghìn phần tử. Dữ liệu được đọc ngầm ngay khi mô hình tải xong, nên bảng mở ra tức thì. Chọn một phần tử trong 3D sẽ đưa hàng của nó vào tầm nhìn, đúng trang. Các type object (`IfcWallType`, …) bị loại ra. Cột, độ rộng và kích thước trang được ghi nhớ.
+Các phần tử của mô hình dưới dạng bảng (một bảng điều khiển dọc cạnh dưới): mỗi phần tử một hàng, mỗi trường một cột. Nút cột liệt kê các thuộc tính gốc (tên, lớp IFC, loại, tầng, vật liệu, GlobalId, …) và mọi thuộc tính, khối lượng của mô hình, theo bộ, kèm ô tìm kiếm; gõ `Pset.Property` rồi Enter cho trường bất kỳ khác. Bấm vào tiêu đề để sắp xếp (lần nữa: giảm dần, lần thứ ba: bỏ sắp xếp), kéo mép để đổi độ rộng. Lọc theo văn bản, theo loại phần tử, và theo hàng tất cả / đang hiện / đang chọn. Hàng chọn phần tử tương ứng trong 3D như trong bảng tính (hàng không có hình riêng, như một tầng, sẽ chọn những gì nó chứa): bấm một hàng, Ctrl (Cmd) + bấm để thêm hoặc bớt một hàng, Shift + bấm để chọn các hàng từ hàng bấm trước đó, Ctrl + A cho mọi hàng đang hiện; nhấp đúp hoặc Enter thu phóng tới phần tử, phím mũi tên để di chuyển (với Shift: mở rộng vùng chọn). Xuất những gì đang hiện thành tệp CSV hoặc sao chép để dán vào bảng tính. Số có kèm đơn vị khi bật hiển thị đơn vị (tùy chọn `units`, Cài đặt), cả trong ô lẫn tệp xuất; tiêu đề cột luôn hiện đơn vị. Hàng được chia trang (100, 250, 500, 1,000 hoặc tất cả, chọn ở chân bảng), và chỉ các hàng trong tầm nhìn mới được vẽ: sắp xếp, lọc và chuyển trang chỉ mất vài mili giây với mười nghìn phần tử. Dữ liệu được đọc ngầm ngay khi mô hình tải xong, nên bảng mở ra tức thì. Chọn một phần tử trong 3D sẽ đưa hàng của nó vào tầm nhìn, đúng trang. Các type đối tượng (`IfcWallType`, …) bị loại ra. Cột, độ rộng và kích thước trang được ghi nhớ.
 
 Tùy chọn
-: `columns` (các cột ban đầu, mặc định `["id", "name", "type", "type_name", "storey", "material"]`; bất kỳ trường nào trong `elements` của engine: `id`, `guid`, `name`, `type`, `type_name`, `object_type`, `storey`, `container`, `material`, `tag`, `description`, hoặc `Pset.Property`), `pageSize` (mặc định 250; 0: một trang), `prefetch` (mặc định `true`), `typeObjects` (mặc định `false`), `remember` (mặc định `true`), `open`, `panel`
+: `columns` (các cột ban đầu, mặc định `["id", "name", "type", "type_name", "storey", "material"]`; bất kỳ trường nào trong `elements` của bộ xử lý: `id`, `guid`, `name`, `type`, `type_name`, `object_type`, `storey`, `container`, `material`, `tag`, `description`, hoặc `Pset.Property`), `pageSize` (mặc định 250; 0: một trang), `prefetch` (mặc định `true`), `typeObjects` (mặc định `false`), `remember` (mặc định `true`), `open`, `panel`
 
 Phương thức
 : `setColumns(fields)`, `columns`, `setScope("all" | "visible" | "selected")`, `setType(type)`, `setPage(n)`, `setPageSize(n)`, `page`, `pages`, `reveal(id)`, `selectAll()`, `rows()`, `toCSV()`, `toTSV()`, `download(name)`, `copy()`, `refresh()`
 
 #### `ifc.section` {#ext-ifc-section}
 
-Một mặt cắt theo trục X, Y hoặc Z của mô hình (Z hướng lên, mặc định: mặt cắt bằng) với thanh trượt và nút đảo. Mở công cụ sẽ bật mặt phẳng; đóng panel vẫn giữ mặt cắt (công tắc mới tắt nó). Trong khung nhìn, khi panel đang mở: mũi tên hai chiều ở mặt phẳng trượt nó theo pháp tuyến, và hai vòng tròn xoay nó quanh các trục riêng (<kbd>Shift</kbd>: bước 15°); các nút trục và Đặt lại dựng thẳng nó.
+Một mặt cắt theo trục X, Y hoặc Z của mô hình (Z hướng lên, mặc định: mặt cắt bằng) với thanh trượt và nút đảo. Mở công cụ sẽ bật mặt phẳng; đóng bảng điều khiển vẫn giữ mặt cắt (công tắc mới tắt nó). Trong khung nhìn, khi bảng điều khiển đang mở: mũi tên hai chiều ở mặt phẳng trượt nó theo pháp tuyến, và hai vòng tròn xoay nó quanh các trục riêng (<kbd>Shift</kbd>: bước 15°); các nút trục và Đặt lại dựng thẳng nó.
 
 Tùy chọn
 : `grips` (mũi tên và vòng tròn, mặc định `true`), `open`, `panel`
@@ -661,7 +661,7 @@ Phương thức
 
 #### `ifc.sectionBox` {#ext-ifc-sectionbox}
 
-Một hộp cắt (crop box): chỉ những gì bên trong mới được vẽ, theo trục của mô hình (Z hướng lên). Mở công cụ sẽ bật hộp; đóng panel vẫn giữ phần cắt và đường viền (chỉ các hình nón và gizmo biến mất cho tới khi mở lại). Tắt bằng công tắc, hoặc `reset()` về toàn bộ mô hình. Hai thanh trượt cho mỗi trục, đường viền, “quanh phần chọn” (cũng có trong menu); phím <kbd>B</kbd>; <kbd>Shift</kbd>+<kbd>B</kbd> ôm hộp quanh phần chọn (ví dụ sau khi chọn bằng hình chữ nhật). Dùng chung được với mặt cắt. Trong khung nhìn, một hình nón trên mỗi mặt (tô màu theo trục: X đỏ, Y xanh lá, Z xanh dương) đẩy hoặc kéo mặt đó; focus vào một hình nón để dùng phím mũi tên (<kbd>Shift</kbd>: nhanh hơn). Ở tâm có một gizmo để dời cả hộp: mũi tên của nó dời theo một trục, hình vuông dời trong một mặt phẳng.
+Một hộp cắt (crop box): chỉ những gì bên trong mới được vẽ, theo trục của mô hình (Z hướng lên). Mở công cụ sẽ bật hộp; đóng bảng điều khiển vẫn giữ phần cắt và đường viền (chỉ các hình nón và gizmo biến mất cho tới khi mở lại). Tắt bằng công tắc, hoặc `reset()` về toàn bộ mô hình. Hai thanh trượt cho mỗi trục, đường viền, “quanh phần chọn” (cũng có trong trình đơn); phím <kbd>B</kbd>; <kbd>Shift</kbd>+<kbd>B</kbd> ôm hộp quanh phần chọn (ví dụ sau khi chọn bằng hình chữ nhật). Dùng chung được với mặt cắt. Trong khung nhìn, một hình nón trên mỗi mặt (tô màu theo trục: X đỏ, Y xanh lá, Z xanh dương) đẩy hoặc kéo mặt đó; focus vào một hình nón để dùng phím mũi tên (<kbd>Shift</kbd>: nhanh hơn). Ở tâm có một gizmo để dời cả hộp: mũi tên của nó dời theo một trục, hình vuông dời trong một mặt phẳng.
 
 Tùy chọn
 : `outline` (mặc định `true`), `grips` (các hình nón và gizmo, mặc định `true`), `open`, `panel`
@@ -671,7 +671,7 @@ Phương thức
 
 #### `ifc.clash` {#ext-ifc-clash}
 
-Phát hiện va chạm (clash) (<kbd>C</kbd>). **Phép kiểm tra**: các preset nhanh (tất cả, kết cấu × MEP, khoảng hở MEP, trùng lặp) hoặc tự định nghĩa: kiểu (cứng, khoảng hở, trùng lặp), dung sai theo mm, các loại phần tử của mỗi bên (tìm trong các loại của mô hình; một glob với <kbd>Enter</kbd>), mô hình của mỗi bên khi đã thêm các file IFC khác, và những gì cần bỏ qua (các bộ phận thuộc về nhau, các cặp cùng tầng). Phép kiểm tra được ghi nhớ, và có thể lưu ra hoặc nạp từ JSON (định dạng `--rules` của [CLI](cli.html#clash)). **Kết quả**: một thẻ cho mỗi phép kiểm tra (bấm để lọc), mở / đã duyệt / đã xử lý, tìm kiếm, các va chạm sâu nhất lên đầu; bấm vào một va chạm (hoặc <kbd>↑</kbd> <kbd>↓</kbd>) để chọn cặp đó, A màu đỏ và B màu xanh, có đánh dấu điểm va chạm và camera hướng vào; <kbd>Space</kbd> để duyệt; cô lập, chạy lại (va chạm không còn sẽ thành đã xử lý, va chạm đã duyệt vẫn giữ đã duyệt), CSV. Chạy trong worker riêng với module đa luồng, nên khung nhìn vẫn mượt. Mô hình được tạo lưới (mesh) ở đó ngay khi panel mở (một dòng dưới danh sách kiểm tra báo điều này), nên lần chạy đầu chỉ việc kiểm tra; các lần sau dùng lại lưới. Các mô hình thêm vào khung nhìn được kiểm tra như đang có (ghi là “trong khung nhìn”), và phần tử của một va chạm được tô màu ở bất kỳ mô hình nào chứa nó.
+Phát hiện va chạm (<kbd>C</kbd>). **Phép kiểm tra**: các preset nhanh (tất cả, kết cấu × MEP, khoảng hở MEP, trùng lặp) hoặc tự định nghĩa: kiểu (cứng, khoảng hở, trùng lặp), dung sai theo mm, các loại phần tử của mỗi bên (tìm trong các loại của mô hình; một glob với <kbd>Enter</kbd>), mô hình của mỗi bên khi đã thêm các tệp IFC khác, và những gì cần bỏ qua (các bộ phận thuộc về nhau, các cặp cùng tầng). Phép kiểm tra được ghi nhớ, và có thể lưu ra hoặc nạp từ JSON (định dạng `--rules` của [CLI](cli.html#clash)). **Kết quả**: một thẻ cho mỗi phép kiểm tra (bấm để lọc), mở / đã duyệt / đã xử lý, tìm kiếm, các va chạm sâu nhất lên đầu; bấm vào một va chạm (hoặc <kbd>↑</kbd> <kbd>↓</kbd>) để chọn cặp đó, A màu đỏ và B màu xanh, có đánh dấu điểm va chạm và camera hướng vào; <kbd>Space</kbd> để duyệt; cô lập, chạy lại (va chạm không còn sẽ thành đã xử lý, va chạm đã duyệt vẫn giữ đã duyệt), CSV. Chạy trong worker riêng với mô-đun đa luồng, nên khung nhìn vẫn mượt. Mô hình được tạo lưới (lưới tam giác) ở đó ngay khi bảng điều khiển mở (một dòng dưới danh sách kiểm tra báo điều này), nên lần chạy đầu chỉ việc kiểm tra; các lần sau dùng lại lưới. Các mô hình thêm vào khung nhìn được kiểm tra như đang có (ghi là “trong khung nhìn”), và phần tử của một va chạm được tô màu ở bất kỳ mô hình nào chứa nó.
 
 Tùy chọn
 : `open`, `panel`
@@ -681,7 +681,7 @@ Phương thức
 
 #### `ifc.settings` {#ext-ifc-settings}
 
-Theme, màu nhấn, màu nền, màu chọn, ngôn ngữ, điều hướng, hiển thị (khối điều hướng, làm mờ phần còn lại khi chọn, hiện đơn vị, thống kê). Danh sách ngôn ngữ chỉ hiện khi có nhiều hơn một ngôn ngữ.
+Giao diện, màu nhấn, màu nền, màu chọn, ngôn ngữ, điều hướng, hiển thị (khối điều hướng, làm mờ phần còn lại khi chọn, hiện đơn vị, thống kê). Danh sách ngôn ngữ chỉ hiện khi có nhiều hơn một ngôn ngữ.
 
 Tùy chọn
 : `persist` (mặc định `true`), `storageKey`, `locales`, `open`, `panel`
@@ -691,7 +691,7 @@ Phương thức
 
 #### `ifc.stats` {#ext-ifc-stats}
 
-Schema, số phần tử, tam giác, tile, bộ nhớ GPU, thời gian tải, thread, ở một góc. Không nạp mặc định: thêm nó vào `extensions`, hoặc gọi `viewer.loadExtension("ifc.stats")` sau (người dùng cũng có thể bật trong Cài đặt)
+Lược đồ, số phần tử, tam giác, tile, bộ nhớ GPU, thời gian tải, luồng xử lý, ở một góc. Không nạp mặc định: thêm nó vào `extensions`, hoặc gọi `viewer.loadExtension("ifc.stats")` sau (người dùng cũng có thể bật trong Cài đặt)
 
 Cây cấu trúc nhóm theo tầng ngay từ đầu, với các chip riêng:
 
@@ -719,13 +719,13 @@ await table.refresh();
 table.download("doors.csv");
 ```
 
-Tùy chọn `panel` được chuyển cho panel của extension, ví dụ `{"ifc.properties": {panel: {dock: "left", width: 380}}}`. Để thay đổi một extension có sẵn, hãy kế thừa lớp của nó: `class MyProps extends PropertiesExtension {…}`, rồi đăng ký dưới cùng id trước `Viewer.create`.
+Tùy chọn `panel` được chuyển cho bảng điều khiển của tiện ích mở rộng, ví dụ `{"ifc.properties": {panel: {dock: "left", width: 380}}}`. Để thay đổi một tiện ích mở rộng có sẵn, hãy kế thừa lớp của nó: `class MyProps extends PropertiesExtension {…}`, rồi đăng ký dưới cùng id trước `Viewer.create`.
 
 ## Thanh công cụ {#toolbar}
 
 `viewer.toolbar` chứa các nhóm (`navigation`, `model`, `tools`, `settings`), ngăn cách bằng một đường kẻ; mỗi nhóm chứa các nút.
 
-Nút hình vuông bo góc (mặc định 44px, biểu tượng 20px). Nút dạng bật/tắt thể hiện trạng thái nhấn bằng sắc màu nhấn và một vòng viền mảnh; tooltip cho biết tên, phím tắt dưới dạng phím và, nếu muốn, thêm một dòng nữa.
+Nút hình vuông bo góc (mặc định 44px, biểu tượng 20px). Nút dạng bật/tắt thể hiện trạng thái nhấn bằng sắc màu nhấn và một vòng viền mảnh; chú thích cho biết tên, phím tắt dưới dạng phím và, nếu muốn, thêm một dòng nữa.
 
 ```js
 const group = viewer.toolbar.addGroup("export", { index: 2 });   // position among the groups
@@ -751,11 +751,11 @@ viewer.toolbar.setSize("lg");                                   // sm, md, lg
 viewer.toolbar.setCollapsed(true);                              // fold it; viewer.toolbar.collapsed; event "toolbar" {collapsed}
 ```
 
-Dùng `command` thay cho `onClick`, nút sẽ chạy một [lệnh](#commands) và tooltip hiện phím tắt của lệnh đó: `{ id: "fit", icon: "fit", tooltip: "Fit", command: "view.fit" }`.
+Dùng `command` thay cho `onClick`, nút sẽ chạy một [lệnh](#commands) và chú thích hiện phím tắt của lệnh đó: `{ id: "fit", icon: "fit", tooltip: "Fit", command: "view.fit" }`.
 
 Biểu tượng: thêm hoặc thay chúng trước khi tạo trình xem, `Viewer.icons.camera = '<path d="…"/>'` (phần markup bên trong của một SVG 24×24 vẽ bằng nét: nó lấy màu của nút), hoặc truyền cả một `<svg viewBox="…">…</svg>` hay một phần tử làm `icon`.
 
-Để đổi kiểu nút, đặt token của chúng trong CSS; mỗi nút đọc token riêng, nên cách này dùng được cho một nút, một nhóm hoặc tất cả:
+Để đổi kiểu nút, đặt biến giao diện của chúng trong CSS; mỗi nút đọc biến giao diện riêng, nên cách này dùng được cho một nút, một nhóm hoặc tất cả:
 
 ```css
 .ifc-btn[data-id="screenshot"] {
@@ -766,11 +766,11 @@ Biểu tượng: thêm hoặc thay chúng trước khi tạo trình xem, `Viewer
 /* also: --ifc-btn-size, --ifc-btn-icon, --ifc-btn-hover, --ifc-btn-active-bg, --ifc-btn-active-color */
 ```
 
-Phần tử nào có `data-tip` cũng nhận cùng kiểu tooltip (với `data-tip-key`, `data-tip-desc` và `data-tip-side`), nên các nút trong panel của bạn có thể đồng bộ với thanh công cụ.
+Phần tử nào có `data-tip` cũng nhận cùng kiểu chú thích (với `data-tip-key`, `data-tip-desc` và `data-tip-side`), nên các nút trong bảng điều khiển của bạn có thể đồng bộ với thanh công cụ.
 
-## Panel {#panels}
+## Bảng điều khiển {#panels}
 
-Panel là một cửa sổ nổi: kéo bằng tiêu đề, đổi kích thước từ góc, bấm vào để đưa lên trước. Nó mở ở chỗ trống đầu tiên bên cạnh của mình, và nhớ vị trí người dùng để lại.
+Bảng điều khiển là một cửa sổ nổi: kéo bằng tiêu đề, đổi kích thước từ góc, bấm vào để đưa lên trước. Nó mở ở chỗ trống đầu tiên bên cạnh của mình, và nhớ vị trí người dùng để lại.
 
 ```js
 import { Panel, el } from "@chuongmep/ifcnext-web/viewer";
@@ -794,11 +794,11 @@ p.on("show", …); p.on("hide", …); p.on("collapse", ({ collapsed }) => …);
 p.dispose();
 ```
 
-Bên trong panel, stylesheet có sẵn các thành phần: `.ifc-field` (một nhãn và một control trên cùng một dòng), `.ifc-section-title`, `.ifc-input`, `.ifc-search`, `.ifc-segmented`, `.ifc-switch`, `.ifc-range`, `.ifc-swatches`, `.ifc-list` và `.ifc-row` (với `.ifc-row-label`, `.ifc-row-actions` cho các nút hiện khi rê chuột, `.ifc-dot`), `.ifc-badge`, `.ifc-chip` (`.accent`, `.mono`, `.yes`, `.no`), `.ifc-kv` (bảng key-value), `.ifc-group` (một `<details>` thu gọn được), `.ifc-empty` (một biểu tượng và một dòng chữ), `.ifc-panel-toolbar` (một thanh luôn ở trên cùng của panel `flush` khi cuộn, dành cho ô tìm kiếm) và `.ifc-btn` (với `.primary`, `.outline`, `.ghost`, `.small`, `.tiny`, `.icon`). Các panel có sẵn trong `viewer/extensions/` dùng tất cả các thành phần này.
+Bên trong bảng điều khiển, stylesheet có sẵn các thành phần: `.ifc-field` (một nhãn và một control trên cùng một dòng), `.ifc-section-title`, `.ifc-input`, `.ifc-search`, `.ifc-segmented`, `.ifc-switch`, `.ifc-range`, `.ifc-swatches`, `.ifc-list` và `.ifc-row` (với `.ifc-row-label`, `.ifc-row-actions` cho các nút hiện khi rê chuột, `.ifc-dot`), `.ifc-badge`, `.ifc-chip` (`.accent`, `.mono`, `.yes`, `.no`), `.ifc-kv` (bảng key-value), `.ifc-group` (một `<details>` thu gọn được), `.ifc-empty` (một biểu tượng và một dòng chữ), `.ifc-panel-toolbar` (một thanh luôn ở trên cùng của bảng điều khiển `flush` khi cuộn, dành cho ô tìm kiếm) và `.ifc-btn` (với `.primary`, `.outline`, `.ghost`, `.small`, `.tiny`, `.icon`). Các bảng điều khiển có sẵn trong `viewer/extensions/` dùng tất cả các thành phần này.
 
-## Menu ngữ cảnh {#context-menu}
+## Trình đơn ngữ cảnh {#context-menu}
 
-Provider là một hàm nhận ngữ cảnh của cú bấm và trả về các mục; menu hiển thị các mục của mọi provider theo thứ tự. Mục falsy được bỏ qua, nên `cond && item` dùng được.
+Provider là một hàm nhận ngữ cảnh của cú bấm và trả về các mục; trình đơn hiển thị các mục của mọi provider theo thứ tự. Mục falsy được bỏ qua, nên `cond && item` dùng được.
 
 ```js
 const remove = viewer.contextMenu.addProvider(({ product, point }) => [
@@ -821,7 +821,7 @@ viewer.contextMenu.show(0, 0, { below: button, items: [
 
 ## Ngôn ngữ {#languages}
 
-Có sẵn tiếng Anh và tiếng Việt. Mỗi văn bản có một key; key bị thiếu sẽ dùng tiếng Anh.
+Trình xem hỗ trợ tiếng Anh, tiếng Việt, tiếng Nhật và tiếng Trung giản thể. Chọn ngôn ngữ trong **Cài đặt** hoặc đặt `locale` khi tạo trình xem. Nếu thiếu bản dịch, trình xem sẽ dùng tiếng Anh.
 
 ```js
 // add a language before or after creating the viewer
@@ -832,18 +832,18 @@ viewer.setLocale("de");
 await Viewer.create("#app", { strings: { "model.title": "Building", "loading.title": "Opening {name}" } });
 ```
 
-Các key nằm trong `Viewer.strings.en`. Placeholder dạng `{name}` được trình xem điền vào. `viewer.t(key, vars)` đọc một văn bản theo ngôn ngữ hiện tại, cho UI của riêng bạn.
+Các khóa nằm trong `Viewer.strings.en`. Placeholder dạng `{name}` được trình xem điền vào. `viewer.t(key, vars)` đọc một văn bản theo ngôn ngữ hiện tại, cho UI của riêng bạn.
 
-## Lệnh console {#console}
+## Lệnh trong bảng điều khiển {#console}
 
-Để xem dữ liệu của mô hình hoặc gỡ lỗi trang từ công cụ dành cho nhà phát triển của trình duyệt (F12), hãy bật bộ lệnh console. Đó là các tên ngắn cho những truy vấn trình xem đã có (`viewer.engine.elements()`, `select()`, `isolate()`, …), và kết quả được in ra dạng bảng:
+Để xem dữ liệu của mô hình hoặc gỡ lỗi trang từ công cụ dành cho nhà phát triển của trình duyệt (F12), hãy bật bộ lệnh trong bảng điều khiển. Đó là các tên ngắn cho những truy vấn trình xem đã có (`viewer.engine.elements()`, `select()`, `isolate()`, …), và kết quả được in ra dạng bảng:
 
 ```js
 const viewer = await Viewer.create("#app", { console: true });   // window.ifc
 await viewer.load("models/house.ifc");
 ```
 
-Với `ifcnext-embed.js`, trình xem đầu tiên đã có sẵn bộ lệnh (`data-console="false"` trên thẻ script: không có; `data-console="bim"`: nằm trong `window.bim`). Sau đó, trong console:
+Với `ifcnext-embed.js`, trình xem đầu tiên đã có sẵn bộ lệnh (`data-console="false"` trên thẻ tập lệnh: không có; `data-console="bim"`: nằm trong `window.bim`). Sau đó, trong console:
 
 ```js
 ifc.help()                                   // every command
@@ -867,9 +867,9 @@ ifc.units("Qto_WallBaseQuantities.Length")   // project units and those of field
 const walls = await ifc.find("IfcWall")      // every command also returns its data
 ```
 
-Một truy vấn kết hợp, theo thứ tự bất kỳ: loại entity (`"IfcWall"`, `"IfcWall,IfcSlab"`), bộ lọc `FIELD OP VALUE` (`"storey=Level 1"`, `"name~door"`, `"Qto_WallBaseQuantities.NetVolume>2.5"`; tất cả phải khớp), chữ khác (tên có chứa chữ đó), STEP id và một object truy vấn (`{types, where, limit}`). Mỗi lệnh trả về một promise chứa dữ liệu, nên hãy `await` nếu muốn giữ kết quả. Lệnh gõ khi mô hình còn đang tải sẽ chờ tải xong.
+Một truy vấn kết hợp, theo thứ tự bất kỳ: loại thực thể (`"IfcWall"`, `"IfcWall,IfcSlab"`), bộ lọc `FIELD OP VALUE` (`"storey=Level 1"`, `"name~door"`, `"Qto_WallBaseQuantities.NetVolume>2.5"`; tất cả phải khớp), chữ khác (tên có chứa chữ đó), STEP id và một đối tượng truy vấn (`{types, where, limit}`). Mỗi lệnh trả về một promise chứa dữ liệu, nên hãy `await` nếu muốn giữ kết quả. Lệnh gõ khi mô hình còn đang tải sẽ chờ tải xong.
 
-Cũng các lệnh đó nhưng không qua console, cho code hoặc test của bạn:
+Cũng các lệnh đó nhưng không qua console, cho mã hoặc kiểm thử của bạn:
 
 ```js
 import { consoleCommands } from "@chuongmep/ifcnext-web/viewer";
@@ -878,21 +878,21 @@ const q = consoleCommands(viewer, { quiet: true });   // nothing printed, nothin
 const external = await q.find("IfcWall", "Pset_WallCommon.IsExternal=true");
 ```
 
-## Tham chiếu Viewer {#api}
+## Tham chiếu Trình xem {#api}
 
 | Thành viên | Ý nghĩa |
 |---|---|
 | `Viewer.create(container, options)` | Tạo một trình xem (async). `container`: một phần tử hoặc một selector. |
-| `Viewer.registerExtension(id, cls)`, `unregisterExtension(id)`, `extensions` | Sổ đăng ký extension |
-| `Viewer.defineTheme(name, {base, tokens})`, `themes`, `accents` | Theme; các màu nhấn có trong cài đặt |
+| `Viewer.registerExtension(id, cls)`, `unregisterExtension(id)`, `extensions` | Sổ đăng ký tiện ích mở rộng |
+| `Viewer.defineTheme(name, {base, tokens})`, `themes`, `accents` | Giao diện; các màu nhấn có trong cài đặt |
 | `Viewer.icons`, `strings`, `defaults` | Biểu tượng, văn bản, tùy chọn mặc định |
-| `load(source, {name, …})` | Mở một mô hình (đóng mô hình đang mở). Resolve khi đã tải xong. Các tùy chọn khác được chuyển cho engine (`types`, `exclude`, …). |
+| `load(source, {name, …})` | Mở một mô hình (đóng mô hình đang mở). Resolve khi đã tải xong. Các tùy chọn khác được chuyển cho bộ xử lý (`types`, `exclude`, …). |
 | `unload()` | Đóng mô hình; dữ liệu mà một lần tải còn đang chạy gửi về sẽ bị bỏ |
 | `add(source, {name, …})` | Mở thêm một mô hình vào khung nhìn, bên cạnh các mô hình đang mở (chưa mở gì thì là `load`). Trả về mô hình khi đã nạp xong. [Nhiều mô hình](#models) |
 | `models`, `getModel(m)` | Các mô hình đang mở, mô hình đầu tiên trước: `{index, name, engine, visible, ready, products, …}`; lấy một mô hình theo entry, tên hoặc index |
 | `removeModel(m)`, `setModelVisible(m, visible)`, `fitModel(m)` | Đóng, hiện hoặc ẩn, hay phóng tới một mô hình (đóng mô hình đầu tiên là đóng tất cả) |
 | `data` | Truy vấn trên mọi mô hình đang mở: `elements`, `group`, `tree`, `info`, `units`, `properties` |
-| `modelOf(product)`, `localId(product)` | Mô hình của một handle hay một id; STEP id của nó trong file gốc |
+| `modelOf(product)`, `localId(product)` | Mô hình của một handle hay một mã định danh; STEP id của nó trong tệp gốc |
 | `model`, `modelName`, `info`, `loading` | `IfcTileScene`, tên của nó, những gì đã biết về nó (`schema`, `products`, …), trạng thái tải |
 | `types()` | Các loại phần tử: `[[type, count]]`, nhiều nhất trước |
 | `properties(product)` | `{entity, properties, units}` của một phần tử (async; `units` theo bộ và thuộc tính: `{Qto_WallBaseQuantities: {Length: "mm"}}`): `entity.args` là các thuộc tính STEP của nó, `properties` là các bộ thuộc tính theo tên |
@@ -908,20 +908,20 @@ const external = await q.find("IfcWall", "Pset_WallCommon.IsExternal=true");
 | `fit({box, direction, animate})`, `setView(view, {animate})` | Đóng khung mô hình hoặc một hộp; một khung nhìn chuẩn hoặc một hướng (theo trục của scene, Y hướng lên) |
 | `camera`, `navigation` | Camera three.js; đối tượng `Navigation` (`target`, `flyTo`, `setTool`, tốc độ) |
 | `scene`, `renderer`, `canvas`, `THREE` | Các đối tượng three.js, để thêm nội dung 3D của riêng bạn (gọi `invalidate()` sau khi thay đổi) |
-| `setTheme(theme)`, `setTokens(tokens)`, `token(name)` | [Theme và token](#themes) |
+| `setTheme(theme)`, `setTokens(tokens)`, `token(name)` | [Tùy chỉnh giao diện](#themes) |
 | `setLocale(locale)`, `t(key, vars)` | [Ngôn ngữ](#languages) |
 | `setGhost(on)`, `ghost` | Làm xám các phần tử khác khi có phần chọn (tùy chọn `ghost`) |
 | `setShowUnits(on)`, `showUnits` | Đơn vị cạnh giá trị, hoặc chỉ số trần (tùy chọn `units`) |
-| `formatValue(value, {unit, digits, plain})` | Một giá trị thuộc tính như trình xem hiển thị: số được làm tròn (3 chữ số thập phân, nhiều hơn với số nhỏ hơn 0,1) và phân nhóm theo ngôn ngữ (`plain`, dùng khi sao chép và xuất: không làm cả hai, trừ khi có `digits`), boolean thành Có / Không, thêm đơn vị khi bật hiển thị đơn vị. Dành cho panel của riêng bạn. |
+| `formatValue(value, {unit, digits, plain})` | Một giá trị thuộc tính như trình xem hiển thị: số được làm tròn (3 chữ số thập phân, nhiều hơn với số nhỏ hơn 0,1) và phân nhóm theo ngôn ngữ (`plain`, dùng khi sao chép và xuất: không làm cả hai, trừ khi có `digits`), giá trị đúng/sai thành Có / Không, thêm đơn vị khi bật hiển thị đơn vị. Dành cho bảng điều khiển của riêng bạn. |
 | `addCommand(id, fn)`, `run(id, …args)`, `commands` | [Lệnh](#commands) |
-| `toolbar`, `panels`, `contextMenu` | Các thành phần UI (`panels` là một `Map` theo id) |
-| `loadExtension(id \| class, options)`, `unloadExtension(id)`, `getExtension(id)` | [Extension](#extensions) |
+| `toolbar`, `panels`, `contextMenu` | Các thành phần UI (`panels` là một `Map` theo mã định danh) |
+| `loadExtension(id \| class, options)`, `unloadExtension(id)`, `getExtension(id)` | [Tiện ích mở rộng](#extensions) |
 | `toast(text, {kind, ms})` | Một thông báo ngắn ở trên cùng (`kind`: `""`, `"error"`) |
 | `root`, `container` | Phần tử của trình xem (`.ifc-viewer`) và phần tử cha của nó |
 | `resize()`, `invalidate()` | Đọc lại kích thước (tự động); vẽ lại |
-| `options`, `engine`, `theme`, `locale` | Các tùy chọn đang dùng (`options.shortcuts` có thể đổi lúc chạy), `IfcEngine` ([tầng thấp hơn](#lower-level)), theme và ngôn ngữ hiện tại |
-| `dispose()` | Gỡ trình xem, các extension của nó và engine (nếu nó tự tạo) |
+| `options`, `engine`, `theme`, `locale` | Các tùy chọn đang dùng (`options.shortcuts` có thể đổi lúc chạy), `IfcEngine` ([tầng thấp hơn](#lower-level)), giao diện và ngôn ngữ hiện tại |
+| `dispose()` | Gỡ trình xem, các tiện ích mở rộng của nó và bộ xử lý (nếu nó tự tạo) |
 
-## Tầng thấp hơn {#lower-level}
+## Tùy chỉnh cách dựng hình {#lower-level}
 
-Trình xem được xây trên hai module mà bạn cũng có thể dùng riêng, với scene three.js và UI của riêng bạn: `ifcnext-worker.js` (`IfcEngine`: mở và stream mô hình trong các worker, có cache trên trình duyệt) và `ifcnext-three.js` (`IfcTileScene`: vẽ các tile trong một ngân sách bộ nhớ, chọn phần tử trên GPU, ẩn, cô lập và làm nổi bật chúng). `viewer.engine` chính là `IfcEngine` đó: ngoài hình học, nó còn trả lời `elements({types, where, select, limit})` (bản ghi phẳng, những gì bảng dữ liệu hiển thị), `units(fields)` (`{project: {LENGTHUNIT: "mm", …}, fields: {"Qto_WallBaseQuantities.Length": "mm"}}`), `group({types, where, by, sum})` (đếm và cộng tổng theo trường), `info()`, `tree()` và `properties(id)`. Xem `bindings/web/README.md` và `examples/web-viewer`.
+Trình xem được xây trên hai mô-đun mà bạn cũng có thể dùng riêng, với scene three.js và UI của riêng bạn: `ifcnext-worker.js` (`IfcEngine`: mở và luồng dữ liệu mô hình trong các worker, có bộ nhớ đệm trên trình duyệt) và `ifcnext-three.js` (`IfcTileScene`: vẽ các tile trong một ngân sách bộ nhớ, chọn phần tử trên GPU, ẩn, cô lập và làm nổi bật chúng). `viewer.engine` chính là `IfcEngine` đó: ngoài hình học, nó còn trả lời `elements({types, where, select, limit})` (bản ghi phẳng, những gì bảng dữ liệu hiển thị), `units(fields)` (`{project: {LENGTHUNIT: "mm", …}, fields: {"Qto_WallBaseQuantities.Length": "mm"}}`), `group({types, where, by, sum})` (đếm và cộng tổng theo trường), `info()`, `tree()` và `properties(id)`. Xem `bindings/web/README.md` và `examples/web-viewer`.

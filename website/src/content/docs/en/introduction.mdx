@@ -4,7 +4,7 @@ description: "What ifcnext is, who it is for, and what it can do today."
 updated: "2026-12-22"
 ---
 
-<p class="lead">ifcnext is an open-source toolkit for IFC, the open file format of BIM. One small binary reads, validates, queries and converts IFC models of any size. A stable C interface exposes every feature to any programming language and to AI agents.</p>
+<p class="lead">IFC is an open format for sharing building models. Use ifcnext to inspect a model, check its data and export elements to a spreadsheet or 3D viewer.</p>
 
 <Video name="what-is-ifcnext" />
 
@@ -23,15 +23,15 @@ updated: "2026-12-22"
 
 ## Why ifcnext exists
 
-IFC files from real projects are large, inconsistent and slow to work with. A tower or an infrastructure model can reach tens of gigabytes. Common tools load the whole file into memory before they answer a simple question, such as how many doors are on level 3. Exports also carry geometric defects: flipped extrusions, open shells, rings with the wrong orientation, and angles in degrees where radians were declared.
+How many doors are on Level 3? A tower model may span tens of gigabytes, yet answering that question takes just the door records and their storey assignments. ifcnext uses an index to locate the relevant data.
 
-ifcnext is written from scratch in Rust to fix this:
+The same Rust library supports these tasks.
 
-- **Size does not matter.** The file is memory-mapped and indexed in parallel. With a saved index, a 36 GB model reopens in 0.07 seconds. See [benchmarks](benchmarks.html).
-- **Questions are one line.** A small query language filters, projects, groups and sums objects and their properties. See [querying](querying.html).
-- **Machines are first-class users.** Scripts and AI agents get JSON, NDJSON and CSV, typed errors and stable exit codes. `ifcnext describe` prints the whole interface as JSON. See [AI agents](agents.html).
-- **Geometry works.** Defects in real exports are repaired, and the output is watertight and faces outward. See [geometry fixes](geometry-fixes.html).
-- **Any language, written once.** One frozen C ABI of 8 functions carries every feature as a JSON operation. See [C ABI](c-abi.html) and [bindings](bindings.html).
+- **Reopen large files.** With a saved index, our 35.8 GB test model reopened in 0.07 seconds. See the [benchmark setup](benchmarks.html).
+- **Summarise elements.** Choose columns, filter rows and calculate totals in a single [query](querying.html).
+- **Automate a workflow.** Scripts and [AI agents](agents.html) can read JSON, NDJSON or CSV and use exit codes to handle errors. Run `ifcnext describe` for a JSON description of the CLI.
+- **Repair geometry during export.** ifcnext can close gaps and correct reversed faces. See [geometry fixes](geometry-fixes.html) for supported cases.
+- **Integrate with an app.** Choose a [language binding](bindings.html) or call the eight [C ABI functions](c-abi.html) directly.
 
 ## Who it is for
 

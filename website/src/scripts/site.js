@@ -78,6 +78,7 @@ function tables() {
 }
 
 function copyButtons() {
+  for (const mark of $$(".code-tested")) mark.textContent = "✓ " + document.body.dataset.tested;
   const [copy, copied] = [document.body.dataset.copy || "Copy", document.body.dataset.copied || "Copied"];
   for (const box of $$(".code")) {
     const pre = $("pre", box);
