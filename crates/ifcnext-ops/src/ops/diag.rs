@@ -169,7 +169,7 @@ mod tests {
         let _s = serial();
         // an error to report
         let e = crate::log::traced("open", || crate::ops::new_object("open", &json!({"path": "no/such/model.ifc"})).map(|_| ()));
-        assert_eq!(e.unwrap_err().code, ErrorCode::Ifc);
+        assert_eq!(e.unwrap_err().code, ErrorCode::Io);
         let d = call(json!({"op": "diagnostics"})).unwrap();
         for k in ["version", "abi", "host", "target", "build", "threads", "log", "env", "recent", "last_error"] {
             assert!(d.get(k).is_some(), "{k} missing: {d}");

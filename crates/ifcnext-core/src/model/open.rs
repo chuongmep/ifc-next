@@ -109,6 +109,9 @@ impl Model {
 
     fn open_mapped(p: &Path, o: &OpenOptions, worth: u64, t: &crate::trace::Timer) -> Result<Model> {
         let io = |e: std::io::Error| crate::Error(format!("{}: {e}", p.display()));
+        if p.is_dir() {
+            return Err(crate::Error(format!("{} is a folder, not a file", p.display())));
+        }
         let f = std::fs::File::open(p).map_err(io)?;
         // before anything is read: a change from here on shows (see `Places::save`)
         let stamp = Stamp::of(&f).map_err(io)?;

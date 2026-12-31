@@ -28,6 +28,7 @@ use ifcnext::query::Filter;
 use ifcnext::Model;
 use ifcnext_validate::only::{unknown_ids, Source};
 use ifcnext_validate::{evaluate as eval_formula, Formula, Options, RuleSet};
+use ifcnext_write::names::unknown_keys;
 use serde_json::{json, Value as Json};
 
 fn bad(e: impl Into<String>) -> OpError {
@@ -106,11 +107,26 @@ pub fn run(m: &Model, req: &Json) -> OpResult<Json> {
             if !warnings.is_empty() {
                 out["warnings"] = json!(warnings);
             }
+            add_unknown_options(req, &mut out);
             Ok(out)
         }
         "csv" => Ok(json!({"ok": report.ok(), "text": report.to_csv()})),
         "text" => Ok(json!({"ok": report.ok(), "text": report.to_text(o.max_failures.unwrap_or(10))})),
         f => Err(bad(format!("format is \"json\", \"csv\" or \"text\", not {f:?}"))),
+    }
+}
+
+/// Every key a request has besides the rules.
+const KEYS: &[&str] = &["op", "path", "model", "max_bytes", "rules", "rules_file", "format", "max_failures", "values", "ids", "only", "rule_ids", "severity"];
+
+/// Name the keys of `req` that are no option in the `warnings` of `report`: they were ignored.
+fn add_unknown_options(req: &Json, report: &mut Json) {
+    // (a null is an option not given: SDKs send those)
+    let keys = req.as_object().into_iter().flatten().filter(|(_, v)| !v.is_null()).map(|(k, _)| k.as_str());
+    let unknown = unknown_keys("options", keys, KEYS);
+    if !unknown.is_empty() {
+        let before = report["warnings"].as_array().cloned().unwrap_or_default();
+        report["warnings"] = before.into_iter().chain(unknown.into_iter().map(Json::from)).collect();
     }
 }
 

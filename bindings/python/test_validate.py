@@ -31,6 +31,11 @@ class ValidateTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.m.close()
 
+    def test_unknown_option_is_named(self):
+        r = self.m.validate(RULES, max_failure=1)  # type: ignore[call-arg]
+        self.assertIn("Did you mean max_failures?", " ".join(r["warnings"]))
+        self.assertNotIn("options:", " ".join(self.m.validate(RULES, max_failures=1).get("warnings", [])))
+
     def test_rules_pass_and_fail(self):
         r = self.m.validate(RULES)
         self.assertFalse(r["ok"])
