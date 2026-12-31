@@ -828,9 +828,16 @@ impl Editor {
         let mut gone = self.deletable(ids)?;
         self.add_dependents(&mut gone);
         self.check_unreferenced(&gone)?;
+        let grid = self.grid_parts(&gone)?;
         let mut out = Deleted::default();
         self.move_contents_up(&gone, &mut out)?;
-        let (orphan_sets, orphan_usages) = self.clean_relationships(&gone, &mut out)?;
+        let (mut orphan_sets, orphan_usages) = self.clean_relationships(&gone, &mut out)?;
+        for id in gone.iter().filter(|&&id| self.is_type_object(id)) {
+            orphan_sets.extend(self.args(*id).ok().and_then(|a| Some(a.get(TYPE_PSETS)?.as_refs())).unwrap_or_default());
+        }
+        for id in grid {
+            self.remove(id);
+        }
         out.elements = self.remove_with_geometry(&gone)?;
         self.remove_orphan_sets(orphan_sets, &mut out)?;
         self.remove_orphan_usages(orphan_usages);
@@ -843,7 +850,8 @@ impl Editor {
         for &id in ids {
             let t = self.type_of(id).ok_or_else(|| Error::not_found(format!("#{id} does not exist")))?.to_string();
             match self.family(id, &t) {
-                Family::Context => bail!("#{id} is the project; it cannot be deleted"),
+                Family::Context if t == "IFCPROJECT" => bail!("#{id} is the project; it cannot be deleted"),
+                Family::Context => bail!("#{id} is an {t}, not an element, spatial element, type or other object: only those can be deleted"),
                 _ if t.starts_with("IFCREL") => bail!("#{id} is a relationship ({t}); delete the elements it relates"),
                 Family::Element | Family::Spatial | Family::TypeObject | Family::Object => {
                     gone.insert(id);
@@ -885,6 +893,33 @@ impl Editor {
                 }
             }
         }
+    }
+
+    /// The axes of the grids of `gone`, with the placements on them that nothing uses: IFC
+    /// wants each axis in one grid. An error when something that stays is placed on them.
+    fn grid_parts(&self, gone: &HashSet<u64>) -> Result<HashSet<u64>> {
+        let axes_of = |id: &u64| self.args(*id).map(|a| GRID_AXES.filter_map(|at| a.get(at)).flat_map(Value::as_refs).collect::<Vec<_>>()).unwrap_or_default();
+        let (going, staying): (Vec<u64>, Vec<u64>) = self.ids_of("IFCGRID").into_iter().partition(|id| gone.contains(id));
+        let mut axes: HashSet<u64> = going.iter().flat_map(axes_of).collect();
+        if axes.is_empty() {
+            return Ok(axes);
+        }
+        for axis in staying.iter().flat_map(axes_of) {
+            axes.remove(&axis);
+        }
+        let on = |of: &HashSet<u64>, ty: &str| self.maybe_referring(of).into_iter().filter(|&id| self.type_of(id) == Some(ty)).collect::<HashSet<u64>>();
+        let crossings = on(&axes, "IFCVIRTUALGRIDINTERSECTION");
+        let places = on(&crossings, "IFCGRIDPLACEMENT");
+        let ignore: HashSet<u64> = gone.iter().chain(&places).copied().collect();
+        let mut placed: Vec<u64> = self.maybe_referring(&places).into_iter().filter(|id| !ignore.contains(id)).collect();
+        placed.retain(|&id| !self.targets_named_by(&[id], &places).is_empty());
+        if let Some(first) = placed.first() {
+            let more = if placed.len() > 1 { format!(" and {} more", placed.len() - 1) } else { String::new() };
+            bail!("cannot delete the grid: #{first} ({}){more} is placed on its axes", self.type_of(*first).unwrap_or_default());
+        }
+        axes.extend(crossings);
+        axes.extend(places);
+        Ok(axes)
     }
 
     /// Only relationships may point at what goes (they are cleaned after):
@@ -1152,7 +1187,7 @@ impl Editor {
             if used.contains(&s) || !self.contains(s) {
                 continue;
             }
-            if self.type_of(s).and_then(SetKind::of).is_none() {
+            if !self.type_of(s).is_some_and(|t| SetKind::of(t).is_some() || TYPE_ONLY_SETS.contains(&t)) {
                 continue;
             }
             let members = self.members_in(s);
@@ -1202,6 +1237,13 @@ enum Placements {
     Skip,
     Scan,
 }
+
+/// Sets that describe the doors, windows and the like of a type: without one they have no
+/// meaning, and break a rule.
+const TYPE_ONLY_SETS: &[&str] = &["IFCDOORLININGPROPERTIES", "IFCDOORPANELPROPERTIES", "IFCWINDOWLININGPROPERTIES", "IFCWINDOWPANELPROPERTIES", "IFCPERMEABLECOVERINGPROPERTIES"];
+
+/// UAxes, VAxes and WAxes of an `IfcGrid`.
+const GRID_AXES: std::ops::RangeInclusive<usize> = 7..=9;
 
 /// Whether entities of type `ty` may point at an object or a shape (for the
 /// object placements, see [`Placements`]).
