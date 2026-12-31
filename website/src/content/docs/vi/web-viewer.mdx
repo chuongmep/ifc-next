@@ -3,7 +3,7 @@ title: "Trình xem 3D và các thành phần giao diện"
 badge: "mới"
 description: "Trình xem IFC dựng sẵn cho trình duyệt, chạy trên ifcnext WebAssembly: thanh công cụ, bảng điều khiển, trình đơn ngữ cảnh, khối điều hướng, thuộc tính, mặt cắt, cài đặt, giao diện tải cho hình học theo luồng, giao diện, ngôn ngữ và hệ thống tiện ích mở rộng."
 updated: "2026-12-26"
-source: "2630da579648"
+source: "63cc641cbffd"
 ---
 
 <p class="lead">Dùng `ifcnext-viewer.js` để nhúng trình xem IFC 3D vào trang web. Mở một mô hình rồi tùy chỉnh thanh công cụ, các bảng và thao tác điều khiển.</p>
@@ -69,7 +69,7 @@ Hoặc trong một trang HTML thuần, không cần bước biên dịch, từ C
 
 <script type="importmap">
 { "imports": {
-  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.9.0/ifcnext-viewer.js",
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.10.0/ifcnext-viewer.js",
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
 } }
 </script>
@@ -84,7 +84,7 @@ Hoặc trong một trang HTML thuần, không cần bước biên dịch, từ C
 <p id="embed">Hoặc chỉ với một thẻ `<script>` thông thường, giống jQuery: không cần import map, không cần `type="module"`. `ifcnext-embed.js` nạp trình xem từ chính nơi nó nằm và three.js từ jsDelivr, rồi mở mọi phần tử có `data-ifcnext`; `IfcNext.create(container, options)` nhận các tùy chọn của `Viewer.create` cùng `src` là mô hình cần mở, và trả về một promise của trình xem:</p>
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.9"></script>
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.10"></script>
 
 <!-- opened on its own -->
 <div data-ifcnext="models/house.ifc" style="height: 480px"></div>

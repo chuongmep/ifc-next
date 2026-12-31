@@ -2,7 +2,7 @@
 title: "Hướng dẫn SDK Rust"
 description: "Dùng ifcnext từ Rust: cài đặt, nạp thư viện, truy vấn phần tử, đọc theo luồng, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "b1e0b8e11b3b"
+source: "cf39a5440f49"
 ---
 
 <p class="lead">Cài bằng `cargo add ifcnext` để đọc, lọc và ghi dữ liệu IFC trong Rust.</p>
@@ -15,7 +15,7 @@ source: "b1e0b8e11b3b"
 cargo add ifcnext
 ```
 
-Một crate không có thư viện hệ thống đi kèm: không cần cài gì thêm. Ở gốc crate có trình đọc, truy vấn và hình học, còn `ifcnext::write` (tệp mới), `ifcnext::edit` (tệp có sẵn), `ifcnext::clash` (phát hiện va chạm), `ifcnext::convert` (định dạng khác) và `ifcnext::validate` (kiểm tra dữ liệu) là các mô-đun, mỗi mô-đun là một feature bật sẵn theo mặc định. Chỉ dùng trình đọc: `ifcnext = { version = "0.9", default-features = false }`. Mỗi phần cũng được phát hành riêng (`ifcnext-core`, `ifcnext-write`, `ifcnext-edit`, `ifcnext-clash`, `ifcnext-convert`, `ifcnext-validate`), còn công cụ dòng lệnh cài bằng `cargo install ifcnext-cli`.
+Một crate không có thư viện hệ thống đi kèm: không cần cài gì thêm. Ở gốc crate có trình đọc, truy vấn và hình học, còn `ifcnext::write` (tệp mới), `ifcnext::edit` (tệp có sẵn), `ifcnext::clash` (phát hiện va chạm), `ifcnext::convert` (định dạng khác) và `ifcnext::validate` (kiểm tra dữ liệu) là các mô-đun, mỗi mô-đun là một feature bật sẵn theo mặc định. Chỉ dùng trình đọc: `ifcnext = { version = "0.10", default-features = false }`. Mỗi phần cũng được phát hành riêng (`ifcnext-core`, `ifcnext-write`, `ifcnext-edit`, `ifcnext-clash`, `ifcnext-convert`, `ifcnext-validate`), còn công cụ dòng lệnh cài bằng `cargo install ifcnext-cli`.
 
 Yêu cầu: Rust 1.88+.
 

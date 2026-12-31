@@ -3,7 +3,7 @@ title: "Hướng dẫn SDK Java"
 badge: "bản nháp"
 description: "Dùng ifcnext từ Java: cài đặt, nạp thư viện, truy vấn phần tử, đọc theo luồng, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "38e80f37226e"
+source: "68874c807f75"
 ---
 
 <p class="lead">Từ Java 22, bạn có thể đọc mô hình IFC và xử lý kết quả bằng thư viện JSON đang dùng.</p>
@@ -22,12 +22,12 @@ source: "38e80f37226e"
 <dependency>
   <groupId>io.github.chuongmep</groupId>
   <artifactId>ifcnext</artifactId>
-  <version>0.9.0</version>
+  <version>0.10.0</version>
 </dependency>
 ```
 
 ```kotlin
-implementation("io.github.chuongmep:ifcnext:0.9.0")   // Gradle
+implementation("io.github.chuongmep:ifcnext:0.10.0")   // Gradle
 ```
 
 Một tệp jar chứa thư viện gốc cho Windows x64 và ARM64, Linux x64 và ARM64 (glibc 2.17+), macOS x64 và ARM64, được giải nén ra tệp tạm ở lần dùng đầu tiên. Cần Java 22+ ( Foreign Function & Memory API); chạy với `--enable-native-access=ALL-UNNAMED`.
@@ -37,8 +37,8 @@ Một tệp jar chứa thư viện gốc cho Windows x64 và ARM64, Linux x64 v�
 **Chưa có trên Maven Central** Trong lúc chờ, hãy tải các tệp từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) (bản phát hành nào cũng đính kèm) và cài đặt như sau:
 
 ```sh
-mvn install:install-file -Dfile=ifcnext-0.9.0.jar -DpomFile=ifcnext-0.9.0.pom
-# Gradle without Maven: implementation(files("libs/ifcnext-0.9.0.jar"))
+mvn install:install-file -Dfile=ifcnext-0.10.0.jar -DpomFile=ifcnext-0.10.0.pom
+# Gradle without Maven: implementation(files("libs/ifcnext-0.10.0.jar"))
 ```
 
 </Callout>
@@ -90,16 +90,16 @@ public class Example {
 <Tab label="Windows (PowerShell)">
 
 ```powershell
-javac -cp ifcnext-0.9.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.9.0.jar;." Example C:\models\model.ifc
+javac -cp ifcnext-0.10.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp "ifcnext-0.10.0.jar;." Example C:\models\model.ifc
 ```
 
 </Tab>
 <Tab label="Linux / macOS">
 
 ```sh
-javac -cp ifcnext-0.9.0.jar Example.java
-java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.9.0.jar:. Example ./model.ifc
+javac -cp ifcnext-0.10.0.jar Example.java
+java --enable-native-access=ALL-UNNAMED -cp ifcnext-0.10.0.jar:. Example ./model.ifc
 ```
 
 </Tab>

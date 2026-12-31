@@ -3,7 +3,7 @@ title: "IFC ファイルの作成"
 badge: "new"
 description: "壁、ドア、窓、スラブ、スペース、柱、梁、家具を含む新しい IFC モデルを、任意の言語、CLI、または AI エージェント（MCP）から書き出します。"
 updated: "2026-12-08"
-source: "e60f0f0ba108"
+source: "55bbbafd527e"
 ---
 
 <p class="lead">壁やスラブなどから IFC4、IFC4X3、IFC2X3 モデルを作成します。ドアや窓の開口部（`IfcOpeningElement`）を生成し、開口部を差し引いた数量（`Qto_*`）を計算して `Pset_WallCommon` を設定します。</p>
@@ -197,7 +197,7 @@ ifcnext_close(w);
 <Tab label="Rust">
 
 ```rust
-// Cargo.toml: ifcnext = "0.9"
+// Cargo.toml: ifcnext = "0.10"
 let spec = serde_json::json!({
     "units": "mm",
     "ops": [

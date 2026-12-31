@@ -3,7 +3,7 @@ title: "Tạo tệp IFC"
 badge: "mới"
 description: "Tạo mô hình IFC mới gồm tường, cửa đi, cửa sổ, sàn, phòng, cột, dầm và đồ nội thất từ bất kỳ ngôn ngữ nào, từ CLI hoặc từ một trợ lý AI (MCP)."
 updated: "2026-12-08"
-source: "e60f0f0ba108"
+source: "55bbbafd527e"
 ---
 
 <p class="lead">Tạo mô hình IFC4, IFC4X3 hoặc IFC2X3 từ tường, sàn và các phần tử khác. ifcnext tạo lỗ mở (`IfcOpeningElement`) cho cửa đi và cửa sổ, tính khối lượng sau khi trừ lỗ mở (`Qto_*`) và điền `Pset_WallCommon`.</p>
@@ -197,7 +197,7 @@ ifcnext_close(w);
 <Tab label="Rust">
 
 ```rust
-// Cargo.toml: ifcnext = "0.9"
+// Cargo.toml: ifcnext = "0.10"
 let spec = serde_json::json!({
     "units": "mm",
     "ops": [

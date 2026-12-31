@@ -8,6 +8,8 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-31
+
 ### Added
 
 - Added Japanese and Simplified Chinese to the 3D viewer, revised Vietnamese controls and messages, and made embedded viewers follow the documentation language.

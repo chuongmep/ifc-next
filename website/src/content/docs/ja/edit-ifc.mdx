@@ -3,7 +3,7 @@ title: "IFC ファイルの編集"
 badge: "新機能"
 description: "既存の IFC ファイルの属性、プロパティ、数量を変更し、要素を削除・追加します。ファイルをメモリに読み込まず、どの言語からも、CLI からも、AI エージェント（MCP）からも行えます。"
 updated: "2026-12-08"
-source: "2a3ef49598ea"
+source: "211770cda717"
 ---
 
 <p class="lead">属性や数量を変更し、要素を追加・削除して、IFC2X3、IFC4、IFC4X3 ファイルを別名保存または上書きできます。</p>
@@ -59,7 +59,7 @@ source: "2a3ef49598ea"
 $ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc --overwrite
 wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 403 entities
 $ ifcnext edit flat.ifc crates/ifcnext-edit/examples/renovate.json -o flat2.ifc
-wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 29 deleted; 396 entities, 21154 bytes
+wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 29 deleted; 396 entities, 21157 bytes
 $ ifcnext validate flat2.ifc
 396 entities checked, 0 problem(s)
 $ ifcnext elements flat2.ifc -t IfcWall,IfcSlab,IfcColumn,IfcDoor -s type,name,Pset_WallCommon.FireRating

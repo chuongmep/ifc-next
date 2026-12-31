@@ -3,7 +3,7 @@ title: "创建 IFC 文件"
 badge: "新"
 description: "用任意语言、CLI 或 AI 智能体（MCP）编写包含墙、门、窗、楼板、空间、柱、梁和家具的全新 IFC 模型。"
 updated: "2026-12-08"
-source: "e60f0f0ba108"
+source: "55bbbafd527e"
 ---
 
 <p class="lead">用墙、楼板等构件创建 IFC4、IFC4X3 或 IFC2X3 模型。ifcnext 为门窗创建洞口（`IfcOpeningElement`），计算扣除洞口后的净工程量（`Qto_*`）并填写 `Pset_WallCommon`。</p>
@@ -197,7 +197,7 @@ ifcnext_close(w);
 <Tab label="Rust">
 
 ```rust
-// Cargo.toml: ifcnext = "0.9"
+// Cargo.toml: ifcnext = "0.10"
 let spec = serde_json::json!({
     "units": "mm",
     "ops": [

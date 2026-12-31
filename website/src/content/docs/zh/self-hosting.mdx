@@ -3,7 +3,7 @@ title: "自托管"
 badge: "新"
 description: "为团队运行自己的 ifcnext 服务器：单个二进制文件或 Docker，HTTP API 和 MCP 共用一个端口，令牌认证，通过反向代理提供 TLS。"
 updated: "2026-12-10"
-source: "0c32c5fd9a38"
+source: "291c66d1cdf2"
 ---
 
 <p class="lead">在同一端口运行 [HTTP API](http-api.html) 和 [MCP 服务器](mcp.html)。可在本机使用，也可为团队配置访问权限。</p>
@@ -30,7 +30,7 @@ ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine
 
 ## Docker
 
-每次发布都会向 GitHub Container Registry 推送 `linux/amd64` 和 `linux/arm64` 的镜像，标签为版本号（如 `0.9.0`）、对应的次版本号以及 `latest`：
+每次发布都会向 GitHub Container Registry 推送 `linux/amd64` 和 `linux/arm64` 的镜像，标签为版本号（如 `0.10.0`）、对应的次版本号以及 `latest`：
 
 ```sh
 docker pull ghcr.io/chuongmep/ifc-next:latest
