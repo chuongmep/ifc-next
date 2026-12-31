@@ -5,7 +5,7 @@ description: "Change attributes, properties and quantities, delete elements and 
 updated: "2026-12-08"
 ---
 
-<p class="lead">Open an existing IFC2X3, IFC4 or IFC4X3 file, change attribute values, properties and quantities, delete elements, add new walls, slabs or columns to its storeys, and save it, in place or to a new file. The file is never loaded into memory: every entity you did not touch is copied byte for byte from the original.</p>
+<p class="lead">Update properties and quantities, add or remove elements, then save a copy or overwrite the original IFC2X3, IFC4 or IFC4X3 file.</p>
 
 <Video name="edit" />
 
@@ -34,9 +34,9 @@ Elements are named by their `#id` (a number or `"#51"`) or by their GlobalId.
 | `get`, `status` | `ids` | Reads entities as they are now (with your changes), and counts what has changed. |
 | `save` | `path`? | Writes the file. Without a path it replaces the original atomically (a temporary file is written, synced and renamed) and you can keep editing. |
 
-New entities are numbered after the highest id in the file. A failed operation returns an error and leaves the edit as it was before, and nothing is written to disk until you save.
+New entity IDs start after the highest ID in the file. If an operation fails, earlier edits remain available. No changes reach disk until you save.
 
-A number is in the project's unit, the one queries and exported tables show it in. A value that has a unit of its own keeps it: `ifcnext edit` converts the number to that unit and warns with what it wrote.
+Enter numbers in the project units shown in queries and exported tables. If a property has its own unit, `ifcnext edit` converts the number back to that unit and reports the value it wrote.
 
 ## Renovating the small flat
 
@@ -58,7 +58,7 @@ Starting from the flat in [Create IFC files](create-ifc.html), this spec removes
 $ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc --overwrite
 wrote flat.ifc: 14 elements, 5 openings, 2 spaces, 1 storeys, 403 entities
 $ ifcnext edit flat.ifc crates/ifcnext-edit/examples/renovate.json -o flat2.ifc
-wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 29 deleted; 396 entities, 21154 bytes
+wrote flat2.ifc: 5 operation(s); 5 entities changed, 22 added, 29 deleted; 396 entities, 21157 bytes
 $ ifcnext validate flat2.ifc
 396 entities checked, 0 problem(s)
 $ ifcnext elements flat2.ifc -t IfcWall,IfcSlab,IfcColumn,IfcDoor -s type,name,Pset_WallCommon.FireRating

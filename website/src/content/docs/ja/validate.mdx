@@ -2,10 +2,10 @@
 title: "検証：ルールでデータをチェック"
 description: "ifcnext で IFC モデルのデータをルールでチェックする：属性、プロパティ、リレーションに対する式、正規表現、集計、重大度とメッセージ。CLI、SDK、HTTP、MCP、ブラウザーから。"
 updated: "2026-12-24"
-source: "bd4096af4c3c"
+source: "f9ce91d56fa7"
 ---
 
-<p class="lead">`ifcnext validate` はモデルのデータを**ルール**でチェックします。ルールは要素の属性、プロパティ、 リレーションに対する式で、正規表現も使えます。エンジンはルールセット全体を 1 回の並列パスで実行し、ルールごとに 不合格の要素と、読み取った値を一覧にします。同じルールは、すべての SDK、HTTP、MCP 経由の AI エージェント、 ブラウザーでも動きます。</p>
+<p class="lead">`ifcnext validate` で IDS ファイルや独自のルールに沿って検証します。レポートにはルールごとに不合格の要素と実際の値が表示されます。</p>
 
 ## クイックスタート {#quick-start}
 
@@ -19,7 +19,7 @@ FAIL error   R02  IfcWall, IfcSlab: [Tag] is not null  (0/2 passed)
 2 rules: 1 passed, 1 failed (2 issues), 0 not checked, over 2 elements in … ms
 ```
 
-重大度 `error` のルールが不合格になると終了コードは 1 になるので、CI でモデルをチェックできます。大きな ルールセットはファイルに置きます。1 行に 1 つの式か、JSON です：
+重大度が `error` のルールに違反すると、終了コードは 1 になります。CI ではこの値を使って処理を停止できます。ルールが多い場合は JSON 形式で保存するか、テキストファイルに 1 行 1 式で記述します。
 
 ```sh
 ifcnext validate model.ifc --rules rules.json
@@ -77,7 +77,7 @@ SDK、HTTP、MCP では、ルールとして文字列 `"schema"` を渡します
 | `quality.unused` | どこからも使われていない形状やソリッド |
 | `quality.heavy` | 全三角形の 2 % 以上を占める要素（重い順） |
 
-これらは警告で、`quality.heavy` は情報です。終了コードは 0 のままです。`--only quality.volume,quality.far` でチェックを選べます。
+`quality.heavy` は情報として、それ以外の項目は警告として報告されます。終了コードは 0 のままです。体積と原点からの距離だけを調べるには `--only quality.volume,quality.far` を指定します。
 
 ```sh verify
 $ ifcnext validate sample/use-cases/models/questions/wrong-quantities.ifc --quality --only quality.volume,quality.units
@@ -129,7 +129,7 @@ SDK、HTTP、MCP では、ルールとして文字列 `"quality"` を渡しま�
 | `id`、`name`、`description`、`tags` | レポートに表示されます。id の既定は `R01`、`R02`、... |
 | `enabled` | `false` でルールを除外します。 |
 
-キー、関数、関数の位置にあるフィールド名、正規表現の綴りの誤りは、ルール、行と列、誤りの下のキャレットとともに 報告されます。ルールセットの問題は、モデルを読む前にすべて一度に一覧表示されます：
+キー、関数、関数の位置にあるフィールド名、正規表現の綴りの誤りは、ルール、行と列、誤りの下のキャレットとともに報告されます。ルールセットの問題は、モデルを読む前にすべて一度に一覧表示されます：
 
 ```sh verify
 $ ifcnext validate --check "lenn([Name]) > 2"
@@ -142,7 +142,7 @@ error: unknown function "lenn" (did you mean "len"?)
 
 ## 式を使わないチェック {#checks}
 
-ルールは、スプレッドシートのように名前付きの条件として書くこともできます。1 行に 1 つの条件を並べた表 （CSV、タブ区切り、または小数点にカンマを使うロケールで Excel が保存する `;` 区切り）か、JSON オブジェクトとして書きます。 各条件は式に変換されるので、レポートも速度も同じです。
+ルールは、スプレッドシートのように名前付きの条件として書くこともできます。1 行に 1 つの条件を並べた表 （CSV、タブ区切り、または小数点にカンマを使うロケールで Excel が保存する `;` 区切り）か、JSON オブジェクトとして書きます。各条件は式に変換されるので、レポートも速度も同じです。
 
 ```text
 Rule ID,Rule name,Severity,Logic,Property,Predicate,Value,Unit,Tolerance
@@ -161,7 +161,7 @@ ifcnext validate model.ifc --rules checks.csv
 
 同じ表は Excel ブックのままでも使えます。`--rules checks.xlsx` は、1 行目が列名になっているすべてのシートを読みます （説明用などのほかのシートは無視されます）。CSV ファイルは、Excel が保存する UTF-8、UTF-16、Windows-1252 のどれでもかまいません。
 
-最初の `CHECK` より前の `WHERE` 行と `AND` 行で要素を選びます（`Class` 行で 型を指定します）。`CHECK` 行と、その後の `AND` 行は、すべて満たされる必要があります。ルール id が空の行は 上のルールの続きです。列は Rule ID、Rule name、Description、Severity、Logic、Property、Predicate、Value、 Unit、Tolerance、Message、Tags、Enabled で、順序は問いません。
+最初の `CHECK` より前の `WHERE` 行と `AND` 行で要素を選びます（`Class` 行で型を指定します）。`CHECK` 行と、その後の `AND` 行は、すべて満たされる必要があります。ルール id が空の行は上のルールの続きです。列は Rule ID、Rule name、Description、Severity、Logic、Property、Predicate、Value、 Unit、Tolerance、Message、Tags、Enabled で、順序は問いません。
 
 | Predicate | 値 |
 |---|---|
@@ -177,7 +177,7 @@ ifcnext validate model.ifc --rules checks.csv
 | `unique` | なし：ルールの他の要素に同じ値を持つものがない |
 | `formula` | 式。それ以外のすべてに |
 
-プロパティは、属性（`OverallWidth`）、`Set.Property`（`Identity Data.Mark`）、関連する要素のもの （`@host.Name`、`@storey.Name`、`@type.Pset_DoorCommon.FireRating`。 `@materials.Name` のようなリストを通す場合は、1 項目が一致すれば十分です）、または式（`[OverallWidth] + [OverallHeight]`）です。 単位を付けると、モデルの値が先に変換されるので、`813 mm` はフィート単位のモデルでも使えます。値に単位を付けることもできます （`813 mm`）。不合格時は、メッセージを指定しない限り、求められた内容と要素の実際の値が示されます。例： `OverallWidth must be at least 813 mm (is 723.9 mm)`。
+プロパティは、属性（`OverallWidth`）、`Set.Property`（`Identity Data.Mark`）、関連する要素のもの （`@host.Name`、`@storey.Name`、`@type.Pset_DoorCommon.FireRating`。 `@materials.Name` のようなリストを通す場合は、1 項目が一致すれば十分です）、または式（`[OverallWidth] + [OverallHeight]`）です。単位を付けると、モデルの値が先に変換されるので、`813 mm` はフィート単位のモデルでも使えます。値に単位を付けることもできます （`813 mm`）。不合格時は、メッセージを指定しない限り、求められた内容と要素の実際の値が示されます。例： `OverallWidth must be at least 813 mm (is 723.9 mm)`。
 
 JSON では、`check` と `if` が同じ条件を、1 つのオブジェクトまたはリストで受け取ります：
 
@@ -190,7 +190,7 @@ JSON では、`check` と `if` が同じ条件を、1 つのオブジェクト�
 
 ### ルールファイルの誤り {#mistakes}
 
-ルールファイルは実行前に検査され、すべての誤りが一度に、行と列（ブックではシート、JSON では条件も）と直し方つきで報告されます。 モデルなしの `ifcnext validate --rules FILE` はファイルの検査だけを行い、読み込んだルールか誤りを一覧にします（誤りがあれば終了コード 2）。
+ルールファイルは実行前に検査され、すべての誤りが一度に、行と列（ブックではシート、JSON では条件も）と直し方つきで報告されます。モデルなしの `ifcnext validate --rules FILE` はファイルの検査だけを行い、読み込んだルールか誤りを一覧にします（誤りがあれば終了コード 2）。
 
 ```text
 $ ifcnext validate --rules mistakes.csv
@@ -219,7 +219,7 @@ rule M-04, row 11, Property: the formula does not compile: 1:1: unknown function
 | `[Mark]` | どのセットにあっても、その名前のプロパティ |
 | `prop('Dims.v2', 'Width')` | 名前にドットを含むセット |
 
-名前はまず完全一致で探し、次に大文字小文字を区別せずに探します。ルールの範囲内のどの要素にもないフィールドは、 レポートの `fields_without_value` に一覧され、たいていはプロパティ名の綴り誤りです。
+名前はまず完全一致で探し、次に大文字小文字を区別せずに探します。ルールの範囲内のどの要素にもないフィールドは、レポートの `fields_without_value` に一覧され、たいていはプロパティ名の綴り誤りです。
 
 ### リレーション {#relations}
 
@@ -250,7 +250,7 @@ rule M-04, row 11, Property: the formula does not compile: 1:1: unknown function
 | `x in ('a', 'b')`、`x between 1 and 5` | 所属と範囲 |
 | `x is null`、`x is empty`、`x is not null` | 欠けている値（empty：null または空のテキスト） |
 
-**欠けている値。**存在しないプロパティは `null` です。null との比較は null になり、`and` / `or` は三値論理に従います（`null or true` は真、`null and false` は偽）。check が null になった要素は**欠落**として報告され、合格とはみなされません。`exists(x)`、 `coalesce(x, y)`、`if(...)` で、欠けている値の意味を決められます。
+<strong>欠けている値。</strong>存在しないプロパティは `null` です。null との比較は null になり、`and` / `or` は三値論理に従います（`null or true` は真、`null and false` は偽）。check が null になった要素は**欠落**として報告され、合格とはみなされません。`exists(x)`、 `coalesce(x, y)`、`if(...)` で、欠けている値の意味を決められます。
 
 ### 関数 {#functions}
 
@@ -265,11 +265,11 @@ rule M-04, row 11, Property: the formula does not compile: 1:1: unknown function
 | モデル | `is_a('IfcWall*')` `has_pset('Pset_*')` `psets()` `schema()` `unit('length')` `convert(x, 'm')` `elements('IfcSpace', test)` `bbox_size('z')` `location('z')` `rank(x, 'EI30,EI60,EI90')` |
 | ルールの要素全体 | `count_of(x)` `is_unique(x)` `distinct_of` `sum_of` `min_of` `max_of` `avg_of` |
 
-リスト関数のテストは各項目を読みます：`it` がその項目で、そのフィールドは直接読めるので、 `count([Ports], count([ConnectedTo]) == 0)` は接続されていないポートを数えます。`outer` はチェック中の 要素です：`all([Materials], [Name] != outer.[Name])`。関数名は大文字小文字と `_` を無視します （`IsUnique`、`is_unique`、`isunique` は同じ関数）。SDK の `checkFormula()` （式なし）ですべて一覧できます。
+リスト関数のテストは各項目を読みます：`it` がその項目で、そのフィールドは直接読めるので、 `count([Ports], count([ConnectedTo]) == 0)` は接続されていないポートを数えます。`outer` はチェック中の要素です：`all([Materials], [Name] != outer.[Name])`。関数名は大文字小文字と `_` を無視します （`IsUnique`、`is_unique`、`isunique` は同じ関数）。SDK の `checkFormula()` （式なし）ですべて一覧できます。
 
-<b>ルールの要素全体。</b>`count_of(x)` は、ルールの範囲（types と where）にある要素のうち `x` が同じ値のものの数です。`is_unique(x)` は `count_of(x) <= 1` です。テキストは 大文字小文字と前後の空白を無視して比較し、値がない場合 `is_unique` も「値なし」になります（合格でも不合格でもありません）。`is_unique(x, true)` は完全一致で比較します。GlobalId は IFC の定義どおり、常に完全一致で比較します。
+<b>ルールの要素全体。</b>`count_of(x)` は、ルールの範囲（types と where）にある要素のうち `x` が同じ値のものの数です。`is_unique(x)` は `count_of(x) <= 1` です。テキストは大文字小文字と前後の空白を無視して比較し、値がない場合 `is_unique` も「値なし」になります（合格でも不合格でもありません）。`is_unique(x, true)` は完全一致で比較します。GlobalId は IFC の定義どおり、常に完全一致で比較します。
 
-**単位。**値はモデルの単位です。独自の単位を持つプロパティは、先にモデルの単位へ変換されます。`convert([OverallWidth], 'm')` はプロジェクトの長さ単位から変換し、 `convert(x, 'ft', 'mm')` は 2 つの単位の間で変換します。
+<strong>単位。</strong>値はモデルの単位です。独自の単位を持つプロパティは、先にモデルの単位へ変換されます。`convert([OverallWidth], 'm')` はプロジェクトの長さ単位から変換し、 `convert(x, 'ft', 'mm')` は 2 つの単位の間で変換します。
 
 ## 実用的なルール {#examples}
 
@@ -310,7 +310,7 @@ $ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc --eval "[Name
 #300 IFCSLAB "Slab": Slab / Level 1
 ```
 
-各ルールの行はステータスで始まります：`PASS`、`FAIL`、`ERR`（テキストを数値に足すなど、 式がある要素で失敗した）、`NONE`（範囲内に要素がない）、`N/A`（`if` が成り立つ要素が ない）。`-f json` はレポートを、`-f csv` は不合格 1 件につき 1 行 （`rule,severity,id,guid,type,name,result,message`、スプレッドシートで安全に開けます）を、`-f ndjson` は 1 行に 1 件の不合格を出力します。終了コード：error ルールが 1 つも不合格でなければ 0、不合格があれば 1、コンパイルできないルールがあれば 2。
+各ルールの行はステータスで始まります：`PASS`、`FAIL`、`ERR`（テキストを数値に足すなど、式がある要素で失敗した）、`NONE`（範囲内に要素がない）、`N/A`（`if` が成り立つ要素がない）。`-f json` はレポートを、`-f csv` は不合格 1 件につき 1 行 （`rule,severity,id,guid,type,name,result,message`、スプレッドシートで安全に開けます）を、`-f ndjson` は 1 行に 1 件の不合格を出力します。終了コード：error ルールが 1 つも不合格でなければ 0、不合格があれば 1、コンパイルできないルールがあれば 2。
 
 ## レポート {#report}
 
@@ -383,7 +383,7 @@ std::process::exit(if report.ok() { 0 } else { 1 });
 
 ### HTTP と MCP で {#over-http-and-mcp}
 
-`ifcnext serve` は `{"model", "rules"}`（または提供フォルダー内のルールセットを指す `"rules_file"`）で `POST /api/v1/validate` に応答し、`POST /api/v1/evaluate` と `POST /api/v1/validate_check` にも応答します （[HTTP API](http-api.html) を参照）。AI エージェントはツール `ifc_validate`、`ifc_evaluate`、 `ifc_validate_check` を使えるので（[MCP サーバー](mcp.html)を参照）、アシスタントがルールを書き、いくつかの 要素で試し、モデル全体で実行できます。
+`ifcnext serve` は `{"model", "rules"}`（または提供フォルダー内のルールセットを指す `"rules_file"`）で `POST /api/v1/validate` に応答し、`POST /api/v1/evaluate` と `POST /api/v1/validate_check` にも応答します （[HTTP API](http-api.html) を参照）。AI エージェントはツール `ifc_validate`、`ifc_evaluate`、 `ifc_validate_check` を使えるので（[MCP サーバー](mcp.html)を参照）、アシスタントがルールを書き、いくつかの要素で試し、モデル全体で実行できます。
 
 ### ブラウザーで {#in-the-browser}
 
@@ -396,13 +396,13 @@ const ids = report.rules.flatMap((r) => r.failures.map((f) => f.id));   // e.g. 
 
 ## 速度 {#speed}
 
-ルールは一度だけコンパイルされます：名前はフィールド、プロパティ、リレーションに解決され、定数の正規表現は実行全体で 一度だけ構築されます。エンジンはルールに必要なものだけを読み（プロパティはルールが読むときだけ、リレーショングラフは 使われるリレーションだけ）、要素を並列にチェックします。Revit の MEP サンプル（376 000 エンティティ、 13 700 要素）では、モデルを開いた後、8 つの Revit エクスポートルールが約 0.2 秒で実行されます。
+ルールは一度だけコンパイルされます：名前はフィールド、プロパティ、リレーションに解決され、定数の正規表現は実行全体で一度だけ構築されます。エンジンはルールに必要なものだけを読み（プロパティはルールが読むときだけ、リレーショングラフは使われるリレーションだけ）、要素を並列にチェックします。Revit の MEP サンプル（376 000 エンティティ、 13 700 要素）では、モデルを開いた後、8 つの Revit エクスポートルールが約 0.2 秒で実行されます。
 
 ルールセットがメモリを使い切らないように、次の上限があります：ルール 10,000 個、数式が作るテキスト 1 MiB、リスト 64 MiB、正規表現 1 つにつき 8 MiB、ルールセット全体の正規表現で約 1 GiB、ワークブックは 2,000,000 セルとテキスト 256 MiB。上限を超えるとエラーになります。
 
 ## IDS ファイル
 
-buildingSMART の [Information Delivery Specification](https://technical.buildingsmart.org/projects/information-delivery-specification-ids/)（IDS 1.0、`.ids`）もルールセットです：`--rules` に渡すか、SDK でルールの テキストとして渡します。各 specification は 1 つのルールになります：applicability が型と `if` を、 requirements が `check` を与えます。各ファセットは IDS 1.0 の規則どおりに動く式関数 `ids_facet()` で検査されます：buildingSMART の IDS テストスイート 333 件すべてで期待どおりの結果になります。 ファイルが省略した `minOccurs` は 1 です：何かが一致しなければならない（`minOccurs="1"`）または 何も一致してはならない（`maxOccurs="0"`）specification には、モデルルール `ID-applies` も追加されます。
+buildingSMART の [Information Delivery Specification](https://technical.buildingsmart.org/projects/information-delivery-specification-ids/)（IDS 1.0、`.ids`）もルールセットです：`--rules` に渡すか、SDK でルールのテキストとして渡します。各 specification は 1 つのルールになります：applicability が型と `if` を、 requirements が `check` を与えます。各ファセットは IDS 1.0 の規則どおりに動く式関数 `ids_facet()` で検査されます：buildingSMART の IDS テストスイート 333 件すべてで期待どおりの結果になります。ファイルが省略した `minOccurs` は 1 です：何かが一致しなければならない（`minOccurs="1"`）または何も一致してはならない（`maxOccurs="0"`）specification には、モデルルール `ID-applies` も追加されます。
 
 <Video name="validate-ids" />
 
@@ -419,8 +419,8 @@ ifcnext validate model.ifc --rules crates/ifcnext-validate/rules/basic.ids
 | material | 材料、レイヤー、プロファイル、構成要素の名前とカテゴリ、およびそれらのセットの名前 |
 | partOf | 集約、包含、グループとシステム、開口と充填、ネスト。間接的な親も数えます。`relation` があるときはその関係だけをたどります：部屋に含まれる椅子がその階にあると数えられるのは、`relation` を省いたときだけです |
 
-値は単一の値か制約です：列挙、パターン（XSD の定義どおり値全体に一致。文字列、または `true` と `false` に使えます）、境界（数値、日付、時刻、期間）、長さ。IDS の値は SI 単位（メートル、平方メートル、ラジアンなど）です： モデルの値を先に換算し、数値は相対 10<sup>-6</sup> + 10<sup>-6</sup> の範囲で比較します。カーディナリティ `required`、 `optional`、`prohibited` はすべてのファセットで使えます。ファイルの誤り（小文字や綴り違いのクラス名、 正規表現でないパターン、数値でも日付でもない境界）は、モデルを読む前に specification とヒント付きで報告されます。検査を止めない誤りは規則の注記（JSON では `hints`）になり、結果は変わりません：未知の `ifcVersion`、記載されたどのバージョンにもないクラス、predefined type、標準プロパティ、どの要素も満たせない `partOf`、IDS 1.0 にない XML 属性などです。モデルなしで見るには `ifcnext validate --rules file.ids` を実行します。
+値は単一の値か制約です：列挙、パターン（XSD の定義どおり値全体に一致。文字列、または `true` と `false` に使えます）、境界（数値、日付、時刻、期間）、長さ。IDS の値は SI 単位（メートル、平方メートル、ラジアンなど）です：モデルの値を先に換算し、数値は相対 10<sup>-6</sup> + 10<sup>-6</sup> の範囲で比較します。カーディナリティ `required`、 `optional`、`prohibited` はすべてのファセットで使えます。ファイルの誤り（小文字や綴り違いのクラス名、正規表現でないパターン、数値でも日付でもない境界）は、モデルを読む前に specification とヒント付きで報告されます。検査を止めない誤りは規則の注記（JSON では `hints`）になり、結果は変わりません：未知の `ifcVersion`、記載されたどのバージョンにもないクラス、predefined type、標準プロパティ、どの要素も満たせない `partOf`、IDS 1.0 にない XML 属性などです。モデルなしで見るには `ifcnext validate --rules file.ids` を実行します。
 
 ## 表計算スタイルの名前 {#spreadsheet-names}
 
-表計算や BIM ツールのバリデーター風の式はそのまま動きます：`[Param]`、`[A].[B]` の連鎖、 `IF`、`AND`、`OR`、`NOT`、`Regex(text, pattern)` と `IsMatch`（大文字小文字を無視）、 `IsNullOrEmpty`、`CountOf`、`IsUnique`。さらにルールには型、フィルター、`if`、重大度、メッセージがあり、 各不合格には読み取った値が一覧されます。
+表計算や BIM ツールのバリデーター風の式はそのまま動きます：`[Param]`、`[A].[B]` の連鎖、 `IF`、`AND`、`OR`、`NOT`、`Regex(text, pattern)` と `IsMatch`（大文字小文字を無視）、 `IsNullOrEmpty`、`CountOf`、`IsUnique`。さらにルールには型、フィルター、`if`、重大度、メッセージがあり、各不合格には読み取った値が一覧されます。

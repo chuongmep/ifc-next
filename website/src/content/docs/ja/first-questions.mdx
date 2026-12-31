@@ -2,16 +2,16 @@
 title: "モデルへの最初の質問"
 description: "ifcnext のコマンドラインで、モデルの壁を数え、ドアを階と一緒に一覧にし、Excel と CSV に書き出します。"
 updated: "2026-12-22"
-source: "02ce5960d869"
+source: "1472f5d4e84f"
 ---
 
-<p class="lead">ふだんの BIM の質問に答える 6 つのコマンドです。[コマンドライン](install-cli.html) が必要です。各コマンドをターミナルに入力して Enter を押します。</p>
+<p class="lead">[コマンドライン](install-cli.html)で壁を数え、階ごとにドアを一覧にし、Excel や CSV に出力します。</p>
 
 <Video name="first-questions" />
 
 <Steps>
 
-1. **サンプルモデルをダウンロードします。** 壁 6 枚とドア 3 枚の小さなアパートです。
+1. **サンプルをダウンロードします。** この住戸には壁が 6 面、ドアが 3 枚あります。この数と後の集計結果を照らし合わせてください。
 
    <Tabs>
    <Tab label="Windows (PowerShell)">
@@ -39,7 +39,7 @@ source: "02ce5960d869"
 
    何も表示されません。ファイル `apartment.ifc` が、ターミナルのいるフォルダーに入りました。
 
-2. **モデルの中を見ます。** IFC のバージョン、単位、含まれているものが表示されます：
+2. **モデルの概要を確認します。** 出力から IFC のバージョンと単位を読み取ります。
 
    ```sh verify
    $ ifcnext info apartment.ifc
@@ -49,14 +49,14 @@ source: "02ce5960d869"
    …
    ```
 
-3. **壁を数えます。** `-t` で IFC クラスを選びます：
+3. **壁を数えます。** `-t` で IFC クラスを絞り込むと、結果は 6 になります。
 
    ```sh verify
    $ ifcnext elements apartment.ifc -t IfcWall --count
    6
    ```
 
-4. **ドアを階と一緒に一覧にします。** `-s` で列を選び、`-f csv` で表を出力します：
+4. **ドアがある階を確認します。** `-s` で名前と階を選び、`-f csv` でドアごとに 1 行ずつ出力します。
 
    ```sh verify
    $ ifcnext -f csv elements apartment.ifc -t IfcDoor -s name,storey
@@ -66,7 +66,7 @@ source: "02ce5960d869"
    Bedroom door D3,Level 1
    ```
 
-5. **階ごとにドアを数えます。** `-g` でグループにまとめます：
+5. **階ごとにドアを数えます。** `-g` で階別に集計します。3 枚とも Level 1 にあります。
 
    ```sh verify
    $ ifcnext -f json elements apartment.ifc -t IfcDoor -g storey
@@ -75,7 +75,7 @@ source: "02ce5960d869"
    ]
    ```
 
-6. **モデル全体を Excel に書き出します。** 1 行がファイルの 1 シートです：
+6. **Excel に書き出します。** 出力の各行に、シートごとの行数と列数が表示されます。
 
    ```sh verify
    $ ifcnext convert apartment.ifc apartment.xlsx

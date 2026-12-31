@@ -4,13 +4,13 @@ description: "Open an IFC model, check it, see its structure and units, from the
 updated: "2026-12-13"
 ---
 
-<p class="lead">The first thing to do with an IFC file: open it, see what is inside, check that it is sound, and find out which units its numbers are in. This page shows each step on the command line and in Python, JavaScript and C#.</p>
+<p class="lead">Check the IFC version, units and model structure before you interpret quantities or run a query.</p>
 
 Every example uses the sample model `crates/ifcnext-core/tests/data/wall_opening.ifc`: one storey with a wall (with an opening) and a slab, lengths in millimetres. Download it with `curl -LO https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc` to follow along.
 
 ## 1. Open a model and see what is in it {#open}
 
-`ifcnext info` prints the file header, the schema, the units and how many entities of each type there are. `--top N` limits the list of types.
+Run `ifcnext info` to check the file header, IFC schema, units and number of entities of each type. Use `--top N` to limit the number of types shown.
 
 ```sh verify
 $ ifcnext info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
@@ -34,7 +34,7 @@ types         37
            4  IFCAXIS2PLACEMENT3D
 ```
 
-Read it like this: the file is IFC4, it has 69 entities of 37 types, and **one length unit is 0.001 m**, so every length stored in it is in millimetres. Add `-f json` to get the same as JSON for a script.
+The sample uses IFC4 and contains 69 entities of 37 types. One length unit equals 0.001 m, so a value of 4000 means 4 m. Add `-f json` for machine-readable output.
 
 From code, open the model once and keep it open while you ask questions. Opening is fast, and closing frees the memory:
 

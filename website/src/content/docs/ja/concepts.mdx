@@ -2,10 +2,10 @@
 title: "基本概念"
 description: "ifcnext におけるエンティティ、オブジェクト、要素レコード、インデックス、出力形式。"
 updated: "2026-12-08"
-source: "769435d82940"
+source: "dc65b1813d43"
 ---
 
-<p class="lead">ifcnext の仕組みは 5 つの考え方で説明できます：エンティティ、オブジェクト、要素レコード、インデックス、機械向けの出力です。これがわかれば、どのコマンドも API 呼び出しも同じ論理に従っていることがわかります。</p>
+<p class="lead">IFC のエンティティと検索結果の行の関係や、インデックスで次回の検索が速くなる仕組みを説明します。</p>
 
 ## エンティティ：生のファイル {#entities-the-raw-file}
 
@@ -22,7 +22,7 @@ ifcnext は**スキーマに依存しません**。EXPRESS スキーマからク
 
 ## オブジェクト：建物の中のもの {#objects-the-things-in-the-building}
 
-ほとんどのエンティティは配管のような裏方です：点、方向、配置、リレーション。**オブジェクト**は人が関心を持つエンティティです：プロジェクト、敷地、建物、階、壁、ドア、スペース、そして `IfcWallType` のようなタイプオブジェクト。ifcnext は、ルート化されていて（最初の属性が 22 文字の GlobalId）、リレーション（`IfcRel*`）でもプロパティ定義（`IfcPropertySet`、 `IfcElementQuantity`、テンプレート）でもないエンティティをオブジェクトとして扱います。
+IFC には点や方向、関係のほか、建物、壁、`IfcWallType` などの型を表す**オブジェクト**があります。ifcnext は先頭の属性が 22 文字の GlobalId かどうかで判別し、関係（`IfcRel*`）やプロパティ定義（`IfcPropertySet`、`IfcElementQuantity`、テンプレート）を除外します。
 
 **プロダクト**はジオメトリを持つオブジェクトです。GlobalId、`ObjectPlacement`、そして `IfcProductDefinitionShape` を指す `Representation` を持ちます。 `convert` がメッシュに変換するのはプロダクトです。
 

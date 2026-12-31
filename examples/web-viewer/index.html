@@ -53,7 +53,7 @@
      the repository's own bindings/web when it is built (bindings/web/build.ps1). -->
 <script type="importmap">
 { "imports": {
-  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.9.0/ifcnext-viewer.js",
+  "@chuongmep/ifcnext-web/viewer": "https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.10.0/ifcnext-viewer.js",
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
 } }
@@ -67,7 +67,7 @@
   </div>
   <span class="sep" aria-hidden="true"></span>
   <span id="name"></span>
-  <label class="open" for="file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>Open .ifc</label>
+  <label class="open" for="file"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg><span id="open-label">Open .ifc</span></label>
   <input id="file" type="file" accept=".ifc,.IFC,.gz,.ifczip" multiple>
 </header>
 
@@ -85,9 +85,10 @@ import { Viewer } from "@chuongmep/ifcnext-web/viewer";
 const $ = (s) => document.querySelector(s);
 
 // everything below is optional: Viewer.create($("#app")) alone gives the full viewer
+const language = navigator.language.split("-")[0];
 const viewer = await Viewer.create($("#app"), {
   theme: "light",                       // light, dark, auto, or a theme from Viewer.defineTheme
-  locale: "en",                         // "vi" too; users switch in Settings
+  locale: Object.hasOwn(Viewer.strings, language) ? language : "en",
   toolbar: "bottom",                    // bottom, top, left, right
   // statistics (frame, memory, load time) are off by default; to show them:
   // extensions: [...Viewer.defaults.extensions, "ifc.stats"],
@@ -107,6 +108,17 @@ const sync = () => {
     document.documentElement.style.setProperty(`--app-${name}`, viewer.token(k));
   }
 };
+function translate() {
+  if (!Viewer.strings.en["app.open"]) return; // older CDN releases use the HTML labels
+  document.documentElement.lang = viewer.locale;
+  $("#open-label").textContent = viewer.t("app.open");
+  $("#drop h1").textContent = viewer.t("app.drop");
+  $("#drop p").textContent = viewer.t("app.hint");
+  $("#sample").textContent = viewer.t("app.sample");
+}
+viewer.on("locale", translate);
+translate();
+
 viewer.on("theme", sync);
 sync();
 

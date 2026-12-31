@@ -9,7 +9,9 @@ exactly as for users. The fixture is crates/ifcnext-core/tests/data/wall_opening
 import contextlib
 import gc
 import io
+import json
 import os
+import pathlib
 import re
 import shutil
 import sys
@@ -74,8 +76,30 @@ class Stateless(unittest.TestCase):
     def test_open_missing_file(self):
         with self.assertRaises(ifcnext.Error) as cm:
             ifcnext.open(FIXTURE + ".missing")
-        self.assertIn(cm.exception.code, ("io", "ifc"))
+        self.assertEqual(cm.exception.code, "io")
         self.assertTrue(cm.exception.message)
+
+    def test_open_folder(self):
+        with self.assertRaises(ifcnext.Error) as cm:
+            ifcnext.open(HERE)
+        self.assertEqual(cm.exception.code, "io")
+        self.assertIn("is a folder", cm.exception.message)
+
+    def test_numbers_of_numpy(self):
+        class Scalar:  # what json meets in numpy.int64, without the dependency
+            def tolist(self):
+                return 7
+
+        self.assertEqual(json.loads(ifcnext._req("x", {"a": [Scalar()], "p": pathlib.Path("m.ifc")})), {"op": "x", "a": [7], "p": "m.ifc"})
+        with self.assertRaisesRegex(TypeError, "type object cannot be sent"):
+            ifcnext._req("x", {"a": object()})
+
+    def test_nan_says_where(self):
+        for bad in (float("nan"), float("inf")):
+            with self.assertRaises(ifcnext.Error) as cm:
+                ifcnext.call("create", ops=[{"op": "wall"}, {"op": "wall", "properties": {"Pset_A": {"Width": bad}}}])
+            self.assertEqual(cm.exception.code, "bad_request")
+            self.assertTrue(cm.exception.message.startswith("ops[1].properties.Pset_A.Width is NaN"), cm.exception.message)
 
     def test_rid(self):
         self.assertRegex(ifcnext._rid(), r"^(win|linux|linux-musl|osx)-(x64|arm64|x86)$")

@@ -2,7 +2,7 @@
 title: "Rust SDK ガイド"
 description: "Rust から ifcnext を使う：インストール、ライブラリの読み込み、要素のクエリ、ストリーミング、エラー処理。期待される出力付きの完全な例。"
 updated: "2026-12-11"
-source: "b74a886d6ca8"
+source: "cf39a5440f49"
 ---
 
 <p class="lead">Rust から IFC モデルを開き、要素を数えてフィルターし、プロパティを読み、新しいファイルを書き出します。インストールは `cargo add ifcnext` です。</p>
@@ -15,13 +15,13 @@ source: "b74a886d6ca8"
 cargo add ifcnext
 ```
 
-ネイティブ依存のない 1 つのクレートで、ほかにインストールするものはありません。ルートにリーダー、クエリ、ジオメトリがあり、 `ifcnext::write`（新規ファイル）、`ifcnext::edit`（既存ファイル）、`ifcnext::clash` （干渉チェック）、`ifcnext::convert`（ほかの形式）、`ifcnext::validate`（データチェック）がモジュールとして入っています。それぞれデフォルトで有効な feature です。リーダーだけにするには `ifcnext = { version = "0.9", default-features = false }` とします。各部分は個別にも公開されており （`ifcnext-core`、`ifcnext-write`、`ifcnext-edit`、`ifcnext-clash`、`ifcnext-convert`、`ifcnext-validate`）、コマンド ラインは `cargo install ifcnext-cli` で入ります。
+ネイティブ依存のない 1 つのクレートで、ほかにインストールするものはありません。ルートにリーダー、クエリ、ジオメトリがあり、 `ifcnext::write`（新規ファイル）、`ifcnext::edit`（既存ファイル）、`ifcnext::clash` （干渉チェック）、`ifcnext::convert`（ほかの形式）、`ifcnext::validate`（データチェック）がモジュールとして入っています。それぞれデフォルトで有効な feature です。リーダーだけにするには `ifcnext = { version = "0.10", default-features = false }` とします。各部分は個別にも公開されており （`ifcnext-core`、`ifcnext-write`、`ifcnext-edit`、`ifcnext-clash`、`ifcnext-convert`、`ifcnext-validate`）、コマンドラインは `cargo install ifcnext-cli` で入ります。
 
 要件：Rust 1.88+。
 
 ## 2. 完全な例 {#2-complete-example}
 
-この例はモデルを開き、スキーマを表示し、壁を数え、壁とスラブのレコードをストリーミングし、階ごとにグループ化し、 エラーがどのように返るかを示します。各部分は後続のセクションで説明します。
+IFC のバージョンと壁の数を表示し、壁とスラブのデータを順に読み取って階ごとに集計します。最後にエラーの処理方法を示します。
 
 ```rust source="bindings/rust/example.rs"
 //! ifcnext from Rust: the example used in the docs (ifcnext.org/docs/sdk-rust.html).
@@ -101,20 +101,22 @@ error: filter "bad filter": expected FIELD OP VALUE (=, !=, ~, >, >=, <, <=) or 
 
 ## 3. クエリ {#3-queries}
 
-すべての言語は[クエリガイド](querying.html)と同じクエリモデルを使います。
+対象の要素と取得する項目を指定します。条件を組み合わせる方法は[クエリガイド](querying.html)を参照してください。
 
 | 引数 | 意味 | 値の例 |
 |---|---|---|
-| `types` | IFC クラスの完全一致。サブタイプは自分で列挙します（[理由](querying.html)） | `["IfcWall", "IfcSlab"]` |
+| `types` | クラス名を指定します。サブタイプも含めるには[ワイルドカード](querying.html)を使います。 | `["IfcWall", "IfcSlab"]` |
 | `where` | フィルター。すべてに一致する必要があります（[構文](querying.html)） | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
 | `select` | 各レコードのフィールド（`id`, `type`, `name`, `storey`, `Pset.Prop`…） | `["id", "name", "storey"]` |
 | `limit` | N 件のレコードで停止 | `100` |
 
-型付きヘルパーのない操作は、汎用の呼び出しに操作名と引数を渡して実行します。引数は [操作リファレンス](c-abi.html)のとおりです。例では `group` でこれを行っています。ライブラリに追加された 新しい操作は、バインディングを更新しなくてもすぐに使えます。
+この例では `group` で階ごとに集計します。引数は[操作リファレンス](c-abi.html)で確認できます。
 
 ### プロパティ値：単位あり・単位なし {#units}
 
-プロパティと数量（quantity）の値はそのまま返ります：数値はプロジェクトの単位、ほかにテキストと真偽値です。 `props` を選ぶと要素のすべてのプロパティセットを、`Pset.Property` で 1 つのフィールドを取得できます。数値を 単位付きで表示するには `ifcnext::meta::field_units(&m, &units, &fields)` を使います：単位を持つ各フィールドの単位を返します（その種類の値に対するプロジェクトの単位。独自の単位を持つ値はこの単位に換算されます）。テキスト、真偽値、個数には単位がありません。`ifcnext::units::Units::of(&m)` はプロジェクトの単位を返します。
+要素のプロパティセットをすべて取得するには `props` を、特定の項目だけを取得するには `Pset.Property` を指定します。プロパティに個別の単位が設定されている場合、値はプロジェクトの単位に換算されます。
+
+各項目の単位は `ifcnext::meta::field_units(&m, &units, &fields)` で確認できます。文字列、真偽値、個数には単位がありません。プロジェクトの単位は `ifcnext::units::Units::of(&m)` で取得します。
 
 ```rust
 use ifcnext::query::{Query, FieldValue};
@@ -150,11 +152,11 @@ Wall 'A' Pset_WallCommon.FireRating = REI60
 length unit: mm
 ```
 
-ミリメートル単位のモデルでは長さはミリメートルです。フィルターが値をどう比較するかは [値と単位](querying.html#units)を参照してください。
+この例の壁の長さは 4 m です。プロジェクトの単位がミリメートルなので、結果は 4000 になります。モデル間で数値を比較する際は[値と単位](querying.html#units)を確認してください。
 
 ## 4. 空間ツリー {#tree}
 
-`m.tree()` はモデルの構造をツリーとして返します。プロジェクト、次にサイト、 建物、階、スペース、そしてそれぞれに含まれる要素です。各ノードは `id`、`type`、`name`、 `guid`、`children` を持ちます。アプリのツリービューを埋めたり、モデルを階ごとにたどったりするのに使えます。
+`m.tree()` でモデルの空間構成を取得します。プロジェクトを起点に `children` をたどると、敷地、建物、階、空間ごとに要素を確認できます。各ノードには `id`、`type`、`name`、`guid` が含まれます。
 
 ```rust
 fn show(node: &ifcnext::meta::Node, depth: usize) {
@@ -182,7 +184,15 @@ IFCPROJECT Demo École
 
 ## 5. 干渉チェック {#clash}
 
-`ifcnext::clash::run(&[(name, &m)], &tests)` はモデル内の要素同士をチェックします。各テストには `kind` があります：`hard`（要素が重なる）、`clearance`（`tolerance` メートルより近い）、`duplicate`（同じ要素が 2 回ある）。`a` と `b` は、クエリと同じく `types` と `where` で両側の要素を選びます。`b` がなければ `a` 内のすべてのペアをチェックします。 複数の `(name, &model)` ペアで `run` を呼ぶと、複数のファイルをまとめてチェックできます（例：意匠モデルと設備（MEP）モデル）。
+`ifcnext::clash::run(&[(name, &m)], &tests)` でモデル内の要素を比較します。検査の種類を `kind` で指定します。
+
+- `hard` は要素同士の重なりを検出します。
+- `clearance` は間隔が `tolerance` メートル未満の組み合わせを検出します。
+- `duplicate` は重複した要素を検出します。
+
+`types` と `where` で比較対象のグループ `a` と `b` を指定します。`b` を省略すると、`a` 内のすべての組み合わせを調べます。
+
+複数の `(name, &model)` を `run` に渡すと、意匠モデルと設備モデルなど、複数のファイルをまとめて検査できます。
 
 ```rust
 use serde_json::json;
@@ -213,13 +223,15 @@ rail near wall: 2 clashes
   Wall A copy x Rail 1, distance 0.03 m
 ```
 
-距離はファイルの単位にかかわらずメートルです：負の値は要素が重なっている深さ、正の値は残っている隙間です。各干渉には両方の要素の `id`、`guid`、`type`、`storey` と、ズーム用の `point` と `box` も含まれます。テストのすべてのオプションは [clash リファレンス](cli.html#clash)にあります。
+距離の単位は常にメートルです。負の値は重なりの深さを、正の値は隙間の幅を表します。
 
-## 6. ストリーミングと後片付け {#6-streaming-and-cleanup}
+両方の要素の `id`、`guid`、`type`、`storey` で対象を特定し、`point` と `box` で干渉箇所を拡大できます。詳しくは[干渉チェックの設定](cli.html#clash)を参照してください。
+
+## 6. ストリームの読み取りとリソースの解放 {#6-streaming-and-cleanup}
 
 レコードは 1 件ずつクロージャーに渡されます。自分で集めない限り何も蓄積されません。途中で止めるにはクロージャーから `false` を返します。`Model` はドロップ時にファイルのマッピングを解除します。
 
-モデルは一度開いて再利用してください。保存済みのインデックスがあれば、非常に大きなファイルでも 数ミリ秒で開けます（[大規模モデル](large-models.html)を参照）。
+続けて検索するときはモデルを開いたままにします。[大規模モデル](large-models.html)はインデックスを保存しておくと、次回の読み込みが速くなります。
 
 ## 7. エラー {#7-errors}
 
@@ -229,9 +241,11 @@ rail near wall: 2 clashes
 
 ### ログとバグ報告 {#logging}
 
-ライブラリは直近 500 件のログレコードをメモリに保持し、プロセス全体でファイルや stderr にも書き出せます。 モデルの内容や秘密情報はログに残しません。`IFCNEXT_LOG` と `IFCNEXT_LOG_FILE` 環境変数で起動時に同じ設定ができます。バグ報告には診断レポート（バージョン、プラットフォーム、ログ設定、最近の レコード、最後のエラー）を添付してください。詳しくは[ログと診断](logging.html)を参照してください。
+ライブラリは直近 500 件のログをメモリに保持します。起動時に `IFCNEXT_LOG` と `IFCNEXT_LOG_FILE` を設定すると、プロセス全体のログレベルと出力先を指定できます。出力先はファイルまたは標準エラーです。モデルの内容や機密情報は記録されません。
 
-Rust のプログラムでは、ライブラリのレコードは `log` クレートを通して届きます。任意のロガー （`env_logger`、`tracing-subscriber` の log ブリッジなど）を導入し、`ifcnext::` ターゲットでフィルターしてください。バグ 報告には `ifcnext doctor --json model.ifc` の出力を添付してください。
+不具合を報告する際は、バージョン、実行環境、ログ設定、直近のログ、最後のエラーを含む診断レポートを添付してください。手順は[ログと診断](logging.html)を参照してください。
+
+Rust のプログラムでは、ライブラリのレコードは `log` クレートを通して届きます。任意のロガー （`env_logger`、`tracing-subscriber` の log ブリッジなど）を導入し、`ifcnext::` ターゲットでフィルターしてください。バグ報告には `ifcnext doctor --json model.ifc` の出力を添付してください。
 
 ## 8. API リファレンス {#8-api-reference}
 
@@ -254,11 +268,11 @@ Rust のプログラムでは、ライブラリのレコードは `log` クレ�
 
 ## 9. IFC ファイルの作成 {#writing}
 
-バインディングは IFC の書き出しもできます。建築操作ごとに 1 つのメソッド（階、ドアと窓付きの壁、 スラブ、スペース、柱、梁、ボックス、要素、開口、pset）を持つ `Writer` と、1 回で済む `create(path, ops)` です。バインディングの スモークテストでは、ドアと窓のある壁と スラブを書き出して読み戻します。Rust のコードと操作言語については [IFC ファイルの作成](create-ifc.html)を参照してください。
+階、壁、ドア、窓、スラブを順に追加するには `Writer` を使います。操作の一覧を用意してある場合は、`create(path, ops)` でまとめて書き出せます。コード例は [IFC ファイルの作成](create-ifc.html)を参照してください。
 
 ## ifcnext 自体を開発する場合 {#from-source}
 
-ここまでの内容はすべて公開済みのパッケージを使います。エンジンやバインディングを変更する場合や、ビルド済みライブラリのない プラットフォームを対象にする場合は、[ソースからのビルド：Rust](build-from-source.html#rust)を参照してください。
+エンジンや SDK を変更する場合や、対象の環境向けにビルド済みのライブラリがない場合は、[ソースからのビルド](build-from-source.html#rust)を参照してください。
 
 ## 次のステップ {#next-steps}
 

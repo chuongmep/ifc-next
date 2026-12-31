@@ -4,7 +4,7 @@ description: "Measured performance and memory of ifcnext on IFC files from 1 GB 
 updated: "2026-12-08"
 ---
 
-<p class="lead">All numbers on this page were measured with the scripts in `bench/`, on one machine, with the release build. Nothing is extrapolated unless it says so. The raw results are in `bench/RESULTS.md`.</p>
+<p class="lead">Compare run time and peak memory across model sizes on one workstation. Reproduce the tests with `bench/` and see the raw results in `bench/RESULTS.md`.</p>
 
 ## Setup
 
@@ -18,7 +18,7 @@ updated: "2026-12-08"
 
 <Callout>
 
-**Private memory vs working set** **Private memory** is what the process itself owns: the index and the heap. That is the number to size machines by. **Working set** also counts pages of the memory-mapped file. Those pages are cache: the OS shares them and takes them back when it needs memory.
+**Private memory** includes the index and heap allocated by the process. Use this figure to estimate how much RAM you need.\n\nThe **working set** also includes pages of the mapped file. The operating system can share those pages or reclaim them when other programs need memory.
 
 </Callout>
 
@@ -45,7 +45,7 @@ All 9 steps on the 35.8 GB file finished successfully (exit code 0). `validate` 
 ### Reading the numbers
 
 - **With a saved index, the cost no longer grows with file size.** Opening, counting and grouping by type all take 0.07–0.09 s from 1 GB to 36 GB.
-- **Scan memory stays flat beyond 10 GB.** About 1.1 GB of private memory both for 163 M and for 550 M entities, thanks to batched, streaming indexing.
+- **Peak private memory was similar for the two larger models.** Scanning 163 million and 550 million entities took about 1.1 GB each because the indexer processes batches.
 - **The first scan is limited by I/O at large sizes.** The 36 GB file plus everything else did not fit in the page cache, so that scan read from the SSD (about 0.5 GB/s, versus about 1 GB/s on the cached 10 GB file).
 
 ## Old engine vs new engine (1 GB)

@@ -4,7 +4,7 @@ description: "How to build, test and contribute to ifcnext: development setup, q
 updated: "2026-12-08"
 ---
 
-<p class="lead">Contributions are welcome: bug reports with sample files, geometry fixes, bindings, exporters and documentation. This page explains how to work on the code and what a change needs before it is merged.</p>
+<p class="lead">Learn how to report a problem with a sample model, test a fix and submit a pull request.</p>
 
 ## Development setup
 
@@ -27,8 +27,8 @@ $ (cd website && bun run check)                              # docs: links, exam
 
 Our rule is **"show it, don't claim it"**. Every change comes with evidence:
 
-- **Bug fixes** include a test that fails before the fix and passes after it. For geometry, add a minimal IFC fixture under `crates/ifcnext-core/tests/` and assert on volume, bounding box or closedness, not only "no panic".
-- **Performance changes** include before/after numbers from `bench/measure.ps1` or `bench/scale.ps1`, and proof that the output is unchanged (for example, matching SHA-256 hashes of the converted files).
+- **Bug fixes.** Include a test that fails before the fix and passes afterwards. For geometry, add a minimal IFC file under `crates/ifcnext-core/tests/` and check volume, bounds or whether the mesh is closed.
+- **Performance changes.** Measure both versions with `bench/measure.ps1` or `bench/scale.ps1`. Confirm that the output is identical, for example by comparing the SHA-256 hashes of the exported files.
 - **New CLI options** show up automatically in `ifcnext describe`. Add a CLI test in `crates/ifcnext-cli/tests/cli.rs` and document the option on this site.
 - **New ABI operations** are added in `crates/ifcnext-ops/src/ops/`, listed in `docs/ABI.md`, and covered by the ABI round-trip test. The 8 C functions stay stable (see [compatibility](c-abi.html#compatibility)). A model operation is one row of `MODEL_OPS`: every front end reads that table, and a test asks for its line in the HTTP document.
 - **Bindings** report PASS from `bindings/test_all.ps1` on a real toolchain before they are called "tested".

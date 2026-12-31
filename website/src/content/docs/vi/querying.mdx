@@ -2,10 +2,10 @@
 title: "Truy vấn phần tử"
 description: "Lọc, chọn trường, nhóm, cộng tổng và đếm đối tượng IFC bằng ifcnext elements."
 updated: "2026-12-08"
-source: "a9123a1b49ba"
+source: "6407de9f8951"
 ---
 
-<p class="lead">`ifcnext elements` (alias `select`) là một engine truy vấn nhỏ cho các đối tượng trong một mô hình IFC. Bạn chọn kiểu, lọc theo bất kỳ trường hay thuộc tính nào, chọn các trường đầu ra, rồi nhóm, cộng tổng hoặc đếm. Mỗi truy vấn là một dòng lệnh, và đầu ra có thể đưa vào bảng tính, cơ sở dữ liệu hoặc một AI agent.</p>
+<p class="lead">Dùng `ifcnext elements` (hoặc `select`) để lọc phần tử và chọn cột. Nhóm kết quả theo tầng để đếm hoặc tính tổng.</p>
 
 ```sh
 ifcnext [-f table|text|json|ndjson|csv] elements FILE
@@ -16,11 +16,11 @@ ifcnext [-f table|text|json|ndjson|csv] elements FILE
         [-l N] [--count]    # stop after N records / print only the count
 ```
 
-Mọi ví dụ trên trang này chạy trên `crates/ifcnext-core/tests/data/wall_opening.ifc`, một mô hình mẫu trong repository. Nó có một project, một site, một building, một tầng, một tường có lỗ mở và một sàn. Tường mang `Pset_WallCommon` (`IsExternal = true`, `FireRating = "REI60"`) và khối lượng `Qto_WallBaseQuantities.Length = 4000`.
+Mọi ví dụ trên trang này chạy trên `crates/ifcnext-core/tests/data/wall_opening.ifc`, một mô hình mẫu trong kho mã nguồn. Nó có một dự án, một khu đất, một công trình, một tầng, một tường có lỗ mở và một sàn. Tường mang `Pset_WallCommon` (`IsExternal = true`, `FireRating = "REI60"`) và khối lượng `Qto_WallBaseQuantities.Length = 4000`.
 
 ## Chọn kiểu {#choosing-types}
 
-`-t` nhận tên kiểu entity hoặc glob, so khớp không phân biệt hoa thường. Nhiều giá trị có thể ngăn cách bằng dấu phẩy hoặc truyền bằng nhiều tùy chọn `-t`. Không có `-t` thì mọi kiểu đối tượng đều được lấy. Xem [đối tượng](concepts.html#objects-the-things-in-the-building).
+`-t` nhận tên kiểu thực thể hoặc glob, so khớp không phân biệt hoa thường. Nhiều giá trị có thể ngăn cách bằng dấu phẩy hoặc truyền bằng nhiều tùy chọn `-t`. Không có `-t` thì mọi kiểu đối tượng đều được lấy. Xem [đối tượng](concepts.html#objects-the-things-in-the-building).
 
 ```sh verify
 $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t "IfcBuilding*" -s id,type,name
@@ -30,13 +30,13 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t 
 
 <Callout>
 
-**Mẹo: kiểu con phải ghi rõ** File IFC2X3 thường dùng `IfcWallStandardCase` còn file IFC4 dùng `IfcWall`. Viết `-t "IfcWall*"` để khớp cả hai.
+**Mẹo: kiểu con phải ghi rõ** Tệp IFC2X3 thường dùng `IfcWallStandardCase` còn tệp IFC4 dùng `IfcWall`. Viết `-t "IfcWall*"` để khớp cả hai.
 
 </Callout>
 
-### Lớp IFC4 trong file IFC2X3 {#ifc2x3-classes}
+### Lớp IFC4 trong tệp IFC2X3 {#ifc2x3-classes}
 
-IFC2X3 không có `IfcDuctSegment`, `IfcPipeSegment`, `IfcAirTerminal` và nhiều lớp cơ điện khác. File IFC2X3 ghi một đối tượng chung (`IfcFlowSegment`, `IfcFlowTerminal`, ...), còn đối tượng kiểu của nó cho biết đó là gì (`IfcDuctSegmentType`). Cứ hỏi lớp IFC4: các đối tượng có kiểu tương ứng cũng được chọn, nên một câu hỏi dùng được cho cả hai schema. Cách này theo bảng ánh xạ IFC2X3 trong IDS của buildingSMART, và giống nhau trong `elements`, `convert`, `clash` và quy tắc `validate`. Bản ghi vẫn giữ lớp mà file đã ghi trong `type`, và kết quả `count`, `group` có cảnh báo nói rõ điều đó.
+IFC2X3 không có `IfcDuctSegment`, `IfcPipeSegment`, `IfcAirTerminal` và nhiều lớp cơ điện khác. Tệp IFC2X3 ghi một đối tượng chung (`IfcFlowSegment`, `IfcFlowTerminal`, ...), còn đối tượng kiểu của nó cho biết đó là gì (`IfcDuctSegmentType`). Cứ hỏi lớp IFC4: các đối tượng có kiểu tương ứng cũng được chọn, nên một câu hỏi dùng được cho cả hai lược đồ. Cách này theo bảng ánh xạ IFC2X3 trong IDS của buildingSMART, và giống nhau trong `elements`, `convert`, `clash` và quy tắc `validate`. Bản ghi vẫn giữ lớp mà tệp đã ghi trong `type`, và kết quả `count`, `group` có cảnh báo nói rõ điều đó.
 
 ```sh verify
 $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/mep_ifc2x3.ifc -t IfcDuctSegment -s id,type,name,type_name
@@ -95,7 +95,7 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t 
 
 ## Chọn trường {#selecting-fields}
 
-Không có `-s`, mỗi bản ghi chứa mọi trường có giá trị, kể cả `props`, đối tượng lồng nhau chứa tất cả bộ thuộc tính. Có `-s`, bạn nhận đúng các trường đã liệt kê theo đúng thứ tự, với `null` hoặc ô CSV trống cho giá trị thiếu. Chọn ít trường hơn cũng nhanh hơn, vì ifcnext chỉ tính những gì bạn yêu cầu. Xem [danh sách trường](concepts.html#element-records-objects-as-rows).
+Không có `-s`, mỗi bản ghi chứa mọi trường có giá trị, kể cả `props`, đối tượng lồng nhau chứa tất cả bộ thuộc tính. Có `-s`, bạn nhận đúng các trường đã liệt kê theo đúng thứ tự, với `null` hoặc ô CSV trống cho giá trị còn thiếu. Chọn ít trường hơn cũng nhanh hơn, vì ifcnext chỉ tính những gì bạn yêu cầu. Xem [danh sách trường](concepts.html#element-records-objects-as-rows).
 
 ```sh verify
 $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
@@ -158,7 +158,7 @@ $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w 's
 
 Hãy đọc kết quả là "2 trên 2": mọi phần tử có thể nằm trên tầng đều đã nằm trên một tầng. Nếu `unassigned` là 17 thì câu trả lời trung thực là "2, và còn 17 phần tử không thuộc tầng nào". `-w '!storey?'` liệt kê chúng. Nhóm theo `storey` đặt chúng vào hàng có khoá rỗng và thêm cảnh báo khi có.
 
-Một file bị cắt sau một câu lệnh hoàn chỉnh (đang được sao chép, ghi hoặc tải về) vẫn mở được mà không báo lỗi nhưng chỉ chứa một phần mô hình. Khi file không kết thúc bằng `END-ISO-10303-21;`, kết quả của `info`, `count` và `group` có cảnh báo rằng file có thể bị cắt và số đếm có thể thiếu.
+Một tệp bị cắt sau một câu lệnh hoàn chỉnh (đang được sao chép, ghi hoặc tải về) vẫn mở được mà không báo lỗi nhưng chỉ chứa một phần mô hình. Khi tệp không kết thúc bằng `END-ISO-10303-21;`, kết quả của `info`, `count` và `group` có cảnh báo rằng tệp có thể bị cắt và số đếm có thể thiếu.
 
 ### Đường tắt nhanh {#fast-paths}
 
@@ -166,13 +166,13 @@ Một số truy vấn không bao giờ phải chạm vào chính các đối tư
 
 - `--count` không có bộ lọc được trả lời từ chỉ mục theo kiểu.
 - `-g type` không có bộ lọc hay tổng được trả lời từ chỉ mục theo kiểu.
-- Chỉ chọn `id` và `type` thì không phải giải mã attribute nào.
+- Chỉ chọn `id` và `type` thì không phải giải mã thuộc tính nào.
 
-Trên file benchmark 35.8 GB, hai trường hợp đầu mất 0.09 s và 0.07 s. Xem [benchmark](benchmarks.html).
+Trên tệp đo hiệu năng 35.8 GB, hai trường hợp đầu mất 0.09 s và 0.07 s. Xem [đo hiệu năng](benchmarks.html).
 
 ## Giới hạn và streaming {#limits-and-streaming}
 
-`-l N` dừng sau N bản ghi. Đầu ra ndjson và csv được tạo theo lô 65,536 bản ghi, nên khi bên nhận ngừng đọc thì công việc cũng dừng. Pipe vào `head` rất rẻ, kể cả với file khổng lồ:
+`-l N` dừng sau N bản ghi. Đầu ra ndjson và csv được tạo theo lô 65,536 bản ghi, nên khi bên nhận ngừng đọc thì công việc cũng dừng. Pipe vào `head` rất rẻ, kể cả với tệp khổng lồ:
 
 ```sh verify
 $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -l 2 -s id
@@ -182,7 +182,7 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -l 
 
 ## Kết quả rỗng và lỗi {#empty-results-and-errors}
 
-Truy vấn không khớp gì sẽ không in gì và thoát với mã **1**, để script có thể kiểm tra "tìm thấy" hay "không tìm thấy". Bộ lọc sai cú pháp thoát với mã **2** và một lỗi máy đọc được:
+Truy vấn không khớp gì sẽ không in gì và thoát với mã **1**, để tập lệnh có thể kiểm tra "tìm thấy" hay "không tìm thấy". Bộ lọc sai cú pháp thoát với mã **2** và một lỗi máy đọc được:
 
 ```sh verify
 $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "bad filter"
@@ -191,9 +191,9 @@ $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "b
 
 Xem [Lỗi & mã thoát](errors.html).
 
-## Từ code {#from-code}
+## Từ mã {#from-code}
 
-Các SDK nhận cùng tham số như dòng lệnh: `types` cho `-t`, `where` cho `-w`, `select` cho `-s`, `limit` cho `-l`. `elements` stream từng bản ghi một, nên vòng lặp qua hàng triệu phần tử chỉ tốn ít bộ nhớ:
+Các SDK nhận cùng tham số như dòng lệnh: `types` cho `-t`, `where` cho `-w`, `select` cho `-s`, `limit` cho `-l`. `elements` luồng dữ liệu từng bản ghi một, nên vòng lặp qua hàng triệu phần tử chỉ tốn ít bộ nhớ:
 
 <Tabs>
 <Tab label="Python">
@@ -252,9 +252,9 @@ Trang của từng SDK có tài liệu tham chiếu đầy đủ: [Python](sdk-p
 
 ## Giá trị và đơn vị {#units}
 
-Truy vấn trả về số **như được lưu trong file**, theo đơn vị của project. Chiều dài tường là `4000` vì chiều dài trong mô hình này tính bằng milimét; cùng bức tường đó trong một mô hình tính bằng mét sẽ là `4`. Đó là mặc định an toàn (không có gì bị làm tròn hay quy đổi hộ bạn), nhưng nghĩa là bạn phải biết đơn vị trước khi so sánh, cộng dồn hay hiển thị số liệu từ các mô hình khác nhau.
+Trước khi so sánh hoặc cộng số liệu từ nhiều mô hình, hãy kiểm tra đơn vị của từng dự án. Cùng một bức tường dài 4 m có thể cho kết quả `4000` nếu dự án dùng milimét hoặc `4` nếu dự án dùng mét.
 
-Một thuộc tính có thể khai báo đơn vị riêng, ví dụ diện tích tính bằng mm² trong project dùng m². Giá trị đó được quy đổi về đơn vị của project để các giá trị của cùng một trường có thể so sánh và cộng dồn. Lệnh `props` vẫn hiển thị đúng như trong file.
+Một thuộc tính có thể khai báo đơn vị riêng, ví dụ diện tích tính bằng mm² trong dự án dùng m². Giá trị đó được quy đổi về đơn vị của dự án để các giá trị của cùng một trường có thể so sánh và cộng dồn. Lệnh `props` vẫn hiển thị đúng như trong tệp.
 
 ### Không kèm đơn vị: số thô {#without-units-the-raw-numbers}
 
@@ -266,11 +266,11 @@ name,Qto_WallBaseQuantities.Length
 Wall 'A',4000
 ```
 
-Bộ lọc cũng so sánh số thô: `-w "Qto_WallBaseQuantities.Length>=3000"` nghĩa là 3000 theo đơn vị của file (ở đây là 3 m, còn trong mô hình tính bằng mét là 3000 m).
+Bộ lọc cũng so sánh số thô: `-w "Qto_WallBaseQuantities.Length>=3000"` nghĩa là 3000 theo đơn vị của tệp (ở đây là 3 m, còn trong mô hình tính bằng mét là 3000 m).
 
 ### Đơn vị nào? Hỏi mô hình {#which-unit-ask-the-model}
 
-Trên dòng lệnh, `info` hiển thị đơn vị chiều dài của project (`length unit 0.001 m`: milimét). Trong code, `units(fields)` cho biết đơn vị của mọi trường bạn hỏi, tức là đơn vị mà giá trị được trả về: đơn vị của project cho loại đại lượng đó. Văn bản, true/false và số đếm không có đơn vị nên bị bỏ qua:
+Trên dòng lệnh, `info` hiển thị đơn vị chiều dài của dự án (`length unit 0.001 m`: milimét). Trong mã, `units(fields)` cho biết đơn vị của mọi trường bạn hỏi, tức là đơn vị mà giá trị được trả về: đơn vị của dự án cho loại đại lượng đó. Văn bản, true/false và số đếm không có đơn vị nên bị bỏ qua:
 
 <Tabs>
 <Tab label="Python">
@@ -393,7 +393,7 @@ foreach (var w in m.Elements(types: ["IfcWall"], select: ["name", f]))
 
 <Callout>
 
-**Quy tắc kinh nghiệm** Gọi `units()` một lần cho mỗi mô hình, không phải cho mỗi phần tử. Quy đổi trước khi cộng dồn giá trị từ nhiều mô hình. Giữ số thô khi ghi ngược lại vào cùng file. Hình học xuất bằng `convert` và khoảng cách va chạm (clash) đã tính bằng mét.
+**Quy tắc kinh nghiệm** Gọi `units()` một lần cho mỗi mô hình, không phải cho mỗi phần tử. Quy đổi trước khi cộng dồn giá trị từ nhiều mô hình. Giữ số thô khi ghi ngược lại vào cùng tệp. Hình học xuất bằng `convert` và khoảng cách va chạm (va chạm) đã tính bằng mét.
 
 </Callout>
 
@@ -401,12 +401,12 @@ Về bảng, tổng và biểu đồ trong Python, xem [Phân tích dữ liệu 
 
 ## Cùng truy vấn, mọi ngôn ngữ {#same-query-any-language}
 
-C ABI cung cấp cùng engine đó qua các thao tác `count`, `group` và `elements`. Tham số của chúng là các tùy chọn CLI dưới dạng JSON:
+C ABI cung cấp cùng bộ xử lý đó qua các thao tác `count`, `group` và `elements`. Tham số của chúng là các tùy chọn CLI dưới dạng JSON:
 
-| CLI | Request ABI |
+| CLI | Yêu cầu ABI |
 |---|---|
 | `elements F -t IfcDoor --count` | `{"op":"count","types":["IfcDoor"]}` |
 | `elements F -t IfcDoor -g storey --sum Qto.Area` | `{"op":"group","types":["IfcDoor"],"by":["storey"],"sum":["Qto.Area"]}` |
-| `elements F -w "name=W2" -s id,name -l 10` | `{"op":"elements","where":["name=W2"],"select":["id","name"],"limit":10}` (stream) |
+| `elements F -w "name=W2" -s id,name -l 10` | `{"op":"elements","where":["name=W2"],"select":["id","name"],"limit":10}` (luồng dữ liệu) |
 
-Xem [C ABI & các thao tác](c-abi.html), và [Công thức](recipes.html) cho các câu hỏi thực tế.
+Xem [C ABI & các thao tác](c-abi.html), và [Ví dụ truy vấn](recipes.html) cho các câu hỏi thực tế.

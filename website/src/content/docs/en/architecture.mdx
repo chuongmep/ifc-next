@@ -4,7 +4,7 @@ description: "How ifcnext is built: crates, parsing, the index, queries, the geo
 updated: "2026-12-08"
 ---
 
-<p class="lead">ifcnext has a small core and thin edges. One Rust library does all the work. The CLI, the C ABI and every language binding are thin layers on top of it. This page is for contributors and for anyone who wants to know why it is fast.</p>
+<p class="lead">Follow an IFC file from parsing to export and find the Rust module responsible for each step.</p>
 
 ## Repository layout
 
@@ -42,9 +42,9 @@ updated: "2026-12-08"
 
 <Steps>
 
-1. **Map.** The file is memory-mapped with `memmap2`. Nothing is copied. The OS loads pages as they are touched and can evict them under memory pressure.
+1. **Map the file.** With `memmap2`, the OS loads pages on demand and can reclaim them when memory runs low. The reader avoids copying the entire file.
 2. **Header.** The header section is parsed for schema, description and application.
-3. **Split.** The DATA section is cut into chunks on statement boundaries (`;` followed by a new `#`).
+3. **Split the data into chunks.** Each chunk ends at a statement boundary, where a `;` precedes the next `#`.
 4. **Scan in parallel.** Each chunk is scanned with `memchr` for `#id=TYPE(` by a rayon worker. A callback records the offset and type of each entity into a compact batch. There are no per-entity vectors and no argument parsing.
 5. **Merge.** Batches are merged in order. If an id appears twice, the first occurrence wins and the duplicate is counted. In the rare case where a chunk boundary falls inside a multi-line string, a sequential scan takes over, so correctness never depends on luck.
 6. **Lay out.** Ids become a dense table (`slot = id − base`) when they are compact, and a sorted sparse table otherwise. Each slot is a `u64`: `(offset << 24) | type_id`. Per-type position lists (CSR) give `by_type` in O(count).

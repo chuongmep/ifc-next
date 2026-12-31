@@ -2,10 +2,10 @@
 title: "安装命令行工具"
 description: "用一条命令在 Windows、macOS 或 Linux 上安装 ifcnext 命令行工具，并检查它能否运行。"
 updated: "2026-12-22"
-source: "23a6156e3da0"
+source: "1f690224ee1d"
 ---
 
-<p class="lead">一条命令只为你的用户安装一个文件：`ifcnext`。不需要管理员权限，也不需要其他任何东西。</p>
+<p class="lead">在 Windows、macOS 或 Linux 上安装 `ifcnext`，然后在终端中查看版本。</p>
 
 <Tabs>
 <Tab label="Windows (PowerShell)">
@@ -14,8 +14,8 @@ source: "23a6156e3da0"
 
 <Steps>
 
-1. **打开 PowerShell。** 按开始键，输入 `PowerShell`，然后按 Enter。会打开一个光标闪烁的窗口。
-2. **粘贴这一行并按 Enter：**
+1. **打开 PowerShell。** 在“开始”菜单中输入 `PowerShell`，按回车键。
+2. **运行安装命令。** 粘贴下面的命令，按回车键。
 
    ```powershell
    $ irm https://ifcnext.org/install.ps1 | iex
@@ -23,13 +23,13 @@ source: "23a6156e3da0"
 
    你会看到 `Downloading ifcnext …`，然后是 `Installed ifcnext … to …\ifcnext.exe`。
 3. **关闭 PowerShell，再重新打开。** 新窗口能找到 `ifcnext`。
-4. **输入这一行并按 Enter：**
+4. **确认安装成功。** 运行以下命令查看版本号。
 
    ```powershell
    $ ifcnext --version
    ```
 
-   你会看到版本号，例如 `ifcnext 0.9.0`。
+   你会看到版本号，例如 `ifcnext 0.10.0`。
 
 </Steps>
 
@@ -48,13 +48,13 @@ source: "23a6156e3da0"
    ```
 
    你会看到 `Installed ifcnext … to …/.local/bin/ifcnext`。如果还看到 `Add … to your PATH`，运行它显示的那一行，然后打开一个新的终端窗口。
-3. **输入这一行并按 Enter：**
+3. **查看已安装的版本。**
 
    ```sh
    $ ifcnext --version
    ```
 
-   你会看到版本号，例如 `ifcnext 0.9.0`。
+   你会看到版本号，例如 `ifcnext 0.10.0`。
 
 </Steps>
 
@@ -73,13 +73,13 @@ source: "23a6156e3da0"
    ```
 
    你会看到 `Installed ifcnext … to …/.local/bin/ifcnext`。如果还看到 `Add … to your PATH`，运行它显示的那一行，然后打开一个新的终端。
-3. **输入这一行并按 Enter：**
+3. **查看已安装的版本。**
 
    ```sh
    $ ifcnext --version
    ```
 
-   你会看到版本号，例如 `ifcnext 0.9.0`。
+   你会看到版本号，例如 `ifcnext 0.10.0`。
 
 </Steps>
 

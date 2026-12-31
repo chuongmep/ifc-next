@@ -3,10 +3,10 @@ title: "ログとバグ報告"
 badge: "新機能"
 description: "ifcnext が記録するもの・決して記録しないもの、CLI・SDK・ブラウザーでログを有効にする方法、メモリ内のログ、ifcnext doctor、バグ報告用の diagnostics 操作。"
 updated: "2026-12-11"
-source: "97523d16e5bc"
+source: "f06c77e133f7"
 ---
 
-<p class="lead">ifcnext はデフォルトでは何も出力しません。問題が起きたときは、ログを有効にし、直近の レコードをメモリから読み、JSON レポートを 1 つバグ報告に添付できます。ログにモデルの内容や秘密情報が含まれることはありません。</p>
+<p class="lead">ログは既定で無効です。エラーが起きたらログを有効にして原因を調べ、JSON 形式でレポートを保存できます。</p>
 
 ## 記録される内容 {#what-is-logged}
 
@@ -31,7 +31,7 @@ source: "97523d16e5bc"
 
 - モデルの内容：エンティティの引数、プロパティの値、ジオメトリ。
 - 環境変数の値とトークン。
-- URL のクエリ文字列。したがって SAS トークン、セッショントークン、署名付き URL の署名は含まれません。URL はクエリを除いて表示されます。
+- SAS トークン、セッショントークン、署名付き URL の署名が残らないように、URL のクエリ文字列は記録しません。
 - エラーメッセージ内で（バッククォートで）引用されたファイルの内容は伏せられます。
 
 ## 有効にする {#turn-it-on}
@@ -58,23 +58,23 @@ ifcnext --log-file ifcnext.log convert model.ifc model.glb
 → {"level":"debug","file":"ifcnext.log","stderr":false,"capacity":500,"seq":42}
 ```
 
-- `level`：`off`、`error`、`warn`、`info`、`debug`、`trace` のいずれか。 `file`：追記先のパス、または停止するなら `null`。`stderr`：stderr に出力するかどうか。 省略したフィールドは値が保たれるので、`{"op":"log"}` は設定を報告するだけです。
-- 不正な値は `bad_request` で失敗し、開けないファイルは `io` で失敗します。どちらの場合も何も 変わりません。
+- `level`：`off`、`error`、`warn`、`info`、`debug`、`trace` のいずれか。 `file`：追記先のパス、または停止するなら `null`。`stderr`：stderr に出力するかどうか。省略したフィールドは値が保たれるので、`{"op":"log"}` は設定を報告するだけです。
+- 設定値が無効な場合は `bad_request`、ファイルを開けない場合は `io` が返ります。どちらの場合も現在の設定が維持されます。
 - WebAssembly ではログはメモリ内にのみ存在します：`file` や `"stderr":true` は `bad_request` になります。
 
 ## メモリ内のログ {#the-in-memory-log}
 
-直近 500 件のレコードは、`warn` 以上のものが常にメモリに保持されます（レベルの指定に応じてそれ以上も）。 各レコードには連番があります。
+直近 500 件のレコードは、`warn` 以上のものが常にメモリに保持されます（レベルの指定に応じてそれ以上も）。各レコードには連番があります。
 
 ```json
 {"seq":9,"time":"2026-12-11T12:21:21.435Z","level":"error","target":"ifcnext::op","op":"open","message":"open failed: io: ..."}
 ```
 
-プログラムからログを追いかけるには、最後に見た `seq` を使って `{"op":"log","since":N}` を送ります。 応答の `records` はそれより後のレコードで、`seq` は最新の番号です。
+プログラムからログを追いかけるには、最後に見た `seq` を使って `{"op":"log","since":N}` を送ります。応答の `records` はそれより後のレコードで、`seq` は最新の番号です。
 
 ## バグを報告する {#reporting-a-bug}
 
-Issue には診断レポートを添付してください。レポートにはバージョン、プラットフォーム、スレッド数、ログ設定、設定されている `IFCNEXT_*`、`AWS_*`、`AZURE_*` 変数の*名前*（値は決して含みません）、 最近の警告とエラー、最後のエラーが入ります。モデルの内容や秘密情報は含まれません。
+Issue には診断レポートを添付してください。レポートにはバージョン、プラットフォーム、スレッド数、ログ設定、設定されている `IFCNEXT_*`、`AWS_*`、`AZURE_*` 変数の*名前*（値は決して含みません）、最近の警告とエラー、最後のエラーが入ります。モデルの内容や秘密情報は含まれません。
 
 <Tabs>
 <Tab label="CLI">
@@ -85,7 +85,7 @@ ifcnext doctor --json model.ifc                 # also opens the model and shows
 ifcnext doctor --json --geometry model.ifc      # also meshes every product
 ```
 
-ファイルを指定すると、レポートに `file`（`path`、`ok`、`schema`、 `entities`、`bytes`、`duplicate_ids`、`seconds`、`records`）が加わります。 `--geometry` を付けると、ジオメトリのあるプロダクトとないプロダクト、失敗したもの、警告を数え、 失敗を最大 20 件一覧にします。ファイルまたはいずれかのプロダクトが失敗すると終了コードは 1 です。
+ファイルを指定すると、レポートに `file`（`path`、`ok`、`schema`、 `entities`、`bytes`、`duplicate_ids`、`seconds`、`records`）が加わります。 `--geometry` を付けると、ジオメトリのあるプロダクトとないプロダクト、失敗したもの、警告を数え、失敗を最大 20 件一覧にします。ファイルまたはいずれかのプロダクトが失敗すると終了コードは 1 です。
 
 </Tab>
 <Tab label="SDK / C ABI">
@@ -106,7 +106,7 @@ JSON.stringify(lib.diagnostics())   // lib = await load()
 </Tab>
 </Tabs>
 
-`log` と `diagnostics` は、意図的に HTTP API や MCP では提供していません。サーバーのクライアントから サーバーの設定やログは見えません。
+`log` と `diagnostics` は、意図的に HTTP API や MCP では提供していません。サーバーのクライアントからサーバーの設定やログは見えません。
 
 ## ブラウザーでの利用 {#in-the-browser}
 
@@ -123,11 +123,11 @@ lib.diagnostics({ recent: 50 });
 
 ## 独自のロガーを使う {#using-your-own-logger}
 
-ライブラリは Rust の [`log`](https://docs.rs/log) クレートを通してログを出します。初回使用時に独自のロガーを 導入しますが、プログラムがすでにロガーを導入している場合は導入しません。その場合、ライブラリのレコードはそのロガーに送られ（上記の `ifcnext::` ターゲットでフィルターしてください）、メモリ内のログには引き続き `diagnostics` 用に操作自身のレコードが残ります。
+ライブラリは Rust の [`log`](https://docs.rs/log) クレートを通してログを出します。初回使用時に独自のロガーを導入しますが、プログラムがすでにロガーを導入している場合は導入しません。その場合、ライブラリのレコードはそのロガーに送られ（上記の `ifcnext::` ターゲットでフィルターしてください）、メモリ内のログには引き続き `diagnostics` 用に操作自身のレコードが残ります。
 
 ## サーバーのリクエストログ {#server-request-logs}
 
-`ifcnext serve -v` は、リクエストごとに 1 行を `info` で記録します。内容はメソッド、クエリを除いた パス、ステータス、時間、送信バイト数です。ヘッダーとトークンは決して記録されません。
+`ifcnext serve -v` は、リクエストごとに 1 行を `info` で記録します。内容はメソッド、クエリを除いたパス、ステータス、時間、送信バイト数です。ヘッダーとトークンは決して記録されません。
 
 ```sh
 GET /api/v1/count 200 1.2 ms 345 bytes

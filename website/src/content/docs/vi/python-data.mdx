@@ -2,10 +2,10 @@
 title: "Phân tích dữ liệu bằng Python"
 description: "Biến mô hình IFC thành DataFrame pandas hoặc Polars: bóc khối lượng, đơn vị, kiểm tra chất lượng dữ liệu, nhiều mô hình, Excel, DuckDB và biểu đồ."
 updated: "2026-12-13"
-source: "df81cc712673"
+source: "39ace70861c2"
 ---
 
-<p class="lead">ifcnext trả về mỗi phần tử dưới dạng một bản ghi phẳng: mỗi phần tử một hàng, mỗi trường hay thuộc tính một cột. Đó đúng là thứ DataFrame cần, nên một mô hình trở thành một bảng chỉ với một dòng code, và từ đó bóc khối lượng, kiểm tra, báo cáo Excel và biểu đồ chỉ còn là code pandas hoặc Polars thông thường.</p>
+<p class="lead">Đưa dữ liệu IFC vào pandas hoặc Polars, mỗi phần tử một dòng. Từ đó, bạn có thể tính tổng khối lượng theo tầng hoặc lập báo cáo Excel.</p>
 
 ## Dùng thư viện nào {#libraries}
 
@@ -13,16 +13,16 @@ source: "df81cc712673"
 |---|---|---|
 | **pandas** | Lựa chọn mặc định: bảng, nhóm, Excel, dùng được với mọi thứ khác. Hãy bắt đầu từ đây. | `pip install pandas` |
 | **Polars** | Mô hình lớn (hàng triệu phần tử): nhanh hơn pandas và tốn ít bộ nhớ hơn. | `pip install polars` |
-| **DuckDB** | SQL trên các bảng của bạn hoặc trực tiếp trên file CSV, Parquet và NDJSON; join giữa nhiều mô hình. | `pip install duckdb` |
-| **openpyxl** | Cho phép pandas ghi file `.xlsx` cho những người làm việc bằng Excel. | `pip install openpyxl` |
+| **DuckDB** | SQL trên các bảng của bạn hoặc trực tiếp trên tệp CSV, Parquet và NDJSON; join giữa nhiều mô hình. | `pip install duckdb` |
+| **openpyxl** | Cho phép pandas ghi tệp `.xlsx` cho những người làm việc bằng Excel. | `pip install openpyxl` |
 | **matplotlib** / **Plotly** | Biểu đồ: ảnh tĩnh (matplotlib) hoặc biểu đồ tương tác trong notebook và trang web (Plotly). | `pip install matplotlib plotly` |
 | **JupyterLab** | Notebook: chạy truy vấn, xem bảng, tinh chỉnh, vẽ biểu đồ. | `pip install jupyterlab` |
 
-Mọi thứ trên trang này chỉ cần `pip install ifcnext pandas`; các thư viện khác được nêu tên ở chỗ chúng được dùng. Các ví dụ chạy trên mô hình mẫu `wall_opening.ifc` (xem [Phân tích file](parse.html)).
+Mọi thứ trên trang này chỉ cần `pip install ifcnext pandas`; các thư viện khác được nêu tên ở chỗ chúng được dùng. Các ví dụ chạy trên mô hình mẫu `wall_opening.ifc` (xem [Phân tích tệp](parse.html)).
 
 ## 1. Mô hình thành DataFrame {#dataframe}
 
-`m.elements()` stream ra các dict, và `pd.DataFrame` nhận chúng ngay khi tới. Chọn cột bằng `select`: một mô hình có hàng trăm thuộc tính, và chỉ hỏi những gì bạn cần sẽ nhanh hơn nhiều.
+`m.elements()` luồng dữ liệu ra các từ điển, và `pd.DataFrame` nhận chúng ngay khi tới. Chọn cột bằng `select`: một mô hình có hàng trăm thuộc tính, và chỉ hỏi những gì bạn cần sẽ nhanh hơn nhiều.
 
 ```python
 import ifcnext
@@ -100,7 +100,7 @@ Level 1 IFCSLAB         1     0.0
         IFCWALL         1  4000.0
 ```
 
-Với mô hình rất lớn, hãy để engine làm việc nhóm và chỉ nhận về các tổng. `m.group()` đọc mô hình một lần trên mọi core và trả về mỗi nhóm một hàng, tức là một bảng nhỏ hơn nhiều:
+Với mô hình rất lớn, hãy để bộ xử lý làm việc nhóm và chỉ nhận về các tổng. `m.group()` đọc mô hình một lần trên tất cả các nhân CPU và trả về mỗi nhóm một hàng, tức là một bảng nhỏ hơn nhiều:
 
 ```python
 with ifcnext.open("wall_opening.ifc") as m:
@@ -112,7 +112,7 @@ takeoff = pd.DataFrame([[*r["keys"], r["count"], *r["sums"]] for r in g["rows"]]
 
 ### Theo vật liệu và lớp {#materials}
 
-`m.materials()` chia khối lượng của từng phần tử cho các vật liệu tạo nên nó: theo bề dày với các lớp của tường, theo tỷ lệ với các thành phần, hoặc theo khối lượng mà phần tử ghi cho từng lớp. Phần tử không có `NetVolume` được đo từ hình học. Thể tích tính bằng m³, bề dày bằng m và trọng lượng bằng kg, bất kể đơn vị của dự án; muốn có trọng lượng thì file phải có `MassDensity`.
+`m.materials()` chia khối lượng của từng phần tử cho các vật liệu tạo nên nó: theo bề dày với các lớp của tường, theo tỷ lệ với các thành phần, hoặc theo khối lượng mà phần tử ghi cho từng lớp. Phần tử không có `NetVolume` được đo từ hình học. Thể tích tính bằng m³, bề dày bằng m và trọng lượng bằng kg, bất kể đơn vị của dự án; muốn có trọng lượng thì tệp phải có `MassDensity`.
 
 ```python
 with ifcnext.open("wall_opening.ifc") as m:
@@ -185,7 +185,7 @@ with ifcnext.open("tower.ifc") as m:
 print(walls.group_by("storey").agg(pl.len().alias("walls"), pl.col(LEN).sum()))
 ```
 
-Hoặc để dòng lệnh stream các bản ghi ra file rồi truy vấn bằng SQL. DuckDB đọc trực tiếp NDJSON, CSV và Parquet, không cần nạp toàn bộ file:
+Hoặc để dòng lệnh đọc lần lượt các bản ghi ra tệp rồi truy vấn bằng SQL. DuckDB đọc trực tiếp NDJSON, CSV và Parquet, không cần nạp toàn bộ tệp:
 
 ```sh
 $ ifcnext -f ndjson elements tower.ifc -t IfcWall,IfcSlab -s storey,type,Qto_WallBaseQuantities.Length > tower.ndjson
@@ -220,7 +220,7 @@ Trong notebook, Plotly cho một biểu đồ tương tác chỉ với một dò
 
 ## 9. Cấu trúc không gian dưới dạng bảng {#tree}
 
-`m.tree()` có dạng lồng nhau; làm phẳng nó để có mỗi đối tượng một hàng kèm đường dẫn, tiện cho việc lọc theo building hoặc tầng và cho báo cáo:
+`m.tree()` có dạng lồng nhau; làm phẳng nó để có mỗi đối tượng một hàng kèm đường dẫn, tiện cho việc lọc theo công trình hoặc tầng và cho báo cáo:
 
 ```python
 def rows(node, path=()):
@@ -249,5 +249,5 @@ print(structure[["id", "type", "path"]])
 ## Mẹo {#tips}
 
 - **Chọn trường.** `select` với 5 trường bạn cần nhanh hơn nhiều lần so với lấy mọi thuộc tính của mọi phần tử.
-- **Lọc trong truy vấn, không phải trong pandas.** `types=` và `where=` chạy bên trong engine, trên mọi core, trước khi bất kỳ hàng nào tới được Python.
-- **Giữ GlobalId** (`guid`) trong bảng của bạn: đó là cách để tìm lại phần tử trong trình xem hoặc ghi thay đổi ngược vào file bằng [Editor](edit-ifc.html).
+- **Lọc trước khi tạo bảng.** Dùng `types=` và `where=` để Python chỉ nhận những dòng cần phân tích.
+- **Giữ GlobalId** (`guid`) trong bảng của bạn: đó là cách để tìm lại phần tử trong trình xem hoặc ghi thay đổi ngược vào tệp bằng [Editor](edit-ifc.html).

@@ -1,22 +1,22 @@
 ---
-title: "Tự triển khai (self-hosting)"
+title: "Tự triển khai"
 badge: "mới"
-description: "Chạy server ifcnext của riêng bạn cho cả nhóm: một binary hoặc Docker, HTTP API và MCP trên cùng một cổng, xác thực bằng token, TLS qua reverse proxy."
+description: "Chạy máy chủ ifcnext của riêng bạn cho cả nhóm: một tệp thực thi hoặc Docker, HTTP API và MCP trên cùng một cổng, xác thực bằng mã truy cập, TLS qua proxy ngược."
 updated: "2026-12-10"
-source: "33c4d253392a"
+source: "291c66d1cdf2"
 ---
 
-<p class="lead">Bạn có thể chạy ifcnext trên máy hoặc server của mình. Mô hình của bạn không bao giờ rời khỏi hạ tầng của bạn. Một binary duy nhất phục vụ cả [HTTP API](http-api.html) lẫn [MCP server](mcp.html) trên cùng một cổng. Không có cơ sở dữ liệu, không cần tài khoản và không có telemetry.</p>
+<p class="lead">Chạy [HTTP API](http-api.html) và [máy chủ MCP](mcp.html) trên cùng một cổng. Bạn có thể dùng trên máy cá nhân hoặc cấp quyền truy cập cho nhóm.</p>
 
 ## Chọn cách thiết lập {#choose-a-setup}
 
 <Cards>
-<Card href="#on-your-own-computer" title="Máy của bạn">Chỉ cho agent và script trên máy này. Không cần token, không mở ra ngoài.</Card>
-<Card href="#docker" title="Docker">Một server cho cả nhóm: một container, một thư mục mô hình, một token.</Card>
-<Card href="#linux-service-systemd" title="Dịch vụ Linux">Binary chạy dưới systemd, không cần Docker.</Card>
+<Card href="#on-your-own-computer" title="Máy của bạn">Chỉ cho trợ lý AI và tập lệnh trên máy này. Không cần mã truy cập, không mở ra ngoài.</Card>
+<Card href="#docker" title="Docker">Một máy chủ cho cả nhóm: một container, một thư mục mô hình, một mã truy cập.</Card>
+<Card href="#linux-service-systemd" title="Dịch vụ Linux">Tệp thực thi chạy dưới systemd, không cần Docker.</Card>
 <Card href="#environments" title="Dev và prod">Mọi môi trường trong một `ifcnext.toml`: chung một máy, hoặc mỗi môi trường một máy.</Card>
 <Card href="#your-domain" title="Tên miền của bạn">HTTPS trên `bim.example.com` với Caddy, có sẵn chứng chỉ.</Card>
-<Card href="#storage" title="Lưu trữ">Một thư mục, S3, R2, Google Cloud, Azure, MinIO trên server của bạn: từng bước một.</Card>
+<Card href="#storage" title="Lưu trữ">Một thư mục, S3, R2, Google Cloud, Azure, MinIO trên máy chủ của bạn: từng bước một.</Card>
 </Cards>
 
 ## Trên máy của bạn {#on-your-own-computer}
@@ -26,19 +26,19 @@ source: "33c4d253392a"
 ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine only
 ```
 
-Với một agent trên cùng máy, bạn không cần server: `ifcnext mcp --root DIR` chạy qua stdio (xem [MCP](mcp.html#connect-a-client)).
+Với một trợ lý AI trên cùng máy, bạn không cần máy chủ: `ifcnext mcp --root DIR` chạy qua stdio (xem [MCP](mcp.html#connect-a-client)).
 
 ## Docker
 
-Mỗi release phát hành một image cho `linux/amd64` và `linux/arm64` lên GitHub Container Registry, gắn tag theo phiên bản (ví dụ `0.9.0`), minor version của nó và `latest`:
+Mỗi bản phát hành phát hành một image cho `linux/amd64` và `linux/arm64` lên GitHub Container Registry, gắn tag theo phiên bản (ví dụ `0.10.0`), phiên bản phụ của nó và `latest`:
 
 ```sh
 docker pull ghcr.io/chuongmep/ifc-next:latest
 ```
 
-Hoặc tự build từ bản clone: `docker build -t ghcr.io/chuongmep/ifc-next:latest .`
+Hoặc tự biên dịch từ bản clone: `docker build -t ghcr.io/chuongmep/ifc-next:latest .`
 
-Sau đó bạn chỉ cần file [`compose.yaml`](https://github.com/chuongmep/ifc-next/blob/main/compose.yaml) và một token.
+Sau đó bạn chỉ cần tệp [`compose.yaml`](https://github.com/chuongmep/ifc-next/blob/main/compose.yaml) và một mã truy cập.
 
 ```sh
 mkdir ifcnext && cd ifcnext
@@ -58,7 +58,7 @@ docker run -d --name ifcnext -p 8080:8080 -v /srv/ifc:/data \
   -e IFCNEXT_TOKEN="$TOKEN" --restart unless-stopped ghcr.io/chuongmep/ifc-next
 ```
 
-Để phục vụ mô hình trực tiếp từ một bucket thay vì thư mục, truyền vị trí đó cho `--root` và thông tin xác thực qua biến môi trường (xem [Đọc từ S3, Azure, HTTP](cloud-storage.html#serve)):
+Để phục vụ mô hình trực tiếp từ một vùng lưu trữ thay vì thư mục, truyền vị trí đó cho `--root` và thông tin xác thực qua biến môi trường (xem [Đọc từ S3, Azure, HTTP](cloud-storage.html#serve)):
 
 ```sh
 docker run -d --name ifcnext -p 8080:8080 -e IFCNEXT_TOKEN="$TOKEN" \
@@ -68,33 +68,33 @@ docker run -d --name ifcnext -p 8080:8080 -e IFCNEXT_TOKEN="$TOKEN" \
 
 | Tag image | Nội dung |
 |---|---|
-| `latest` | Release mới nhất (mặc định trong `compose.yaml`) |
-| `X.Y.Z`, `X.Y` | Một release cụ thể, hoặc bản patch mới nhất của một minor version. Hãy ghim một trong hai khi chạy production. |
-| `edge` | Nhánh `main`, build lại ở mỗi commit |
+| `latest` | Bản phát hành mới nhất (mặc định trong `compose.yaml`) |
+| `X.Y.Z`, `X.Y` | Một bản phát hành cụ thể, hoặc bản patch mới nhất của một phiên bản phụ. Hãy ghim một trong hai khi chạy production. |
+| `edge` | Nhánh `main`, biên dịch lại ở mỗi commit |
 
 Mọi thiết lập đều nằm trong `.env` (xem [`.env.example`](https://github.com/chuongmep/ifc-next/blob/main/.env.example)), nên bạn không bao giờ phải sửa `compose.yaml`. Chạy lại `docker compose up -d` sau mỗi thay đổi.
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
-| `IFCNEXT_TOKEN` | cái này, hoặc đăng nhập admin | Bearer token mà client gửi lên ([Authorization](http-api.html#authorization)) |
-| `IFCNEXT_ADMIN_USER` | không có | Tên đăng nhập của admin, dùng với `POST /api/v1/auth/login` ([Đăng nhập admin](http-api.html#login)) |
-| `IFCNEXT_ADMIN_PASSWORD` | không có | Mật khẩu của admin, ít nhất 12 ký tự. Đăng nhập và link tải được ký bằng `.ifcnext/login/secret.json` trong kho. Nếu server báo file này bị hỏng, hãy xóa nó rồi khởi động lại: mọi người đăng nhập lại, và các link đã tạo hết hiệu lực. |
+| `IFCNEXT_TOKEN` | Mã truy cập hoặc tài khoản quản trị | Mã xác thực Bearer mà ứng dụng khách gửi lên ([Authorization](http-api.html#authorization)) |
+| `IFCNEXT_ADMIN_USER` | không có | Tên đăng nhập của quản trị viên, dùng với `POST /api/v1/auth/login` ([Đăng nhập quản trị viên](http-api.html#login)) |
+| `IFCNEXT_ADMIN_PASSWORD` | không có | Mật khẩu của quản trị viên, ít nhất 12 ký tự. Đăng nhập và liên kết tải được ký bằng `.ifcnext/login/secret.json` trong kho. Nếu máy chủ báo tệp này bị hỏng, hãy xóa nó rồi khởi động lại: mọi người đăng nhập lại, và các liên kết đã tạo hết hiệu lực. |
 | `IFCNEXT_VERSION` | `latest` | Tag image |
 | `IFCNEXT_PORT` | `8080` | Cổng trên host. Khi có `IFCNEXT_DOMAIN`, mặc định là `127.0.0.1:8080`: chỉ máy này truy cập được cổng đó mà không qua HTTPS. Giá trị bạn đặt được dùng nguyên như vậy |
-| `IFCNEXT_MODELS` | `./models` | Thư mục chứa các file `.ifc`, được phục vụ dưới dạng `/data` |
-| `IFCNEXT_STORE` | `/data` | Dùng bucket thay thế: `s3://bucket/prefix`, `gs://…`, `az://account/container/…`, kèm thông tin xác thực trong `.env` (`AWS_*`, `GCS_HMAC_*`, `AZURE_STORAGE_*`; từng bước cho mỗi nhà cung cấp: [Nhà cung cấp lưu trữ](#storage)) |
+| `IFCNEXT_MODELS` | `./models` | Thư mục chứa các tệp `.ifc`, được phục vụ dưới dạng `/data` |
+| `IFCNEXT_STORE` | `/data` | Dùng vùng lưu trữ thay thế: `s3://bucket/prefix`, `gs://…`, `az://account/container/…`, kèm thông tin xác thực trong `.env` (`AWS_*`, `GCS_HMAC_*`, `AZURE_STORAGE_*`; từng bước cho mỗi nhà cung cấp: [Nhà cung cấp lưu trữ](#storage)) |
 | `IFCNEXT_MEMORY_MB` | 40% bộ nhớ của container | Bộ nhớ mà các mô hình đang mở được dùng ([Bộ nhớ](#memory)) |
 | `IFCNEXT_DOMAIN` | không có | Tên miền của bạn, cho `docker compose --profile https up -d` ([bên dưới](#your-domain)) |
-| `IFCNEXT_CACHE_MAX_MB` | `10240` | Dung lượng đĩa dành cho các mô hình tải về từ bucket (volume `ifcnext-cache`) |
+| `IFCNEXT_CACHE_MAX_MB` | `10240` | Dung lượng đĩa dành cho các mô hình tải về từ vùng lưu trữ (volume `ifcnext-cache`) |
 | `IFCNEXT_ALLOW_UPLOAD` | `false` | `true` bật `PUT /api/v1/files/{path}` |
 | `IFCNEXT_ALLOW_WRITE` | `false` | `true` bật `create` và `edit` (HTTP và MCP) |
-| `IFCNEXT_MAX_UPLOAD_MB` | `1024` | Dung lượng upload lớn nhất, tính bằng MB; `0`: không giới hạn |
-| `IFCNEXT_MAX_MODEL_MB` | `4096` | Mô hình lớn nhất được giữ trong bộ nhớ, tính bằng MB (`.ifc.gz` sau khi giải nén, mô hình từ bucket); `0`: không giới hạn |
-| `IFCNEXT_LOG` | `info` | Mức log in ra `docker logs`: mỗi request một dòng ở mức `info`; [Logging & báo lỗi](logging.html) |
+| `IFCNEXT_MAX_UPLOAD_MB` | `1024` | Dung lượng tải lên lớn nhất, tính bằng MB; `0`: không giới hạn |
+| `IFCNEXT_MAX_MODEL_MB` | `4096` | Mô hình lớn nhất được giữ trong bộ nhớ, tính bằng MB (`.ifc.gz` sau khi giải nén, mô hình từ vùng lưu trữ); `0`: không giới hạn |
+| `IFCNEXT_LOG` | `info` | Mức nhật ký in ra `docker logs`: mỗi yêu cầu một dòng ở mức `info`; [Logging & báo lỗi](logging.html) |
 | `IFCNEXT_CORS` | không có | Các origin trình duyệt được phép gọi API, ngăn cách bằng dấu phẩy |
-| `IFCNEXT_USER` | `10001:10001` | `uid:gid` mà server chạy dưới quyền. Khi bật ghi, user này phải sở hữu thư mục mô hình (xem bên dưới) |
+| `IFCNEXT_USER` | `10001:10001` | `uid:gid` mà máy chủ chạy dưới quyền. Khi bật ghi, người dùng này phải sở hữu thư mục mô hình (xem bên dưới) |
 
-Ví dụ, một server chấp nhận upload và chỉnh sửa:
+Ví dụ, một máy chủ chấp nhận tải lên và chỉnh sửa:
 
 ```sh
 IFCNEXT_TOKEN=3f9c…
@@ -105,16 +105,16 @@ IFCNEXT_USER=1000:1000          # Linux: the owner of ./models, from: echo $(id 
 
 <Callout>
 
-**Linux và quyền ghi** Container ghi vào thư mục mô hình dưới quyền `IFCNEXT_USER`. Nếu user đó không sở hữu thư mục, server in cảnh báo lúc khởi động và từ chối ghi với `403`, kèm cách khắc phục. Hãy đặt `IFCNEXT_USER=$(id -u):$(id -g)`, hoặc giao thư mục cho uid 10001 (`sudo chown -R 10001:10001 models`). Docker Desktop trên Windows và macOS không cần cả hai.
+**Linux và quyền ghi** Container ghi vào thư mục mô hình dưới quyền `IFCNEXT_USER`. Nếu người dùng đó không sở hữu thư mục, máy chủ in cảnh báo lúc khởi động và từ chối ghi với `403`, kèm cách khắc phục. Hãy đặt `IFCNEXT_USER=$(id -u):$(id -g)`, hoặc giao thư mục cho uid 10001 (`sudo chown -R 10001:10001 models`). Docker Desktop trên Windows và macOS không cần cả hai.
 
 </Callout>
 
-- **Mặc định chỉ đọc.** Cho tới khi bạn đặt `IFCNEXT_ALLOW_UPLOAD` hoặc `IFCNEXT_ALLOW_WRITE`, token chỉ cho phép client đọc.
-- **Đã được gia cố.** Container chạy bằng user không phải root, với root filesystem chỉ đọc, không có capability nào và `no-new-privileges`. Chỉ thư mục mô hình là ghi được.
+- **Mặc định chỉ đọc.** Cho tới khi bạn đặt `IFCNEXT_ALLOW_UPLOAD` hoặc `IFCNEXT_ALLOW_WRITE`, mã truy cập chỉ cho phép ứng dụng khách đọc.
+- **Đã được gia cố.** Container chạy bằng người dùng không phải root, với root filesystem chỉ đọc, không có capability nào và `no-new-privileges`. Chỉ thư mục mô hình là ghi được.
 - **Health.** Image có `HEALTHCHECK` trên `/health`, nên `docker ps` hiển thị `healthy` và các orchestrator có thể chờ trạng thái này.
-- **Cập nhật:** `docker compose pull && docker compose up -d`. Trạng thái duy nhất là các file của bạn.
+- **Cập nhật:** `docker compose pull && docker compose up -d`. Trạng thái duy nhất là các tệp của bạn.
 - **Giấy phép.** Image chứa `COPYING`, `COPYING.LESSER` và `THIRD-PARTY-LICENSES.txt` trong `/usr/share/licenses/ifcnext/`.
-- **Tự build:** `docker build -t ifcnext .` từ bản clone của repository, rồi gắn tag như trên hoặc đặt `image: ifcnext` trong `compose.yaml`.
+- **Tự biên dịch:** `docker build -t ifcnext .` từ bản clone của kho mã nguồn, rồi gắn tag như trên hoặc đặt `image: ifcnext` trong `compose.yaml`.
 
 ## Dịch vụ Linux (systemd) {#linux-service-systemd}
 
@@ -128,11 +128,11 @@ sudo cp deploy/ifcnext.service /etc/systemd/system/
 sudo systemctl enable --now ifcnext
 ```
 
-`deploy/ifcnext.service` chạy server bằng một user không đặc quyền với hệ thống chỉ đọc (`ProtectSystem=strict`). Chỉ thư mục mô hình là ghi được, điều mà upload cần. Token được đọc từ `/etc/ifcnext/env` (`EnvironmentFile=`, chỉ root đọc được); dịch vụ không khởi động nếu thiếu file đó, hoặc nếu token ngắn hơn 16 ký tự hay là giá trị giữ chỗ như `change-me`. Các thiết lập khác (`IFCNEXT_ALLOW_UPLOAD`, `IFCNEXT_ALLOW_WRITE`, …) có thể đặt trong cùng file này.
+`deploy/ifcnext.service` chạy máy chủ bằng một người dùng không đặc quyền với hệ thống chỉ đọc (`ProtectSystem=strict`). Chỉ thư mục mô hình là ghi được, điều mà tải lên cần. Mã truy cập được đọc từ `/etc/ifcnext/env` (`EnvironmentFile=`, chỉ root đọc được); dịch vụ không khởi động nếu thiếu tệp đó, hoặc nếu mã truy cập ngắn hơn 16 ký tự hay là giá trị giữ chỗ như `change-me`. Các thiết lập khác (`IFCNEXT_ALLOW_UPLOAD`, `IFCNEXT_ALLOW_WRITE`, …) có thể đặt trong cùng tệp này.
 
-## Dev và prod trong một file {#environments}
+## Cấu hình môi trường phát triển và vận hành {#environments}
 
-Một file `ifcnext.toml` liệt kê các môi trường của một server: mỗi môi trường có cổng, kho lưu trữ và token riêng, và cùng một API. Hãy bắt đầu từ [`ifcnext.example.toml`](https://github.com/chuongmep/ifc-next/blob/main/ifcnext.example.toml):
+Một tệp `ifcnext.toml` liệt kê các môi trường của một máy chủ: mỗi môi trường có cổng, kho lưu trữ và mã truy cập riêng, và cùng một API. Hãy bắt đầu từ [`ifcnext.example.toml`](https://github.com/chuongmep/ifc-next/blob/main/ifcnext.example.toml):
 
 ```toml
 [defaults]                       # every environment, unless it says otherwise
@@ -161,29 +161,29 @@ ifcnext serve --config ifcnext.toml              # one machine: every environmen
 ifcnext serve --config ifcnext.toml --env prod   # a machine per environment: the same file
 ```
 
-- **Không có secret trong file.** Một giá trị có thể là `{ env = "NAME" }` hoặc `{ file = "path" }` (secret của Docker và Kubernetes), nên file có thể được commit cùng code của bạn.
-- **Mỗi môi trường một token.** Môi trường nào cũng cần token, dù nó lắng nghe ở đâu (thường nó ra internet qua một proxy), hoặc `no_auth = true` khi đứng sau auth proxy của riêng bạn. Token ngắn và giá trị giữ chỗ như `change-me` đều bị từ chối.
-- **Mọi lỗi đều lộ ra lúc khởi động.** Một key viết sai, một biến bị thiếu, một bucket không liệt kê được hay thông tin xác thực sai đều khiến server dừng trước khi mở cổng, kèm tên môi trường.
-- **Biến môi trường cũng dùng được.** `IFCNEXT_CONFIG` và `IFCNEXT_ENV` thay cho `--config` và `--env`. Không có file, `IFCNEXT_ROOT`, `IFCNEXT_BIND` và `PORT` (do Render, Railway, Cloud Run và Heroku đặt; khi đó server lắng nghe trên `0.0.0.0:$PORT`) quy định kho lưu trữ và địa chỉ.
+- **Không có khóa bí mật trong tệp.** Một giá trị có thể là `{ env = "NAME" }` hoặc `{ file = "path" }` (khóa bí mật của Docker và Kubernetes), nên tệp có thể được commit cùng mã của bạn.
+- **Mỗi môi trường một mã truy cập.** Môi trường nào cũng cần mã truy cập, dù nó lắng nghe ở đâu (thường nó ra internet qua một proxy), hoặc `no_auth = true` khi đứng sau auth proxy của riêng bạn. Mã truy cập ngắn và giá trị giữ chỗ như `change-me` đều bị từ chối.
+- **Mọi lỗi đều lộ ra lúc khởi động.** Một khóa viết sai, một biến bị thiếu, một vùng lưu trữ không liệt kê được hay thông tin xác thực sai đều khiến máy chủ dừng trước khi mở cổng, kèm tên môi trường.
+- **Biến môi trường cũng dùng được.** `IFCNEXT_CONFIG` và `IFCNEXT_ENV` thay cho `--config` và `--env`. Không có tệp, `IFCNEXT_ROOT`, `IFCNEXT_BIND` và `PORT` (do Render, Railway, Đám mây Run và Heroku đặt; khi đó máy chủ lắng nghe trên `0.0.0.0:$PORT`) quy định kho lưu trữ và địa chỉ.
 
-Các mô hình được tải lên, tạo và sửa được giữ dưới một id trong `.ifcnext/files` của mỗi kho lưu trữ, và một đường dẫn được ghi lại là một phiên bản mới (xem [File](http-api.html#files)). Chúng được lưu dạng nén (gzip), và được giải nén một lần vào cache trên đĩa để mở (`cache_dir`, mặc định là thư mục cache của người dùng, được dọn bớt khi vượt `cache_max_mb`, mặc định 10 GiB).
+Các mô hình được tải lên, tạo và sửa được giữ dưới một mã định danh trong `.ifcnext/files` của mỗi kho lưu trữ, và một đường dẫn được ghi lại là một phiên bản mới (xem [Tệp](http-api.html#files)). Chúng được lưu dạng nén (gzip), và được giải nén một lần vào bộ nhớ đệm trên đĩa để mở (`cache_dir`, mặc định là thư mục bộ nhớ đệm của người dùng, được dọn bớt khi vượt `cache_max_mb`, mặc định 10 GiB).
 
 ## Nhà cung cấp lưu trữ {#storage}
 
-Kho lưu trữ là nơi giữ các mô hình được tải lên, tạo và sửa: một thư mục, hoặc một bucket của bất kỳ nhà cung cấp nào bên dưới. Giữa các nhà cung cấp chỉ thiết lập thay đổi, code thì không bao giờ. Mỗi phần cho biết cần tạo gì ở nhà cung cấp và cần đặt gì vào `.env` (Docker, xem [`.env.example`](https://github.com/chuongmep/ifc-next/blob/main/.env.example)) hoặc vào môi trường của `ifcnext serve`. Trong một [`ifcnext.toml`](#environments), các tên đó đặt trong `[env.NAME.credentials]`, nên dev và prod có thể dùng hai nhà cung cấp khác nhau.
+Kho lưu trữ là nơi giữ các mô hình được tải lên, tạo và sửa: một thư mục, hoặc một vùng lưu trữ của bất kỳ nhà cung cấp nào bên dưới. Giữa các nhà cung cấp chỉ thiết lập thay đổi, mã thì không bao giờ. Mỗi phần cho biết cần tạo gì ở nhà cung cấp và cần đặt gì vào `.env` (Docker, xem [`.env.example`](https://github.com/chuongmep/ifc-next/blob/main/.env.example)) hoặc vào môi trường của `ifcnext serve`. Trong một [`ifcnext.toml`](#environments), các tên đó đặt trong `[env.NAME.credentials]`, nên dev và prod có thể dùng hai nhà cung cấp khác nhau.
 
-Sau đó hãy kiểm tra thiết lập trước khi mở cổng; bucket không tồn tại, key sai hay region sai đều được nêu tên ở đó:
+Sau đó hãy kiểm tra thiết lập trước khi mở cổng; vùng lưu trữ không tồn tại, khóa sai hay khu vực sai đều được nêu tên ở đó:
 
 ```sh
 docker compose run --rm ifcnext serve --check    # Docker
 ifcnext serve --check                            # the binary, with the same variables set
 ```
 
-Key cần quyền liệt kê bucket và đọc object; khi bật upload hoặc ghi, thì cả quyền ghi và xóa chúng, dưới prefix của `IFCNEXT_STORE`. File được lưu dạng nén dưới `<prefix>/.ifcnext/files`; các object khác dưới prefix được phục vụ theo đường dẫn của chúng, chỉ đọc.
+Khóa cần quyền liệt kê vùng lưu trữ và đọc đối tượng; khi bật tải lên hoặc ghi, thì cả quyền ghi và xóa chúng, dưới tiền tố của `IFCNEXT_STORE`. Tệp được lưu dạng nén dưới `<prefix>/.ifcnext/files`; các đối tượng khác dưới tiền tố được phục vụ theo đường dẫn của chúng, chỉ đọc.
 
 ### Một thư mục (đĩa của chính bạn) {#storage-folder}
 
-Không cần tạo gì: đây là mặc định. Mô hình là các file trong thư mục, và upload đi vào `.ifcnext/files` của nó. Hãy sao lưu thư mục như mọi thư mục khác.
+Không cần tạo gì: đây là mặc định. Mô hình là các tệp trong thư mục, và tải lên đi vào `.ifcnext/files` của nó. Hãy sao lưu thư mục như mọi thư mục khác.
 
 ```sh
 IFCNEXT_MODELS=./models        # the folder on the host (Docker mounts it as /data)
@@ -195,9 +195,9 @@ IFCNEXT_USER=1000:1000          # Linux: the owner of the folder (id -u):(id -g)
 
 <Steps>
 
-1. Tạo một bucket (S3 › Create bucket), ở region nơi server chạy. Giữ "Block all public access" ở trạng thái bật.
+1. Tạo một vùng lưu trữ (S3 › Create bucket), ở khu vực nơi máy chủ chạy. Giữ "Block all public access" ở trạng thái bật.
 
-2. Tạo một IAM user cho ifcnext với policy này (thay `example-bim` và prefix `ifc`), rồi tạo một access key cho nó (Security credentials › Create access key):
+2. Tạo một người dùng IAM cho ifcnext với policy này (thay `example-bim` và prefix `ifc`), rồi tạo một khóa truy cập cho nó (Security credentials › Create access key):
 
    ```json
    {
@@ -222,15 +222,15 @@ IFCNEXT_USER=1000:1000          # Linux: the owner of the folder (id -u):(id -g)
 
 </Steps>
 
-Trên EC2, ECS hoặc EKS có role, key ngắn hạn cũng dùng được: đặt thêm `AWS_SESSION_TOKEN`.
+Trên EC2, ECS hoặc EKS có role, khóa ngắn hạn cũng dùng được: đặt thêm `AWS_SESSION_TOKEN`.
 
 ### Cloudflare R2 {#storage-r2}
 
 <Steps>
 
-1. R2 › Create bucket. Ghi lại account id hiển thị trên trang tổng quan của R2.
+1. R2 › Create bucket. Ghi lại tài khoản id hiển thị trên trang tổng quan của R2.
 
-2. R2 › Manage API tokens › Create API token: quyền "Object Read & Write", chỉ áp dụng cho bucket đó. Sao chép Access Key ID và Secret Access Key (chỉ hiện một lần).
+2. Chọn **R2 › Manage API tokens › Create API token**. Chỉ cấp quyền **Object Read & Write** cho vùng lưu trữ vừa tạo. Sao chép **Access Key ID** và **Secret Access Key** ngay vì chúng chỉ hiển thị một lần.
 
 3. Trong `.env`:
 
@@ -244,11 +244,11 @@ Trên EC2, ECS hoặc EKS có role, key ngắn hạn cũng dùng được: đặ
 
 </Steps>
 
-R2 không tính phí dữ liệu đi ra, nên việc client tải mô hình về không tốn thêm gì.
+R2 không tính phí dữ liệu đi ra, nên việc ứng dụng khách tải mô hình về không tốn thêm gì.
 
-### Server của chính bạn: MinIO, Garage, Ceph {#storage-own-server}
+### Máy chủ của chính bạn: MinIO, Garage, Ceph {#storage-own-server}
 
-Để giữ dữ liệu trên máy của chính bạn, hãy chạy một server tương thích S3 và trỏ ifcnext tới nó. Với MinIO:
+Để giữ dữ liệu trên máy của chính bạn, hãy chạy một máy chủ tương thích S3 và trỏ ifcnext tới nó. Với MinIO:
 
 ```sh
 docker run -d --name minio -p 9000:9000 -p 9001:9001 -v /srv/minio:/data \
@@ -265,13 +265,13 @@ AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
 ```
 
-Garage: `AWS_ENDPOINT_URL=http://host:3900` và `AWS_REGION=garage` (giá trị `s3_region` của nó). Ceph RGW: địa chỉ của gateway, và zonegroup của nó làm region (thường là `default`). Chỉ dùng `http://` trong mạng riêng; khi đi qua internet, hãy đặt HTTPS phía trước.
+Garage: `AWS_ENDPOINT_URL=http://host:3900` và `AWS_REGION=garage` (giá trị `s3_region` của nó). Ceph RGW: địa chỉ của gateway, và zonegroup của nó làm khu vực (thường là `default`). Chỉ dùng `http://` trong mạng riêng; khi đi qua internet, hãy đặt HTTPS phía trước.
 
 ### Các nhà cung cấp tương thích S3 khác {#storage-s3-compatible}
 
-Tạo một bucket và một access key có quyền đọc và ghi vào nó, rồi đặt endpoint và region theo bảng này (`<region>` là region của bucket, theo cách nhà cung cấp gọi tên):
+Tạo một vùng lưu trữ và một khóa truy cập có quyền đọc và ghi vào nó, rồi đặt điểm cuối API và khu vực theo bảng này (`<region>` là khu vực của vùng lưu trữ, theo cách nhà cung cấp gọi tên):
 
-| Nhà cung cấp | `AWS_ENDPOINT_URL` | `AWS_REGION` | Key |
+| Nhà cung cấp | `AWS_ENDPOINT_URL` | `AWS_REGION` | Khóa |
 |---|---|---|---|
 | Backblaze B2 | `https://s3.<region>.backblazeb2.com` | `us-west-004`, … | App Keys › Add a New Application Key: keyID và applicationKey |
 | Wasabi | `https://s3.<region>.wasabisys.com` | `eu-central-1`, … | Access Keys › Create new access key |
@@ -279,8 +279,8 @@ Tạo một bucket và một access key có quyền đọc và ghi vào nó, r�
 | Hetzner Object Storage | `https://<location>.your-objectstorage.com` | `fsn1`, `nbg1`, `hel1` | Security › S3 credentials |
 | Scaleway | `https://s3.<region>.scw.cloud` | `fr-par`, … | IAM › API keys |
 | OVHcloud | `https://s3.<region>.io.cloud.ovh.net` | `gra`, … | Object Storage › S3 users |
-| Tencent COS | `https://cos.<region>.myqcloud.com` | `ap-guangzhou`, … | API keys (SecretId, SecretKey); thêm `AWS_S3_ADDRESSING_STYLE=virtual` |
-| Alibaba Cloud OSS | `https://oss-<region>.aliyuncs.com` | theo hướng dẫn S3 của OSS | AccessKey ID và secret; thêm `AWS_S3_ADDRESSING_STYLE=virtual` |
+| Tencent COS | `https://cos.<region>.myqcloud.com` | `ap-guangzhou`, … | các khóa API (SecretId, SecretKey); thêm `AWS_S3_ADDRESSING_STYLE=virtual` |
+| Alibaba Cloud OSS | `https://oss-<region>.aliyuncs.com` | theo hướng dẫn S3 của OSS | AccessKey ID và khóa bí mật; thêm `AWS_S3_ADDRESSING_STYLE=virtual` |
 
 ```sh
 IFCNEXT_STORE=s3://example-bim/ifc
@@ -290,7 +290,7 @@ AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
 ```
 
-Bucket được truy cập theo dạng `endpoint/bucket`, cách mà mọi nhà cung cấp ở trên đều nhận, trừ hai nhà cung cấp được đánh dấu `virtual` (`bucket.endpoint`). Region không khớp sẽ gây lỗi chữ ký ở `--check`.
+Vùng lưu trữ được truy cập theo dạng `endpoint/bucket`, cách mà mọi nhà cung cấp ở trên đều nhận, trừ hai nhà cung cấp được đánh dấu `virtual` (`bucket.endpoint`). Khu vực không khớp sẽ gây lỗi chữ ký ở `--check`.
 
 ### Google Cloud Storage {#storage-gcs}
 
@@ -298,9 +298,9 @@ Bucket được truy cập theo dạng `endpoint/bucket`, cách mà mọi nhà c
 
 1. Cloud Storage › Buckets › Create.
 
-2. Tạo một service account, và cấp cho nó role "Storage Object Admin" trên bucket (Bucket › Permissions › Grant access).
+2. Tạo tài khoản dịch vụ và cấp quyền **Storage Object Admin** trong **Bucket › Permissions › Grant access**.
 
-3. Cloud Storage › Settings › Interoperability › Create a key for a service account: chọn service account đó, rồi sao chép access key và secret.
+3. Cloud Storage › Settings › Interoperability › Create a key for a service account. Chọn tài khoản vừa tạo rồi sao chép khóa truy cập và khóa bí mật.
 
 4. Trong `.env`:
 
@@ -316,9 +316,9 @@ Bucket được truy cập theo dạng `endpoint/bucket`, cách mà mọi nhà c
 
 <Steps>
 
-1. Tạo một storage account và một container trong đó (Data storage › Containers › + Container), ở chế độ private.
+1. Tạo một tài khoản lưu trữ và một container trong đó (Data storage › Containers › + Container), ở chế độ riêng tư.
 
-2. Container › Shared access tokens: các quyền Read, Add, Create, Write, Delete và List, một ngày hết hạn, rồi Generate SAS token and URL; sao chép "Blob SAS token". (Hoặc dùng key của account: Security + networking › Access keys › key1, key này cho quyền truy cập toàn bộ account.)
+2. Container › Shared access tokens: các quyền Read, Add, Create, Write, Delete và List, một ngày hết hạn, rồi Generate SAS token and URL; sao chép "Blob SAS token". (Hoặc dùng khóa của tài khoản: Security + networking › Access keys › key1, khóa này cho quyền truy cập toàn bộ tài khoản.)
 
 3. Trong `.env`:
 
@@ -329,19 +329,19 @@ Bucket được truy cập theo dạng `endpoint/bucket`, cách mà mọi nhà c
 
 </Steps>
 
-SAS token ngừng hoạt động vào ngày hết hạn: hãy đặt lời nhắc trong lịch, hoặc dùng key. Với Azurite hoặc một sovereign cloud, đặt `AZURE_STORAGE_BLOB_ENDPOINT` (Azurite: `http://127.0.0.1:10000/devstoreaccount1`).
+SAS token ngừng hoạt động vào ngày hết hạn: hãy đặt lời nhắc trong lịch, hoặc dùng khóa. Với Azurite hoặc một sovereign đám mây, đặt `AZURE_STORAGE_BLOB_ENDPOINT` (Azurite: `http://127.0.0.1:10000/devstoreaccount1`).
 
 ## Bộ nhớ {#memory}
 
-Mô hình được memory-map từ một file trên đĩa: một `.ifc` thường thì ngay tại chỗ, còn `.ifc.gz`, file đã lưu hoặc mô hình trong bucket thì từ bản sao được giải nén vào thư mục cache. Khi đó nó chiếm khoảng 16 byte bộ nhớ cho mỗi entity (mô hình 150 MB với 3,4 triệu entity: khoảng 50 MB); các trang của nó do hệ điều hành tự giải phóng. Các mô hình đang mở của cả server luôn nằm dưới `memory_mb` (`--memory-mb`, `IFCNEXT_MEMORY_MB`): mô hình ít được dùng gần đây nhất sẽ bị đóng để nhường chỗ. Mặc định là 40% bộ nhớ của máy, hoặc của giới hạn container, nên một máy 2 GB chạy được mà không cần đặt gì. `GET /health` cho biết các mô hình đang chiếm bao nhiêu (`memory_mb.models`) và giới hạn; nếu nó luôn đầy, hãy cấp thêm bộ nhớ cho server.
+Mô hình được ánh xạ vào bộ nhớ từ một tệp trên đĩa: một `.ifc` thường thì ngay tại chỗ, còn `.ifc.gz`, tệp đã lưu hoặc mô hình trong vùng lưu trữ thì từ bản sao được giải nén vào thư mục bộ nhớ đệm. Khi đó nó chiếm khoảng 16 byte bộ nhớ cho mỗi thực thể (mô hình 150 MB với 3,4 triệu thực thể: khoảng 50 MB); các trang của nó do hệ điều hành tự giải phóng. Các mô hình đang mở của cả máy chủ luôn nằm dưới `memory_mb` (`--memory-mb`, `IFCNEXT_MEMORY_MB`): mô hình ít được dùng gần đây nhất sẽ bị đóng để nhường chỗ. Mặc định là 40% bộ nhớ của máy, hoặc của giới hạn container, nên một máy 2 GB chạy được mà không cần đặt gì. `GET /health` cho biết các mô hình đang chiếm bao nhiêu (`memory_mb.models`) và giới hạn; nếu nó luôn đầy, hãy cấp thêm bộ nhớ cho máy chủ.
 
 | Máy | Thiết lập |
 |---|---|
 | 2 GB | không cần (`memory_mb` 800; đo thực tế: mười mô hình 150 MB mở cùng lúc đạt đỉnh 840 MB) |
 | 8 GB | không cần (3200), hoặc `memory_mb = 6000` trên máy không chạy gì khác |
-| Nhiều môi trường | `[defaults] memory_mb` là của cả server; một `[env.prod] memory_mb` là của riêng môi trường đó, và các môi trường khác dùng chung phần còn lại |
+| Nhiều môi trường | `[defaults] memory_mb` là của cả máy chủ; một `[env.prod] memory_mb` là của riêng môi trường đó, và các môi trường khác dùng chung phần còn lại |
 
-Đĩa chứa các file nén của kho lưu trữ và các bản giải nén trong cache: hãy để thư mục cache đủ chỗ cho các mô hình mở cùng lúc, cộng thêm `cache_max_mb`.
+Đĩa chứa các tệp nén của kho lưu trữ và các bản giải nén trong bộ nhớ đệm: hãy để thư mục bộ nhớ đệm đủ chỗ cho các mô hình mở cùng lúc, cộng thêm `cache_max_mb`.
 
 ## HTTPS trên tên miền của bạn {#your-domain}
 
@@ -353,7 +353,7 @@ Mô hình được memory-map từ một file trên đĩa: một `.ifc` thườn
 
 2. Với Docker: `echo "IFCNEXT_DOMAIN=bim.example.com" >> .env`, rồi `docker compose --profile https up -d`. Compose khởi động Caddy với [`deploy/Caddyfile`](https://github.com/chuongmep/ifc-next/blob/main/deploy/Caddyfile); Caddy tự lấy chứng chỉ và gia hạn nó.
 
-3. Không dùng Docker: [cài Caddy](https://caddyserver.com/docs/install) và cấp cho mỗi môi trường một site trong `/etc/caddy/Caddyfile`:
+3. Không dùng Docker: [cài Caddy](https://caddyserver.com/docs/install) và cấp cho mỗi môi trường một khu đất trong `/etc/caddy/Caddyfile`:
 
    ```sh
    bim.example.com      { reverse_proxy 127.0.0.1:8080 }
@@ -364,13 +364,19 @@ Mô hình được memory-map từ một file trên đĩa: một `.ifc` thườn
 
 </Steps>
 
-## HTTPS với reverse proxy {#https-with-a-reverse-proxy}
+## HTTPS với proxy ngược {#https-with-a-reverse-proxy}
 
-ifcnext chỉ nói HTTP thường. Hãy đặt nó sau một proxy làm nhiệm vụ terminate TLS, để token không bao giờ đi qua mạng dưới dạng văn bản rõ. Bind ifcnext vào `127.0.0.1` và để proxy đối mặt với internet: chỉ proxy được phép truy cập cổng của ifcnext. `ifcnext serve` in cảnh báo khi `--bind` không phải địa chỉ loopback. HTTP server tích hợp có các giới hạn cố định (dòng request và mỗi header 8 KiB, 100 header, 30 s để gửi phần đầu request, `--max-connections` kết nối mở), ngắt client không gửi gì của body trong 30 s hoặc không nhận gì của phản hồi trong 60 s, và có [giới hạn tốc độ](http-api.html#rate-limits) theo từng API key và từng địa chỉ, nhưng không có TLS và không giới hạn tổng thời gian của một request: proxy bổ sung những thứ đó.
+Máy chủ ifcnext chỉ hỗ trợ HTTP. Đặt proxy ngược phía trước để xử lý TLS và giới hạn tổng thời gian của mỗi yêu cầu. Cho ifcnext lắng nghe trên `127.0.0.1` và chỉ cho phép proxy kết nối đến cổng này. `ifcnext serve` sẽ cảnh báo nếu `--bind` trỏ ra ngoài máy cục bộ.
+
+Máy chủ áp dụng các giới hạn sau.
+
+- Dòng yêu cầu và mỗi trường tiêu đề dài tối đa 8 KiB. Mỗi yêu cầu có tối đa 100 trường tiêu đề.
+- Ứng dụng khách có 30 giây để gửi phần đầu yêu cầu. Máy chủ ngắt kết nối nếu không nhận thêm dữ liệu trong 30 giây hoặc không gửi được dữ liệu phản hồi trong 60 giây.
+- `--max-connections` giới hạn số kết nối đồng thời. Xem [giới hạn tốc độ](http-api.html#rate-limits) theo khóa API và địa chỉ.
 
 <Callout type="warn">
 
-**Mở serve ra ngoài localhost** Đừng đặt `ifcnext serve` trực tiếp trên mạng công cộng. Hãy chạy nó sau một reverse proxy như nginx hoặc Caddy làm nhiệm vụ terminate TLS và giới hạn tốc độ request cũng như kích thước body theo từng client, và luôn đặt token (`IFCNEXT_TOKEN`), kể cả khi đứng sau proxy. Chỉ một identity-aware proxy tự xác thực mọi request mới thay thế được nó (`--no-auth`, xem mô hình bảo mật bên dưới).
+**Cho phép truy cập từ máy khác** Đừng đặt `ifcnext serve` trực tiếp trên mạng công cộng. Hãy chạy nó sau một proxy ngược như nginx hoặc Caddy làm nhiệm vụ terminate TLS và giới hạn tốc độ yêu cầu cũng như kích thước body theo từng ứng dụng khách, và luôn đặt mã truy cập (`IFCNEXT_TOKEN`), kể cả khi đứng sau proxy. Chỉ một identity-aware proxy tự xác thực mọi yêu cầu mới thay thế được nó (`--no-auth`, xem mô hình bảo mật bên dưới).
 
 </Callout>
 
@@ -419,9 +425,9 @@ server {
 </Tab>
 </Tabs>
 
-### Một domain dùng chung với website {#api-path}
+### Dùng chung tên miền với trang web {#api-path}
 
-API nằm dưới `/api/v1`, còn `/api/health` và `/api/mcp` trả lời như `/health` và `/mcp`, nên proxy của một domain có thể chuyển `/api/*` sang ifcnext và mọi đường dẫn khác sang website. Client khi đó dùng `https://example.com/api/v1`, client MCP dùng `https://example.com/api/mcp`. Các đường dẫn của 0.4 (`/v1/...`) vẫn chạy.
+API nằm dưới `/api/v1`, còn `/api/health` và `/api/mcp` trả lời như `/health` và `/mcp`, nên proxy của một domain có thể chuyển `/api/*` sang ifcnext và mọi đường dẫn khác sang website. Ứng dụng khách khi đó dùng `https://example.com/api/v1`, ứng dụng khách MCP dùng `https://example.com/api/mcp`. Các đường dẫn của 0.4 (`/v1/...`) vẫn chạy.
 
 ```sh
 # Caddyfile: the site at /, ifcnext at /api/*
@@ -445,19 +451,19 @@ location /api/ {
 
 ## Mô hình bảo mật {#security-model}
 
-- **Mặc định chỉ local.** Không có `--bind`, server chỉ lắng nghe trên `127.0.0.1`. Bind vào bất kỳ địa chỉ nào khác đều cần token (`IFCNEXT_TOKEN`), hoặc ghi rõ `--no-auth` khi proxy của bạn đã xác thực. Xem [Authorization](http-api.html#authorization).
-- **Chỉ đọc trừ khi bạn cho phép.** Upload cần `--allow-upload`, còn `create` / `edit` cần `--allow-write`. Không có chúng, người giữ token chỉ đọc được. Không có gì bị ghi đè: mỗi lần upload, create và edit đều thêm một phiên bản, chỉ được ghi nhận khi file của nó đã hoàn chỉnh.
-- **Giới hạn trong một thư mục.** Đường dẫn mô hình là tương đối so với `--root`, ngăn cách bằng `/` (`\` được hiểu là `/`). Phần rỗng, `.` và `..`, đường dẫn tuyệt đối, ký tự ổ đĩa và symlink trỏ ra ngoài thư mục đều bị từ chối với `403 forbidden`. Với root là bucket hoặc web, điều này cũng ngăn client truy cập đường dẫn khác trên host, bucket khác và container khác.
-- **Bộ nhớ có giới hạn.** Mô hình được memory-map: một `.ifc.gz` hoặc mô hình từ `s3://`, `az://` hay `https://` được giải nén vào thư mục cache trước, tối đa `--max-model-mb` (`IFCNEXT_MAX_MODEL_MB`, mặc định 4096; lớn hơn sẽ nhận `413 too_large`). Các mô hình đang mở luôn nằm dưới `--memory-mb` (xem [Bộ nhớ](#memory)). Upload dừng ở `--max-upload-mb` (mặc định 1024), các request body được giữ cùng lúc dừng ở 64 MB (vượt quá sẽ nhận `503`), và mỗi lần chỉ chạy một phép chuyển đổi. Stream được tạo theo các lô có giới hạn, và tối đa `--max-models` mô hình được giữ mở.
-- **Mỗi người một key.** Ai có token của server đều là admin. Hãy cấp [API key](http-api.html#api-keys) cho người dùng và chương trình: mỗi key chỉ đọc, ghi hoặc quản trị các dự án và thư mục bạn chỉ định, có thể hết hạn, và thu hồi được mà không cần khởi động lại. Hoặc để một identity-aware proxy (OAuth2 Proxy, Cloudflare Access, Tailscale) quyết định ai được vào, và dùng `--no-auth`: khi đó mọi người được vào đều có cùng quyền.
+- **Mặc định chỉ truy cập được từ máy đang chạy dịch vụ.** Không có `--bind`, máy chủ chỉ lắng nghe trên `127.0.0.1`. Để lắng nghe trên địa chỉ khác, hãy đặt mã truy cập (`IFCNEXT_TOKEN`), hoặc ghi rõ `--no-auth` khi proxy của bạn đã xác thực. Xem [Authorization](http-api.html#authorization).
+- **Chỉ đọc trừ khi bạn cho phép.** Tải lên cần `--allow-upload`, còn `create` / `edit` cần `--allow-write`. Không có chúng, người giữ mã truy cập chỉ đọc được. Không có gì bị ghi đè: mỗi lần tải lên, create và edit đều thêm một phiên bản, chỉ được ghi nhận khi tệp của nó đã hoàn chỉnh.
+- **Giới hạn trong một thư mục.** Đường dẫn mô hình là tương đối so với `--root`, ngăn cách bằng `/` (`\` được hiểu là `/`). Phần rỗng, `.` và `..`, đường dẫn tuyệt đối, ký tự ổ đĩa và symlink trỏ ra ngoài thư mục đều bị từ chối với `403 forbidden`. Với root là vùng lưu trữ hoặc web, điều này cũng ngăn ứng dụng khách truy cập đường dẫn khác trên host, vùng lưu trữ khác và container khác.
+- **Bộ nhớ có giới hạn.** Mô hình được ánh xạ vào bộ nhớ: một `.ifc.gz` hoặc mô hình từ `s3://`, `az://` hay `https://` được giải nén vào thư mục bộ nhớ đệm trước, tối đa `--max-model-mb` (`IFCNEXT_MAX_MODEL_MB`, mặc định 4096; lớn hơn sẽ nhận `413 too_large`). Các mô hình đang mở luôn nằm dưới `--memory-mb` (xem [Bộ nhớ](#memory)). Tải lên dừng ở `--max-upload-mb` (mặc định 1024), các nội dung yêu cầu được giữ cùng lúc dừng ở 64 MB (vượt quá sẽ nhận `503`), và mỗi lần chỉ chạy một phép chuyển đổi. Luồng dữ liệu được tạo theo các lô có giới hạn, và tối đa `--max-models` mô hình được giữ mở.
+- **Mỗi người một khóa.** Ai có mã truy cập của máy chủ đều là quản trị viên. Hãy cấp [khóa API](http-api.html#api-keys) cho người dùng và chương trình: mỗi khóa chỉ đọc, ghi hoặc quản trị các dự án và thư mục bạn chỉ định, có thể hết hạn, và thu hồi được mà không cần khởi động lại. Hoặc để một identity-aware proxy (OAuth2 Proxy, Cloudflare Access, Tailscale) quyết định ai được vào, và dùng `--no-auth`: khi đó mọi người được vào đều có cùng quyền.
 
-## Mô hình lớn trên server {#large-models-on-a-server}
+## Mô hình lớn trên máy chủ {#large-models-on-a-server}
 
 <Steps>
 
-1. Chép file lên server, hoặc upload bằng `PUT /api/v1/files/…`.
-2. Lập chỉ mục một lần: `ifcnext index /srv/ifc/big.ifc`. Việc này mất 70 s với file 38 GB trong [benchmark](benchmarks.html), và các lần mở sau chỉ mất vài mili giây.
-3. Cấp cho máy đủ RAM cho những phần của file mà truy vấn chạm tới. Hệ điều hành tự nạp và đẩy các trang của file ra vào khi cần, nên mô hình lớn hơn RAM vẫn chạy được, chỉ chậm hơn.
+1. Chép tệp lên máy chủ, hoặc tải lên bằng `PUT /api/v1/files/…`.
+2. Lập chỉ mục một lần: `ifcnext index /srv/ifc/big.ifc`. Việc này mất 70 s với tệp 38 GB trong [đo hiệu năng](benchmarks.html), và các lần mở sau chỉ mất vài mili giây.
+3. Cấp cho máy đủ RAM cho những phần của tệp mà truy vấn chạm tới. Hệ điều hành tự nạp và đẩy các trang của tệp ra vào khi cần, nên mô hình lớn hơn RAM vẫn chạy được, chỉ chậm hơn.
 
 </Steps>
 
@@ -465,8 +471,8 @@ location /api/ {
 
 | Nhu cầu | Cách làm |
 |---|---|
-| Health check | `GET /health`: 200 kèm phiên bản, không bao giờ cần token |
-| Log | Một dòng khởi động trên stderr. Với `-v` (hoặc `IFCNEXT_LOG=info`) mỗi request một dòng, không kèm query, header hay token; hoặc dùng access log của proxy. Xem [Logging](logging.html#server-request-logs). |
-| Nâng cấp | Thay binary hoặc build lại image, rồi khởi động lại. Không có trạng thái nào ngoài các file của bạn. |
-| Đồng thời | `-j N` request xử lý mô hình cùng lúc (mặc định: tất cả các core). Một client chậm không bao giờ chặn các client khác; quá 512 request đang xử lý sẽ nhận `503 busy`. |
-| Nhiều thư mục hoặc bucket | Một [`ifcnext.toml`](#environments) với mỗi thư mục hoặc bucket một môi trường, hoặc phục vụ thư mục cha chung của chúng. |
+| Kiểm tra trạng thái | `GET /health`: 200 kèm phiên bản, không bao giờ cần mã truy cập |
+| Nhật ký | Một dòng khởi động trên stderr. Với `-v` (hoặc `IFCNEXT_LOG=info`) mỗi yêu cầu một dòng, không kèm truy vấn, header hay mã truy cập; hoặc dùng access nhật ký của proxy. Xem [Logging](logging.html#server-request-logs). |
+| Nâng cấp | Thay tệp thực thi hoặc biên dịch lại image, rồi khởi động lại. Không có trạng thái nào ngoài các tệp của bạn. |
+| Đồng thời | `-j N` yêu cầu xử lý mô hình cùng lúc (mặc định: tất cả các core). Một ứng dụng khách chậm không bao giờ chặn các ứng dụng khách khác; quá 512 yêu cầu đang xử lý sẽ nhận `503 busy`. |
+| Nhiều thư mục hoặc vùng lưu trữ | Một [`ifcnext.toml`](#environments) với mỗi thư mục hoặc vùng lưu trữ một môi trường, hoặc phục vụ thư mục cha chung của chúng. |

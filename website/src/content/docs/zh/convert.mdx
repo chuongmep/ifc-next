@@ -2,10 +2,10 @@
 title: "转换：表格、进度计划、3D"
 description: "用 ifcnext 将 IFC 模型转换为 CSV、Excel、SQLite、Parquet、DuckDB、JSON、Primavera P6 XER、GLB、glTF、OBJ、STL 和 USD，可通过命令行、SDK、HTTP、MCP 或浏览器完成。"
 updated: "2026-12-13"
-source: "1bc0e8337197"
+source: "5d10f2884c32"
 ---
 
-<p class="lead">`ifcnext convert` 把 IFC 模型写成另一种格式：用于电子表格和数据库的**表格**、 **Primavera P6 进度计划**，或用于查看器和游戏引擎的 **3D**。格式由输出文件的扩展名决定。 同样的转换在每个 SDK 中都可用，也可以通过 HTTP、通过 MCP 提供给 AI 智能体，或在浏览器中完成。</p>
+<p class="lead">运行 `ifcnext convert` 时指定输出文件名。扩展名决定导出的是表格、Primavera P6 进度计划还是三维模型。</p>
 
 <table>
 <tr><th>类别</th><th>格式</th><th>扩展名</th><th>用途</th></tr>
@@ -22,7 +22,7 @@ source: "1bc0e8337197"
 <tr><td>USD</td><td>`.usda`</td><td>NVIDIA Omniverse、Apple Reality Composer、USD 管线</td></tr>
 </table>
 
-所有表格格式都包含相同的表（见[表的内容](#tables)）， `ifcnext convert --formats` 会列出所有格式。
+运行 `ifcnext convert --formats` 查看可用格式。无论选择哪种表格格式，导出的[数据表](#tables)都相同。
 
 ## 快速上手 {#quick-start}
 
@@ -45,11 +45,15 @@ id,name,Pset_WallCommon.FireRating
 100,Wall 'A',REI60
 ```
 
-已存在的输出文件会被替换。使用 `-n`（`--no-clobber`）时会保留它，命令以退出码 2 退出。 文件只在写完后才出现：它先写在目标旁边，再重命名到目标位置，因此转换失败时绝不会留下写了一半的文件。同一输出的多个文件（OBJ 与 `.mtl`、glTF 与 `.bin`）要么一起替换，要么都不替换；输出永远不会是输入文件或其他 IFC 文件。 `-t`（类型，支持 `*` 通配）和 `-w`（[过滤条件](querying.html)）在所有格式中都用于选择对象。
+转换时默认覆盖已有的输出文件。如需保留原文件，请加上 `-n`（`--no-clobber`）。如果目标文件已存在，命令会停止并返回退出码 2。
+
+ifcnext 先在目标文件夹中写入临时文件，转换成功后再改名。配套文件会一起更新，例如 OBJ 和 `.mtl`、glTF 和 `.bin`。转换不会覆盖输入文件或其他 IFC 文件。
+
+所有输出格式都支持用 `-t` 按类型选择对象（可使用通配符 `*`），也可以用 `-w` 设置[筛选条件](querying.html)。
 
 ## 表的内容 {#tables}
 
-所有表格格式都包含同样的四个表、同样的列，因此为 CSV 写的脚本也适用于 Parquet 文件， 为 SQLite 写的查询也能在 DuckDB 中运行。
+所有表格格式都包含同样的四个表、同样的列，因此为 CSV 写的脚本也适用于 Parquet 文件，为 SQLite 写的查询也能在 DuckDB 中运行。
 
 | 表 | 每行对应 | 列 |
 |---|---|---|
@@ -66,7 +70,7 @@ id,name,Pset_WallCommon.FireRating
 
 - `--tables properties,model` 选择要写出的表。单表格式只能取一个表： `--tables properties` 得到一个属性值的 CSV。
 - `--wide` / `--narrow` 改变布局，`-s`（`--select`）选择 `elements` 的列及其顺序，`--no-properties` 不写出属性值。
-- 值保留其类型：在 SQLite、Parquet、Excel 和 JSON 中数字仍是数字。工程量使用文件自身的单位， 这些单位列在 `unit` 列和 `model` 表中。
+- 值保留其类型：在 SQLite、Parquet、Excel 和 JSON 中数字仍是数字。工程量使用文件自身的单位，这些单位列在 `unit` 列和 `model` 表中。
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc model.sqlite
@@ -91,9 +95,9 @@ GROUP BY e.storey;
 |---|---|
 | CSV, TSV | RFC 4180 引号规则，CRLF 换行，UTF-8 无字节顺序标记（BOM） |
 | Excel | 表头行加粗、冻结并启用筛选。超过 Excel 1,048,576 行上限的表会在另一个工作表中继续 （`elements 2`），超出单元格容量的文本会被截断。两者都会作为警告报告。 |
-| SQLite | `elements.id` 是 `INTEGER PRIMARY KEY`，因此按 id 查找构件很快。 查询需要时，可用 `CREATE INDEX` 添加其他索引。 |
-| Parquet | 带类型的列（`STRING`、`INT64`、`DOUBLE`、`BOOLEAN`），gzip 压缩的页； 属性列的单位记录在文件元数据中（`ifcnext.units`） |
-| DuckDB | DuckDB 的文件格式没有公开文档，因此表先写成 Parquet，再由 `duckdb` 程序加载。程序依次从 `--duckdb`、`IFCNEXT_DUCKDB` 和 `PATH` 中查找；找不到时 命令以退出码 3 退出。DuckDB 也可以直接读取 Parquet：`SELECT * FROM 'walls.parquet'`。 |
+| SQLite | `elements.id` 是 `INTEGER PRIMARY KEY`，因此按 id 查找构件很快。查询需要时，可用 `CREATE INDEX` 添加其他索引。 |
+| Parquet | 带类型的列（`STRING`、`INT64`、`DOUBLE`、`BOOLEAN`），gzip 压缩的页；属性列的单位记录在文件元数据中（`ifcnext.units`） |
+| DuckDB | DuckDB 的文件格式没有公开文档，因此表先写成 Parquet，再由 `duckdb` 程序加载。程序依次从 `--duckdb`、`IFCNEXT_DUCKDB` 和 `PATH` 中查找；找不到时命令以退出码 3 退出。DuckDB 也可以直接读取 Parquet：`SELECT * FROM 'walls.parquet'`。 |
 
 所有写出器都是 ifcnext 自身的一部分，底层不依赖 SQLite、Arrow 或 Excel 库，因此浏览器中也能转换。
 
@@ -105,12 +109,12 @@ GROUP BY e.storey;
 
 - 项目是 WBS 的根，每个工作进度计划（`IfcWorkSchedule`、`IfcWorkPlan`）是其下的一个 WBS 节点。
 - 包含子任务的任务是一个 WBS 节点；没有子任务的任务是一个作业或里程碑。
-- 日期、工期和进度取自 `IfcTaskTime`（IFC4）或 `IfcScheduleTimeControl`（IFC2X3）， 逻辑关系及其延时取自 `IfcRelSequence`（FS、SS、FF、SF）。
+- 日期、工期和进度取自 `IfcTaskTime`（IFC4）或 `IfcScheduleTimeControl`（IFC2X3），逻辑关系及其延时取自 `IfcRelSequence`（FS、SS、FF、SF）。
 - 工作日历（`IfcWorkCalendar`）写成 P6 日历，包含其工作时间和节假日，用于它所分配到的任务或工作进度计划。其他任务使用 P6 标准日历：每周 5 天，08:00 至 12:00、13:00 至 17:00。
 - 工期按 P6 的计法，以任务所用日历的工时表示，并保留一天中的时刻：从 13:00 开始的 8 小时在次日 12:00 结束。日历工期（elapsed）按实际钟点计算。
 - P6 不接受的内容会被清理并给出警告：重复的作业代码加上后缀（`-2`），任务与自身的关联、重复的关联以及构成循环的关联会被省略。
 
-没有任务的模型就没有可写出的进度计划。此时可用 `--activities elements` 为每个构件生成一个作业， 按建筑和楼层分组，作为 4D 计划的起点：
+没有任务的模型就没有可写出的进度计划。此时可用 `--activities elements` 为每个构件生成一个作业，按建筑和楼层分组，作为 4D 计划的起点：
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc plan.xer
@@ -126,18 +130,18 @@ TASKPRED: 0 rows, 11 columns
 
 ## 3D
 
-产品被并行生成网格并以流式写入文件，因此任意大小的模型转换时内存占用都有上限。 默认行为与 IfcOpenShell 的 `IfcConvert` 相近：不导出 `IfcOpeningElement`、`IfcSpace` 和 `IfcSpatialZone`， 并从墙和楼板中切出洞口。
+产品被并行生成网格并以流式写入文件，因此任意大小的模型转换时内存占用都有上限。默认行为与 IfcOpenShell 的 `IfcConvert` 相近：不导出 `IfcOpeningElement`、`IfcSpace` 和 `IfcSpatialZone`，并从墙和楼板中切出洞口。
 
 <Video name="convert-3d" />
 
 | 格式 | 结构 | 回溯到构件 |
 |---|---|---|
-| GLB, glTF | 每个产品一个节点，重复项使用实例化网格，材质来自 IFC 样式（包括名称和粗糙度）。 `.gltf` 旁边有一个 `.bin`，使用 `--embed` 时缓冲区放在其内部。 包含面集的纹理，参见[纹理](geometry.html#textures)。 | 节点名 = GlobalId；`extras`：`id`、`type`、`name` |
+| GLB, glTF | 每个产品一个节点，重复项使用实例化网格，材质来自 IFC 样式（包括名称和粗糙度）。 `.gltf` 旁边有一个 `.bin`，使用 `--embed` 时缓冲区放在其内部。包含面集的纹理，参见[纹理](geometry.html#textures)。 | 节点名 = GlobalId；`extras`：`id`、`type`、`name` |
 | OBJ + MTL | 每个产品一个组 | 组名 = GlobalId |
 | STL | 一个二进制三角形集合 | 无 |
 | USD | `/Model` 下每个产品一个 `Xform`，每种颜色一个 `Mesh` | `ifc:globalId`、`ifc:class`、`ifc:name`、`ifc:id` |
 
-所有格式中坐标都以米为单位。GLB 和 glTF 为 Y 轴向上（glTF 的要求），OBJ、STL 和 USD 为 Z 轴向上（与 IFC 相同）。 `--y-up` / `--z-up` 可更改向上轴，`--center` 把带地理坐标的模型移到原点。 所有几何选项以及对 IFC 几何的支持范围见 [几何](geometry.html)。
+所有格式中坐标都以米为单位。GLB 和 glTF 为 Y 轴向上（glTF 的要求），OBJ、STL 和 USD 为 Z 轴向上（与 IFC 相同）。 `--y-up` / `--z-up` 可更改向上轴，`--center` 把带地理坐标的模型移到原点。所有几何选项以及对 IFC 几何的支持范围见 [几何](geometry.html)。
 
 ```sh verify
 $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.usda
@@ -253,11 +257,11 @@ let (data, _) = convert_bytes(&m, &Options { format: Some(Format::Parquet), ..Op
 </Tab>
 </Tabs>
 
-各语言中的方法名见 [SDK 指南](bindings.html)。字节版本支持所有单文件格式， 即除 OBJ（两个文件）和 DuckDB 外的全部格式。在内存中，GLB 永远不会被拆分，glTF 会内嵌其缓冲区。
+各语言中的方法名见 [SDK 指南](bindings.html)。字节版本支持所有单文件格式，即除 OBJ（两个文件）和 DuckDB 外的全部格式。在内存中，GLB 永远不会被拆分，glTF 会内嵌其缓冲区。
 
 ### 通过 HTTP 和 MCP {#over-http-and-mcp}
 
-`ifcnext serve` 对 `GET /api/v1/convert?model=…&format=…` 以下载方式返回转换后的文件； 启用 `--allow-write` 后，带 `output` 路径的 `POST /api/v1/convert` 会把文件写入服务目录 （见 [HTTP API](http-api.html#convert)）。允许写入时，AI 智能体会获得 `ifc_convert` 工具 （见 [MCP 服务器](mcp.html)）。
+`ifcnext serve` 对 `GET /api/v1/convert?model=…&format=…` 以下载方式返回转换后的文件；启用 `--allow-write` 后，带 `output` 路径的 `POST /api/v1/convert` 会把文件写入服务目录 （见 [HTTP API](http-api.html#convert)）。允许写入时，AI 智能体会获得 `ifc_convert` 工具 （见 [MCP 服务器](mcp.html)）。
 
 ### 在浏览器中 {#in-the-browser}
 

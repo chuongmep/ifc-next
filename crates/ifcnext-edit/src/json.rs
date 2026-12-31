@@ -91,6 +91,11 @@ impl Editor {
                 self.note(w);
             }
         }
+        if !WRITER_OPS.contains(&op) {
+            if let Some(w) = ifcnext_write::json::line_breaks(op, req) {
+                self.note(w);
+            }
+        }
         match op {
             "status" => Ok(self.op_status()),
             "get" => self.op_get(req),

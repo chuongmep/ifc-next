@@ -3,7 +3,7 @@
 import navData from "../data/nav.json";
 import i18n from "../data/i18n.json";
 
-export const VERSION = "0.9.0";
+export const VERSION = "0.10.0";
 export const REPO = "https://github.com/chuongmep/ifc-next";
 export const LANGS = [
   { code: "en", name: "English", short: "EN" },
@@ -17,6 +17,27 @@ type Texts = { ui: Record<string, string>; sections: Record<string, string>; pag
 const L10N = i18n as Record<string, Texts>;
 
 const UI_EN: Record<string, string> = {
+  skip: "Skip to content",
+  tested: "Tested",
+  viewer: "Viewer",
+  mainNav: "Main",
+  pages: "Pages",
+  source: "Source",
+  project: "Project",
+  releases: "Releases",
+  writeDocs: "Writing docs",
+  toolkit: "Open-source IFC toolkit",
+  independent: "An independent Rust implementation, not affiliated with IfcOpenShell.",
+  load3d: "Load 3D view",
+  hint3d: "Drag to orbit · click an element",
+  open3d: "Open your .ifc",
+  openTitle: "Open your own .ifc file (it stays on your computer)",
+  fit3d: "Fit the model",
+  download3d: "Download the IFC file",
+  opening: "Opening",
+  openError: "Could not open",
+  viewError: "Could not load the 3D view",
+
   docs: "Docs", selfhost: "Self-host", benchmarks: "Benchmarks", roadmap: "Roadmap", search: "Search docs",
   github: "Source code on GitHub", theme: "Toggle dark mode", menu: "Menu", prev: "Previous", next: "Next",
   toc: "On this page", copy: "Copy", copied: "Copied", noresults: "No results for", lang: "Language",

@@ -1,8 +1,9 @@
 //! `ifcnext info`: header, schema, units and entity statistics.
 
 use super::Ctx;
+use crate::cli::Format;
 use crate::error::{op_fail, CommandResult};
-use crate::output::Out;
+use crate::output::{Out, RecordSink};
 use ifcnext::geom::Kernel;
 use ifcnext::georef::MapPosition;
 use ifcnext_ops::ops::model as model_ops;
@@ -39,7 +40,17 @@ pub fn run(cx: &Ctx, file: &Path, top: usize, points: &[String]) -> CommandResul
         if let (Some(o), Json::Object(e)) = (v.as_object_mut(), extra) {
             o.extend(e);
         }
-        out.doc(&v)?;
+        if out.fmt == Format::Csv {
+            let mut sink = RecordSink::new(&mut out, vec!["key".into(), "value".into()])?;
+            let mut rows = Vec::new();
+            flatten("", &v, &mut rows);
+            for (key, value) in rows {
+                sink.push("", || vec![key, value])?;
+            }
+            sink.finish()?;
+        } else {
+            out.doc(&v)?;
+        }
     } else {
         let w = &mut out;
         let place = MapPosition::of(&m).map(|p| {
@@ -68,10 +79,29 @@ pub fn run(cx: &Ctx, file: &Path, top: usize, points: &[String]) -> CommandResul
         if !m.duplicates.is_empty() {
             w.line(&format!("duplicates    {}", m.duplicates.len()))?;
         }
-        for warning in ifcnext::units::unit_warnings(&m) {
+    }
+    // JSON has them in the document
+    if matches!(out.fmt, Format::Text | Format::Csv) {
+        for warning in v["warnings"].as_array().into_iter().flatten().filter_map(Json::as_str) {
             eprintln!("warning: {warning}");
         }
     }
     out.w.flush()?;
     Ok(ExitCode::SUCCESS)
+}
+
+/// The values of `v` as rows for CSV, each with the path to it as the key (`units.length_m`); a list is one value.
+fn flatten(path: &str, v: &Json, rows: &mut Vec<(String, String)>) {
+    let text = |v: &Json| v.as_str().map_or_else(|| v.to_string(), str::to_string);
+    match v {
+        Json::Object(o) => {
+            for (k, v) in o {
+                flatten(&if path.is_empty() { k.clone() } else { format!("{path}.{k}") }, v, rows);
+            }
+        }
+        // the warnings go to standard error
+        _ if path == "warnings" => {}
+        Json::Array(a) => rows.push((path.to_string(), a.iter().map(text).collect::<Vec<_>>().join("; "))),
+        _ => rows.push((path.to_string(), text(v))),
+    }
 }

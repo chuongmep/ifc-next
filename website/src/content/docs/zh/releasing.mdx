@@ -3,10 +3,10 @@ title: "CI/CD 与发布"
 badge: "新"
 description: "ifcnext 如何在每次提交时测试，如何构建并发布各语言的包，以及文档如何部署到 Cloudflare Pages。"
 updated: "2026-12-08"
-source: "a940c197cead"
+source: "cc59a5d20484"
 ---
 
-<p class="lead">每次提交都会在 Rust 和每种语言中测试。每个包都为六个平台构建，然后在 Windows、Linux 和 macOS 的干净项目中安装验证。 发布只需一个 tag：CI 会发布到所有包仓库。某个仓库失败不会阻塞其他仓库，重新运行时会跳过已发布的内容。</p>
+<p class="lead">检查构建、打上版本标签，并在 CI 中跟踪各个包的发布进度。发布失败时可在对应的仓库重试。</p>
 
 <Callout type="warn">
 
@@ -55,7 +55,7 @@ source: "a940c197cead"
 
 2. 通过 pull request **提交并合并**，让 CI 在其上运行。
 
-3. **可选的试运行**：Actions \> release \> Run workflow，勾选“Dry run”。它会构建并测试全部内容， 并运行各包仓库自带的试运行（`npm publish --dry-run`、`cargo publish --dry-run` 等）， 不会上传任何内容。
+3. **可选的试运行**：Actions \> release \> Run workflow，勾选“Dry run”。它会构建并测试全部内容，并运行各包仓库自带的试运行（`npm publish --dry-run`、`cargo publish --dry-run` 等），不会上传任何内容。
 
 4. 为合并后的提交**打 tag**：
 
@@ -68,11 +68,11 @@ source: "a940c197cead"
 
 </Steps>
 
-如果 tag 与 `Cargo.toml` 和 `package.json` 中的版本不一致，发布会在构建任何内容之前停止。 若某个包仓库失败（令牌过期、服务中断），修复原因后只需重新运行该任务。已发布的版本会被跳过，绝不会重复推送。
+如果标签与 `Cargo.toml` 或 `package.json` 中的版本不一致，发布流程会在构建前停止。遇到仓库服务中断或令牌过期时，解决问题后只需重跑失败的任务。CI 会跳过已发布的版本。
 
 ## 发布审批（一次性设置） {#release-approval-once}
 
-`release.yml` 中的每个发布任务（GitHub Release 和各包仓库）都在 `release` 环境中运行。 GitHub 在首次使用时创建该环境，且**不带**保护，因此在配置之前，任何推送的 `vX.Y.Z` tag 都会发布到所有地方。 在 Settings \> Environments \> `release` 中设置：
+`release.yml` 中的每个发布任务（GitHub Release 和各包仓库）都在 `release` 环境中运行。 GitHub 在首次使用时创建该环境，且**不带**保护，因此在配置之前，任何推送的 `vX.Y.Z` tag 都会发布到所有地方。在 Settings \> Environments \> `release` 中设置：
 
 - **Required reviewers**：一名或多名维护者。之后每次发布（以及每次手动试运行）都会在 `build.yml` 通过后等待审批。
 - **Deployment branches and tags**：仅限所选项，tag 规则 `v*.*.*`，分支 `main`（用于试运行）。
@@ -82,7 +82,7 @@ source: "a940c197cead"
 
 ## 包仓库设置（一次性） {#registry-setup-once}
 
-在 Settings \> Secrets and variables \> Actions 中添加以下内容。缺少 secret 的包仓库会被跳过并给出提示， 因此可以逐个启用。
+在 Settings \> Secrets and variables \> Actions 中添加以下内容。缺少 secret 的包仓库会被跳过并给出提示，因此可以逐个启用。
 
 | 包仓库 | 包 | Secret | 说明 |
 |---|---|---|---|
@@ -97,11 +97,11 @@ source: "a940c197cead"
 
 PHP（Composer zip）、C/C++ 归档以及命令行归档（`ifcnext-cli-*`，供 `install.sh` / `install.ps1` 使用）都附在 GitHub Release 上。Packagist 从 git 仓库构建包，因此无法携带原生库。Go 模块位于 `bindings/go`，所以每次发布还会在同一提交上推送 tag `bindings/go/vX.Y.Z`，这是 `go get github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z` 所需要的。Swift 目前还没有包（见 [路线图](roadmap.html)）。
 
-每个包都带有 `COPYING`、`COPYING.LESSER` 和 `THIRD-PARTY-LICENSES.txt`。 最后一个由 `python packaging/third_party.py` 根据 `Cargo.lock` 生成；它过期时 CI 会失败， 因此依赖变更后请运行该脚本并提交结果。
+每个包都带有 `COPYING`、`COPYING.LESSER` 和 `THIRD-PARTY-LICENSES.txt`。最后一个由 `python packaging/third_party.py` 根据 `Cargo.lock` 生成；它过期时 CI 会失败，因此依赖变更后请运行该脚本并提交结果。
 
 ## Docker 镜像（一次性设置） {#docker-image-once}
 
-GitHub Container Registry 上的新包默认是私有的，与仓库的可见性无关。首次推送镜像后，需要手动公开一次：在包的 Package settings \> Change visibility \> Public。在此之前，`docker pull ghcr.io/chuongmep/ifc-next` 需要登录。 镜像在 `/usr/share/licenses/ifcnext/` 中附带许可证。
+GitHub Container Registry 上的新包默认是私有的，与仓库的可见性无关。首次推送镜像后，需要手动公开一次：在包的 Package settings \> Change visibility \> Public。在此之前，`docker pull ghcr.io/chuongmep/ifc-next` 需要登录。镜像在 `/usr/share/licenses/ifcnext/` 中附带许可证。
 
 ## Cloudflare Pages 上的文档 {#docs-site}
 
@@ -124,7 +124,7 @@ GitHub Container Registry 上的新包默认是私有的，与仓库的可见性
 | Build output directory | `website/dist` |
 | Environment variable | `BUN_VERSION` = `1.5.0` |
 
-`website/public/_headers` 设置每个页面的安全头，`website/src/pages/404.astro` 是地址不存在时显示的页面。如需回滚， 在控制台打开项目的 Deployments，在较早的部署上选择 **Rollback**。自定义域名在项目的 Custom domains 中添加。 项目名为 `ifc-next`：线上站点是 [ifcnext.org](https://ifcnext.org)，即项目的自定义域名（Pages 地址 `ifc-next.pages.dev` 提供同一站点）。
+`website/public/_headers` 设置每个页面的安全头，`website/src/pages/404.astro` 是地址不存在时显示的页面。如需回滚，在控制台打开项目的 Deployments，在较早的部署上选择 **Rollback**。自定义域名在项目的 Custom domains 中添加。项目名为 `ifc-next`：线上站点是 [ifcnext.org](https://ifcnext.org)，即项目的自定义域名（Pages 地址 `ifc-next.pages.dev` 提供同一站点）。
 
 ## 保护 main 分支（推荐） {#protect-main-recommended}
 

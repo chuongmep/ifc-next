@@ -390,6 +390,8 @@ class ValidationReport(TypedDict, total=False):
     ms: float
     summary: Dict[str, Any]
     rules: List[RuleResult]
+    warnings: List[str]
+    """What no rule says: a file that is cut off, options that are not known, ..."""
 
 
 class ValidateOptions(TypedDict, total=False):
@@ -1219,8 +1221,41 @@ def _check(status: int, js: bytes) -> Any:
     return doc
 
 
+def _plain(v: Any) -> Any:
+    """The JSON value of an object `json` does not know: numbers and arrays of numpy and pandas, paths."""
+    if isinstance(v, os.PathLike):
+        return os.fsdecode(v)
+    tolist = getattr(v, "tolist", None)  # numpy: scalars and arrays
+    if callable(tolist):
+        return tolist()
+    raise TypeError(f"a value of type {type(v).__name__} cannot be sent ({v!r}): use text, a number, True, False, None, a list or a dict")
+
+
+def _not_finite(v: Any, place: str = "") -> str:
+    """Where in a request the first NaN or infinite number is, e.g. "ops[2].properties.Pset_A.Width"."""
+    if isinstance(v, float):
+        return place if v != v or v in (float("inf"), float("-inf")) else ""
+    items: Iterable[Any] = v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, (list, tuple)) else ()
+    for k, x in items:
+        found = _not_finite(x, f"{place}[{k}]" if isinstance(k, int) else f"{place}.{k}" if place else str(k))
+        if found:
+            return found
+    return ""
+
+
+def _dumps(req: dict) -> bytes:
+    """A request as JSON; numbers of numpy are numbers, NaN is an error that says where."""
+    try:
+        return json.dumps(req, allow_nan=False, default=_plain).encode()
+    except ValueError as e:
+        place = _not_finite(json.loads(json.dumps(req, default=_plain)))
+        if not place:
+            raise  # e.g. a list that holds itself
+        raise Error("bad_request", f"{place} is NaN or infinite, which IFC cannot hold: leave the value out") from e
+
+
 def _req(op: str, args: dict) -> bytes:
-    return json.dumps({"op": op, **{k: v for k, v in args.items() if v is not None}}).encode()
+    return _dumps({"op": op, **{k: v for k, v in args.items() if v is not None}})
 
 
 def _in(data: bytes | None):
@@ -2627,7 +2662,7 @@ def set_log(level: LogLevel | None = None, file: str | bytes | os.PathLike[str] 
         req["file"] = None if file is None else _path(file)
     if stderr is not None:
         req["stderr"] = stderr
-    return _call_static(json.dumps(req).encode())
+    return _call_static(_dumps(req))
 
 
 def log_records(since: int = 0) -> List[LogRecord]:

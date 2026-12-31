@@ -2,17 +2,17 @@
 title: "ロードマップと制限"
 description: "ifcnext がまだカバーしていないこと、既知の制限、次に予定していること。"
 updated: "2026-12-08"
-source: "d36de828e5f0"
+source: "e0b9cd189156"
 ---
 
-<p class="lead">このページでは、まだカバーしていないことと、次に作る予定のものを挙げます。制限を前もって知っておけば時間の節約になります。</p>
+<p class="lead">現在の制限と今後追加予定の機能を確認できます。</p>
 
 ## 0.1 でリリース済み {#shipped-in-0-1}
 
 <div class="checks">
 
 - IFC2X3、IFC4、IFC4X3 に対応した、スキーマに依存しない STEP リーダー
-- アウトオブコアのエンジン：メモリマップされたファイル、並列インデックス、保存済みインデックス（35.8 GB まで計測）
+- ローカルファイルをメモリにマップし、並列処理で作成したインデックスを再利用できます。最大 35.8 GB のファイルで測定しました。
 - エージェントとデータ向けの CLI：`info`、`validate`、`index`、`query`、`elements`、`tree`、`props`、`convert`、`describe`
 - フィルター、射影、グループ化、合計を備えた要素クエリエンジン
 - ブーリアン演算と堅牢性のための修復を備えたジオメトリカーネル、GLB・OBJ・STL のストリーミング出力
@@ -27,7 +27,7 @@ source: "d36de828e5f0"
 
 <div class="checks">
 
-- あらゆる大きさの既存ファイルの編集（`ifcnext edit`）と、JSON のリストからのモデル作成（`ifcnext create`）
+- `ifcnext edit` で既存のモデルを編集できます。JSON 形式の操作一覧から新規作成するには `ifcnext create` を使います。
 - 表（CSV、Excel、SQLite、Parquet、DuckDB）、Primavera P6 の工程表、glTF、USD への[変換](convert.html)
 - 独自のルールまたは IDS 1.0 ファイルによる[データチェック](validate.html)と干渉チェック
 - [サーバー](http-api.html)：プロジェクト、API キー、ファイルごとのバージョン、ストアとしてのバケット、OpenAPI 文書、amd64 と arm64 向けの Docker イメージ

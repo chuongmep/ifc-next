@@ -134,10 +134,35 @@ pub fn unread(op: &str, req: &Json) -> Vec<String> {
     c.0
 }
 
+/// A warning when a text of the request `req` has line breaks, tabs or other control
+/// characters, for which a STEP file has no place: they are written as spaces.
+pub fn line_breaks(op: &str, req: &Json) -> Option<String> {
+    let text = first_text(req, &|s| s.chars().any(|c| c.is_ascii_control()))?;
+    let start: String = text.chars().take(40).collect();
+    Some(format!("{op}: line breaks and tabs in a text are written as spaces: {start:?}{}", if start.len() < text.len() { "..." } else { "" }))
+}
+
+/// The first text in `v` that is `wanted`.
+fn first_text<'a>(v: &'a Json, wanted: &impl Fn(&str) -> bool) -> Option<&'a str> {
+    match v {
+        Json::String(s) => wanted(s).then_some(s.as_str()),
+        Json::Array(a) => a.iter().find_map(|x| first_text(x, wanted)),
+        Json::Object(o) => o.values().find_map(|x| first_text(x, wanted)),
+        _ => None,
+    }
+}
+
 /// The same for the options of a new file (`writer.new`, or a `create` spec).
 pub fn unread_options(v: &Json) -> Vec<String> {
     let mut c = Check(Vec::new());
     c.keys("options", v, &[FILE, REQUEST]);
+    c.0
+}
+
+/// The same for the metadata file of `ifcnext write`, whose elements are those of the source.
+pub fn unread_sidecar(v: &Json) -> Vec<String> {
+    let mut c = Check(Vec::new());
+    c.keys("--meta", v, &[FILE, &["storeys", "materials", "types", "default", "elements"]]);
     c.0
 }
 
@@ -163,6 +188,8 @@ mod tests {
         let box_ = json!({"profile": {"type": "rectangle", "x": 1, "y": 1, "z": 1}, "depth": 1, "position": {"orign": [0, 0, 0]}});
         assert_eq!(unread("element", &json!({"class": "IfcWall", "extrusions": [box_], "placement": {"origin": [0, 0, 0]}})).len(), 2);
         assert_eq!(unread("extrusion", &box_).len(), 2);
+        assert_eq!(line_breaks("set_property", &json!({"value": ["a", "b\nc"]})).unwrap(), "set_property: line breaks and tabs in a text are written as spaces: \"b\\nc\"");
+        assert_eq!(line_breaks("wall", &wall), None);
         assert!(unread("status", &json!({"x": 1})).is_empty());
         assert_eq!(unread_options(&json!({"path": "x.ifc", "unit": "mm", "ops": []})), ["options: \"unit\" is not known and was ignored. Did you mean units?"]);
     }

@@ -1046,7 +1046,8 @@ fn an_edit_is_in_the_unit_that_queries_give() {
         assert!(told.is_empty() && line.contains("IFCLENGTHMEASURE(31.)"), "{told:?} {line}");
     }
     assert_eq!(set(62, "new", json!(31)).0, Vec::<String>::new());
-    assert_eq!(set(62, "gap", json!("about 31")).0, Vec::<String>::new());
+    let told = set(62, "gap", json!("about 31")).0;
+    assert!(told.len() == 1 && told[0].contains("is now an IFCLABEL"), "only that it is no length any more: {told:?}");
 }
 
 /// Files whose section keywords are not in capitals are read, so they can be edited:
@@ -1090,6 +1091,41 @@ fn set(ed: &mut Editor, op: &str, set: &str, name: &str, value: Json) -> Result<
 /// The lines of the type that starts with `ty` after the edits.
 fn lines_of(ed: &mut Editor, ty: &str) -> Vec<String> {
     text(ed).lines().filter(|l| l.split_once('=').is_some_and(|(_, l)| l.starts_with(ty))).map(|l| l.split_once('=').unwrap().1.to_string()).collect()
+}
+
+/// These were written, and broke a rule of the schema or could not be found again.
+#[test]
+fn names_and_values_that_ifc_does_not_have_are_refused() {
+    let data = "#30=IFCPROPERTYSET('0000000000000000000030',$,'P',$,(#31,#32,#33,#34));\n#31=IFCPROPERTYSINGLEVALUE('On',$,IFCBOOLEAN(.T.),$);\n#32=IFCPROPERTYSINGLEVALUE('N',$,IFCINTEGER(3),$);\n\
+                #33=IFCPROPERTYSINGLEVALUE('L',$,IFCLABEL('a'),$);\n#34=IFCPROPERTYSINGLEVALUE('',$,IFCLABEL('old'),$);\n#40=IFCELEMENTQUANTITY('0000000000000000000040',$,'Q',$,$,(#41));\n#41=IFCQUANTITYLENGTH('Width',$,$,500.,$);\n";
+    let mut ed = measured("#30,#40", "$", data);
+    let long = "x".repeat(256);
+    for (op, set_name, name, value, says) in [
+        ("set_property", "P", "", json!(1), "a property of P needs a name"),
+        ("set_property", " ", "A", json!(1), "the property set needs a name"),
+        ("set_property", "P", long.as_str(), json!(1), "256 characters"),
+        ("set_quantity", "Q", "Width", json!(-1), "no quantity below 0"),
+        ("set_quantity", "Q", "", json!(1), "needs a name"),
+    ] {
+        let refused = set(&mut ed, op, set_name, name, value).unwrap_err();
+        assert!(refused.contains(says), "{refused}");
+    }
+    assert!(set_attr(&mut ed, 10, "Name", json!(long)).unwrap_err().contains("256 characters"));
+    set_attr(&mut ed, 10, "Description", json!(long)).unwrap();
+    assert!(ed.warnings().is_empty(), "{:?}", ed.warnings());
+
+    // written as asked, and said
+    set(&mut ed, "set_property", "P", "On", json!("yes")).unwrap();
+    set(&mut ed, "set_property", "P", "N", json!({"type": "IfcLabel", "value": "three"})).unwrap();
+    set(&mut ed, "set_property", "P", "L", json!(long)).unwrap();
+    set(&mut ed, "set_property", "P", "", Json::Null).unwrap();
+    set(&mut ed, "set_property", "P", "None", Json::Null).unwrap();
+    set(&mut ed, "set_quantity", "Q9", "Width", Json::Null).unwrap();
+    let said = ed.warnings();
+    assert_eq!(said.len(), 3, "{said:?}");
+    assert!(said[0].starts_with("P.On was an IFCBOOLEAN and is now an IFCLABEL"), "{said:?}");
+    assert_eq!(said[1..], ["#10 has no P.None: nothing was removed", "#10 has no Q9.Width: nothing was removed"]);
+    assert!(!text(&mut ed).contains("'old'"));
 }
 
 /// A length of the type was written as `IFCINTEGER(900)` for the element: no longer a length.
@@ -1167,4 +1203,44 @@ fn a_value_of_another_kind_does_not_keep_the_unit() {
     let mut ed = measured("#30", "$", "#30=IFCPROPERTYSET('0000000000000000000030',$,'P',$,(#31));\n#31=IFCPROPERTYSINGLEVALUE('L',$,IFCLENGTHMEASURE(2.),#5);\n");
     set(&mut ed, "set_property", "P", "L", json!({"type": "IfcAreaMeasure", "value": 4})).unwrap();
     assert_eq!(lines_of(&mut ed, "IFCPROPERTYSINGLEVALUE"), ["IFCPROPERTYSINGLEVALUE('L',$,IFCAREAMEASURE(4.),$);"]);
+}
+
+/// A type took its property sets out of use, but its lining and panel stayed, which are only allowed with a type.
+#[test]
+fn the_sets_of_a_deleted_type_go_with_it() {
+    let sets = "#50=IFCDOORLININGPROPERTIES('0000000000000000000050',$,$,$,50.,60.,$,$,$,$,$,$,$,$,$,$,$);\n#51=IFCDOORPANELPROPERTIES('0000000000000000000051',$,$,$,40.,.SWINGING.,1.,.MIDDLE.,$);\n\
+                #52=IFCPROPERTYSET('0000000000000000000052',$,'Own',$,(#53));\n#53=IFCPROPERTYSINGLEVALUE('A',$,IFCLABEL('a'),$);\n#54=IFCPROPERTYSET('0000000000000000000054',$,'Shared',$,(#55));\n#55=IFCPROPERTYSINGLEVALUE('B',$,IFCLABEL('b'),$);\n";
+    let ty = |id: u64, sets: &str| format!("#{id}=IFCDOORTYPE('00000000000000000000{id}',$,'T',$,$,({sets}),$,$,$,.DOOR.,.SINGLE_SWING_LEFT.,$,$);\n");
+    let mut ed = base_with(&format!("{sets}{}{}", ty(60, "#50,#51,#52,#54"), ty(61, "#54")).replace('#', "#9"));
+    ed.delete(&[960]).unwrap();
+    let all = text(&mut ed);
+    assert!(!all.contains("IFCDOORLINING") && !all.contains("IFCDOORPANEL") && !all.contains("'Own'") && !all.contains("IFCLABEL('a')"), "{all}");
+    assert!(all.contains("'Shared'") && all.contains("IFCLABEL('b')"), "the other type has it: {all}");
+}
+
+/// The axes of a deleted grid stayed, and IFC wants each in one grid.
+#[test]
+fn the_axes_of_a_deleted_grid_go_with_it() {
+    let grid = |id: u64, axes: &str| format!("#{id}=IFCGRID('0000000000000000000{id}',$,'G',$,$,$,$,{axes},$,$);\n");
+    let data = format!(
+        "#970=IFCPOLYLINE((#17,#17));\n#971=IFCGRIDAXIS('A',#970,.T.);\n#972=IFCGRIDAXIS('1',#970,.T.);\n#973=IFCGRIDAXIS('B',#970,.T.);\n{}{}#976=IFCVIRTUALGRIDINTERSECTION((#971,#972),(1.,2.));\n\
+         #977=IFCGRIDPLACEMENT($,#976,$);\n#978=IFCCOLUMN('0000000000000000000978',$,'C',$,$,#977,$,$,$);\n",
+        grid(974, "(#971),(#972)"), grid(975, "(#973),(#973)")
+    );
+    let mut ed = base_with(&data);
+    let refused = ed.delete(&[974]).unwrap_err().to_string();
+    assert!(refused.contains("#978 (IFCCOLUMN) is placed on its axes"), "{refused}");
+    ed.delete(&[978, 974]).unwrap();
+    let all = text(&mut ed);
+    assert!(!all.contains("#971=") && !all.contains("#972=") && !all.contains("IFCVIRTUALGRID") && !all.contains("IFCGRIDPLACEMENT"), "{all}");
+    assert!(all.contains("#973=IFCGRIDAXIS"), "that of the other grid stays: {all}");
+}
+
+#[test]
+fn a_project_library_is_not_called_the_project() {
+    let data = "#970=IFCPROJECTLIBRARY('0000000000000000000970',$,'Doors',$,$,$,$,$,$);\n";
+    let mut ed = base_with(data);
+    let refused = ed.delete(&[970]).unwrap_err().to_string();
+    assert!(refused.contains("#970 is an IFCPROJECTLIBRARY"), "{refused}");
+    assert!(ed.delete(&[22]).unwrap_err().to_string().contains("#22 is the project"));
 }

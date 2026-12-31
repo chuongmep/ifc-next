@@ -378,6 +378,28 @@ mod tests {
         }
     }
 
+    /// A property that is a number in one element and text in another: Excel adds up the numbers.
+    #[test]
+    fn numbers_stay_numbers_next_to_text() {
+        let mut d = String::from("#1=IFCPROJECT('0aS3BCk291UvhgP2a6eflL',$,'P',$,$,$,$,$,$);\n");
+        for (k, value) in ["IFCREAL(2.5)", "IFCLABEL('n/a')", "IFCLABEL('007')", "IFCBOOLEAN(.T.)"].iter().enumerate() {
+            let i = 100 + 10 * k;
+            d += &format!("#{i}=IFCWALL('{k:022}',$,'W',$,$,$,$,$,$);\n#{}=IFCPROPERTYSINGLEVALUE('Cost',$,{value},$);\n", i + 1);
+            d += &format!("#{}=IFCPROPERTYSET('1{k:021}',$,'My',$,(#{}));\n#{}=IFCRELDEFINESBYPROPERTIES('2{k:021}',$,$,$,(#{i}),#{});\n", i + 2, i + 1, i + 3, i + 2);
+        }
+        let file = format!("ISO-10303-21;\nHEADER;FILE_SCHEMA(('IFC4'));ENDSEC;\nDATA;\n{d}ENDSEC;\nEND-ISO-10303-21;\n");
+        let m = ifcnext::Model::from_bytes(file.into_bytes()).unwrap();
+        let options = |format| crate::Options { format: Some(format), select: Some(vec!["My.Cost".into()]), types: vec!["IfcWall".into()], tables: Some(vec![Table::Elements]), ..Default::default() };
+        let book = crate::convert_bytes(&m, &options(crate::Format::Xlsx)).unwrap().0;
+        let files = crate::zip::tests::read(&book);
+        let sheet = files.iter().find(|f| f.0.contains("sheet1")).map(|f| String::from_utf8_lossy(&f.1).into_owned()).unwrap();
+        for cell in [r#"<c r="A2"><v>2.5</v></c>"#, r#"<t xml:space="preserve">n/a</t>"#, r#"<t xml:space="preserve">007</t>"#, r#"<c r="A5" t="b"><v>1</v></c>"#] {
+            assert!(sheet.contains(cell), "{cell}: {sheet}");
+        }
+        let csv = crate::convert_bytes(&m, &options(crate::Format::Csv)).unwrap().0;
+        assert_eq!(String::from_utf8(csv).unwrap().lines().collect::<Vec<_>>(), ["My.Cost", "2.5", "n/a", "007", "true"]);
+    }
+
     #[test]
     fn column_names() {
         assert_eq!(col_name(0), "A");

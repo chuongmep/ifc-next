@@ -3,13 +3,13 @@ title: "从 S3、Azure Blob 或 HTTP 读取 IFC"
 badge: "新"
 description: "在每个 SDK 和 CLI 中，从内存或任意流（Amazon S3、Azure Blob Storage、Google Cloud Storage、HTTP、你自己的服务器）打开 IFC 文件，支持普通文件和 gzip，无需写入磁盘。"
 updated: "2026-12-11"
-source: "4f877ab7b3f4"
+source: "3e2b11527118"
 ---
 
-<p class="lead">IFC 文件放在哪里存储最便宜就放在哪里：对象存储（Amazon S3、Azure Blob Storage、Google Cloud Storage、MinIO、Cloudflare R2）、普通 Web 服务器或数据库。每个 SDK 都能从字节或流中逐块打开模型， 无需临时文件，也无需单独处理下载步骤。Gzip 文件（`.ifc.gz`）边到达边解压。</p>
+<p class="lead">从 S3、Azure Blob Storage 或 HTTP 地址打开模型。SDK 可以直接读取数据流，边下载边解压 `.ifc.gz`。</p>
 
-- **从流读取**：程序内存中同一时间只有一块数据（1 MB），模型由引擎持有。
-- **普通或 gzip**：根据开头的字节自动识别。IFC 是文本，gzip 通常能把它压缩到原来的 1/5 到 1/10， 存储和传输成本也随之下降。
+- **内存占用。** 应用每次向引擎传入 1 MB 数据。完整模型由引擎保存在内存中。
+- **普通或 gzip**：根据开头的字节自动识别。IFC 是文本，gzip 通常能把它压缩到原来的 1/5 到 1/10，存储和传输成本也随之下降。
 - **同样的模型**：打开后，来自流的模型与从文件打开的模型支持全部相同的操作： `info`、`count`、`elements`、`group`、`get`、 `entities`。
 
 ## 各 SDK 中的用法 {#in-each-sdk}
@@ -30,7 +30,7 @@ source: "4f877ab7b3f4"
 <tr><td>C</td><td colspan="2">`open.stream` 对象：见下文 [C ABI](#c-abi)</td></tr>
 </table>
 
-每个流函数都接受可选的 `size`（即 `Content-Length`，对象大小）： 提供它时，内存只需一次性预留，而不必随数据块到达不断增长。可选的 `name` （例如对象的 URL）会显示为模型的 `path`。
+如果已知对象大小，请通过 `size` 传入，方便 SDK 一次分配所需内存。对于 HTTP 响应，可使用 `Content-Length`。还可以把 URL 等标识写入 `name`，该值会显示在模型的 `path` 字段中。
 
 ## Amazon S3
 
@@ -225,11 +225,11 @@ ifcnext::Model m = loader.finish();
 </Tab>
 </Tabs>
 
-如果 HTTP 响应在传输时已压缩（`Content-Encoding: gzip`），HTTP 客户端通常会在你拿到数据之前就解压； 原样提供的 `.ifc.gz` 文件则由引擎解压。
+如果 HTTP 响应在传输时已压缩（`Content-Encoding: gzip`），HTTP 客户端通常会在你拿到数据之前就解压；原样提供的 `.ifc.gz` 文件则由引擎解压。
 
 ## 在浏览器中 {#in-the-browser}
 
-[Web 查看器](https://github.com/chuongmep/ifc-next/tree/main/examples/web-viewer/)和 `bindings/web` 可以从 URL 或拖入的文件读取模型， 普通文件和 gzip 均可。Gzip 根据开头的字节识别，因此末尾没有 `.gz` 的 S3 或 Azure Blob 签名 URL 同样可用。 浏览器的 `DecompressionStream` 边下载边解压，直接写入 WebAssembly 内存，浏览器缓存中保存的仍是压缩数据。 模型也在到达的同时建立索引：对于 1 GB 的模型，查看器在最后一个字节到达后约 0.3 s 即可就绪，而下载完再建索引需要 5 到 6 s。
+[Web 查看器](https://github.com/chuongmep/ifc-next/tree/main/examples/web-viewer/)和 `bindings/web` 可以从 URL 或拖入的文件读取模型，普通文件和 gzip 均可。Gzip 根据开头的字节识别，因此末尾没有 `.gz` 的 S3 或 Azure Blob 签名 URL 同样可用。浏览器的 `DecompressionStream` 边下载边解压，直接写入 WebAssembly 内存，浏览器缓存中保存的仍是压缩数据。模型也在到达的同时建立索引：对于 1 GB 的模型，查看器在最后一个字节到达后约 0.3 s 即可就绪，而下载完再建索引需要 5 到 6 s。
 
 ```js
 import { load } from "./ifcnext.js";
@@ -239,13 +239,13 @@ const model = await ifc.openStream(res.body, Number(res.headers.get("content-len
                                    { maxBytes: 1024 * 2 ** 20 });   // optional: refuse models over 1 GB
 ```
 
-`maxBytes`（`open` 和 `openBlob` 也支持）按 gzip 文件解压后的字节计数： 超过该值的模型在读入这么多字节时立即以 `IfcError` `too_large` 失败，因此一个解压后达数 GB 的小文件 占用的内存也不会超过这个上限。WebAssembly 内存无法满足的分配同样抛出 `too_large`。发生 WebAssembly trap 后实例即损坏： 之后的每次调用都抛出 `IfcError` `panic`，用 `load()` 获取新实例。`lib.diagnostics()` 显示最近的警告和错误（见[日志](logging.html#in-the-browser)）。
+`maxBytes`（`open` 和 `openBlob` 也支持）按 gzip 文件解压后的字节计数：超过该值的模型在读入这么多字节时立即以 `IfcError` `too_large` 失败，因此一个解压后达数 GB 的小文件占用的内存也不会超过这个上限。WebAssembly 内存无法满足的分配同样抛出 `too_large`。发生 WebAssembly trap 后实例即损坏：之后的每次调用都抛出 `IfcError` `panic`，用 `load()` 获取新实例。`lib.diagnostics()` 显示最近的警告和错误（见[日志](logging.html#in-the-browser)）。
 
 对于其他源上的 URL，存储桶需要一条 CORS 规则，允许页面源发起 `GET` 和 `HEAD` 请求，最好同时暴露 `ETag`：查看器会发送一个 `HEAD` 请求（缓存里是否已有这个版本？），对于 gzip 还会发送一个小的 `Range` 请求以获取解压后的大小。
 
 ## 命令行 {#command-line}
 
-把 `-` 作为文件名即可从标准输入读取，`.ifc.gz` 文件直接传入即可。 所有读取类命令都支持这种方式（`info`、`validate`、`elements`、 `query`、`tree`、`props`、`convert`）：
+把 `-` 作为文件名即可从标准输入读取，`.ifc.gz` 文件直接传入即可。所有读取类命令都支持这种方式（`info`、`validate`、`elements`、 `query`、`tree`、`props`、`convert`）：
 
 ```text verify
 $ cat crates/ifcnext-core/tests/data/wall_opening.ifc | ifcnext elements - --type IfcWall,IfcSlab --select name,storey
@@ -261,21 +261,21 @@ ifcnext elements az://acme/models/site-a/tower.ifc --type IfcDoor --format csv
 ifcnext validate "https://files.example.com/tower.ifc?sv=2022-11-02&sig=..."   # presigned or SAS URL
 ```
 
-发往 S3 的请求使用 Signature Version 4 签名，发往 Azure 的请求使用 Shared Key 或 SAS 令牌，凭据都来自常用的 环境变量；若都未设置，请求为匿名请求（适用于公开的存储桶和容器）：
+发往 S3 的请求使用 Signature Version 4 签名，发往 Azure 的请求使用 Shared Key 或 SAS 令牌，凭据都来自常用的环境变量；若都未设置，请求为匿名请求（适用于公开的存储桶和容器）：
 
 | 存储 | 位置 | 环境变量 |
 |---|---|---|
 | AWS S3 | `s3://bucket/key` | `AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY`、 `AWS_SESSION_TOKEN`、`AWS_REGION`（设为存储桶所在区域；ifcnext 也会跟随 S3 自己给出的区域） |
 | Cloudflare R2、MinIO、Ceph、Garage、SeaweedFS、Backblaze B2、Wasabi、DigitalOcean Spaces、Hetzner、OVH、 Scaleway、你自己的服务器：任何兼容 S3 的存储 | `s3://bucket/key` | 同 S3，另加 `AWS_ENDPOINT_URL`（R2：`https://<account>.r2.cloudflarestorage.com`，区域为 `auto`；本机上的 MinIO：`http://10.0.0.5:9000`）。存储桶按 `endpoint/bucket` 寻址；若存储要求 `bucket.endpoint`（阿里云 OSS、腾讯云 COS），请设置 `AWS_S3_ADDRESSING_STYLE=virtual`。无需编写代码：设置这些变量即可 |
-| Azure Blob Storage | `az://account/container/blob` | `AZURE_STORAGE_SAS_TOKEN`， 或 `AZURE_STORAGE_KEY`（账户密钥）；Azurite 使用 `AZURE_STORAGE_BLOB_ENDPOINT` |
+| Azure Blob Storage | `az://account/container/blob` | `AZURE_STORAGE_SAS_TOKEN`，或 `AZURE_STORAGE_KEY`（账户密钥）；Azurite 使用 `AZURE_STORAGE_BLOB_ENDPOINT` |
 | 任意 Web 服务器 | `https://…`、`http://…` | 无：把预签名或 SAS 查询参数放进 URL；会遵循 `HTTPS_PROXY` |
 
-- **S3 和 Azure 不跟随重定向。**这些请求不跟随任何重定向，签名头因此绝不会发往其他主机；重定向（HTTP 3xx）视为错误。 `https://` 位置会跟随重定向（它们不发送任何机密头）。
-- **消息中不含机密。**错误消息和日志中的 URL 不带查询字符串，也绝不包含 SAS 令牌、会话令牌或预签名签名。
+- <strong>S3 和 Azure 不跟随重定向。</strong>这些请求不跟随任何重定向，签名头因此绝不会发往其他主机；重定向（HTTP 3xx）视为错误。 `https://` 位置会跟随重定向（它们不发送任何机密头）。
+- <strong>消息中不含机密。</strong>错误消息和日志中的 URL 不带查询字符串，也绝不包含 SAS 令牌、会话令牌或预签名签名。
 
 ## 在存储桶旁运行服务器 {#serve}
 
-`ifcnext serve` 和 `ifcnext mcp` 的 `--root` 接受同样的位置。把服务器部署在与存储桶相同的区域： 模型只在云内部经过一次网络，客户端只收到 JSON 结果。模型在首次使用时复制到磁盘缓存，内存映射后保持打开 （`--max-models`、`--memory-mb`）；每个模型最多每 30 秒检查一次是否有新版本（一个 `HEAD` 请求，比较其 ETag）。在各服务商处要创建什么、设置什么，请看分步说明： [存储服务商](self-hosting.html#storage)。
+`ifcnext serve` 和 `ifcnext mcp` 的 `--root` 接受同样的位置。把服务器部署在与存储桶相同的区域：模型只在云内部经过一次网络，客户端只收到 JSON 结果。模型在首次使用时复制到磁盘缓存，内存映射后保持打开 （`--max-models`、`--memory-mb`）；每个模型最多每 30 秒检查一次是否有新版本（一个 `HEAD` 请求，比较其 ETag）。在各服务商处要创建什么、设置什么，请看分步说明： [存储服务商](self-hosting.html#storage)。
 
 ```sh
 ifcnext serve --root s3://models/projects --bind 0.0.0.0:8080 --token "$TOKEN"
@@ -300,11 +300,11 @@ ifcnext_call(m, "{\"op\":\"finish\"}", NULL, 0, &json, &bin);      /* index it: 
 ifcnext_call(m, "{\"op\":\"count\",\"types\":[\"IfcWall\"]}", NULL, 0, &json, &bin);
 ```
 
-在 `open.stream` 请求中加入 `"max_bytes":N`，即可拒绝（解压后）大于 N 字节的模型，错误码为 `too_large`。无法预留的 `size` 不算错误：此时字节按到达顺序保存。在 `finish` 之前执行模型操作， 或在其之后调用 `append`，都会以错误码 `bad_request` 失败。不是 IFC 的字节或被截断的 gzip 数据会让 `finish` 以错误码 `ifc` 失败。见 [C ABI 与操作](c-abi.html)。
+在 `open.stream` 请求中加入 `"max_bytes":N`，即可拒绝（解压后）大于 N 字节的模型，错误码为 `too_large`。无法预留的 `size` 不算错误：此时字节按到达顺序保存。在 `finish` 之前执行模型操作，或在其之后调用 `append`，都会以错误码 `bad_request` 失败。不是 IFC 的字节或被截断的 gzip 数据会让 `finish` 以错误码 `ifc` 失败。见 [C ABI 与操作](c-abi.html)。
 
 ## 速度如何 {#how-fast}
 
-模型在字节到达的同时建立索引，gzip 数据则在独立的线程上解压，与程序读取下一块数据并行进行。在网络链路上，两者都被传输时间掩盖： 最后一个字节到达后不到一秒，模型就能响应查询。下面是在一台机器上用 1 MB 数据块打开一个 1 GB 模型（364,000 面墙）， 从第一个字节计时到模型可以响应查询：
+模型在字节到达的同时建立索引，gzip 数据则在独立的线程上解压，与程序读取下一块数据并行进行。在网络链路上，两者都被传输时间掩盖：最后一个字节到达后不到一秒，模型就能响应查询。下面是在一台机器上用 1 MB 数据块打开一个 1 GB 模型（364,000 面墙），从第一个字节计时到模型可以响应查询：
 
 | 来源 | 传输字节数 | 仅传输耗时 | 打开耗时 |
 |---|---|---|---|
@@ -320,6 +320,6 @@ ifcnext_call(m, "{\"op\":\"count\",\"types\":[\"IfcWall\"]}", NULL, 0, &json, &b
 
 - 从流读取的模型以解压后的大小在内存中保存一份。它不像本地文件那样做内存映射，因此远大于 RAM 的文件最好先复制到本地磁盘 （或挂载卷）再按路径打开。
 - 对于不受你控制的数据，要限制这部分内存，可向 `open.stream` 传入 `max_bytes`（在浏览器中为 `maxBytes`）；`ifcnext serve` 和 `ifcnext mcp` 使用 `--max-model-mb`。对 gzip 按解压后的字节计数，因此解压后达数 GB 的小文件会在达到上限时立即以 `too_large` 失败。
-- 已保存的索引（`.ifcx`，见[大型模型](large-models.html)）只用于按路径打开的文件。来自流的模型在字节到达时 就在所有核心上并行建立索引，`finish` 只需为最后几 MB 建索引。
+- 已保存的索引（`.ifcx`，见[大型模型](large-models.html)）只用于按路径打开的文件。来自流的模型在字节到达时就在所有核心上并行建立索引，`finish` 只需为最后几 MB 建索引。
 - 写入器和编辑器仍然基于文件工作：先写入或保存到本地路径，再上传结果。
 - 也支持读取 `.ifczip`（zip 压缩包）：读取其中第一个 `.ifc` 文件。解压前整个压缩包会保存在内存中，因此大模型更适合用 `.ifc.gz`。

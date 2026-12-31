@@ -5,13 +5,13 @@ description: "Write new IFC models with walls, doors, windows, slabs, spaces, co
 updated: "2026-12-08"
 ---
 
-<p class="lead">Describe a building the way an architect would (walls with doors and windows, floor slabs, rooms, columns, beams, furniture) and ifcnext writes a valid IFC4, IFC4X3 or IFC2X3 file. Openings are real `IfcOpeningElement`s that cut the wall, doors and windows fill them, and base quantities (`Qto_*`, net of openings) and `Pset_WallCommon` are filled in for you.</p>
+<p class="lead">Create an IFC4, IFC4X3 or IFC2X3 model from walls, slabs and other elements. For doors and windows, ifcnext creates openings (`IfcOpeningElement`) and calculates net quantities (`Qto_*`). It also fills in `Pset_WallCommon`.</p>
 
 <Video name="create" />
 
 The same small operation language works everywhere:
 
-- **SDKs**: a `Writer` object (one method per operation) and a one-call `create(path, ops)` in all 12 languages.
+- **SDKs.** Use `Writer` to add elements one at a time, or pass a complete list of operations to `create(path, ops)`. Both options are available in all 12 languages.
 - **CLI**: `ifcnext create spec.json -o out.ifc`.
 - **AI agents**: the MCP tool `ifc_create` (see [MCP server](mcp.html)), so you can ask Claude for "a 6 × 4 m flat with a bedroom" and get a file.
 - **HTTP**: `POST /api/v1/create` on `ifcnext serve --allow-write`.
@@ -79,7 +79,7 @@ IFCWINDOW	3
 IFCDOOR	2
 ```
 
-The south wall is 6 m × 3 m = 18 m²; minus the door (0.9 × 2.1) and the window (1.5 × 1.2) that leaves 14.31 m², and 2.862 m³ at 200 mm. Convert it to GLB (`ifcnext convert flat.ifc flat.glb`) to see the holes.
+The south wall measures 6 m by 3 m, giving a gross area of 18 m². Subtract the door (0.9 × 2.1 m) and window (1.5 × 1.2 m) to get **14.31 m²**. At 200 mm thick, the wall has a net volume of **2.862 m³**. Run `ifcnext convert flat.ifc flat.glb` to inspect the openings in 3D.
 
 ## From code
 
@@ -196,7 +196,7 @@ ifcnext_close(w);
 <Tab label="Rust">
 
 ```rust
-// Cargo.toml: ifcnext = "0.9"
+// Cargo.toml: ifcnext = "0.10"
 let spec = serde_json::json!({
     "units": "mm",
     "ops": [

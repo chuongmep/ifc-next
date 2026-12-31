@@ -13,7 +13,7 @@ Without a bundler, one classic script tag is enough, like jQuery (`ifcnext-embed
 viewer and three.js, then opens every element with `data-ifcnext`):
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.9"></script>
+<script src="https://cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.10"></script>
 <div data-ifcnext="model.ifc" style="height: 480px"></div>
 <script>
   // or: IfcNext.create("#app", { src: "model.ifc" }).then((viewer) => { ... });
@@ -62,7 +62,7 @@ viewer/
   extensions/            extension.js (base class), nav-cube.js, model-tree.js,
                          model-browser.js, properties.js, section.js,
                          section-box.js, settings.js, stats.js, models.js
-  i18n/                  en.js, vi.js
+  i18n/                  en.js, vi.js, ja.js, zh.js
   styles/                tokens.css, base.css, controls.css, toolbar.css, panel.css,
                          forms.css, lists.css, tree.css, loading.css, navcube.css,
                          menu.css, hud.css, motion.css

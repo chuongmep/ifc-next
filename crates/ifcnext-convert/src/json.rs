@@ -20,7 +20,7 @@ fn list(req: &Map<String, Json>, key: &str) -> Result<Option<Vec<String>>> {
         None | Some(Json::Null) => Ok(None),
         Some(Json::String(s)) if key == "where" => Ok(Some(vec![s.clone()])),
         Some(Json::String(s)) => Ok(Some(s.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect())),
-        Some(Json::Array(a)) => a.iter().map(|x| x.as_str().map(str::to_string).ok_or_else(|| wrong_type(key, "a list of strings"))).collect::<Result<Vec<_>>>().map(Some),
+        Some(Json::Array(a)) => a.iter().map(|x| x.as_str().map(str::to_string).ok_or_else(|| wrong_type(key, "a list of strings"))).filter(|s| !matches!(s, Ok(s) if s.is_empty())).collect::<Result<Vec<_>>>().map(Some),
         Some(_) => Err(wrong_type(key, "a list of strings (or one comma-separated string)")),
     }
 }

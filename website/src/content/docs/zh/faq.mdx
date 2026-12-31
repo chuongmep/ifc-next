@@ -2,10 +2,10 @@
 title: "常见问题与故障排除"
 description: "使用 ifcnext 时常见问题的解答。"
 updated: "2026-12-22"
-source: "144dc0de1a68"
+source: "0fd5a58a124f"
 ---
 
-<p class="lead">对最常被问到的问题的简短解答。</p>
+<p class="lead">了解支持的 IFC 版本、文件修改、查询结果和性能。</p>
 
 ## 一般问题 {#general}
 
@@ -19,7 +19,7 @@ IFC2X3、IFC4 和 IFC4X3 的 STEP 文件（`.ifc`）。读取器不依赖 schema
 
 ### 它会修改我的文件吗？ {#does-it-modify-my-files}
 
-只有在你要求时才会。读取类命令以只读方式打开文件。`ifcnext edit FILE SPEC` 完成后会**替换该文件**； 加上 `-o OUT` 可把结果写到别处并保留原文件。大文件的索引保存在 ifcnext 自己的[缓存](large-models.html#cache)中，而不是文件旁边。 服务器不会改动任何模型，除非启动时带有 `--allow-upload` 或 `--allow-write`；此时每次上传或编辑都会添加新版本并保留旧版本。
+只有在你要求时才会。读取类命令以只读方式打开文件。`ifcnext edit FILE SPEC` 完成后会**替换该文件**；加上 `-o OUT` 可把结果写到别处并保留原文件。大文件的索引保存在 ifcnext 自己的[缓存](large-models.html#cache)中，而不是文件旁边。服务器不会改动任何模型，除非启动时带有 `--allow-upload` 或 `--allow-write`；此时每次上传或编辑都会添加新版本并保留旧版本。
 
 ### 可以在商业闭源产品中使用它吗？ {#can-i-use-it-in-a-commercial-closed-source-product}
 
@@ -32,11 +32,11 @@ IFC2X3、IFC4 和 IFC4X3 的 STEP 文件（`.ifc`）。读取器不依赖 schema
 - 检查类型名称：`ifcnext info model.ifc --top 0`。IFC2X3 文件经常使用 `IfcWallStandardCase`，因此请用 `-t "IfcWall*"`。
 - 在一条完整记录中检查属性集名称（`-f json elements model.ifc -t IfcDoor -l 1`）。建模工具经常使用自己的名称，而不是 `Pset_…Common`。
 - 用 `=` 比较文本时不区分大小写，但要求完全匹配。要表示“包含”，请用 `~` 或 `*` 通配符。
-- 退出码为 1 且输出为空表示“没有匹配项”。这不是错误。
+- 如果查询没有输出且退出码为 1，说明没有构件符合筛选条件。
 
 ### 为什么有些构件的 `storey` 为空？ {#why-is-storey-empty-for-some-elements}
 
-该构件没有直接或通过其父级包含在某个楼层中，例如直接挂在场地或建筑上的构件，或宿主未被包含的嵌套构件。`container` 显示最近的空间容器，不论其类型。
+楼层为空，表示构件及其上级对象都没有归属楼层。查看 `container` 可以找到最近的空间容器，例如场地或建筑。
 
 ### 如何查询名称中带点号或空格的属性？ {#how-do-i-query-a-property-whose-name-contains-a-dot-or-spaces}
 
@@ -58,7 +58,7 @@ IFC2X3、IFC4 和 IFC4X3 的 STEP 文件（`.ifc`）。读取器不依赖 schema
 
 ### 可以限制 CPU 使用率吗？ {#can-i-limit-cpu-usage}
 
-可以：`-j 4` 使用 4 个 worker 线程。
+指定 `-j 4` 即可将工作线程数限制为 4。
 
 ## 几何 {#geometry}
 

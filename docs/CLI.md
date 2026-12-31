@@ -44,13 +44,13 @@ session tokens or presigned signatures.
 
 | Command | What it does |
 |---|---|
-| `info FILE` | header, schema, units, entity and type counts, index status; with `-f json` the `info` operation's record (`schema`, `entities`, `bytes`, `duplicates`, `type_count`, `types`) plus `file`, `schemas` (all names in the header), `header`, `units`, `index`, `open_seconds` |
+| `info FILE` | header, schema, units, entity and type counts, index status; with `-f json` the `info` operation's record (`schema`, `entities`, `bytes`, `duplicates`, `type_count`, `types`) plus `file`, `schemas` (all names in the header), `header`, `units`, `index`, `open_seconds`; with `csv` the same as `key,value` rows (`units.length_m`) |
 | `validate FILE` | syntax errors, duplicate ids, dangling references; with `--schema` the IFC schema; with `--quality` what is valid and may be wrong all the same; with `--rules` / `--rule` the data against rules, see [validate](#validate) |
 | `index FILE [-o PATH]` | rarely needed (the first commands on a file do it by themselves; not in `--help`): build and save the index and the table for queries in the cache, or only the index at `PATH` (`FILE.ifcx` next to the file is used too) |
 | `query FILE SEL...` | raw STEP entities by `#id`, type, or glob (`Ifc*Type`); in machine formats an entity whose arguments do not parse is an error (`ifc`, exit 2) |
 | `elements FILE` (alias `select`) | objects as flat records with filters, projection, grouping |
 | `fields FILE [-t TYPES] [-w FILTER]... [--search TEXT]` | the properties and quantities elements have, as `-s`, `-w` and `-g` name them, with counts |
-| `tree FILE` | spatial decomposition |
+| `tree FILE` | spatial decomposition; with `csv` one row per object: `id,parent_id,depth,type,name,guid` |
 | `props FILE [--id N,...]` | property sets per object: a JSON array (`text`, `json`), one object per line (`ndjson`) or `id,type,guid,name,properties` rows (`csv`); values are as the file has them, and `own_units` (`{"Pset":{"Prop":"mm"}}`, not in csv) lists those whose own unit is not the one of the project; ids that do not exist are reported on stderr, and nothing found exits 1 |
 | `convert IN OUT` | the model as tables (`.csv` `.tsv` `.json` `.ndjson` `.xlsx` `.sqlite` `.parquet` `.duckdb`), a Primavera P6 schedule (`.xer`) or 3D (`.obj` `.stl` `.glb` `.gltf` `.usda`), the format from the extension or `--to`; see [convert](#convert) |
 | `create SPEC -o OUT.ifc [--overwrite]` | build an IFC file from JSON operations (walls with doors and windows, slabs, spaces, ...; see docs/ABI.md, Writer); an existing `OUT` is kept (exit 2) unless `--overwrite` (or `"overwrite": true` in the spec); the file appears only when every operation succeeded |
@@ -110,6 +110,9 @@ ifcnext convert --formats
   `--tables` picks them. `--wide` adds one column per property to `elements` (the default for CSV,
   TSV, Excel and Parquet), and `--narrow` keeps the built-in columns only (the default for SQLite and
   DuckDB). `-s` picks the columns and their order, and `--no-properties` leaves property values out.
+- `OUT` may be `-` for standard output, with the format in `--to`: `ifcnext convert model.ifc - --to csv | head`.
+  Not for formats of several files (obj) or made by another program (duckdb).
+- A flag that changes nothing in the format written (`--center` for a table, `--for-excel` for xlsx) is named in a warning.
 - `--for-excel` is for a `.csv` or `.tsv` that people open in Excel: the file starts with a byte order
   mark, so accented letters show right, and text that Excel would run as a formula (`=1+2`) gets a `'`
   in front. Leave it out for a file that another program reads.
@@ -150,7 +153,7 @@ ifcnext validate --check FORMULA
   (`rule,severity,id,guid,type,name,result,message`), `-f ndjson` one failure per line.
 - Exit code 1 when a rule of severity `error` did not pass (warnings and info do not count), 2 for
   a rule that does not compile: the message shows the line and column with a caret, before the
-  model is read.
+  model is read. Also 2 when no rule has any of the ids in `--only`; one unknown id among others is a warning.
 - `--schema` checks the file against IFC2X3 TC1, IFC4 ADD2 TC1 or IFC4X3 ADD2, whichever its header
   names. For IFC2X3 the WHERE rules, inverse attributes and list sizes are not checked; the report
   lists the first two as `N/A`. The report has one line for each group that holds (`schema.entities`, `schema.attributes`,
@@ -223,10 +226,11 @@ The read commands run the same operations as every language binding, the HTTP
 API and MCP (`info`, `count`, `group`, `get`, `elements` stream; see `docs/ABI.md`),
 so the machine formats have the same shapes:
 
-- `--count` with `-f json`: `{"count": n}`.
+- `--count` with `-f json`: `{"count": n}`, always of all elements that match (`-l` does not change it).
 - `-g KEYS [--sum FIELDS]`: the rows of the `group` operation, each printed as a
   flat record `{"<key>": ..., "count": n, "sum(<field>)": ...}` (a JSON array with
-  `-f json`, one record per line with `ndjson`, columns with `csv`/`text`).
+  `-f json`, one record per line with `ndjson`, columns with `csv`/`text`). `--sum` without
+  `-g` is one row, of all elements.
 - `query FILE SEL... -f json|ndjson`: the entity records of the `get` operation.
 
 ## Editing

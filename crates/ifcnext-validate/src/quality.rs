@@ -15,7 +15,7 @@ use crate::rule::Severity;
 use crate::run::Options;
 use ifcnext::geom::{Kernel, Settings};
 use ifcnext::math::V3;
-use ifcnext::query::{materials::stated_volume, Query};
+use ifcnext::query::{materials::net_volume, Query};
 use ifcnext::types::is_physical;
 use ifcnext::units::{measure_unit_type, own_unit, Units};
 use ifcnext::{FxMap, FxSet, Model, Value};
@@ -46,6 +46,11 @@ const CHECKS: [(&str, &str, Severity); 7] = [
     ("quality.unused", "All geometry is used", Severity::Warning),
     ("quality.heavy", "No element has a large part of all triangles", Severity::Info),
 ];
+
+/// The ids of the checks.
+pub(crate) fn ids() -> impl Iterator<Item = &'static str> {
+    CHECKS.iter().map(|c| c.0)
+}
 
 /// What a check looked at, and what it found: STEP id and message.
 #[derive(Default)]
@@ -180,7 +185,7 @@ fn volumes(m: &Model, shapes: &[Measured]) -> Found {
     };
     // every field may be in a set: the whole records
     let done = Query::default().run(m, |r| {
-        if let Some(stated) = stated_volume(r) {
+        if let Some(stated) = net_volume(r) {
             add(r.id, stated * unit);
         }
         true

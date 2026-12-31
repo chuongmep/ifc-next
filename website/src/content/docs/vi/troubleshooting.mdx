@@ -2,10 +2,10 @@
 title: "Xử lý sự cố"
 description: "Những lỗi hay gặp nhất khi bắt đầu dùng ifcnext, kèm cách sửa cho từng lỗi."
 updated: "2026-12-26"
-source: "18725dbb4bcb"
+source: "61468e9018ae"
 ---
 
-<p class="lead">Tìm lỗi của bạn trong các tiêu đề, rồi làm theo cách sửa. Có thêm câu trả lời trong [Hỏi đáp](faq.html) và [Lỗi & mã thoát](errors.html).</p>
+<p class="lead">Chọn tình huống bạn gặp bên dưới để xem cách khắc phục. Bạn cũng có thể xem [Câu hỏi thường gặp](faq.html) hoặc tra [mã lỗi và mã thoát](errors.html).</p>
 
 ## "ifcnext is not recognized" hoặc "command not found" {#not-found}
 
@@ -20,7 +20,7 @@ source: "18725dbb4bcb"
 
 ## macOS chặn chương trình vừa tải về {#macos-blocked}
 
-Bạn đã tải `ifcnext` bằng trình duyệt. Chạy lệnh này một lần trong thư mục chứa file:
+Bạn đã tải `ifcnext` bằng trình duyệt. Chạy lệnh này một lần trong thư mục chứa tệp:
 
 ```sh
 $ xattr -d com.apple.quarantine ifcnext
@@ -28,30 +28,30 @@ $ xattr -d com.apple.quarantine ifcnext
 
 Lệnh cài đặt thì không cần bước này.
 
-## Truy vấn không in ra gì {#nothing-found}
+## Truy vấn không trả về kết quả {#nothing-found}
 
 Không có gì khớp. Đây không phải lỗi: mã thoát là 1.
 
-1. Kiểm tra tên các lớp của mô hình: `ifcnext info model.ifc --top 0`.
-2. File IFC2X3 thường dùng `IfcWallStandardCase`. Viết `-t "IfcWall*"`.
+1. Kiểm tra các lớp IFC có trong mô hình: `ifcnext info model.ifc --top 0`.
+2. Tệp IFC2X3 thường dùng `IfcWallStandardCase`. Viết `-t "IfcWall*"`.
 3. Kiểm tra tên các bộ thuộc tính trong một bản ghi đầy đủ: `ifcnext -f json elements model.ifc -t IfcDoor -l 1`. Phần mềm thiết kế thường dùng tên riêng thay cho `Pset_…Common`.
 4. `=` không phân biệt chữ hoa chữ thường, nhưng nội dung phải khớp chính xác. Dùng `~` cho "có chứa".
 
 ## "expected FIELD OP VALUE" {#filter-error}
 
-Bộ lọc thiếu toán tử, hoặc shell đã tách nó ở dấu cách. Đặt cả bộ lọc trong ngoặc kép:
+Kiểm tra xem bộ lọc có đủ tên trường, toán tử và giá trị không. Nếu giá trị chứa khoảng trắng, hãy đặt cả bộ lọc trong dấu nháy kép.
 
 ```sh
 $ ifcnext elements model.ifc -w "storey=Level 1"
 ```
 
-## Cột storey trống {#no-storey}
+## Vì sao cột tầng (storey) bị trống? {#no-storey}
 
-Phần tử không nằm trong tầng nào, ví dụ một phần tử đặt trên khu đất (site) hoặc tòa nhà (building). Cột `container` cho biết nó nằm ở đâu.
+Một phần tử có thể được gán trực tiếp cho khu đất hoặc tòa nhà. Nếu cột tầng để trống, hãy xem cột `container` để biết phần tử thuộc cấp nào.
 
-## Lệnh đầu tiên trên file lớn chạy chậm {#slow}
+## Lệnh đầu tiên trên tệp lớn chạy chậm {#slow}
 
-Lệnh đầu tiên mở một file lớn sẽ đọc toàn bộ file và lưu chỉ mục. Các lệnh sau mở file trong chưa tới một mili giây. Để làm trước phần đầu:
+Lần đầu mở tệp lớn, ifcnext quét tệp và lưu chỉ mục để dùng lại. Bạn có thể tạo chỉ mục trước khi truy vấn bằng lệnh sau.
 
 ```sh
 $ ifcnext index model.ifc
@@ -59,17 +59,17 @@ $ ifcnext index model.ifc
 
 Nếu lệnh nào cũng chậm, hãy chạy `ifcnext doctor --cache`: lệnh này cho biết chỉ mục đã được lưu chưa, và ổ đĩa có quá đầy hay không.
 
-## File của tôi không mở được {#wont-open}
+## Tệp của tôi không mở được {#wont-open}
 
-- File `.ifc`, `.ifc.gz` và `.ifczip` mở được; trong trình duyệt, hãy giải nén file `.ifczip` trước. File `.ifcxml` không đọc được. Muốn sửa một file nén, hãy giải nén trước.
-- `not a STEP file: missing ISO-10303-21 signature`: file này không phải file IFC định dạng STEP. Hãy xuất lại thành `.ifc` từ phần mềm BIM của bạn.
+- Tệp `.ifc`, `.ifc.gz` và `.ifczip` mở được; trong trình duyệt, hãy giải nén tệp `.ifczip` trước. Tệp `.ifcxml` không đọc được. Muốn sửa một tệp nén, hãy giải nén trước.
+- `not a STEP file: missing ISO-10303-21 signature`: tệp này không phải tệp IFC định dạng STEP. Hãy xuất lại thành `.ifc` từ phần mềm BIM của bạn.
 - Đường dẫn có dấu cách cần đặt trong ngoặc kép: `"My model.ifc"`.
 
-## Thiếu phần tử trong file xuất 3D {#missing-geometry}
+## Thiếu phần tử trong tệp xuất 3D {#missing-geometry}
 
 Đọc dòng tóm tắt của `ifcnext convert`. `failed` là số phần tử không dựng được hình học.
 
-- Chạy lại lệnh với `-vv` để xem là những phần tử nào và vì sao.
+- Chạy lại với `-vv` để xem danh sách phần tử lỗi và nguyên nhân.
 - `IfcSpace`, `IfcOpeningElement` và `IfcSpatialZone` được bỏ ra có chủ ý. Thêm `--exclude ""` để xuất cả chúng.
 
 ## Mô hình nằm xa gốc tọa độ, hoặc bị rung trong trình xem {#far-away}
@@ -83,7 +83,7 @@ $ ifcnext convert model.ifc model.glb --center
 ## Trợ lý AI không thấy ifcnext {#ai-assistant}
 
 1. Thoát hẳn trợ lý (Claude Desktop, ChatGPT hoặc VS Code) rồi mở lại.
-2. Trong cấu hình của trợ lý, lệnh phải là đường dẫn đầy đủ tới ifcnext. Trên Windows, viết mỗi dấu `\` thành `\\` trong file JSON như `claude_desktop_config.json`.
-3. Kiểm tra rằng `--root` là thư mục chứa các file `.ifc` của bạn.
+2. Trong cấu hình của trợ lý, lệnh phải là đường dẫn đầy đủ tới ifcnext. Trên Windows, viết mỗi dấu `\` thành `\\` trong tệp JSON như `claude_desktop_config.json`.
+3. Kiểm tra rằng `--root` là thư mục chứa các tệp `.ifc` của bạn.
 
 Các bước: [Hỏi trợ lý AI](ask-ai.html).

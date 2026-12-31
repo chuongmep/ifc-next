@@ -2,6 +2,7 @@
 
 use crate::access;
 use crate::http::limits::count;
+use crate::http::openapi::check_query;
 use crate::http::reply::{json, Answer, ApiError};
 use crate::http::request::{JsonBody, Query, SMALL_BODY_LIMIT};
 use crate::http::{blocking, request_ip, App};
@@ -49,6 +50,7 @@ pub(super) async fn status(State(app): State<App>, session: Session) -> Answer {
 
 /// `GET /api/v1/auth/api-keys` (API keys are for the admin, see [`crate::access`])
 pub(super) async fn list_keys(session: Session, Query(q): Query) -> Answer {
+    check_query("/api/v1/auth/api-keys", &q)?;
     Ok(json(StatusCode::OK, &blocking(move || access::list_keys(&session, &q)).await?))
 }
 

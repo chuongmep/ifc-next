@@ -14,7 +14,7 @@ use ifcnext::{FxMap, Model, Value};
 use ifcnext_write::schema::tables::{self, Kind, Tables};
 use ifcnext_write::{atomic, guid, step};
 use rayon::prelude::*;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -82,6 +82,10 @@ const TARGET_VIEW: usize = 8;
 const PRECISION: usize = 3;
 /// IfcApplication.ApplicationIdentifier
 const APPLICATION_IDENTIFIER: usize = 3;
+// IfcPropertyEnumeration
+const ENUMERATION_NAME: usize = 0;
+const ENUMERATION_VALUES: usize = 1;
+const ENUMERATION_UNIT: usize = 2;
 /// IfcBuildingStorey.Elevation
 const ELEVATION: usize = 9;
 /// Storeys whose elevations differ by less, in metres, are at the same height.
@@ -244,12 +248,54 @@ fn map_entities(m: &Model) -> Result<HashSet<u64>> {
     Ok(found)
 }
 
-/// Every object, relationship and property set of a file with its GlobalId.
-fn guids(m: &Model) -> Vec<(u64, [u8; 22])> {
+/// The `IfcPropertyEnumeration`s of a file: id, name, and the values as they are written.
+fn enumerations(m: &Model) -> Result<Vec<(u64, String, String)>> {
+    let of = |e: ifcnext::Entity| {
+        let fields = raw::split(e.raw_args()).map_err(|_| Error::refused(format!("#{}: its line cannot be read", e.id())))?;
+        let unit = args(m, e.id())?.get(ENUMERATION_UNIT).and_then(Value::as_ref).and_then(|u| m.get(u)).map(|u| u.to_step()).unwrap_or_default();
+        let unit = unit.split_once('=').map_or("", |u| u.1).to_string();
+        let values = fields.get(ENUMERATION_VALUES).map(|v| String::from_utf8_lossy(v).trim().to_string()).unwrap_or_default();
+        Ok((e.id(), text(args(m, e.id())?.get(ENUMERATION_NAME)), values + &unit))
+    };
+    m.by_type("IFCPROPERTYENUMERATION").map(of).collect()
+}
+
+/// A GlobalId; the usual 22 letters need no memory of their own.
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+enum Guid {
+    Usual([u8; 22]),
+    Odd(Box<[u8]>),
+}
+
+impl Guid {
+    /// Of the arguments of an object, `None` when it has none.
+    fn of(args: &[u8]) -> Option<Guid> {
+        if let Some(g) = raw::guid_of(args) {
+            return Some(Guid::new(g));
+        }
+        let first = raw::split(args).ok()?.first()?.trim_ascii();
+        first.strip_prefix(b"'")?.strip_suffix(b"'").map(Guid::new)
+    }
+
+    fn new(text: &[u8]) -> Guid {
+        text.try_into().map_or_else(|_| Guid::Odd(text.into()), Guid::Usual)
+    }
+
+    fn as_bytes(&self) -> &[u8] {
+        match self {
+            Guid::Usual(g) => g,
+            Guid::Odd(g) => g,
+        }
+    }
+}
+
+/// Every object, relationship and property set of a file with its GlobalId, as it is
+/// written: one of a wrong length is still to be the only one.
+fn guids(m: &Model) -> Vec<(u64, Guid)> {
     let schema = tables::of(&m.schema());
     let rooted: Vec<&String> = m.type_names().iter().filter(|t| schema.is_a(t, "IFCROOT")).collect();
-    let all = rooted.par_iter().flat_map_iter(|t| m.by_type(t)).filter_map(|e| Some((e.id(), raw::guid_of(e.raw_args())?.try_into().ok()?)));
-    let mut all: Vec<(u64, [u8; 22])> = all.collect();
+    let all = rooted.par_iter().flat_map_iter(|t| m.by_type(t)).filter_map(|e| Some((e.id(), Guid::of(e.raw_args())?)));
+    let mut all: Vec<(u64, Guid)> = all.collect();
     all.sort_unstable();
     all
 }
@@ -262,7 +308,11 @@ struct Output {
     units: BTreeMap<String, Option<SiScale>>,
     applications: Vec<(u64, [String; 3])>,
     precision: Option<String>,
-    guids: HashSet<[u8; 22]>,
+    guids: HashSet<Guid>,
+    /// The lists of values that properties name, by their name in the file and the values.
+    enumerations: HashMap<(String, String), u64>,
+    /// Their names in the output: none may have the name of another.
+    enumeration_names: HashSet<String>,
     /// Something says where the model is on the map.
     on_map: bool,
     next: u64,
@@ -281,6 +331,8 @@ impl Output {
             places: file.places,
             precision: m.by_type("IFCGEOMETRICREPRESENTATIONCONTEXT").next().and_then(|e| Some(String::from_utf8_lossy(raw::split(e.raw_args()).ok()?.get(PRECISION)?).into_owned())),
             applications: file.applications,
+            enumeration_names: enumerations(m)?.into_iter().map(|(_, name, _)| name).collect(),
+            enumerations: enumerations(m)?.into_iter().map(|(id, name, values)| ((name, values), id)).collect(),
             guids: guids(m).into_iter().map(|(_, g)| g).collect(),
             on_map: !map_entities(m)?.is_empty(),
             // one spare id, for a project without units
@@ -335,6 +387,7 @@ impl Output {
                 }
             }
         }
+        self.add_enumerations(&mut plan, path, result)?;
         plan.dropped.extend(args(m, file.project)?.get(PROJECT_UNITS).and_then(Value::as_ref));
         self.add_contexts(file.contexts, &mut plan);
         self.add_places(file.places, o.join, &mut plan);
@@ -369,15 +422,36 @@ impl Output {
         Ok(plan)
     }
 
+    /// The same list of values once; another one with a name that is taken gets a name of its own.
+    fn add_enumerations(&mut self, plan: &mut Plan, path: &Path, result: &mut Merged) -> Result<()> {
+        for (id, name, values) in enumerations(plan.m)? {
+            // lengths and the like get other numbers
+            let values = if plan.conversions.is_empty() { values } else { format!("{values} converted from {}", path.display()) };
+            let list = (name, values);
+            if let Some(known) = self.enumerations.get(&list) {
+                plan.replace(id, *known);
+                continue;
+            }
+            let name = &list.0;
+            if !self.enumeration_names.insert(name.clone()) {
+                let new = (2..).map(|n| format!("{name} {n}")).find(|new| self.enumeration_names.insert(new.clone())).expect("a free name");
+                result.warnings.push(format!("{}: the list of values {name:?} is another one than that of an earlier file: it is named {new:?}", path.display()));
+                plan.values.insert(id, (ENUMERATION_NAME, step::string(&new)));
+            }
+            self.enumerations.insert(list, id + plan.offset);
+        }
+        Ok(())
+    }
+
     /// New GlobalIds for the objects of the file number `nth` whose own is taken; how many.
     fn renew_guids(&mut self, plan: &mut Plan, nth: usize) -> u64 {
         let mut new_guids = 0;
         for (id, g) in guids(plan.m) {
-            if plan.dropped.contains(&id) || self.guids.insert(g) {
+            if plan.dropped.contains(&id) || self.guids.insert(g.clone()) {
                 continue;
             }
-            let old = String::from_utf8_lossy(&g).into_owned();
-            let new = (0..).map(|n| guid::from_key(&format!("merge {old} {} {n}", nth))).find(|new| new.as_bytes().try_into().is_ok_and(|g| self.guids.insert(g)));
+            let old = String::from_utf8_lossy(g.as_bytes()).into_owned();
+            let new = (0..).map(|n| guid::from_key(&format!("merge {old} {} {n}", nth))).find(|new| self.guids.insert(Guid::new(new.as_bytes())));
             new_guids += 1;
             plan.values.extend(new.map(|new| (id, (0, format!("'{new}'")))));
         }

@@ -2,14 +2,14 @@
 title: "ソースからビルド"
 description: "コントリビューター向け: リポジトリから ifcnext のコマンドラインとネイティブライブラリをビルドし、チェックアウトから各言語のバインディングを使います。"
 updated: "2026-12-11"
-source: "0cdb77ee3d7c"
+source: "08eef5615382"
 ---
 
-<p class="lead">コントリビューター向け、およびビルド済みパッケージのないプラットフォーム向けです。リポジトリからコマンドラインとネイティブ ライブラリをビルドし、チェックアウトから各言語のバインディングを直接使います。</p>
+<p class="lead">ifcnext を変更する場合や対応パッケージがない場合は、ソースから CLI とネイティブライブラリをビルドします。</p>
 
 <Callout>
 
-**ifcnext を使うだけですか?** それならこのページの手順は不要です。[インストール](installation.html)のとおりに、コマンドラインかお使いの言語のパッケージを インストールしてください。どのパッケージにもネイティブライブラリが含まれています。
+通常はビルド不要です。[インストール手順](installation.html)に従って、CLI またはお使いの言語のパッケージをインストールしてください。
 
 </Callout>
 
@@ -18,7 +18,7 @@ source: "0cdb77ee3d7c"
 | コンポーネント | バージョン | 備考 |
 |---|---|---|
 | Rust ツールチェーン | 1.88 以降 | [rustup](https://rustup.rs) でインストールします。stable チャンネル。 |
-| C コンパイラー / リンカー | プラットフォームの既定 | Windows では MSVC Build Tools、Linux では `cc`、macOS では Xcode CLT。いずれにせよ Rust に必要です。 |
+| C コンパイラー / リンカー | プラットフォームの既定 | Windows では MSVC Build Tools、Linux では `cc`、macOS では Xcode CLT。Rust が実行ファイルをリンクする際に使います。 |
 | ディスク | 約 1.5 GB | `target/` ビルドディレクトリ用 |
 | その他 | — | OpenCASCADE、CGAL、Boost、Python は不要です。コード生成の手順もありません。 |
 
@@ -90,7 +90,7 @@ $ powershell -File bindings/test_all.ps1      # every binding whose toolchain is
 
 ## ビルドを再配布する {#redistributing}
 
-自分でビルドしたバイナリやライブラリには、ifcnext とそれが依存する Rust クレートが含まれます。すべての 公式パッケージと同様に、リポジトリのルートにある `COPYING`、`COPYING.LESSER`、`THIRD-PARTY-LICENSES.txt` を添えて配布してください（[ライセンス](introduction.html#licence)を参照）。
+自分でビルドしたバイナリやライブラリには、ifcnext とそれが依存する Rust クレートが含まれます。すべての公式パッケージと同様に、リポジトリのルートにある `COPYING`、`COPYING.LESSER`、`THIRD-PARTY-LICENSES.txt` を添えて配布してください（[ライセンス](introduction.html#licence)を参照）。
 
 ## Rust
 
@@ -107,7 +107,7 @@ ifcnext = { path = "../ifc-next/crates/ifcnext" }
 
 ### リポジトリのバインディングを使う {#use-the-binding-from-the-repository}
 
-`crates/ifcnext-ffi/include` をインクルードパスに追加し、ライブラリをリンクします。結果は JSON テキストなので、 お使いの JSON ライブラリ（cJSON、yyjson、jansson…）で解析してください。
+`crates/ifcnext-ffi/include` をインクルードパスに追加し、ライブラリをリンクします。結果は JSON テキストなので、お使いの JSON ライブラリ（cJSON、yyjson、jansson…）で解析してください。
 
 ### ライブラリの検索方法 {#how-the-library-is-found}
 
@@ -178,11 +178,11 @@ LD_LIBRARY_PATH=ifc-next/target/release ./example ./model.ifc
 
 ### リポジトリのバインディングを使う {#use-the-binding-from-the-repository}
 
-`bindings/python/ifcnext.py` をプロジェクトにコピーします（またはそのフォルダーを `sys.path` に追加します）。 スクリプト、ノートブック、Blender、FreeCAD、Dynamo CPython など、組み込みの Python 3.9+ ならどこでも動作します。
+`bindings/python/ifcnext.py` をプロジェクトにコピーします（またはそのフォルダーを `sys.path` に追加します）。スクリプト、ノートブック、Blender、FreeCAD、Dynamo CPython など、組み込みの Python 3.9+ ならどこでも動作します。
 
 ### ライブラリの検索方法 {#how-the-library-is-found}
 
-バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フル パス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、 システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
+バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フルパス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
 
 <Tabs>
 <Tab label="Windows (PowerShell)">
@@ -238,7 +238,7 @@ TypeScript は `ifcnext.d.ts` を自動で読み込みます: `import * as ifcne
 
 ### ライブラリの検索方法 {#how-the-library-is-found}
 
-バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フル パス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、 システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
+バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フルパス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
 
 <Tabs>
 <Tab label="Windows (PowerShell)">
@@ -307,7 +307,7 @@ node example.js ./model.ifc               # or: bun example.js ...
 
 ### ライブラリの検索方法 {#how-the-library-is-found}
 
-バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フル パス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、 システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
+バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フルパス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
 
 <Tabs>
 <Tab label="Windows (PowerShell)">
@@ -359,7 +359,7 @@ dotnet run --project bindings/dotnet/Example -- ./model.ifc
 
 ### ライブラリの検索方法 {#how-the-library-is-found}
 
-バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フル パス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、 システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
+バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フルパス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
 
 <Tabs>
 <Tab label="Windows (PowerShell)">
@@ -413,7 +413,7 @@ java --enable-native-access=ALL-UNNAMED -cp out Example ./model.ifc
 
 ### ライブラリの検索方法 {#how-the-library-is-found}
 
-バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フル パス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、 システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
+バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フルパス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
 
 <Tabs>
 <Tab label="Windows (PowerShell)">
@@ -463,13 +463,13 @@ java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out Exampl
 
 ### リポジトリのバインディングを使う {#use-the-binding-from-the-repository}
 
-リリースごとにモジュールにタグが付きます（`bindings/go/v0.9.0`）:
+リリースごとにモジュールにタグが付きます（`bindings/go/v0.10.0`）:
 
 ```sh
-go get github.com/chuongmep/ifc-next/bindings/go@v0.9.0
+go get github.com/chuongmep/ifc-next/bindings/go@v0.10.0
 ```
 
-モジュールには C ヘッダー（`ifcnext.h`）は含まれますが、ネイティブライブラリは含まれません。[GitHub Releases](https://github.com/chuongmep/ifc-next/releases) から `ifcnext-c-0.9.0-<platform>.zip` を展開し、下の例のように cgo にその `lib/` フォルダーを指定してください （`CGO_LDFLAGS="-L<lib dir>"`）。
+モジュールには C ヘッダー（`ifcnext.h`）は含まれますが、ネイティブライブラリは含まれません。[GitHub Releases](https://github.com/chuongmep/ifc-next/releases) から `ifcnext-c-0.10.0-<platform>.zip` を展開し、下の例のように cgo にその `lib/` フォルダーを指定してください （`CGO_LDFLAGS="-L<lib dir>"`）。
 
 ### ライブラリの検索方法 {#how-the-library-is-found}
 
@@ -505,7 +505,7 @@ cd bindings/go && go run ./example ./model.ifc
 
 ### リポジトリのバインディングを使う {#use-the-binding-from-the-repository}
 
-SwiftPM はリポジトリのサブフォルダーにあるパッケージを扱えないため、リリースのソースをダウンロードし （`git clone --depth 1 --branch v0.9.0 https://github.com/chuongmep/ifc-next`、または [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) のソースアーカイブ）、`Package.swift` で `bindings/swift` をローカル依存として追加します:
+SwiftPM はリポジトリのサブフォルダーにあるパッケージを扱えないため、リリースのソースをダウンロードし （`git clone --depth 1 --branch v0.10.0 https://github.com/chuongmep/ifc-next`、または [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) のソースアーカイブ）、`Package.swift` で `bindings/swift` をローカル依存として追加します:
 
 ```swift
 .package(path: "../ifc-next/bindings/swift"),
@@ -549,7 +549,7 @@ swift run -Xlinker -L$PWD/../../target/release Example ./model.ifc
 
 ### ライブラリの検索方法 {#how-the-library-is-found}
 
-バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フル パス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、 システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
+バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フルパス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
 
 <Tabs>
 <Tab label="Windows (PowerShell)">
@@ -599,7 +599,7 @@ ruby bindings/ruby/example.rb ./model.ifc
 
 ### ライブラリの検索方法 {#how-the-library-is-found}
 
-バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フル パス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、 システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
+バインディングは次の順にライブラリを探します: 環境変数 `IFCNEXT_LIB`（フルパス）、パッケージに同梱されたコピー（`native/<os>-<arch>/`）、バインディング自身のフォルダー、システムのローダーパス（Windows では `PATH`、 Linux では `LD_LIBRARY_PATH`、macOS では `DYLD_LIBRARY_PATH`）。
 
 <Tabs>
 <Tab label="Windows (PowerShell)">

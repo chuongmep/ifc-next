@@ -5,7 +5,7 @@ use crate::cli::Format;
 use crate::error::CommandResult;
 use ifcnext::common::csv_cell;
 use ifcnext::meta;
-use ifcnext_ops::ops::model::ObjectProps;
+use ifcnext_ops::ops::model::{incomplete_warning, ObjectProps};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
@@ -15,6 +15,9 @@ pub fn run(cx: &Ctx, file: &Path, ids: &[u64], output: Option<&Path>) -> Command
         super::not_the_input(file, p)?;
     }
     let (m, _) = cx.load(file)?;
+    if let Some(w) = incomplete_warning(&m) {
+        eprintln!("warning: {w}");
+    }
     let idx = meta::pset_index(&m);
     let units = ifcnext::units::Units::of(&m);
     let ids: Vec<u64> = if ids.is_empty() {

@@ -2,10 +2,10 @@
 title: "实用示例"
 description: "可直接复制使用的 ifcnext 命令，解答常见 BIM 问题：明细表、工程量、数据质量、协调和数据流水线。"
 updated: "2026-12-08"
-source: "4c754af0aea8"
+source: "caa9b22ac374"
 ---
 
-<p class="lead">BIM 团队每天都会遇到的问题，这里有现成的答案。把 `model.ifc` 换成你的文件即可。属性集名称遵循 buildingSMART 标准（`Pset_…Common`、`Qto_…BaseQuantities`）。你的建模工具可能使用不同的名称：请先用 `-l 1` 查看一条完整记录。</p>
+<p class="lead">将 `model.ifc` 换成自己的文件名。先用 `-l 1` 查看一条记录，确认模型中的 `Pset_…Common` 和 `Qto_…BaseQuantities` 名称是否与示例一致。</p>
 
 <Callout>
 
@@ -60,7 +60,7 @@ $ ifcnext -f json elements model.ifc -t "IfcWall*" -g type_name --sum Qto_WallBa
 $ ifcnext -f json elements model.ifc -w "material~concrete" -g storey --sum Qto_WallBaseQuantities.NetVolume,Qto_SlabBaseQuantities.NetVolume,Qto_ColumnBaseQuantities.NetVolume
 ```
 
-分组会汇总每个构件所具有的列出工程量。没有该值的构件对相应列没有贡献。
+每组按列汇总已有数值。某个构件缺少一项工程量时，其他列的数值仍会计入总量。
 
 ## 数据质量检查 {#data-quality-checks}
 

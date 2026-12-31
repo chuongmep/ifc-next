@@ -2,16 +2,16 @@
 title: "快速入门"
 description: "五分钟内安装 ifcnext，并在 IFC 模型上运行你的第一批查询。"
 updated: "2026-12-22"
-source: "8369f03ad7f4"
+source: "9ce430a151bd"
 ---
 
-<p class="lead">安装命令行工具，打开一个模型，回答关于它的实际问题，全程大约五分钟。本页的每条命令都在仓库中的一个小示例文件上运行过，所以你在这里看到的输出就是你将得到的输出。</p>
+<p class="lead">用命令行查看示例模型，统计墙和楼板，检查错误并导出三维文件。</p>
 
 <Video name="first-questions" />
 
 <Callout type="tip">
 
-**不是程序员？**[从这里开始](start-here.html)中的指南对每一步讲得更详细。
+**第一次使用命令行？** 请按[新手指南](start-here.html)逐步操作。
 
 </Callout>
 
@@ -34,17 +34,32 @@ $ curl -fsSL https://ifcnext.org/install.sh | sh
 </Tab>
 </Tabs>
 
-一个独立的可执行文件，无需运行时。其他安装方式（下载、Docker、Cargo）见[安装](installation.html)。要使用同一个文件跟着操作，请下载示例模型：
+将两个示例文件下载到同一目录。用第一个练习查询，用第二个查看验证错误。其他安装方式见[安装](installation.html)。
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$ New-Item -ItemType Directory -Force -Path crates/ifcnext-core/tests/data
+$ irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc -OutFile crates/ifcnext-core/tests/data/wall_opening.ifc
+$ irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/broken.ifc -OutFile crates/ifcnext-core/tests/data/broken.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
 
 ```sh
 $ mkdir -p crates/ifcnext-core/tests/data
-$ curl -fsSL -o crates/ifcnext-core/tests/data/wall_opening.ifc \
-    https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc
+$ curl -fsSL -o crates/ifcnext-core/tests/data/wall_opening.ifc https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc
+$ curl -fsSL -o crates/ifcnext-core/tests/data/broken.ifc https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/broken.ifc
 ```
+
+</Tab>
+</Tabs>
 
 ## 2. 查看模型内容 {#2-look-inside-a-model}
 
-仓库中有一个小型 IFC4 模型，包含一面墙、一个洞口和一块楼板。先输出它的文件头和统计信息：
+IFC4 示例模型包含一面带洞口的墙和一块楼板。请在下方输出中查看 IFC 版本、长度单位和实体总数。
 
 ```sh verify
 $ ifcnext info crates/ifcnext-core/tests/data/wall_opening.ifc
@@ -81,7 +96,7 @@ IFCPROJECT #1 "Demo École"
 
 ### 以 3D 查看 {#see-it-in-3d}
 
-同一个文件，由浏览器版引擎打开。点击墙或楼板，查看它的类型和名称：
+选中下方模型中的墙或楼板，即可查看名称和 IFC 类。
 
 <View3D src="/samples/wall_opening.ifc" height="360" caption="wall_opening.ifc：一面带洞口的墙和一块楼板" />
 
@@ -123,7 +138,7 @@ $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t If
 
 ## 4. 校验 {#4-validate}
 
-`validate` 报告语法错误、重复 id 以及指向不存在实体的引用。只要发现任何问题，它就以退出码 1 退出，因此可以直接用在 CI 中：
+示例 `broken.ifc` 特意保留了三个错误。`validate` 会报告 ID 重复、引用的实体不存在和语法错误，然后以退出码 1 结束。
 
 ```sh verify
 $ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
@@ -143,9 +158,9 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
 
 用任意 glTF 查看器（例如 Blender 或网页版 glTF 查看器）打开 `wall.glb`。墙上的洞口已被切出。每个节点以构件的 GlobalId 命名，并在 extras 中带有 `{id, type, name}`。同一条命令也能写出表格和进度计划，例如 `wall.xlsx`、`wall.sqlite`、`wall.parquet` 或 `plan.xer`：见 [转换](convert.html)。
 
-## 6. 让大文件也能瞬间打开 {#6-make-it-instant-for-big-files}
+## 6. 利用索引加快大文件的再次打开速度 {#6-make-it-instant-for-big-files}
 
-对大型模型执行的第一条命令会自动保存索引。之后的每条命令都能在几毫秒内打开文件：
+首次打开大型模型时，ifcnext 会保存索引。再次运行命令，比较两次打开文件的耗时。
 
 ```sh
 $ ifcnext info big.ifc           # saves the index in the cache

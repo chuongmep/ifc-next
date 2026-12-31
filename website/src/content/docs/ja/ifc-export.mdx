@@ -3,14 +3,14 @@ title: "あらゆるアプリから IFC を書き出す"
 badge: "ベータ"
 description: "ifcnext の IFC ライターと、Revit、ArchiCAD、Blender、SketchUp、Rhino、Tekla、そしてあらゆる glTF/OBJ ソース向けのエクスポーター。"
 updated: "2026-12-08"
-source: "195020e76d47"
+source: "367f1897aa2f"
 ---
 
-<p class="lead">ifcnext は独自のストリーミング IFC ライターを備えています。エクスポーターはホストアプリケーションの API からジオメトリとデータを取り出し、ライターに渡します。ライターは C ABI 経由で呼び出せるため、C#（Revit、Tekla）、Python（ArchiCAD、Blender、Rhino）、Ruby（SketchUp）など、どの言語からでも使えます。</p>
+<p class="lead">アプリから形状と属性を読み取り、IFC ファイルに書き出すエクスポーターを作成します。</p>
 
 <Callout type="warn">
 
-**状況** ライターライブラリ（`crates/ifcnext-write`）、その ABI 操作、すべての SDK のライター、 `ifcnext write` / `ifcnext create` コマンドは利用可能でテスト済みです。ホスト向けエクスポーターはまだ開発中で、何が使えるかは下の状況表に正確に示しています。建物をゼロからモデリングする場合（壁、ドア、窓、スラブ、部屋）は[IFC ファイルの作成](create-ifc.html)を参照してください。
+**対応状況**　書き出しライブラリ（`crates/ifcnext-write`）、ABI 操作、各 SDK、`ifcnext write` と `ifcnext create` はテスト済みです。アプリごとに対応状況が異なるため、下表を確認してください。モデルを一から作る場合は [IFC ファイルの作成](create-ifc.html)を参照してください。
 
 </Callout>
 
@@ -50,7 +50,7 @@ source: "195020e76d47"
 ## Rust からライターを使う {#using-the-writer-from-rust}
 
 ```rust
-use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.9"
+use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.10"
 
 let mut w = Writer::create("out.ifc", Options::default())?;
 let l1 = w.add_storey(&StoreyDef { name: "Level 1".into(), elevation: 0.0, ..Default::default() })?;
@@ -85,7 +85,7 @@ w.finish()?;   // writes the relationships and closes the file
 | ホスト | 言語 / API | 方式 | 状況 |
 |---|---|---|---|
 | ライターライブラリ | Rust | `crates/ifcnext-write` | <span class="badge ok">実装済み</span>、往復テスト済み |
-| glTF/OBJ 経由で任意のツール | CLI | `ifcnext write model.glb meta.json out.ifc` | <span class="badge wip">開発中</span> |
+| glTF/OBJ 経由で任意のツール | CLI | `ifcnext write model.glb out.ifc --meta meta.json` | <span class="badge wip">開発中</span> |
 | Autodesk Revit | C# アドイン、Revit API | 要素のジオメトリ（`GeometryElement` → 三角形分割した面）、レベル、カテゴリー → IFC クラス、パラメーター → pset | <span class="badge wip">開発中</span>。実際の Revit セッションで検証済み（ロールバックのみ） |
 | Graphisoft ArchiCAD | Python、ArchiCAD JSON API | 要素、階、プロパティは API から、ジオメトリは glTF/OBJ 書き出しとメタデータで | <span class="badge wip">開発中</span> |
 | Blender | Python アドオン | メッシュオブジェクトとコレクション → 要素と階、カスタムプロパティ → pset | <span class="badge wip">開発中</span> |

@@ -1,0 +1,185 @@
+---
+source: "46b736f5d75d"
+title: "Viết tài liệu"
+description: "Tạo trang hướng dẫn bằng MDX, thêm mô hình 3D và kiểm tra nội dung trước khi gửi thay đổi."
+updated: "2026-12-26"
+---
+
+<p class="lead">Mỗi trang là một tệp MDX trong <code>website/src/content/docs/</code>. Bạn có thể dùng Markdown để viết nội dung và chèn thêm thẻ, video hoặc mô hình 3D.</p>
+
+## Xem trước trên máy {#run-the-site}
+
+<Steps>
+
+1. Biên dịch bộ xử lý IFC cho trình duyệt một lần bằng `sh bindings/web/build.sh`. Trên Windows, chạy `bindings/web/build.ps1`.
+2. Cài các gói cần thiết và khởi động trang tài liệu.
+
+   ```sh
+   cd website
+   bun install
+   bun run dev
+   ```
+
+3. Mở địa chỉ hiển thị trong cửa sổ dòng lệnh. Trang sẽ tự tải lại mỗi khi bạn lưu tệp.
+
+</Steps>
+
+Dùng `bun run build` để tạo trang tĩnh trong `website/dist/`. Chạy `bun run check` để [kiểm tra nội dung](#checks).
+
+## Thêm trang {#add-a-page}
+
+<Steps>
+
+1. Tạo tệp `website/src/content/docs/en/my-page.mdx`. Trang mới sẽ có địa chỉ `/docs/my-page.html`.
+2. Đặt tiêu đề và viết một câu mô tả ngắn. Công cụ tìm kiếm và bản xem trước liên kết sẽ sử dụng câu này.
+
+   ```md
+   ---
+   title: "My page"
+   description: "What a reader learns here, in one sentence."
+   updated: "2026-12-22"
+   ---
+
+   <p class="lead">The first paragraph, a little larger.</p>
+
+   ## A section
+
+   Text, `code`, [a link](quickstart.html), **bold**.
+   ```
+
+3. Thêm trang vào nhóm phù hợp trong `website/src/data/nav.json`. Thứ tự trong tệp cũng quyết định đích đến của các nút Trang trước và Trang sau.
+
+</Steps>
+
+Mục lục hiển thị các tiêu đề `##` và `###`. Mặc định, `## Query elements` tạo liên kết `#query-elements`. Để giữ liên kết khi đổi tiêu đề, hãy đặt mã cố định như `## Doors, windows and openings {#openings}`. Khi dẫn sang trang khác, dùng đường dẫn tương đối như `[CLI reference](cli.html#elements)`.
+
+## Đoạn mã {#code-blocks}
+
+Ghi tên ngôn ngữ sau dấu mở khối mã để tô màu cú pháp. Đặt `$ ` trước mỗi lệnh. Nút sao chép chỉ lấy lệnh và bỏ qua các dòng kết quả hiển thị nhạt hơn.
+
+````md
+```sh
+$ ifcnext elements model.ifc -t IfcWall --count
+```
+````
+
+Bạn có thể thêm các tùy chọn sau tên ngôn ngữ.
+
+| Tùy chọn | Tác dụng |
+|---|---|
+| `title="main.rs"` | Hiển thị tên tệp phía trên đoạn mã |
+| `verify` | Khi chạy `bun run check`, mỗi dòng bắt đầu bằng `$ ` được thực thi với `ifcnext` và đối chiếu với kết quả bên dưới. Dùng `…` để bỏ qua một phần của dòng hoặc đặt riêng `…` trên một dòng để bỏ qua nhiều dòng. |
+| `source="bindings/c/example.c"` | Kiểm tra xem đoạn mã có giống hệt tệp nguồn hay không |
+
+Ví dụ sau kiểm tra xem mô hình mẫu có đúng một bức tường hay không.
+
+````md
+```sh verify
+$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall --count
+1
+```
+````
+
+## Thành phần có sẵn {#components}
+
+Bạn có thể dùng các thành phần dưới đây trên mọi trang mà không cần khai báo thêm.
+
+### Thẻ lựa chọn {#tabs}
+
+Khi bạn chọn một thẻ, các nhóm có cùng nhãn trên trang cũng chuyển theo. Trình duyệt ghi nhớ lựa chọn của bạn.
+
+````md
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$ irm https://ifcnext.org/install.ps1 | iex
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+$ curl -fsSL https://ifcnext.org/install.sh | sh
+```
+
+</Tab>
+</Tabs>
+````
+
+Để Markdown hiển thị đúng, hãy chừa một dòng trống sau `<Tab ...>` và trước `</Tab>`.
+
+### Ghi chú {#callouts}
+
+<Callout>Đặt ghi chú giữa `<Callout>` và `</Callout>`.</Callout>
+
+<Callout type="warn">Dùng `<Callout type="warn">` cho cảnh báo.</Callout>
+
+<Callout type="tip">Dùng `<Callout type="tip">` cho mẹo thực hành.</Callout>
+
+### Thẻ liên kết và các bước {#cards-and-steps}
+
+```md
+<Cards>
+<Card href="querying.html" title="Querying elements">Filters, fields and grouping.</Card>
+<Card href="cli.html" title="CLI reference">Every command and option.</Card>
+</Cards>
+```
+
+<Cards>
+<Card href="querying.html" title="Truy vấn phần tử">Lọc dữ liệu, chọn trường và nhóm kết quả.</Card>
+<Card href="cli.html" title="Tra cứu lệnh">Xem các lệnh và tùy chọn.</Card>
+</Cards>
+
+Đặt danh sách đánh số trong `<Steps>` để trình bày từng bước như ở đầu trang.
+
+## Nhúng mô hình 3D {#view3d}
+
+Thành phần `<View3D>` dùng WebAssembly để mở tệp IFC ngay trong trang.
+
+```md
+<View3D src="/samples/wall_opening.ifc" height="360" caption="One wall with an opening, and a slab" />
+```
+
+<View3D src="/samples/wall_opening.ifc" height="360" caption="Một bức tường có lỗ mở và một tấm sàn" />
+
+| Thuộc tính | Mặc định | Tác dụng |
+|---|---|---|
+| `src` | | Đường dẫn tệp IFC trong `website/public/` hoặc địa chỉ mà trình duyệt có quyền truy cập |
+| `height` | `420` | Chiều cao theo điểm ảnh hoặc đơn vị CSS |
+| `caption` | | Chú thích dưới mô hình |
+| `tools` | Tắt | Hiện thanh công cụ đầy đủ cùng các bảng cấu trúc, thuộc tính và mặt cắt |
+| `open` | Tắt | Cho phép bấm **Mở tệp IFC** hoặc kéo tệp vào khung xem. Trình duyệt đọc tệp ngay trên máy. |
+
+Trình duyệt chỉ tải thư viện và three.js khi bạn cuộn đến gần mô hình. Kéo chuột trái để xoay, kéo chuột phải hoặc dùng hai ngón tay để di chuyển. Giữ Ctrl (⌘ trên Mac) và cuộn để thu phóng. Bấm vào phần tử để xem tên và loại. Nút **Vừa khung** đưa toàn bộ mô hình trở lại khung nhìn.
+
+Đặt mô hình nhỏ trong `website/public/samples/` để người đọc tải nhanh. Nếu đã có tệp trong kho mã nguồn, hãy thêm đường dẫn vào `SAMPLES` trong `website/tools/copy-engine.mjs`.
+
+## Chèn video {#video}
+
+Dùng `<Video>` kèm tên video trên [kênh YouTube của ifcnext](https://www.youtube.com/@ifcnext).
+
+```md
+<Video name="overview" />
+```
+
+<Video name="overview" />
+
+Khai báo mã YouTube, thời lượng và tiêu đề cho từng ngôn ngữ trong `website/src/data/videos.json`. Thêm `<Video>` vào bản tiếng Anh và các bản dịch. Trang chỉ tải ảnh xem trước cho đến khi người đọc bấm phát.
+
+## Dịch tài liệu {#translations}
+
+Lưu bản dịch cùng tên trong `website/src/content/docs/vi/`, `zh/` hoặc `ja/`. Giữ nguyên mã ví dụ, mã tiêu đề và liên kết. Sau khi dịch, chạy `bun tools/i18n.mjs stamp vi my-page` từ thư mục `website/` để cập nhật trường `source`. Trang chưa dịch sẽ hiển thị bản tiếng Anh kèm thông báo.
+
+## Kiểm tra nội dung {#checks}
+
+Chạy `bun run check` trong `website/`. Lệnh sẽ báo lỗi trong các trường hợp sau.
+
+- Liên kết trỏ đến trang, tệp hoặc `#anchor` không tồn tại.
+- Thanh điều hướng thiếu trang hoặc trỏ đến trang không tồn tại.
+- Kết quả của khối `verify` khác kết quả chạy `ifcnext`. Hãy chạy `cargo build --release` hoặc đặt `IFCNEXT_BIN` trước. Để bỏ qua bước chạy ví dụ, dùng `bun run check -- --no-run`.
+- Khối `source` khác tệp nguồn.
+- Bản dịch hiện hành thiếu mã, mã tiêu đề, liên kết hoặc video so với bản tiếng Anh.
+- Tên trong `<Video>` chưa có trong `videos.json` hoặc video đã khai báo chưa được dùng trên trang nào.
+
+Để sửa các trang tiếng Anh được tạo tự động (`sdk-*.mdx` và `build-from-source.mdx`), hãy chỉnh `website/tools/sdk-pages.mjs` rồi chạy `bun run gen-sdk`.

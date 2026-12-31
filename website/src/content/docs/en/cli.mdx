@@ -4,7 +4,7 @@ description: "Complete reference of the ifcnext command line: global options, ev
 updated: "2026-12-26"
 ---
 
-<p class="lead">This is the complete reference of the `ifcnext` command. To get the same information from the binary, run `ifcnext --help`, `ifcnext <command> --help`, or `ifcnext describe` for JSON.</p>
+<p class="lead">List `ifcnext` commands with `ifcnext --help`. Use `ifcnext <command> --help` for options or `ifcnext describe` for JSON.</p>
 
 ```sh
 ifcnext [-j THREADS] [-f table|text|json|ndjson|csv] [--no-index] [-v…] [--log-level LEVEL] [--log-file PATH] <COMMAND> [ARGS]
@@ -12,7 +12,7 @@ ifcnext [-j THREADS] [-f table|text|json|ndjson|csv] [--no-index] [-v…] [--log
 
 ## Install
 
-One self-contained executable for Windows, Linux and macOS (x64 and ARM64): no runtime, no compiler. The script downloads the latest release, checks it against the release's `SHA256SUMS.txt` and puts it on your `PATH`, without administrator rights.
+The installer downloads the latest executable for Windows, Linux or macOS (x64 or ARM64), checks it against `SHA256SUMS.txt` and adds it to your `PATH`. You can run it without administrator privileges or a compiler.
 
 <Tabs>
 <Tab label="Windows (PowerShell)">
@@ -184,9 +184,9 @@ ifcnext elements FILE [-t TYPES] [-w FILTER]... [-s FIELDS] [-g FIELDS [--sum FI
 | `-w, --where <FILTER>` | Filter expression (repeatable; all must match) |
 | `-s, --select <FIELDS>` | Fields to output, comma separated (default: every field with a value) |
 | `-g, --group-by <FIELDS>` | Group by these fields and count |
-| `--sum <FIELDS>` | With `-g`: also sum these numeric fields |
+| `--sum <FIELDS>` | Sum these numeric fields: in each group with `-g`, else over all matches |
 | `-l, --limit <N>` | Stop after N records |
-| `--count` | Only print the number of matches |
+| `--count` | Only print the number of matches (`-l` does not change it, and `-g` counts already) |
 
 Exits with code 1 when nothing matches. The full guide, with every operator, is [Querying elements](querying.html).
 
@@ -216,7 +216,7 @@ Qto_WallBaseQuantities.Length	1
 ifcnext tree FILE
 ```
 
-Prints the spatial decomposition, following `IfcRelAggregates`, `IfcRelNests` and `IfcRelContainedInSpatialStructure`. In JSON, each node is `{"id", "type", "guid", "name", "children": [..]}`.
+Prints the spatial decomposition, following `IfcRelAggregates`, `IfcRelNests` and `IfcRelContainedInSpatialStructure`. In JSON, each node is `{"id", "type", "guid", "name", "children": [..]}`. With `-f csv` there is one row per object: `id,parent_id,depth,type,name,guid`.
 
 Elements that are in no storey or other place are not in the tree: a warning on standard error names them, and in JSON the first root has them as `unplaced`.
 
@@ -256,7 +256,7 @@ ifcnext convert INPUT OUTPUT [--to FORMAT] [-n] [-t TYPES] [-w FILTER]
 ifcnext convert --formats
 ```
 
-Writes the model in the format of the output's extension (or `--to`): tables, a Primavera P6 schedule or 3D. An existing output is replaced unless `-n` is given, and the file appears only when complete. The summary goes to stderr. With `-f json` the report goes to stdout. The tables, every option and the formats are on [Convert](convert.html), and the 3D options on [Geometry](geometry.html).
+Writes the model in the format of the output's extension (or `--to`): tables, a Primavera P6 schedule or 3D. An existing output is replaced unless `-n` is given, and the file appears only when complete. The output `-` is standard output, with the format in `--to`: `ifcnext convert model.ifc - --to csv`. The summary goes to stderr. With `-f json` the report goes to stdout. The tables, every option and the formats are on [Convert](convert.html), and the 3D options on [Geometry](geometry.html).
 
 The exit code is 1 when every element failed and the 3D file is empty. Warnings name elements without a solid or surface, and say why a 3D file is empty.
 

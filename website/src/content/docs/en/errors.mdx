@@ -4,7 +4,7 @@ description: "Error codes, JSON error shape and exit codes of the ifcnext CLI an
 updated: "2026-12-08"
 ---
 
-<p class="lead">ifcnext reports failures in the same shape everywhere, so scripts and agents can handle them without parsing prose.</p>
+<p class="lead">Look up an error code to find the cause and decide how your script should handle it.</p>
 
 ## CLI exit codes
 
@@ -17,7 +17,7 @@ updated: "2026-12-08"
 
 ## CLI error shape
 
-With `-f json`, `ndjson` or `csv`, errors are printed to **stderr** as one JSON line. stdout then contains only data, or nothing:
+With `-f json`, `ndjson` or `csv`, read results from **stdout** and errors from **stderr**. Each error occupies one line of JSON. If the command produces no data, stdout stays empty.
 
 ```sh verify
 $ ifcnext -f json info no/such/file.ifc
@@ -35,7 +35,7 @@ In `text` format, the same message is printed for people as `error: …`.
 
 <Callout type="warn">
 
-**One exception: argument syntax** Unknown options and missing arguments are rejected by the argument parser before ifcnext runs. They are always printed as text, with usage help, and exit with code 2, even with `-f json`. Agents can avoid them by building calls from `ifcnext describe`.
+**Check the arguments first.** Unknown options and missing arguments produce plain-text usage help and exit code 2, even with `-f json`. Use `ifcnext describe` to discover valid options before building a command.
 
 </Callout>
 

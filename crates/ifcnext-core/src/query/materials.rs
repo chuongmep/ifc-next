@@ -132,11 +132,17 @@ fn is_element(m: &Model, id: u64, index: &RecordBuilder) -> bool {
     m.type_of(id).is_some_and(|ty| crate::types::is_physical(ty) && !super::is_type_object(ty)) && (index.material_of(id).is_some() || shaped())
 }
 
-/// The `NetVolume` that the quantities of a record state, in the unit of the project.
+/// The `NetVolume` that the quantities of a record state, in the unit of the project;
+/// 0 counts as none.
 pub fn stated_volume(r: &Record) -> Option<f64> {
+    net_volume(r).filter(|v| *v > 0.0)
+}
+
+/// The number that a record has as `NetVolume`.
+pub fn net_volume(r: &Record) -> Option<f64> {
     let volumes = || r.props.iter().filter(|(_, name, _)| name.eq_ignore_ascii_case("NetVolume"));
     let standard = volumes().find(|(set, ..)| set.starts_with("Qto_")).or_else(|| volumes().next());
-    standard.and_then(|(_, _, v)| v.as_num()).filter(|v| v.is_finite() && *v > 0.0)
+    standard.and_then(|(_, _, v)| v.as_num()).filter(|v| v.is_finite())
 }
 
 /// The volumes of the shapes of the elements that state none.

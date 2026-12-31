@@ -71,7 +71,7 @@ impl<W: Write> Writer<W> {
         let (mut def, known) = schema::resolve(&class, self.opts.schema);
         if !known {
             let ty = def.ty.as_ref().map_or(PROXY_TYPE, |ty| ty.0);
-            self.warn(format!("{} has no class {:?}: written as {ty}", self.opts.schema.name(), t.class));
+            self.warn(format!("{}: written as {ty}", self.not_written(&t.class)));
         } else if def.ty.is_none() {
             self.warn(format!("{} has no type entity in {}: written as {PROXY_TYPE}", t.class, self.opts.schema.name()));
         }
@@ -298,6 +298,16 @@ impl<W: Write> Writer<W> {
         }
     }
 
+    /// Why an element or type is not of `class` in the file.
+    fn not_written(&self, class: &str) -> String {
+        let schema = self.opts.schema;
+        if schema::has(class, schema) {
+            format!("{class:?} is a class of {}, but not one that ifcnext writes as an element", schema.name())
+        } else {
+            format!("{} has no class {class:?}", schema.name())
+        }
+    }
+
     fn warn_left_out(&mut self, entity: &str, own: &OwnValues) {
         if !own.left_out.is_empty() {
             self.warn(format!("{entity} has no {} in {}: not written", own.left_out.join(", "), self.opts.schema.name()));
@@ -313,7 +323,14 @@ impl<W: Write> Writer<W> {
         if !missing.is_empty() {
             self.warn(format!("{} needs the attributes {} in {}: written as {} (ObjectType keeps the class)", el.class, missing.join(", "), self.opts.schema.name(), def.entity));
         } else if !known {
-            self.warn(format!("{} has no class {:?}: written as {} (ObjectType keeps the class)", self.opts.schema.name(), el.class, def.entity));
+            self.warn(format!("{}: written as {} (ObjectType keeps the class)", self.not_written(&el.class), def.entity));
+        }
+        if let Some(needs) = schema::unmet_rule(def.entity, self.opts.schema) {
+            let class = el.class.trim();
+            // IfcWallStandardCase, IfcSlabElementedCase
+            let suffix = ["standardcase", "elementedcase"].into_iter().find(|s| class.to_ascii_lowercase().ends_with(s)).map_or(0, str::len);
+            let plain = &class[..class.len() - suffix];
+            self.warn(format!("{} needs {needs}, which is not written, so the file breaks a rule of {}: {plain} has no such rule", class, self.opts.schema.name()));
         }
         // a class only the type object names (IfcDuctSegment in IFC2X3) needs one
         let kept = known && (el.type_id.is_some() || def.entity == schema::full_name(&el.class));

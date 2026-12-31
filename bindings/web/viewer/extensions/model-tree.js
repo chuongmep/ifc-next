@@ -213,7 +213,7 @@ export class ModelTreeExtension extends PanelExtension {
     } catch (e) {
       if (this._reading === mine) {
         this._reading = null;
-        this.list.replaceChildren(el("li.ifc-empty", { text: e.message }));
+        this.list.replaceChildren(el("li.ifc-empty", { text: this.viewer.errorText(e) }));
       }
       return;
     }
@@ -253,7 +253,7 @@ export class ModelTreeExtension extends PanelExtension {
         if (this._building !== mine) return;
         this._grouping = null;
         this.tree = [];
-        return this.list.replaceChildren(el("li.ifc-empty", { text: e.message }));
+        return this.list.replaceChildren(el("li.ifc-empty", { text: this.viewer.errorText(e) }));
       }
       if (this._building !== mine) return;
       this._grouping = null;

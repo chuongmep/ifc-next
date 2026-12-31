@@ -123,7 +123,7 @@ impl Session {
         if q.get("order").is_none() {
             q.insert("order".into(), json!("desc"));
         }
-        let mut list = access::List::new(&q, "version", &["version", "created_at", "bytes"])?;
+        let mut list = access::List::new(&q, "version", &["version", "created_at", "bytes"])?.only_fields(MODEL_FIELDS)?;
         for (k, v) in [("version_from", from), ("version_to", to)] {
             if let Some(v) = v {
                 list = list.applied(k, json!(v));
@@ -242,6 +242,9 @@ fn written(md: &fs::Metadata) -> Option<Duration> {
 fn file_tag(md: &fs::Metadata) -> String {
     format!("{:x}-{:x}", md.len(), written(md).map_or(0, |d| d.as_nanos()))
 }
+
+/// The fields a model has in a list: those of [`version_json`], and `indexed`.
+pub(super) const MODEL_FIELDS: &[&str] = &["id", "path", "name", "version", "bytes", "sha256", "created", "created_at", "encoding", "stored_bytes", "indexed"];
 
 /// A stored file as lists show it: its record, with `name` (the file name)
 /// and `created_at`.

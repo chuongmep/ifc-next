@@ -1,14 +1,14 @@
 ---
 title: "ifcnext — どんなサイズの IFC もクエリ、検証、変換"
-description: "ifcnext は IFC（BIM）ファイル向けの高速で依存関係の少ない Rust ツールキットです。36 GB のモデルを 0.07 s で開き、データベースのようにクエリし、ジオメトリを変換し、どの言語や AI エージェントからでも使えます。"
-source: "47d31f24059f"
+description: "3D モデルを表示し、階ごとにドアを数えて Excel に出力できます。ブラウザー、コマンドライン、アプリから利用できます。"
+source: "83b162951425"
 ---
 
 <section class="hero">
 
-<h1 class="rise">BIM モデルに何でも尋ねる。<span>答えはミリ秒で。</span></h1>
+<h1 class="rise">IFC モデルから<span>必要な情報を探す</span></h1>
 
-<p class="lede rise rise-3">ifcnext は小さなバイナリ 1 つで IFC ファイルを読み込み、チェックし、クエリし、変換します。 コマンドラインからでも、自分のコードからでも、AI エージェントに操作させても使えます。</p>
+<p class="lede rise rise-3">3D モデルを表示し、階ごとにドアを数えて Excel に出力できます。ブラウザー、コマンドライン、アプリから利用できます。</p>
 
 <div class="cta rise rise-3">
 
@@ -20,7 +20,7 @@ ifcnext は初めてですか？ここから始めましょう →
 
 </div>
 
-<p class="links rise rise-3">依存関係なし。ファイルサイズを問いません。 · [クイックスタート](docs/quickstart.html) · [ベンチマーク](docs/benchmarks.html)</p>
+<p class="links rise rise-3">[クイックスタート](docs/quickstart.html) · [ベンチマーク](docs/benchmarks.html)</p>
 
 <div class="choices rise rise-4">
 
@@ -30,7 +30,7 @@ ifcnext は初めてですか？ここから始めましょう →
 
 ### 5 分でモデルをクエリ {#query-a-model-in-five-minutes}
 
-バイナリをインストールし、サンプルファイルを開いて、要素を数え、フィルターし、エクスポートします。
+CLI をインストールし、サンプルモデルで要素の集計、絞り込み、書き出しを試します。
 
 <span class="go">クイックスタートを始める</span>
 
@@ -42,7 +42,7 @@ ifcnext は初めてですか？ここから始めましょう →
 
 ### コードから使う {#use-it-from-your-code}
 
-Python、JavaScript、C#、C++、Rust など。すべて 1 つのネイティブライブラリの上に構築されています。
+Python、JavaScript、C#、C++、Rust などから共通の IFC エンジンを利用できます。
 
 <span class="go">言語を選ぶ</span>
 
@@ -83,7 +83,7 @@ $ ifcnext convert tower.ifc tower.glb
 
 ## ワークステーション 1 台での計測 {#measured-on-one-workstation}
 
-<p class="sub">5 億 5,000 万エンティティを含む 35.8 GB のファイルを `bench/scale.ps1` で実行しました。 方法と生の出力は[ベンチマーク](docs/benchmarks.html)のページにあります。</p>
+<p class="sub">5 億 5,000 万エンティティを含む 35.8 GB のファイルを `bench/scale.ps1` で実行しました。方法と生の出力は[ベンチマーク](docs/benchmarks.html)のページにあります。</p>
 
 <div class="grid4">
 
@@ -119,7 +119,7 @@ $ ifcnext convert tower.ifc tower.glb
 
 ## 仕組み {#how-it-works}
 
-<p class="sub">インデックスを一度作れば、あとはどんな質問も検索 1 回です。</p>
+<p class="sub">インデックスを保存すると、同じファイルを次に検索するときの時間を短縮できます。</p>
 
 <div class="grid3">
 
@@ -278,7 +278,7 @@ Claude などの MCP クライアントは `ifcnext mcp` で接続します。�
 
 ## 同じエンジンをあなたの言語で {#the-same-engine-in-your-language}
 
-<p class="sub">パッケージをインストールするだけです（`pip install ifcnext`、`npm install @chuongmep/ifcnext`、`dotnet add package Ifcnext` など）。 ネイティブライブラリは同梱されているので、ビルドは不要です。[言語ごとのテスト状況 →](docs/bindings.html)</p>
+<p class="sub">パッケージをインストールするだけです（`pip install ifcnext`、`npm install @chuongmep/ifcnext`、`dotnet add package Ifcnext` など）。ネイティブライブラリは同梱されているので、ビルドは不要です。[言語ごとのテスト状況 →](docs/bindings.html)</p>
 
 <Tabs>
 <Tab label="Python">

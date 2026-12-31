@@ -1,20 +1,20 @@
 ---
-title: "Tạo file IFC"
+title: "Tạo tệp IFC"
 badge: "mới"
-description: "Tạo mô hình IFC mới gồm tường, cửa đi, cửa sổ, sàn, phòng, cột, dầm và đồ nội thất từ bất kỳ ngôn ngữ nào, từ CLI hoặc từ một AI agent (MCP)."
+description: "Tạo mô hình IFC mới gồm tường, cửa đi, cửa sổ, sàn, phòng, cột, dầm và đồ nội thất từ bất kỳ ngôn ngữ nào, từ CLI hoặc từ một trợ lý AI (MCP)."
 updated: "2026-12-08"
-source: "6ffe3c5c80a2"
+source: "55bbbafd527e"
 ---
 
-<p class="lead">Mô tả một công trình theo cách kiến trúc sư vẫn làm (tường có cửa đi và cửa sổ, sàn, phòng, cột, dầm, đồ nội thất) và ifcnext ghi ra một file IFC4, IFC4X3 hoặc IFC2X3 hợp lệ. Lỗ mở là các `IfcOpeningElement` thật sự cắt qua tường, cửa đi và cửa sổ lấp vào đó, còn khối lượng cơ bản (`Qto_*`, đã trừ lỗ mở) và `Pset_WallCommon` được điền sẵn cho bạn.</p>
+<p class="lead">Tạo mô hình IFC4, IFC4X3 hoặc IFC2X3 từ tường, sàn và các phần tử khác. ifcnext tạo lỗ mở (`IfcOpeningElement`) cho cửa đi và cửa sổ, tính khối lượng sau khi trừ lỗ mở (`Qto_*`) và điền `Pset_WallCommon`.</p>
 
 <Video name="create" />
 
 Cùng một ngôn ngữ thao tác nhỏ gọn dùng được ở mọi nơi:
 
-- **SDK**: một đối tượng `Writer` (mỗi thao tác một method) và hàm gọi một lần `create(path, ops)` trong cả 12 ngôn ngữ.
+- **SDK**: một đối tượng `Writer` (mỗi thao tác một phương thức) và hàm gọi một lần `create(path, ops)` trong cả 12 ngôn ngữ.
 - **CLI**: `ifcnext create spec.json -o out.ifc`.
-- **AI agent**: công cụ MCP `ifc_create` (xem [MCP server](mcp.html)), nên bạn có thể nhờ Claude tạo "một căn hộ 6 × 4 m có một phòng ngủ" và nhận về một file.
+- **trợ lý AI**: công cụ MCP `ifc_create` (xem [máy chủ MCP](mcp.html)), nên bạn có thể nhờ Claude tạo "một căn hộ 6 × 4 m có một phòng ngủ" và nhận về một tệp.
 - **HTTP**: `POST /api/v1/create` trên `ifcnext serve --allow-write`.
 
 ## Một căn hộ nhỏ chỉ với một lệnh {#a-small-flat-in-one-command}
@@ -62,7 +62,7 @@ Một spec gồm các tùy chọn của writer cộng với danh sách `ops`, ch
 }
 ```
 
-Ghi file, rồi đọc lại bằng chính công cụ đó:
+Ghi tệp, rồi đọc lại bằng chính công cụ đó:
 
 ```sh verify
 $ ifcnext create crates/ifcnext-write/examples/apartment.json -o flat.ifc
@@ -82,9 +82,9 @@ IFCDOOR	2
 
 Tường phía nam có kích thước 6 m × 3 m = 18 m²; trừ cửa đi (0.9 × 2.1) và cửa sổ (1.5 × 1.2) còn lại 14.31 m², tức 2.862 m³ với chiều dày 200 mm. Chuyển sang GLB (`ifcnext convert flat.ifc flat.glb`) để thấy các lỗ mở.
 
-## Từ code {#from-code}
+## Từ mã {#from-code}
 
-Mỗi SDK có một `Writer`: mở nó với đường dẫn và tùy chọn, gọi mỗi thao tác một method, rồi `finish` (hoặc đóng nó) để hoàn tất file. Các method nhận giá trị bắt buộc làm tham số, còn các trường khác của request thì truyền dưới dạng keyword argument hoặc map. Dưới đây là tường phía nam, sàn và một phòng trong mọi ngôn ngữ:
+Mỗi SDK có một `Writer`: mở nó với đường dẫn và tùy chọn, gọi mỗi thao tác một phương thức, rồi `finish` (hoặc đóng nó) để hoàn tất tệp. Các phương thức nhận giá trị bắt buộc làm tham số, còn các trường khác của yêu cầu thì truyền dưới dạng keyword argument hoặc map. Dưới đây là tường phía nam, sàn và một phòng trong mọi ngôn ngữ:
 
 <Tabs>
 <Tab label="Python">
@@ -197,7 +197,7 @@ ifcnext_close(w);
 <Tab label="Rust">
 
 ```rust
-// Cargo.toml: ifcnext = "0.9"
+// Cargo.toml: ifcnext = "0.10"
 let spec = serde_json::json!({
     "units": "mm",
     "ops": [
@@ -309,14 +309,14 @@ $summary = $w->finish();
 
 ## Đơn vị {#units}
 
-Chọn đơn vị chiều dài một lần, khi tạo file: `units` là `m` (mặc định), `cm`, `mm`, `ft` hoặc `in`. Mọi tọa độ, chiều dài, chiều dày và chiều cao bạn truyền vào đều theo đơn vị đó, và file khai báo đơn vị này, nên mọi trình xem IFC đều hiển thị đúng kích thước. Hãy chọn đơn vị mà số liệu của bạn vốn đang dùng: bản vẽ tính bằng milimét thì `units="mm"`; mô hình tính bằng feet thì `units="ft"`.
+Chọn đơn vị chiều dài một lần, khi tạo tệp: `units` là `m` (mặc định), `cm`, `mm`, `ft` hoặc `in`. Mọi tọa độ, chiều dài, chiều dày và chiều cao bạn truyền vào đều theo đơn vị đó, và tệp khai báo đơn vị này, nên mọi trình xem IFC đều hiển thị đúng kích thước. Hãy chọn đơn vị mà số liệu của bạn vốn đang dùng: bản vẽ tính bằng milimét thì `units="mm"`; mô hình tính bằng feet thì `units="ft"`.
 
 | Bạn viết | Với `units="mm"` | Với `units="m"` |
 |---|---|---|
 | Một tường từ `[0, 0]` đến `[6000, 0]`, cao `3000` | Dài 6 m, cao 3 m | Dài 6 km: sai đơn vị |
 | Một tường từ `[0, 0]` đến `[6, 0]`, cao `3` | Dài 6 mm: sai đơn vị | Dài 6 m, cao 3 m |
 
-Khối lượng cơ bản mà ifcnext điền vào (`Qto_WallBaseQuantities.Length`, diện tích, thể tích) dùng cùng đơn vị đó, và được đọc lại bằng `units()` như mô tả trong [Truy vấn: giá trị và đơn vị](querying.html#units). Thuộc tính bạn thêm bằng `pset` được lưu nguyên như khi truyền vào: chỉ viết `4.5` cho 4.5 m trong file tính bằng mét.
+Khối lượng cơ bản mà ifcnext điền vào (`Qto_WallBaseQuantities.Length`, diện tích, thể tích) dùng cùng đơn vị đó, và được đọc lại bằng `units()` như mô tả trong [Truy vấn: giá trị và đơn vị](querying.html#units). Thuộc tính bạn thêm bằng `pset` được lưu nguyên như khi truyền vào: chỉ viết `4.5` cho 4.5 m trong tệp tính bằng mét.
 
 ## Các thao tác {#operations}
 
@@ -334,23 +334,23 @@ Chiều dài tính theo `units` của writer (mặc định `m`, hoặc `mm`, `c
 | `beam` | `start` \[x,y,z\], `end` \[x,y,z\], `width`, `height` | `justify` (`center`, `top`, `bottom`) |
 | `box` | `class` (`IfcFurniture`, `IfcSanitaryTerminal`, ...), `min` \[x,y,z\], `max` \[x,y,z\] |   |
 | `element` | `class` | hình học bất kỳ theo tọa độ thế giới: `extrusions`, `items`, `mesh`, `placement` |
-| `opening` | `host` (id phần tử), hình học | `fill`: một id phần tử hoặc một request tạo phần tử |
+| `opening` | `host` (id phần tử), hình học | `fill`: một mã định danh phần tử hoặc một yêu cầu tạo phần tử |
 | `pset` | `element`, `name`, `properties` hoặc `quantities` |   |
 
-Mọi thao tác tạo phần tử còn nhận `name`, `description`, `tag`, `material` và `type` (theo tên hoặc id), `color`, `psets` (`{"Pset_WallCommon": {"FireRating": "REI60"}}`), `quantities`, `attributes` (thuộc tính riêng của lớp: `{"NominalDiameter": 0.016}` cho `IfcReinforcingBar`), và `key`, một id ổn định của riêng bạn (UniqueId của Revit, khóa trong cơ sở dữ liệu) để cho ra cùng một GlobalId ở mọi lần export. Giá trị của bạn được ưu tiên hơn giá trị tính toán. Request và reply đầy đủ của từng thao tác nằm trong `docs/ABI.md` (Writer).
+Mọi thao tác tạo phần tử còn nhận `name`, `description`, `tag`, `material` và `type` (theo tên hoặc id), `color`, `psets` (`{"Pset_WallCommon": {"FireRating": "REI60"}}`), `quantities`, `attributes` (thuộc tính riêng của lớp: `{"NominalDiameter": 0.016}` cho `IfcReinforcingBar`), và `key`, một mã định danh ổn định của riêng bạn (UniqueId của Revit, khóa trong cơ sở dữ liệu) để cho ra cùng một GlobalId ở mọi lần xuất. Giá trị của bạn được ưu tiên hơn giá trị tính toán. Yêu cầu và reply đầy đủ của từng thao tác nằm trong `docs/ABI.md` (Writer).
 
 ### Cửa đi, cửa sổ và lỗ mở {#openings}
 
-`openings` của một tường có dạng `{offset, width, height, sill?, kind?, name?, fill?}`. `offset` đo dọc theo tường từ `start` đến mép gần của lỗ mở. Mỗi lỗ mở là một `IfcOpeningElement` xuyên qua tường, được lấp bằng `IfcDoor` khi `sill` bằng 0 (mặc định), ngược lại bằng `IfcWindow`. Đặt `kind` là `door`, `window` hoặc `opening` để tự chọn; `"fill": false` hoặc `kind: "opening"` để lại một lỗ trống, còn `"fill": {"name": "D01", "type": "Single door"}` thêm các trường cho cửa đi hoặc cửa sổ. Reply của tường liệt kê các id: `{"id", "guid", "openings": [{"id", "fill"}]}`.
+`openings` của một tường có dạng `{offset, width, height, sill?, kind?, name?, fill?}`. `offset` đo dọc theo tường từ `start` đến mép gần của lỗ mở. Mỗi lỗ mở là một `IfcOpeningElement` xuyên qua tường, được lấp bằng `IfcDoor` khi `sill` bằng 0 (mặc định), ngược lại bằng `IfcWindow`. Đặt `kind` là `door`, `window` hoặc `opening` để tự chọn; `"fill": false` hoặc `kind: "opening"` để lại một lỗ trống, còn `"fill": {"name": "D01", "type": "Single door"}` thêm các trường cho cửa đi hoặc cửa sổ. Reply của tường liệt kê các mã định danh: `{"id", "guid", "openings": [{"id", "fill"}]}`.
 
 ### Lỗi {#errors}
 
-Một request sai sẽ thất bại với `bad_request` và nêu tên thao tác, ví dụ `ops[3] (wall): wall needs "height"`. `create` ghi vào một file tạm và chỉ đổi tên nó khi mọi thao tác đều thành công, nên lỗi không bao giờ để lại một mô hình ghi dở. File đã tồn tại sẽ bị từ chối, trừ khi bạn truyền `overwrite`.
+Một yêu cầu sai sẽ thất bại với `bad_request` và nêu tên thao tác, ví dụ `ops[3] (wall): wall needs "height"`. `create` ghi vào một tệp tạm và chỉ đổi tên nó khi mọi thao tác đều thành công, nên lỗi không bao giờ để lại một mô hình ghi dở. Tệp đã tồn tại sẽ bị từ chối, trừ khi bạn truyền `overwrite`.
 
-## Từ một AI agent {#from-an-ai-agent}
+## Từ một trợ lý AI {#from-an-ai-agent}
 
-`ifcnext mcp --root ./models --allow-write` cung cấp `ifc_create` bên cạnh các công cụ truy vấn (không có `--allow-write` thì nó chỉ cho biết sẽ ghi gì, tức là [chạy thử](mcp.html#dry-run)). Phần mô tả của công cụ dạy agent các thao tác ở trên, nên một prompt như *"Tạo designs/flat.ifc: một căn hộ 6 × 4 m, cao 3 m, cửa ra vào ở phía nam, một phòng ngủ ở phía đông có cửa sổ"* sẽ cho ra một file mà agent có thể kiểm tra ngay bằng `ifc_count` hoặc `ifc_elements`. Đường dẫn phải nằm trong `--root` và kết thúc bằng `.ifc`. Với `ifcnext serve`, công cụ này và `POST /api/v1/create` chỉ có khi bật `--allow-write`.
+`ifcnext mcp --root ./models --allow-write` cung cấp `ifc_create` bên cạnh các công cụ truy vấn (không có `--allow-write` thì nó chỉ cho biết sẽ ghi gì, tức là [chạy thử](mcp.html#dry-run)). Phần mô tả của công cụ dạy trợ lý AI các thao tác ở trên, nên một prompt như *"Tạo designs/flat.ifc: một căn hộ 6 × 4 m, cao 3 m, cửa ra vào ở phía nam, một phòng ngủ ở phía đông có cửa sổ"* sẽ cho ra một tệp mà trợ lý AI có thể kiểm tra ngay bằng `ifc_count` hoặc `ifc_elements`. Đường dẫn phải nằm trong `--root` và kết thúc bằng `.ifc`. Với `ifcnext serve`, công cụ này và `POST /api/v1/create` chỉ có khi bật `--allow-write`.
 
 ## Mức thấp hơn {#lower-level}
 
-Với các trình export đã có sẵn hình học (Revit, Blender, glTF), hãy dùng `element` với `mesh` hoặc `extrusions` và placement của riêng bạn; xem [Export IFC từ bất kỳ ứng dụng nào](ifc-export.html). Có thể kết hợp cả hai mức trong cùng một file.
+Với các trình xuất đã có sẵn hình học (Revit, Blender, glTF), hãy dùng `element` với `mesh` hoặc `extrusions` và phép định vị của riêng bạn; xem [Xuất IFC từ bất kỳ ứng dụng nào](ifc-export.html). Có thể kết hợp cả hai mức trong cùng một tệp.

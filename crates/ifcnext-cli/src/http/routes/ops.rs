@@ -2,7 +2,7 @@
 
 use crate::http::content::{header_file_name, tag_matches};
 use crate::http::limits::HeldBodyBytes;
-use crate::http::openapi::needs_post;
+use crate::http::openapi::{check_arguments, needs_post};
 use crate::http::reply::{Answer, ReplyContent};
 use crate::http::request::{header, JsonBody, Query};
 use crate::http::{conversion_turn, App};
@@ -49,6 +49,7 @@ pub(super) async fn run(app: &App, session: Session, call: Call, headers: &Heade
     if is_get && needs_post(&op) {
         return Err(OpError::new(ErrorCode::MethodNotAllowed, format!("{op}: POST /api/v1/{op} with a JSON body")).into());
     }
+    check_arguments(&op, &args)?;
     let (body, held) = body.unzip();
     args.extend(body.unwrap_or_default());
     let if_none_match = header(headers, "If-None-Match").map(str::to_string);

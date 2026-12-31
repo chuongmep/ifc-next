@@ -217,6 +217,38 @@ impl Default for Options {
 }
 
 impl Options {
+    /// The options that are set but change nothing in `format`: the key of each in the JSON
+    /// options, and the formats (or the mode) it is for.
+    pub fn without_effect(&self, format: Format) -> Vec<(&'static str, &'static str)> {
+        let (data, geometry) = (format.kind() == Kind::Data, format.kind() == Kind::Geometry);
+        let tasks = format == Format::Xer && self.activities == Activities::Tasks;
+        const DATA: &str = "tables";
+        const GEOMETRY: &str = "3D formats";
+        const ELEMENTS: &str = "a schedule of elements, not of tasks";
+        [
+            (tasks && !self.types.is_empty(), "types", ELEMENTS),
+            (tasks && !self.filters.is_empty(), "where", ELEMENTS),
+            (!data && self.tables.is_some(), "tables", DATA),
+            (!data && self.wide.is_some(), "wide", DATA),
+            (!data && self.select.is_some(), "select", DATA),
+            (!data && !self.properties, "properties", DATA),
+            (!geometry && self.exclude.is_some(), "exclude", GEOMETRY),
+            (!geometry && !self.openings, "openings", GEOMETRY),
+            (!geometry && self.segments != Options::default().segments, "segments", GEOMETRY),
+            (!geometry && self.y_up.is_some(), "y_up", GEOMETRY),
+            (!geometry && self.center, "center", GEOMETRY),
+            (format != Format::Glb && self.split_bytes.is_some_and(|b| b != geometry::DEFAULT_SPLIT), "split_mb", "glb"),
+            (format != Format::Gltf && self.embed, "embed", "gltf"),
+            (!matches!(format, Format::Glb | Format::Gltf) && self.instances > 0, "instances", "glb and gltf"),
+            (!matches!(format, Format::Csv | Format::Tsv) && self.for_excel, "for_excel", "csv and tsv"),
+            (format != Format::Xer && self.activities != Activities::Tasks, "activities", "xer"),
+            (format != Format::Duckdb && self.duckdb.is_some(), "duckdb", "duckdb"),
+        ]
+        .into_iter()
+        .filter_map(|(ignored, key, used_by)| ignored.then_some((key, used_by)))
+        .collect()
+    }
+
     /// [`Options::filters`], parsed.
     fn parsed_filters(&self) -> Result<Vec<Filter>> {
         self.filters.iter().map(|f| Filter::parse(f).map_err(|e| Error::option(format!("bad filter {f:?}: {e}")))).collect()

@@ -1,7 +1,7 @@
 //! The list of models: the files the API wrote and the IFC files of the root.
 
 use super::paths::{client_path, is_model, is_own, OWN_DIR};
-use super::store::version_json;
+use super::store::{version_json, MODEL_FIELDS};
 use super::Session;
 use crate::access::{self, Access};
 use crate::remote::LIST_MAX;
@@ -51,7 +51,7 @@ impl Session {
         };
         let after = s("created_after").map(|t| access::timestamp(&t)).transpose()?;
         let before = s("created_before").map(|t| access::timestamp(&t)).transpose()?;
-        let mut list = access::List::new(&q, "path", &["path", "name", "created_at", "bytes", "version"])?.text("search");
+        let mut list = access::List::new(&q, "path", &["path", "name", "created_at", "bytes", "version"])?.only_fields(MODEL_FIELDS)?.text("search");
         for (k, v) in [("project_id", &project), ("under", &under), ("created_after", &after), ("created_before", &before)] {
             if let Some(v) = v {
                 list = list.applied(k, json!(v));

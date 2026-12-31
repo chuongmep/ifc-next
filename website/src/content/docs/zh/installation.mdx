@@ -2,14 +2,14 @@
 title: "安装"
 description: "在 Windows、Linux 和 macOS 上安装 ifcnext 命令行工具和你所用语言的包：无需编译器，无需构建。"
 updated: "2026-12-22"
-source: "cc7a46247176"
+source: "705a6747c64f"
 ---
 
-<p class="lead">选择你想使用 ifcnext 的方式，运行一条命令即可。每个下载包都已包含所需的一切：无需编译器，无需构建。</p>
+<p class="lead">在终端中操作请安装命令行工具。要在应用中使用 ifcnext，请选择对应的 SDK。</p>
 
 ## 命令行 {#cli}
 
-打开终端，粘贴适用于你系统的那一行。它只为当前用户安装一个文件 `ifcnext`，无需管理员权限。AI 智能体（Claude、VS Code…）也通过命令行工具连接。分步说明以及你应该看到的内容：[安装命令行工具](install-cli.html)。
+在终端运行适用于当前系统的命令，即可为当前账户安装 `ifcnext`，无需管理员权限。连接 AI 助手时也会用到命令行工具。分步说明见[安装命令行工具](install-cli.html)。
 
 <Tabs>
 <Tab label="Windows (PowerShell)">
@@ -38,7 +38,7 @@ $ curl -fsSL https://ifcnext.org/install.sh | sh
 
 ```sh verify
 $ ifcnext --version
-ifcnext 0.9.0
+ifcnext 0.10.0
 ```
 
 以后要更新，运行 `ifcnext upgrade`，或再次运行同一条安装命令。下一步：阅读[快速入门](quickstart.html)，或通过 [MCP](mcp.html#connect-a-client) 连接 AI 智能体。
@@ -80,7 +80,7 @@ ifcnext 0.9.0
 <details>
 <summary>安装指定版本，或安装到其他文件夹</summary>
 
-在运行安装命令之前设置：`IFCNEXT_VERSION=0.9.0` 指定版本， `IFCNEXT_INSTALL=<folder>` 指定其他文件夹。脚本会用该发布版本的 `SHA256SUMS.txt` 校验下载内容。它安装到 `~/.local/bin`（macOS、Linux）或 `%LOCALAPPDATA%\Programs\ifcnext`（Windows，并加入用户的 `PATH`）。
+在运行安装命令之前设置：`IFCNEXT_VERSION=0.10.0` 指定版本， `IFCNEXT_INSTALL=<folder>` 指定其他文件夹。脚本会用该发布版本的 `SHA256SUMS.txt` 校验下载内容。它安装到 `~/.local/bin`（macOS、Linux）或 `%LOCALAPPDATA%\Programs\ifcnext`（Windows，并加入用户的 `PATH`）。
 
 </details>
 
@@ -101,7 +101,7 @@ Docker：`docker run --rm -v "$PWD:/data" ghcr.io/chuongmep/ifc-next:latest info
 <details>
 <summary>卸载</summary>
 
-删除可执行文件（`~/.local/bin/ifcnext`，Windows 上则删除文件夹 `%LOCALAPPDATA%\Programs\ifcnext`）。 在此之前，可用 `ifcnext doctor --clean-all` 清空其[缓存](large-models.html#cache)，这是它自行写入的唯一其他位置。
+删除可执行文件（`~/.local/bin/ifcnext`，Windows 上则删除文件夹 `%LOCALAPPDATA%\Programs\ifcnext`）。在此之前，可用 `ifcnext doctor --clean-all` 清空其[缓存](large-models.html#cache)，这是它自行写入的唯一其他位置。
 
 </details>
 

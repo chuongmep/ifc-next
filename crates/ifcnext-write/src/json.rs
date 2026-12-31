@@ -16,7 +16,9 @@
 //! | `wall`, `slab`, `space`, `column`, `beam`, `box` | see [`crate::shapes`] | as `element` |
 //! | `finish` | | summary |
 
+pub use crate::keys::unread_sidecar;
 use crate::args::{self, optional_number, optional_string};
+pub use crate::keys::line_breaks;
 use crate::*;
 use serde_json::{json, Map, Value as Json};
 use std::collections::{HashMap, HashSet};
@@ -690,7 +692,9 @@ impl<W: Write> Session<W> {
         let before = self.w.as_ref().map(|w| w.next_id());
         let res = self.run_op(op, req, bin);
         if res.is_ok() {
+            self.warn_all(line_breaks(op, req).into_iter().collect());
             self.warn_all(crate::keys::unread(op, req));
+            self.warn_all(crate::shapes::doubtful(op, req));
         }
         if let Err(e) = &res {
             if self.w.as_ref().map(|w| w.next_id()) != before || e.kind == ErrorKind::Io {
@@ -926,7 +930,8 @@ mod tests {
         assert!(t.contains("IFCPROPERTYSINGLEVALUE('LoadBearing',$,IFCBOOLEAN(.F.),$)"));
         assert!(t.contains("IFCLENGTHMEASURE(2.)"));
         assert!(t.contains("IFCQUANTITYAREA('NetArea',$,$,2.,$)"));
-        assert!(t.contains("'Body','Tessellation'") || t.contains("'Body','SolidModel'") || t.contains("'Body','Tessellation'"));
+        // an extrusion next to a mesh
+        assert!(t.contains("'Body','SurfaceOrSolidModel'"));
     }
 
     /// GlobalIds of every rooted entity (`#n=IFCX('22 chars',...`).

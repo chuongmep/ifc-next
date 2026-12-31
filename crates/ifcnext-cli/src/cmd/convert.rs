@@ -26,6 +26,19 @@ fn fail(e: ifcnext_convert::Error) -> Fail {
     }
 }
 
+/// The flag that sets the option `key`.
+fn flag(key: &str, a: &ConvertArgs) -> String {
+    match key {
+        "types" => "--type".into(),
+        "wide" if a.narrow => "--narrow".into(),
+        "properties" => "--no-properties".into(),
+        "openings" => "--no-openings".into(),
+        "y_up" if a.z_up => "--z-up".into(),
+        "split_mb" => "--glb-split-mb".into(),
+        _ => format!("--{}", key.replace('_', "-")),
+    }
+}
+
 /// The options of the flags.
 fn options(a: &ConvertArgs, input: &Path) -> Result<Options, Fail> {
     // the same ranges as the JSON options of the `convert` operation
@@ -50,7 +63,8 @@ fn options(a: &ConvertArgs, input: &Path) -> Result<Options, Fail> {
         select: a.select.clone(),
         properties: !a.no_properties,
         source: input.file_name().map(|n| n.to_string_lossy().to_string()),
-        exclude: a.exclude.clone(),
+        // `--exclude ""`: leave nothing out
+        exclude: a.exclude.as_ref().map(|types| types.iter().filter(|t| !t.trim().is_empty()).cloned().collect()),
         openings: !a.no_openings,
         segments: a.segments,
         y_up: if a.y_up { Some(true) } else if a.z_up { Some(false) } else { None },
@@ -76,13 +90,29 @@ pub fn run(cx: &Ctx, a: ConvertArgs) -> CommandResult {
     };
     // option errors (an unknown format, a bad filter) before a large model is read
     let o = options(&a, input)?;
+    let to_stdout = output.as_os_str() == "-";
+    if to_stdout && o.format.is_none() {
+        return Err(Fail::input("the output - is standard output: say the format with --to, e.g. --to csv (a file of that name is ./-)"));
+    }
+    if to_stdout && cx.fmt != Format::Text {
+        return Err(Fail::input("the output - is standard output, where -f prints the report: write the output to a file, or drop -f"));
+    }
     if o.format.is_none() {
         To::from_path(output).map_err(fail)?;
     }
     super::not_the_input(input, output)?;
     let (m, parse) = cx.load(input)?;
-    let mut r = ifcnext_convert::convert_file(&m, output, &o).map_err(fail)?;
-    let asked = json!({"types": a.types, "where": a.filters, "select": a.select, "exclude": a.exclude});
+    let mut r = if to_stdout {
+        let (bytes, mut r) = ifcnext_convert::convert_bytes(&m, &o).map_err(fail)?;
+        let mut out = io::stdout().lock();
+        out.write_all(&bytes).and_then(|()| out.flush())?;
+        r.files = vec!["standard output".into()];
+        r
+    } else {
+        ifcnext_convert::convert_file(&m, output, &o).map_err(fail)?
+    };
+    r.warnings.extend(o.without_effect(r.format).into_iter().map(|(key, used_by)| format!("{} has no effect on {}: it is for {used_by}", flag(key, &a), r.format.name())));
+    let asked = json!({"types": a.types, "where": a.filters, "select": a.select, "exclude": o.exclude});
     r.warnings.extend(ifcnext_ops::ops::convert::model_warnings(&m, &asked, &r).map_err(op_fail)?);
     summary(cx.fmt, &r, parse)?;
     // a file without anything in it, since every element failed, is no success

@@ -605,7 +605,7 @@ dependencies = [
 
 [[package]]
 name = "ifcnext"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "ifcnext-clash",
  "ifcnext-convert",
@@ -618,7 +618,7 @@ dependencies = [
 
 [[package]]
 name = "ifcnext-clash"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "ifcnext-core",
  "log",
@@ -628,7 +628,7 @@ dependencies = [
 
 [[package]]
 name = "ifcnext-cli"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "axum",
  "clap",
@@ -662,7 +662,7 @@ dependencies = [
 
 [[package]]
 name = "ifcnext-convert"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "flate2",
  "ifcnext-core",
@@ -674,7 +674,7 @@ dependencies = [
 
 [[package]]
 name = "ifcnext-core"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "ifcnext-write",
  "libc",
@@ -686,7 +686,7 @@ dependencies = [
 
 [[package]]
 name = "ifcnext-edit"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "ifcnext-core",
  "ifcnext-write",
@@ -697,7 +697,7 @@ dependencies = [
 
 [[package]]
 name = "ifcnext-ffi"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "flate2",
  "ifcnext-core",
@@ -708,7 +708,7 @@ dependencies = [
 
 [[package]]
 name = "ifcnext-ops"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "flate2",
  "ifcnext-clash",
@@ -724,7 +724,7 @@ dependencies = [
 
 [[package]]
 name = "ifcnext-validate"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "ifcnext-core",
  "ifcnext-write",
@@ -738,7 +738,7 @@ dependencies = [
 
 [[package]]
 name = "ifcnext-wasm"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "ifcnext-clash",
  "ifcnext-convert",
@@ -750,7 +750,7 @@ dependencies = [
 
 [[package]]
 name = "ifcnext-write"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "ifcnext-core",
  "serde_json",
@@ -1175,16 +1175,16 @@ dependencies = [
 
 [[package]]
 name = "tokio"
-version = "1.54.2"
+version = "1.55.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
+checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
 dependencies = [
  "bytes",
  "libc",
  "mio",
  "pin-project-lite",
  "socket2",
- "windows-sys 0.61.2",
+ "windows-link 0.101.0",
 ]
 
 [[package]]

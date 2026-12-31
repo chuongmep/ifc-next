@@ -4,11 +4,11 @@ description: "Install the ifcnext command line and the package for your language
 updated: "2026-12-22"
 ---
 
-<p class="lead">Pick how you want to use ifcnext and run one command. Every download contains everything it needs: no compiler, nothing to build.</p>
+<p class="lead">Choose the command line to work in a terminal or install an SDK to use ifcnext in your application.</p>
 
 ## Command line {#cli}
 
-Open a terminal and paste the line for your system. It installs one file, `ifcnext`, for your user only, with no administrator rights. The command line also connects AI agents (Claude, VS Code…). Step by step, with what you should see: [Install the command line](install-cli.html).
+Run the command for your operating system in a terminal. It installs `ifcnext` for your account without administrator privileges. The CLI also connects AI assistants to your models. See [Install the CLI](install-cli.html) for a walkthrough.
 
 <Tabs>
 <Tab label="Windows (PowerShell)">
@@ -37,7 +37,7 @@ $ curl -fsSL https://ifcnext.org/install.sh | sh
 
 ```sh verify
 $ ifcnext --version
-ifcnext 0.9.0
+ifcnext 0.10.0
 ```
 
 To update, run `ifcnext upgrade`, or the install command again. Next: the [Quickstart](quickstart.html), or connect an AI agent with [MCP](mcp.html#connect-a-client).
@@ -79,7 +79,7 @@ Supported systems: Windows, macOS and Linux, on x64 and ARM64 (Apple Silicon inc
 <details>
 <summary>Install a given version, or into another folder</summary>
 
-Set these before the install command: `IFCNEXT_VERSION=0.9.0` for a given version, `IFCNEXT_INSTALL=<folder>` for another folder. The script checks the download against the release's `SHA256SUMS.txt`. It installs to `~/.local/bin` (macOS, Linux) or `%LOCALAPPDATA%\Programs\ifcnext` (Windows, added to your user `PATH`).
+Set these before the install command: `IFCNEXT_VERSION=0.10.0` for a given version, `IFCNEXT_INSTALL=<folder>` for another folder. The script checks the download against the release's `SHA256SUMS.txt`. It installs to `~/.local/bin` (macOS, Linux) or `%LOCALAPPDATA%\Programs\ifcnext` (Windows, added to your user `PATH`).
 
 </details>
 

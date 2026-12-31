@@ -572,6 +572,23 @@ fn xer_from_elements() {
 }
 
 #[test]
+fn options_without_effect_are_named() {
+    let keys = |o: &Options, f: Format| o.without_effect(f).into_iter().map(|x| x.0).collect::<Vec<_>>();
+    let o = Options { center: true, for_excel: true, ..opts() };
+    assert_eq!(keys(&o, Format::Csv), ["center"]);
+    assert_eq!(keys(&o, Format::Xlsx), ["center", "for_excel"]);
+    assert_eq!(keys(&o, Format::Glb), ["for_excel"]);
+    let all = serde_json::json!({"tables": "elements", "wide": true, "select": "name", "properties": false, "exclude": "", "openings": false, "segments": 12, "y_up": true,
+        "center": true, "split_mb": 10, "embed": true, "instances": 2, "for_excel": true, "activities": "elements", "duckdb": "x"});
+    let o = Options::from_json(&all).unwrap();
+    assert_eq!(keys(&o, Format::Stl).len(), 10);
+    for f in ["csv", "xlsx", "xer", "glb", "gltf", "obj", "duckdb"] {
+        assert_eq!(keys(&Options::default(), Format::parse(f).unwrap()), [""; 0]);
+    }
+    assert_eq!(keys(&Options { types: vec!["IfcWall".into()], ..opts() }, Format::Xer), ["types"]);
+}
+
+#[test]
 fn geometry_options() {
     let d = scratch("geom");
     let m = wall();

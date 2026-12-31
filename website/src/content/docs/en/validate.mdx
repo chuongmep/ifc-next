@@ -4,7 +4,7 @@ description: "Check IFC model data against rules with ifcnext: formulas over att
 updated: "2026-12-24"
 ---
 
-<p class="lead">`ifcnext validate` checks a model's data against **rules**. A rule is a formula over an element's attributes, properties and relations, with regular expressions; the engine runs a whole rule set in one parallel pass and lists, for each rule, the elements that fail and the values it read. The same rules run in every SDK, over HTTP, for AI agents through MCP, and in the browser.</p>
+<p class="lead">Run `ifcnext validate` with an IDS file or your own rules. The report lists which elements failed each check and the values it found.</p>
 
 ## Quick start
 
@@ -18,7 +18,7 @@ FAIL error   R02  IfcWall, IfcSlab: [Tag] is not null  (0/2 passed)
 2 rules: 1 passed, 1 failed (2 issues), 0 not checked, over 2 elements in … ms
 ```
 
-The exit code is 1 when a rule of severity `error` fails, so a model can be checked in CI. Larger rule sets live in a file, one formula per line or JSON:
+If a rule with severity `error` fails, the command exits with code 1. Use this to stop a CI job. For larger rule sets, save the rules as JSON or write one formula per line in a text file.
 
 ```sh
 ifcnext validate model.ifc --rules rules.json
@@ -76,7 +76,7 @@ In the SDKs, over HTTP and for MCP, give the text `"schema"` as the rules: `m.va
 | `quality.unused` | Shapes and solids that nothing uses |
 | `quality.heavy` | Elements with 2 % or more of all triangles, the heaviest first |
 
-These are warnings, and `quality.heavy` is information: the exit code stays 0. Choose checks with `--only quality.volume,quality.far`.
+These checks report warnings, except for `quality.heavy`, which is informational. The exit code remains 0. To check only volume and distance from the origin, use `--only quality.volume,quality.far`.
 
 ```sh verify
 $ ifcnext validate sample/use-cases/models/questions/wrong-quantities.ifc --quality --only quality.volume,quality.units

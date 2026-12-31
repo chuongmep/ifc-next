@@ -123,10 +123,8 @@ echo json_encode($report, JSON_PRETTY_PRINT), "\\n";`, null],
 const logging = (l) => {
   const [snippet, note] = LOGGING[l.slug] ?? [null, null];
   return `<h3 id="logging">Logging and bug reports</h3>
-<p>The library keeps its last 500 log records in memory and can also write them to a file or to stderr, for the
-whole process; it never logs model contents or secrets. The ${c("IFCNEXT_LOG")} and ${c("IFCNEXT_LOG_FILE")}
-environment variables set the same at start-up. The diagnostics report (version, platform, log settings, recent
-records, last error) is what to attach to a bug report. Details on <a href="logging.html">Logging and diagnostics</a>.</p>
+<p>The library keeps the last 500 log entries in memory. Set ${c("IFCNEXT_LOG")} and ${c("IFCNEXT_LOG_FILE")} at startup to control the log level and destination for the whole process. You can log to a file or to stderr. Logs exclude model contents and secrets.</p>
+<p>When reporting a bug, attach the diagnostic report. It includes the version, platform, logging settings, recent entries and last error. See <a href="logging.html">Logging and diagnostics</a> for details.</p>
 ${snippet ? code(l.hl, snippet) : ""}
 ${note ? `<p>${note}</p>` : ""}`;
 };
@@ -154,7 +152,7 @@ const PKG = {
 <p>One crate with no native dependencies: nothing else to install. It holds the reader, queries and geometry at its
 root, and ${c("ifcnext::write")} (new files), ${c("ifcnext::edit")} (existing files), ${c("ifcnext::clash")}
 (clash detection), ${c("ifcnext::convert")} (other formats) and ${c("ifcnext::validate")} (data checks) as modules, each a feature that is on by default. Only the reader:
-${c('ifcnext = { version = "0.9", default-features = false }')}. Each part is also published on its own
+${c('ifcnext = { version = "0.10", default-features = false }')}. Each part is also published on its own
 (${c("ifcnext-core")}, ${c("ifcnext-write")}, ${c("ifcnext-edit")}, ${c("ifcnext-clash")}, ${c("ifcnext-convert")}, ${c("ifcnext-validate")}), and the command
 line with ${c("cargo install ifcnext-cli")}.</p>`,
   },
@@ -852,15 +850,12 @@ const unitsSection = (l) => {
     : "Without fields it gives only the project's units.";
   return `
 <h3 id="units">Property values, with and without units</h3>
-<p>Property and quantity values come back as plain values: numbers in the units of the project, text and booleans. Select
-${c("props")} for every property set of an element, or one field as ${c("Pset.Property")}. To show a number with its
-unit, ask ${c(call)}: it gives the unit of each field that has one (the project's unit for
-that kind of value: a value with a unit of its own is converted to it). Text, booleans and counts have no unit. ${project}</p>
+<p>Select ${c("props")} to read all property sets for an element, or ${c("Pset.Property")} to read one field. Numeric values use the project units. If a property specifies another unit, ifcnext converts the value to the project unit.</p>
+<p>Use ${c(call)} to look up the unit for each field. Text, booleans and counts have no unit. ${project}</p>
 ${code(l.hl, read(dir + file))}
-<p>For the sample model it prints:</p>
+<p>The sample model produces this output.</p>
 <pre><code>${esc(read(out))}</code></pre>
-<p>A length in a model in millimetres is in millimetres. See
-<a href="querying.html#units">Values and units</a> for how filters compare values.</p>`;
+<p>In this example, the wall is 4 metres long. The result is 4000 because the project uses millimetres. See <a href="querying.html#units">Values and units</a> before comparing measurements across models.</p>`;
 };
 
 // Clash detection section of each SDK page. The code is in website/tools/snippets/clash/<slug>.<ext>
@@ -887,28 +882,28 @@ const clashSection = (l) => {
     ? `Send ${c(one)} to ${c("ifcnext_call")} on an open model to check its elements against each other`
     : `${c(one)} checks the elements of a model against each other`;
   return `<h2 id="clash">5. Clash detection</h2>
-<p>${how}. Each test has a ${c("kind")}: ${c("hard")} (elements overlap), ${c("clearance")} (closer than
-${c("tolerance")} metres) or ${c("duplicate")} (the same element twice). Its ${c("a")} and ${c("b")} pick the two sides
-with ${c("types")} and ${c("where")}, as in queries; without ${c("b")}, every pair within ${c("a")} is checked.
-${l.slug === "c" ? `The same call with a ${c("NULL")} handle and ${c(many)}` : l.slug === "rust" ? `${c("run")} with several ${c("(name, &model)")} pairs` : c(many)}
-checks several files together, for example architecture against MEP.</p>
+<p>${how}. Set ${c("kind")} to choose what to check.</p>
+<ul>
+<li>${c("hard")} finds elements that overlap.</li>
+<li>${c("clearance")} finds pairs separated by less than ${c("tolerance")} metres.</li>
+<li>${c("duplicate")} finds duplicate elements.</li>
+</ul>
+<p>Use ${c("types")} and ${c("where")} to define groups ${c("a")} and ${c("b")}. Omit ${c("b")} to check every pair within ${c("a")}.</p>
+<p>${l.slug === "c" ? `The same call with a ${c("NULL")} handle and ${c(many)}` : l.slug === "rust" ? `${c("run")} with several ${c("(name, &model)")} pairs` : c(many)} checks several files together. For example, you can compare an architectural model with an MEP model.</p>
 ${code(l.hl, snip(file))}
 ${l.slug === "c" ? `<p>The comment is the reply for the sample model ${c("crates/ifcnext-core/tests/data/clash.ifc")}, shortened.</p>
 ` : `<p>For the sample model ${c("crates/ifcnext-core/tests/data/clash.ifc")} it prints:</p>
 <pre><code>${esc(snip("output.txt"))}</code></pre>
-`}<p>Distances are in metres whatever the file's units: negative is how deep the elements overlap, positive the gap
-left. Each clash also has both elements' ${c("id")}, ${c("guid")}, ${c("type")} and ${c("storey")}, and a ${c("point")} and
-${c("box")} to zoom to. Every test option is in the <a href="cli.html#clash">clash reference</a>.</p>`;
+`}<p>Distances are always in metres. A negative value gives the depth of overlap. A positive value gives the gap between the elements.</p>
+<p>Identify each element by its ${c("id")}, ${c("guid")}, ${c("type")} and ${c("storey")}. Use ${c("point")} and ${c("box")} to zoom to the clash. See the <a href="cli.html#clash">clash reference</a> for all test options.</p>`;
 };
 
 const treeSection = (l) => {
   const [call, , src] = TREE[l.slug];
   return `<h2 id="tree">4. Spatial tree</h2>
-<p>${c(call.replace(/&lt;/g, "<").replace(/&gt;/g, ">"))} returns the model's structure as a tree: the project, then site,
-building, storeys and spaces, then the elements in each. Every node has an ${c("id")}, its ${c("type")}, ${c("name")}
-and ${c("guid")}, and its ${c("children")}. Use it to fill a tree view in an app or to walk a model storey by storey.</p>
+<p>${c(call.replace(/&lt;/g, "<").replace(/&gt;/g, ">"))} returns the spatial tree. Start at the project and follow ${c("children")} through sites, buildings, storeys and spaces to the elements they contain. Each node includes its ${c("id")}, ${c("type")}, ${c("name")} and ${c("guid")}.</p>
 ${code(l.hl, src)}
-<p>For the sample model it prints:</p>
+<p>The sample model produces this output.</p>
 <pre><code>IFCPROJECT Demo École
   IFCSITE Site
     IFCBUILDING Building
@@ -959,8 +954,7 @@ ${l.load}`}
 <p>Requirements: ${l.needs}.</p>
 
 <h2>2. Complete example</h2>
-<p>The example opens a model, prints its schema, counts walls, streams wall and slab records, groups them by storey
-and shows how an error arrives. The sections after it explain each part.</p>
+<p>The example prints the IFC schema and wall count, reads walls and slabs as a stream, then groups them by storey. The last step shows how to handle an error.</p>
 <pre data-lang="${l.hl}" data-source="${l.file}"><code>${esc(src)}</code></pre>
 
 <h3>Run it</h3>
@@ -972,16 +966,14 @@ ${l.runNote ? `<p>${l.runNote}</p>` : ""}
 <pre data-source="${l.out}"><code>${esc(out)}</code></pre>
 
 <h2>3. Queries</h2>
-<p>All languages share the query model of the <a href="querying.html">querying guide</a>:</p>
+<p>Choose which elements to include and which fields to return. The <a href="querying.html">query guide</a> explains how to combine filters.</p>
 ${table(["Argument", "Meaning", "Example value"], [
-  [c("types"), "Exact IFC classes; list subtypes yourself (<a href=\"querying.html\">why</a>)", c("[\"IfcWall\", \"IfcSlab\"]")],
-  [c("where"), "Filters, all must match (<a href=\"querying.html\">syntax</a>)", c("[\"storey=Level 1\", \"Pset_WallCommon.IsExternal=true\"]")],
+  [c("types"), "Use exact class names or a wildcard to include subtypes (<a href=\"querying.html\">why</a>)", c("[\"IfcWall\", \"IfcSlab\"]")],
+  [c("where"), "All filters must match (<a href=\"querying.html\">syntax</a>)", c("[\"storey=Level 1\", \"Pset_WallCommon.IsExternal=true\"]")],
   [c("select"), "Fields of each record (<code>id</code>, <code>type</code>, <code>name</code>, <code>storey</code>, <code>Pset.Prop</code>…)", c("[\"id\", \"name\", \"storey\"]")],
-  [c("limit"), "Stop after N records", c("100")],
+  [c("limit"), "Maximum number of records", c("100")],
 ])}
-<p>Operations without a typed helper go through the generic call with the operation name and its arguments as in the
-<a href="c-abi.html">operation reference</a>. The example does this for ${c("group")}. New operations added to the
-library work right away, without updating the binding.</p>${unitsSection(l)}
+<p>${l.slug === "rust" ? `The example uses ${c("group")} to count elements by storey. See the <a href="c-abi.html">operation reference</a> for the corresponding JSON requests.` : `If the SDK has no dedicated method for an operation, pass its name and arguments to the generic call, as the example does for ${c("group")}. See the <a href="c-abi.html">operation reference</a> for accepted arguments.`}</p>${unitsSection(l)}
 
 ${treeSection(l)}
 
@@ -989,8 +981,7 @@ ${clashSection(l)}
 
 <h2>6. Streaming and cleanup</h2>
 <p>${l.stream}</p>
-<p>Open a model once and reuse it: with a saved index opening takes milliseconds even
-for very large files (see <a href="large-models.html">large models</a>).</p>
+<p>Keep the model open while you run several queries. A saved index speeds up subsequent opens, especially for <a href="large-models.html">large models</a>.</p>
 
 <h2>7. Errors</h2>
 <p>${l.errors}</p>
@@ -1003,15 +994,10 @@ ${table(["Call", "Returns", "Notes"], [...l.api, [esc(UNITS[l.slug][1]), UNITS[l
 ${l.extra || ""}
 
 <h2 id="writing">9. Create IFC files</h2>
-<p>The binding also writes IFC: a ${c("Writer")} with one method per building operation (storey, wall with doors and
-windows, slab, space, column, beam, box, element, opening, pset) and a one-call ${c("create(path, ops)")}. The smoke
-test of the binding writes a wall with a
-door and a window plus a slab and reads it back. The ${l.name} code and the operation language are on
-<a href="create-ifc.html">Create IFC files</a>.</p>
+<p>Use ${c("Writer")} to add storeys, walls, doors, windows and slabs one step at a time. If you already have a list of operations, pass it to ${c("create(path, ops)")}. See <a href="create-ifc.html">Create IFC files</a> for examples in ${l.name}.</p>
 
 <h2 id="from-source">Working on ifcnext itself?</h2>
-<p>Everything above uses the published packages. To change the engine or the binding, or to target a platform without
-a prebuilt library, see <a href="build-from-source.html#${l.slug}">Build from source: ${l.name}</a>.</p>
+<p>To modify the engine or SDK, or to target a platform without a prebuilt library, follow the <a href="build-from-source.html#${l.slug}">${l.name} build instructions</a>.</p>
 
 <h2>Next steps</h2>
 <div class="cards">
@@ -1069,19 +1055,17 @@ ${l.runRepo || l.run}`;
 <main>
 <!-- Generated by website/tools/sdk-pages.mjs: edit that, not this page. -->
 <h1>${title}</h1>
-<p class="lead">For contributors and for platforms without a prebuilt package: build the command line and the native
-library from the repository, and use each language binding straight from a checkout.</p>
+<p class="lead">Build the CLI and native library from source if you are modifying ifcnext or need a build for another platform.</p>
 
 <div class="callout">
-<strong>Just using ifcnext?</strong>
-You do not need any of this. Install the command line or the package for your language as shown on
-<a href="installation.html">Installation</a>: every package already contains the native library.
+<strong>Looking for an installer?</strong>
+Follow the <a href="installation.html">installation guide</a> to get the CLI or a package for your language. You can skip the build steps below.
 </div>
 
 <h2 id="requirements">Requirements</h2>
 ${table(["Component", "Version", "Notes"], [
   ["Rust toolchain", "1.88 or newer", `Install with <a href="https://rustup.rs">rustup</a>. Stable channel.`],
-  ["C compiler / linker", "Platform default", "MSVC Build Tools on Windows, <code>cc</code> on Linux, Xcode CLT on macOS. Rust needs one anyway."],
+  ["C compiler / linker", "Platform default", "MSVC Build Tools on Windows, <code>cc</code> on Linux, Xcode CLT on macOS. Rust uses it to link the executable."],
   ["Disk", "~1.5 GB", "For the <code>target/</code> build directory"],
   ["Everything else", "—", "No OpenCASCADE, CGAL, Boost or Python. No code generation step."],
 ])}

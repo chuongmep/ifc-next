@@ -1,17 +1,17 @@
 ---
-title: "Hướng dẫn C SDK"
-description: "Dùng ifcnext từ C: cài đặt, nạp thư viện, truy vấn phần tử, stream, xử lý lỗi. Ví dụ hoàn chỉnh kèm đầu ra mong đợi."
+title: "Hướng dẫn SDK C"
+description: "Dùng ifcnext từ C: cài đặt, nạp thư viện, truy vấn phần tử, luồng dữ liệu, xử lý lỗi. Ví dụ hoàn chỉnh kèm đầu ra mong đợi."
 updated: "2026-12-11"
-source: "9e319afa3ae0"
+source: "34ff2a870190"
 ---
 
-<p class="lead">Dùng ifcnext từ C: tải một archive chứa header và thư viện, link nó, rồi gửi các request JSON.</p>
+<p class="lead">Tải gói gồm thư viện và tệp tiêu đề C. Sau khi liên kết thư viện, bạn có thể gửi yêu cầu JSON để truy vấn mô hình.</p>
 
 <Video name="sdk-cpp" />
 
 ## 1. Cài đặt {#1-install}
 
-Tải `ifcnext-c-0.9.0-<platform>.zip` cho nền tảng của bạn (`win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`) từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) rồi giải nén:
+Tải `ifcnext-c-0.10.0-<platform>.zip` cho nền tảng của bạn (`win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`) từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) rồi giải nén:
 
 ```text
 include/ifcnext.h      the C API
@@ -41,7 +41,7 @@ Yêu cầu: bất kỳ trình biên dịch C99 nào (MSVC, gcc, clang).
 
 ## 2. Ví dụ hoàn chỉnh {#2-complete-example}
 
-Ví dụ mở một mô hình, in schema của nó, đếm tường, stream các bản ghi tường và sàn, nhóm chúng theo tầng và cho thấy lỗi được trả về như thế nào. Các phần sau giải thích từng bước.
+Ví dụ này hiển thị phiên bản IFC và số tường, đọc lần lượt dữ liệu tường và sàn rồi nhóm theo tầng. Bước cuối minh họa cách xử lý lỗi.
 
 ```c source="bindings/c/example.c"
 /* ifcnext from C: the example used in the docs (ifcnext.org/docs/sdk-c.html).
@@ -161,20 +161,22 @@ error: bad_request
 
 ## 3. Truy vấn {#3-queries}
 
-Mọi ngôn ngữ dùng chung mô hình truy vấn trong [hướng dẫn truy vấn](querying.html):
+Bảng dưới đây tóm tắt các tham số. Xem [hướng dẫn truy vấn](querying.html) để kết hợp nhiều điều kiện.
 
 | Tham số | Ý nghĩa | Giá trị ví dụ |
 |---|---|---|
-| `types` | Đúng tên class IFC; kiểu con phải tự liệt kê ([vì sao](querying.html)) | `["IfcWall", "IfcSlab"]` |
+| `types` | Nhập đúng tên lớp hoặc dùng [ký tự đại diện](querying.html) để chọn cả các lớp con. | `["IfcWall", "IfcSlab"]` |
 | `where` | Bộ lọc, tất cả phải khớp ([cú pháp](querying.html)) | `["storey=Level 1", "Pset_WallCommon.IsExternal=true"]` |
 | `select` | Các trường của mỗi bản ghi (`id`, `type`, `name`, `storey`, `Pset.Prop`…) | `["id", "name", "storey"]` |
 | `limit` | Dừng sau N bản ghi | `100` |
 
-Thao tác không có helper riêng được gọi qua lời gọi chung, với tên thao tác và tham số như trong [tài liệu tham chiếu thao tác](c-abi.html). Ví dụ làm như vậy với `group`. Thao tác mới thêm vào thư viện dùng được ngay, không cần cập nhật binding.
+Thao tác không có hàm hỗ trợ riêng được gọi qua lời gọi chung, với tên thao tác và tham số như trong [tài liệu tham chiếu thao tác](c-abi.html). Ví dụ làm như vậy với `group`. Thao tác mới thêm vào thư viện dùng được ngay, không cần cập nhật lớp liên kết.
 
 ### Giá trị thuộc tính, có và không có đơn vị {#units}
 
-Giá trị của property và quantity trả về dạng thô: số theo đơn vị của dự án, chữ và true/false. Chọn `props` để lấy mọi property set của một phần tử, hoặc một trường dạng `Pset.Property`. Muốn hiện số kèm đơn vị, gọi `{"op":"units","fields":[…]}`: hàm này trả về đơn vị của mỗi trường có đơn vị (đơn vị của dự án cho loại giá trị đó: giá trị có đơn vị riêng được quy đổi sang đơn vị này). Chữ, true/false và số đếm không có đơn vị. Gọi không kèm trường thì chỉ nhận đơn vị của dự án.
+Chọn `props` để lấy tất cả bộ thuộc tính hoặc dùng `Pset.Property` để lấy một trường cụ thể. Các đại lượng được quy đổi về đơn vị của dự án.
+
+Gọi `{"op":"units","fields":[…]}` để tra đơn vị của các trường đã chọn. Nếu không truyền tên trường, bạn chỉ nhận được danh sách đơn vị của dự án. Văn bản, giá trị đúng/sai và số đếm không có đơn vị.
 
 ```c
 /* element records carry the values as they are in the file; "units" names their units */
@@ -186,17 +188,17 @@ ifcnext_free(json);
 ifcnext_free(bin);
 ```
 
-Với mô hình mẫu, kết quả là:
+Kết quả trên mô hình mẫu
 
 ```text
 {"fields":{"Qto_WallBaseQuantities.Length":"mm"},"project":{"LENGTHUNIT":"mm","PLANEANGLEUNIT":"rad"}}
 ```
 
-Chiều dài trong mô hình tính bằng milimét là milimét. Xem [Giá trị và đơn vị](querying.html#units) để biết bộ lọc so sánh giá trị thế nào.
+Trong ví dụ này, giá trị 4000 tương ứng với 4 m vì dự án dùng milimét. Xem [Giá trị và đơn vị](querying.html#units) để biết bộ lọc so sánh giá trị thế nào.
 
 ## 4. Cây không gian {#tree}
 
-`ifcnext_call(m, "{\"op\":\"tree\"}", …)` trả về cấu trúc của mô hình dưới dạng cây: project, rồi site, building, các tầng và không gian, rồi các phần tử trong từng mục. Mỗi nút có `id`, `type`, `name` và `guid`, cùng `children`. Dùng nó để hiển thị tree view trong ứng dụng hoặc duyệt mô hình theo từng tầng.
+`ifcnext_call(m, "{\"op\":\"tree\"}", …)` trả về cấu trúc của mô hình dưới dạng cây: dự án, rồi site, công trình, các tầng và không gian, rồi các phần tử trong từng mục. Mỗi nút có `id`, `type`, `name` và `guid`, cùng `children`. Dùng nó để hiển thị tree view trong ứng dụng hoặc duyệt mô hình theo từng tầng.
 
 ```c
 ifcnext_bytes json, bin;
@@ -220,7 +222,13 @@ IFCPROJECT Demo École
 
 ## 5. Phát hiện va chạm {#clash}
 
-Gửi `{"op":"clash","tests":[…]}` tới `ifcnext_call` trên một mô hình đang mở để kiểm tra các phần tử của nó với nhau. Mỗi test có một `kind`: `hard` (phần tử chồng lên nhau), `clearance` (gần nhau hơn `tolerance` mét) hoặc `duplicate` (cùng một phần tử hai lần). `a` và `b` chọn hai phía bằng `types` và `where`, như trong truy vấn; không có `b` thì mọi cặp trong `a` đều được kiểm tra. Cùng lời gọi đó với handle `NULL` và `{"op":"clash","models":[…],"tests":[…]}` kiểm tra nhiều file cùng lúc, ví dụ kiến trúc với MEP.
+Gửi `{"op":"clash","tests":[…]}` tới `ifcnext_call` trên một mô hình đang mở để kiểm tra các phần tử của nó với nhau. Chọn kiểu kiểm tra bằng `kind`.
+
+- `hard` tìm các phần tử giao nhau.
+- `clearance` tìm các cặp có khoảng cách nhỏ hơn `tolerance` mét.
+- `duplicate` tìm các phần tử trùng nhau.
+
+Dùng `types` và `where` để chọn hai nhóm `a` và `b`. Nếu bỏ qua `b`, chương trình so sánh từng cặp trong nhóm `a`. Cùng lời gọi đó với handle `NULL` và `{"op":"clash","models":[…],"tests":[…]}` kiểm tra nhiều tệp cùng lúc, ví dụ kiến trúc với MEP.
 
 ```c
 const char *req = "{\"op\":\"clash\",\"tests\":[{\"name\":\"beam in wall\",\"kind\":\"hard\","
@@ -235,23 +243,27 @@ ifcnext_free(bin);
 
 Dòng chú thích là kết quả với mô hình mẫu `crates/ifcnext-core/tests/data/clash.ifc`, đã rút gọn.
 
-Khoảng cách tính bằng mét, bất kể đơn vị của file: số âm là độ sâu hai phần tử chồng lên nhau, số dương là khoảng hở còn lại. Mỗi va chạm còn có `id`, `guid`, `type` và `storey` của cả hai phần tử, cùng `point` và `box` để zoom tới. Mọi tùy chọn của test có trong [tài liệu tham khảo clash](cli.html#clash).
+Khoảng cách luôn tính bằng mét. Giá trị âm cho biết độ sâu phần giao nhau. Giá trị dương cho biết khoảng hở.
+
+Dùng `id`, `guid`, `type` và `storey` để nhận diện hai phần tử, rồi dùng `point` và `box` để phóng to vùng va chạm. Xem [các tùy chọn kiểm tra](cli.html#clash).
 
 ## 6. Streaming và dọn dẹp {#6-streaming-and-cleanup}
 
-Gọi `ifcnext_next` cho tới khi nó trả về 1. Bạn có thể dừng sớm: `ifcnext_stream_close` giải phóng stream ở bất kỳ thời điểm nào. Hãy giải phóng mọi `ifcnext_bytes` bạn nhận được, kể cả những cái rỗng.
+Gọi `ifcnext_next` cho đến khi nhận giá trị 1. Để dừng sớm, gọi `ifcnext_stream_close`. Giải phóng từng `ifcnext_bytes` nhận được, kể cả khi dữ liệu rỗng.
 
-Mở mô hình một lần rồi dùng lại: với chỉ mục đã lưu, việc mở chỉ mất vài mili giây kể cả với file rất lớn (xem [mô hình lớn](large-models.html)).
+Mở mô hình một lần rồi dùng lại: với chỉ mục đã lưu, việc mở chỉ mất vài mili giây kể cả với tệp rất lớn (xem [mô hình lớn](large-models.html)).
 
 ## 7. Lỗi {#7-errors}
 
-Trạng thái âm nghĩa là thất bại; khi đó đầu ra `json` chứa `{"error":{"code":…,"message":…}}`. Chuỗi request là JSON, nên hãy escape `\` và `"` trong đường dẫn, như ví dụ đã làm (đường dẫn Windows chứa dấu gạch chéo ngược).
+Trạng thái âm nghĩa là thất bại; khi đó đầu ra `json` chứa `{"error":{"code":…,"message":…}}`. Chuỗi yêu cầu là JSON, nên hãy escape `\` và `"` trong đường dẫn, như ví dụ đã làm (đường dẫn Windows chứa dấu gạch chéo ngược).
 
 Mã lỗi giống nhau ở mọi ngôn ngữ: `bad_request`, `io`, `ifc`, `unknown_op`, … Xem [tài liệu tham chiếu lỗi](errors.html).
 
 ### Logging và báo lỗi {#logging}
 
-Thư viện giữ 500 bản ghi log gần nhất trong bộ nhớ và cũng có thể ghi chúng ra file hoặc stderr, cho toàn bộ process; nó không bao giờ log nội dung mô hình hay thông tin bí mật. Các biến môi trường `IFCNEXT_LOG` và `IFCNEXT_LOG_FILE` thiết lập điều tương tự lúc khởi động. Báo cáo diagnostics (phiên bản, nền tảng, cấu hình log, các bản ghi gần đây, lỗi cuối cùng) là thứ cần đính kèm khi báo lỗi. Chi tiết tại [Logging và chẩn đoán](logging.html).
+Thư viện lưu 500 dòng nhật ký gần nhất trong bộ nhớ. Đặt `IFCNEXT_LOG` và `IFCNEXT_LOG_FILE` khi khởi động để chọn mức chi tiết và tệp ghi nhật ký cho toàn bộ tiến trình.
+
+Khi báo lỗi, hãy đính kèm báo cáo chẩn đoán. Báo cáo gồm phiên bản, nền tảng, cấu hình nhật ký, các dòng gần nhất và lỗi cuối cùng. Xem [Nhật ký và chẩn đoán](logging.html).
 
 ```c
 ifcnext_bytes json = {0}, bin = {0};
@@ -263,35 +275,35 @@ fwrite(json.data, 1, json.len, stdout);   /* attach this to bug reports */
 ifcnext_free(json);
 ```
 
-C không có lớp helper: hãy gửi thao tác `log` và `diagnostics` với handle `NULL`.
+C không có lớp hàm hỗ trợ: hãy gửi thao tác `log` và `diagnostics` với handle `NULL`.
 
 ## 8. Tham chiếu API {#8-api-reference}
 
 | Lời gọi | Trả về | Ghi chú |
 |---|---|---|
 | `ifcnext_abi_version()` | uint32_t | So sánh với `IFCNEXT_ABI_VERSION` lúc khởi động |
-| `ifcnext_new(req, &h, &json)` | status | `{"op":"open","path":…}` trả về một handle mô hình |
-| `ifcnext_call(h, req, in, len, &json, &bin)` | status | Một request, một reply (`h` có thể là NULL với thao tác không trạng thái) |
-| `ifcnext_stream(h, req, in, len, &s, &json)` | status | Bắt đầu một stream; lỗi request được báo tại đây |
+| `ifcnext_new(req, &h, &json)` | trạng thái | `{"op":"open","path":…}` trả về một handle mô hình |
+| `ifcnext_call(h, req, in, len, &json, &bin)` | trạng thái | Một yêu cầu, một reply (`h` có thể là NULL với thao tác không trạng thái) |
+| `ifcnext_stream(h, req, in, len, &s, &json)` | trạng thái | Bắt đầu một luồng dữ liệu; lỗi yêu cầu được báo tại đây |
 | `ifcnext_next(s, &json, &bin)` | 0 / 1 / \<0 | 0 = bản ghi, 1 = kết thúc, âm = lỗi trong `json` |
-| `ifcnext_stream_close(s), ifcnext_close(h)` | void | Giải phóng một stream / một handle |
+| `ifcnext_stream_close(s), ifcnext_close(h)` | void | Giải phóng một luồng dữ liệu / một handle |
 | `ifcnext_free(bytes)` | void | Mọi `ifcnext_bytes` được trả về đều phải giải phóng |
 | `{"op":"units","fields":[…]}` | JSON text | [Giá trị thuộc tính và đơn vị](#units) |
 | `ifcnext_call(m, "{\"op\":\"tree\"}", …)` | Văn bản JSON | [Cây không gian](#tree) |
 
-## 9. Tạo file IFC {#writing}
+## 9. Tạo tệp IFC {#writing}
 
-Binding cũng ghi được IFC: một `Writer` với mỗi thao tác dựng hình một method (tầng, tường có cửa đi và cửa sổ, sàn, không gian, cột, dầm, khối hộp, phần tử, lỗ mở, pset) và hàm gọi một lần `create(path, ops)`. Smoke test của binding ghi một tường có cửa đi và cửa sổ cùng một sàn rồi đọc lại. Mã C và ngôn ngữ thao tác có tại [Tạo file IFC](create-ifc.html).
+Lớp liên kết cũng ghi được IFC: một `Writer` với mỗi thao tác dựng hình một phương thức (tầng, tường có cửa đi và cửa sổ, sàn, không gian, cột, dầm, khối hộp, phần tử, lỗ mở, bộ thuộc tính) và hàm gọi một lần `create(path, ops)`. Kiểm thử cơ bản của lớp liên kết ghi một tường có cửa đi và cửa sổ cùng một sàn rồi đọc lại. Mã C và ngôn ngữ thao tác có tại [Tạo tệp IFC](create-ifc.html).
 
 ## Bạn đang phát triển chính ifcnext? {#from-source}
 
-Mọi thứ ở trên đều dùng các package đã phát hành. Để thay đổi engine hoặc binding, hoặc nhắm tới một nền tảng chưa có thư viện build sẵn, xem [Build từ mã nguồn: C](build-from-source.html#c).
+Mọi thứ ở trên đều dùng các gói đã phát hành. Để thay đổi bộ xử lý hoặc lớp liên kết, hoặc nhắm tới một nền tảng chưa có thư viện biên dịch sẵn, xem [Biên dịch từ mã nguồn: C](build-from-source.html#c).
 
 ## Bước tiếp theo {#next-steps}
 
 <Cards>
 <Card href="querying.html" title="Truy vấn phần tử">Chi tiết về bộ lọc, trường và nhóm.</Card>
-<Card href="create-ifc.html" title="Tạo file IFC">Tường, cửa đi, cửa sổ, sàn và phòng.</Card>
+<Card href="create-ifc.html" title="Tạo tệp IFC">Tường, cửa đi, cửa sổ, sàn và phòng.</Card>
 <Card href="c-abi.html" title="Các thao tác">Mọi thao tác và tham số của chúng.</Card>
-<Card href="bindings.html" title="Tất cả SDK">Trạng thái của 12 binding ngôn ngữ.</Card>
+<Card href="bindings.html" title="Tất cả SDK">So sánh yêu cầu cài đặt của 12 SDK.</Card>
 </Cards>

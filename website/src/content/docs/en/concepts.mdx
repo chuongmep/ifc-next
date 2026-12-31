@@ -4,7 +4,7 @@ description: "Entities, objects, element records, the index and output formats i
 updated: "2026-12-08"
 ---
 
-<p class="lead">Five ideas explain how ifcnext works: entities, objects, element records, the index and machine output. Once you know them, every command and API call follows the same logic.</p>
+<p class="lead">Learn how IFC entities become rows in a query result and how an index speeds up repeated searches.</p>
 
 ## Entities: the raw file
 
@@ -21,7 +21,7 @@ ifcnext is **schema-agnostic**. It does not generate classes from the EXPRESS sc
 
 ## Objects: the things in the building
 
-Most entities are plumbing: points, directions, placements, relationships. **Objects** are the entities a person cares about: the project, sites, buildings, storeys, walls, doors, spaces, and type objects such as `IfcWallType`. ifcnext treats an entity as an object when it is rooted (its first attribute is a 22-character GlobalId) and is not a relationship (`IfcRel*`) or a property definition (`IfcPropertySet`, `IfcElementQuantity`, templates).
+An IFC file contains points, directions and relationships as well as **objects** such as buildings, walls and types like `IfcWallType`. ifcnext recognises an object by its first attribute, a 22-character GlobalId. It excludes relationships (`IfcRel*`) and property definitions (`IfcPropertySet`, `IfcElementQuantity` and templates).
 
 A **product** is an object with geometry. It has a GlobalId, an `ObjectPlacement` and a `Representation` that points to an `IfcProductDefinitionShape`. Products are what `convert` turns into meshes.
 

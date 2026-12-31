@@ -566,3 +566,47 @@ fn models_are_compared_by_their_places_on_the_map() {
     let (n, w, _) = count(&a, &pipe([2., -1., 1.], &on_map("EPSG:25833", [600_100., 5_300_050., 500.], 0.)), Coordinates::Map);
     assert!(n == 1 && w.contains("EPSG:25832 and EPSG:25833"), "{w}");
 }
+
+/// A column that fills the notch of another touches it from three sides: that was a clash as deep as the column is wide.
+#[test]
+fn what_fits_exactly_does_not_clash() {
+    let notched = |id| polygon_column(id, "notched", &[(0., 0.), (1., 0.), (1., 0.4), (0.8, 0.4), (0.8, 0.6), (1., 0.6), (1., 1.), (0., 1.)]);
+    let clashes = |other: [f64; 6], tolerance: f64| {
+        let [x, y, z, sx, sy, sz] = other;
+        let m = ifc(&[b("IFCCOLUMN", "other", [x, y, z], [sx, sy, sz])], &notched(500));
+        let r = run(&[("m", &m)], &[test(json!({"kind": "hard", "tolerance": tolerance}))]);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        r.tests[0].clashes.len()
+    };
+    // in the notch: as high as the column, higher, lower, and only part of the way in
+    for fits in [[0.8, 0.4, 0., 0.2, 0.2, 3.], [0.8, 0.4, -1., 0.2, 0.2, 5.], [0.8, 0.4, 1., 0.2, 0.2, 1.], [0.9, 0.4, 0., 0.5, 0.2, 3.]] {
+        assert_eq!(clashes(fits, 0.001), 0, "{fits:?}");
+    }
+    // too deep into it by 2 mm, or too wide by 2 mm on a side
+    for deep in [[0.798, 0.4, 0., 0.2, 0.2, 3.], [0.8, 0.398, 0., 0.2, 0.202, 3.]] {
+        assert_eq!((clashes(deep, 0.001), clashes(deep, 0.005)), (1, 0), "{deep:?}");
+    }
+}
+
+/// Faces in one plane and plates thinner than the tolerance are still seen to clash.
+#[test]
+fn overlaps_without_a_clear_crossing_are_found() {
+    let m = ifc(
+        &[
+            // the same box moved along itself: every edge lies in a face of the other
+            b("IFCBEAM", "b1", [0., 0., 0.], [2., 1., 1.]),
+            b("IFCBEAM", "b2", [1., 0., 0.], [2., 1., 1.]),
+            // a box in the corner of a larger one
+            b("IFCCOLUMN", "large", [10., 0., 0.], [2., 2., 2.]),
+            b("IFCCOLUMN", "corner", [10., 0., 0.], [0.5, 0.5, 0.5]),
+            // a sheet of 0.3 mm through a wall
+            b("IFCWALL", "wall", [20., 0., 0.], [4., 0.2, 3.]),
+            b("IFCPLATE", "sheet", [21., -1., 1.], [1., 2., 0.0003]),
+        ],
+        "",
+    );
+    let r = run(&[("m", &m)], &[test(json!({"kind": "hard", "tolerance": 0.0002}))]);
+    let mut found = names(&r, 0);
+    found.sort();
+    assert_eq!(found, [pair("b1", "b2"), pair("corner", "large"), pair("sheet", "wall")]);
+}

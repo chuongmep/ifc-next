@@ -2,10 +2,10 @@
 title: "Python でのデータ分析"
 description: "IFC モデルを pandas や Polars の DataFrame に変換：数量拾い、単位、データ品質チェック、複数モデル、Excel、DuckDB、グラフ。"
 updated: "2026-12-13"
-source: "df81cc712673"
+source: "39ace70861c2"
 ---
 
-<p class="lead">ifcnext はすべての要素をフラットなレコードとして返します。1 要素につき 1 行、1 フィールドまたはプロパティにつき 1 列です。 これはまさに DataFrame が求める形なので、モデルは 1 行で表になり、そこから先の数量拾い、チェック、Excel レポート、グラフは 普通の pandas や Polars のコードで書けます。</p>
+<p class="lead">IFC の要素を 1 行ずつ pandas や Polars の表に取り込み、階ごとの数量集計や Excel レポートの作成に使えます。</p>
 
 ## どのライブラリを使うか {#libraries}
 
@@ -18,11 +18,11 @@ source: "df81cc712673"
 | **matplotlib** / **Plotly** | グラフ：静的な画像（matplotlib）や、ノートブックと Web ページ用のインタラクティブなグラフ（Plotly）。 | `pip install matplotlib plotly` |
 | **JupyterLab** | ノートブック：クエリを実行し、表を見て、絞り込み、グラフにします。 | `pip install jupyterlab` |
 
-このページの内容に必要なのは `pip install ifcnext pandas` だけです。ほかのライブラリは使う箇所で示します。 例はサンプルモデル `wall_opening.ifc` で実行しています（[解析](parse.html)を参照）。
+このページの内容に必要なのは `pip install ifcnext pandas` だけです。ほかのライブラリは使う箇所で示します。例はサンプルモデル `wall_opening.ifc` で実行しています（[解析](parse.html)を参照）。
 
 ## 1. モデルを DataFrame にする {#dataframe}
 
-`m.elements()` は dict をストリームで返し、`pd.DataFrame` はそれを届いたまま受け取ります。列は `select` で選びます。モデルには数百のプロパティがあるので、必要なものだけを求めるほうがずっと速くなります。
+`m.elements()` をそのまま `pd.DataFrame` に渡すと、辞書 1 件が表の 1 行になります。プロパティが多いモデルでは、`select` で必要な列だけに絞ると処理が速くなります。
 
 ```python
 import ifcnext
@@ -44,11 +44,11 @@ print(df[["id", "type", "name", "storey", "Qto_WallBaseQuantities.Length"]])
 1  300  IFCSLAB      Slab  Level 1                            NaN
 ```
 
-列名は IFC の名前のままです。要素が持たないプロパティは空（`NaN` または `None`）になり、 エラーにはならないので、壁、スラブ、ドアを 1 つの表にまとめられます。レポート用に列名を変えるには `df.rename(columns={"Qto_WallBaseQuantities.Length": "length"})` を使います。
+列名には IFC の名前が使われます。該当するプロパティがない場合は `NaN` または `None` になるので、壁、スラブ、ドアを同じ表にまとめられます。帳票用に列名を短くするには `df.rename(columns={"Qto_WallBaseQuantities.Length": "length"})` を使います。
 
 ## 2. 単位：生の数値か換算値か {#units}
 
-数値はプロジェクトの単位（ここではミリメートル）で届きます。1 つのモデルを扱うときはそのままにし、 合計、比較、レポートをするときは換算した列を追加します（[クエリ：値と単位](querying.html#units)を参照）。
+数値はプロジェクトの単位（ここではミリメートル）で届きます。1 つのモデルを扱うときはそのままにし、合計、比較、レポートをするときは換算した列を追加します（[クエリ：値と単位](querying.html#units)を参照）。
 
 ```python
 LEN = "Qto_WallBaseQuantities.Length"
@@ -83,7 +83,7 @@ def add_si_columns(df, unit):
 
 ## 3. 数量拾い：階と型ごとの合計 {#takeoff}
 
-スプレッドシートのピボットテーブルと同じようにグループ化して合計します。要素を数えるには `size` を使います（`count` では そのプロパティを持たない要素が除外されます）。
+スプレッドシートのピボットテーブルと同じようにグループ化して合計します。要素を数えるには `size` を使います（`count` ではそのプロパティを持たない要素が除外されます）。
 
 ```python
 with ifcnext.open("wall_opening.ifc") as m:
@@ -100,7 +100,7 @@ Level 1 IFCSLAB         1     0.0
         IFCWALL         1  4000.0
 ```
 
-非常に大きなモデルでは、グループ化をエンジンに任せて合計だけを受け取ります。`m.group()` は全コアでモデルを 一度だけ読み、グループごとに 1 行を返すので、表はずっと小さくなります。
+非常に大きなモデルでは、グループ化をエンジンに任せて合計だけを受け取ります。`m.group()` は全コアでモデルを一度だけ読み、グループごとに 1 行を返すので、表はずっと小さくなります。
 
 ```python
 with ifcnext.open("wall_opening.ifc") as m:
@@ -185,7 +185,7 @@ with ifcnext.open("tower.ifc") as m:
 print(walls.group_by("storey").agg(pl.len().alias("walls"), pl.col(LEN).sum()))
 ```
 
-あるいは、コマンドラインでレコードをファイルにストリーム出力し、SQL でクエリします。DuckDB は NDJSON、CSV、Parquet を ファイル全体を読み込まずに直接読めます。
+あるいは、コマンドラインでレコードをファイルにストリーム出力し、SQL でクエリします。DuckDB は NDJSON、CSV、Parquet をファイル全体を読み込まずに直接読めます。
 
 ```sh
 $ ifcnext -f ndjson elements tower.ifc -t IfcWall,IfcSlab -s storey,type,Qto_WallBaseQuantities.Length > tower.ndjson
@@ -220,7 +220,7 @@ plt.savefig("elements_per_type.png")
 
 ## 9. 空間構造を表にする {#tree}
 
-`m.tree()` は入れ子になっています。平坦化してオブジェクトごとにパス付きの 1 行にすると、建物や階での フィルターやレポートに便利です。
+`m.tree()` は入れ子になっています。平坦化してオブジェクトごとにパス付きの 1 行にすると、建物や階でのフィルターやレポートに便利です。
 
 ```python
 def rows(node, path=()):
@@ -248,6 +248,6 @@ print(structure[["id", "type", "path"]])
 
 ## ヒント {#tips}
 
-- **フィールドを選択する。**必要な 5 つのフィールドを `select` で指定すると、全要素の全プロパティを取得するより何倍も速くなります。
-- <b>pandas ではなくクエリでフィルターする。</b>`types=` と `where=` は、行が Python に届く前に エンジン内で全コアを使って実行されます。
-- **表に GlobalId**（`guid`）**を残す**：ビューアーで要素を見つけ直したり、[エディター](edit-ifc.html)で 変更を書き戻したりするのに使います。
+- <strong>フィールドを選択する。</strong>必要な 5 つのフィールドを `select` で指定すると、全要素の全プロパティを取得するより何倍も速くなります。
+- <b>pandas ではなくクエリでフィルターする。</b>`types=` と `where=` は、行が Python に届く前にエンジン内で全コアを使って実行されます。
+- **表に GlobalId**（`guid`）**を残す**：ビューアーで要素を見つけ直したり、[エディター](edit-ifc.html)で変更を書き戻したりするのに使います。

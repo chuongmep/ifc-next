@@ -227,16 +227,18 @@ export class Navigation {
     this.target.add(move);
   }
 
+  /** The rotation of an upright camera in the direction `dir` from its target. */
+  rotationFor(dir) {
+    const THREE = this.viewer.THREE;
+    const up = Math.abs(dir.y) > 0.999 ? new THREE.Vector3(0, 0, dir.y > 0 ? -1 : 1) : this._v.up;
+    return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(dir, new THREE.Vector3(), up));
+  }
+
   /** Move the camera to `position` looking at `target`, animated unless `animate` is false. */
   flyTo(position, target, { animate = true, keepDirection = false } = {}) {
     const THREE = this.viewer.THREE, cam = this.viewer.camera;
     const end = new THREE.Quaternion();
-    if (keepDirection) end.copy(cam.quaternion);
-    else {
-      const dir = position.clone().sub(target).normalize();
-      const up = Math.abs(dir.y) > 0.999 ? new THREE.Vector3(0, 0, dir.y > 0 ? -1 : 1) : this._v.up;
-      end.setFromRotationMatrix(new THREE.Matrix4().lookAt(position, target, up));
-    }
+    end.copy(keepDirection ? cam.quaternion : this.rotationFor(position.clone().sub(target).normalize()));
     const ms = animate ? 380 / Math.max(this.flySpeed, 0.05) : 0;
     if (!ms) {
       cam.position.copy(position);

@@ -5,11 +5,11 @@ description: "The ifcnext IFC writer and exporters for Revit, ArchiCAD, Blender,
 updated: "2026-12-08"
 ---
 
-<p class="lead">ifcnext includes its own streaming IFC writer. An exporter takes geometry and data from a host application's API and passes them to the writer. The writer is reached through the C ABI, so it can be called from C# (Revit, Tekla), Python (ArchiCAD, Blender, Rhino), Ruby (SketchUp) or any other language.</p>
+<p class="lead">Build an exporter that reads geometry and properties from your application and writes them to an IFC file.</p>
 
 <Callout type="warn">
 
-**Status** The writer library (`crates/ifcnext-write`), its ABI operations, the writer in every SDK and the `ifcnext write` / `ifcnext create` commands are available and tested. The host exporters are still being built; the status table below says exactly what is available. To model a building from scratch (walls, doors, windows, slabs, rooms), see [Create IFC files](create-ifc.html).
+**What’s available.** The writer (`crates/ifcnext-write`), ABI operations, SDKs and commands `ifcnext write` and `ifcnext create` have been tested. Support varies by host application. Check the table below before choosing an exporter. To build a model from scratch, see [Create IFC files](create-ifc.html).
 
 </Callout>
 
@@ -49,7 +49,7 @@ updated: "2026-12-08"
 ## Using the writer from Rust
 
 ```rust
-use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.9"
+use ifcnext::write::*;   // Cargo.toml: ifcnext = "0.10"
 
 let mut w = Writer::create("out.ifc", Options::default())?;
 let l1 = w.add_storey(&StoreyDef { name: "Level 1".into(), elevation: 0.0, ..Default::default() })?;
@@ -84,7 +84,7 @@ The exact fields will be in `docs/ABI.md` and returned by `{"op":"version"}` onc
 | Host | Language / API | Approach | Status |
 |---|---|---|---|
 | Writer library | Rust | `crates/ifcnext-write` | <span class="badge ok">Implemented</span>, round-trip tested |
-| Any tool via glTF/OBJ | CLI | `ifcnext write model.glb meta.json out.ifc` | <span class="badge wip">In development</span> |
+| Any tool via glTF/OBJ | CLI | `ifcnext write model.glb out.ifc --meta meta.json` | <span class="badge wip">In development</span> |
 | Autodesk Revit | C# add-in, Revit API | Element geometry (`GeometryElement` → triangulated faces), levels, categories → IFC classes, parameters → psets | <span class="badge wip">In development</span>; verified in a live Revit session, rollback only |
 | Graphisoft ArchiCAD | Python, ArchiCAD JSON API | Elements, stories and properties through the API; geometry via a glTF/OBJ export plus metadata | <span class="badge wip">In development</span> |
 | Blender | Python add-on | Mesh objects and collections → elements and storeys; custom properties → psets | <span class="badge wip">In development</span> |

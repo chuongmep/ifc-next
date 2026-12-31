@@ -30,8 +30,22 @@ pub fn entity_json(e: &ifcnext::Entity) -> String {
 /// comma-separated string (see [`crate::args`]).
 pub fn element_query(req: &Json) -> OpResult<Query> {
     let filters = str_list(req, "where")?.unwrap_or_default().iter().map(|f| Filter::parse(f).map_err(|e| OpError::new(ErrorCode::BadRequest, e.0))).collect::<OpResult<Vec<_>>>()?;
-    let select = str_list(req, "select")?;
+    // a field asked for twice is one column: a record cannot have two of the same name
+    let select = str_list(req, "select")?.map(|fields| {
+        let mut seen = std::collections::HashSet::new();
+        fields.into_iter().filter(|f| seen.insert(f.clone())).collect()
+    });
     Ok(Query { types: str_list(req, "types")?.unwrap_or_default(), filters, select, limit: req.get("limit").and_then(Json::as_u64).map(|l| l as usize) })
+}
+
+/// How many records `offset` leaves out before the first; `q` finds that many more.
+pub(super) fn skipped(req: &Json, q: &mut Query) -> OpResult<usize> {
+    let skip = match req.get("offset") {
+        None | Some(Json::Null) => 0,
+        Some(n) => n.as_u64().and_then(|n| usize::try_from(n).ok()).ok_or_else(|| OpError::new(ErrorCode::BadRequest, "offset must be a whole number"))?,
+    };
+    q.limit = q.limit.map(|l| l.saturating_add(skip));
+    Ok(skip)
 }
 
 fn ids(req: &Json) -> OpResult<Vec<u64>> {
@@ -104,12 +118,16 @@ fn map_position_json(p: &MapPosition) -> Json {
 }
 
 /// The warning for a file without its `END-ISO-10303-21;` trailer (see
-/// [`Model::is_complete`]): `info`, `count`, `group`,
+/// [`Model::is_complete`]), and for other models in its zip archive: `info`, `count`, `group`,
 /// `convert` and `validate` carry it.
 pub fn incomplete_warning(m: &Model) -> Option<String> {
-    (!m.is_complete()).then(|| {
+    let cut = (!m.is_complete()).then(|| {
         "the file does not end with END-ISO-10303-21;: it may be cut off (still being copied, written or downloaded), so it may hold only part of the model and counts may be short".to_string()
-    })
+    });
+    match (cut, &m.not_read) {
+        (Some(cut), Some(more)) => Some(format!("{cut}. Also, {more}")),
+        (cut, more) => cut.or_else(|| more.clone()),
+    }
 }
 
 /// What to say about the file next to a full list or export: that it is cut off, and that lines cannot be read.
@@ -420,12 +438,17 @@ pub fn group(m: &Model, req: &Json) -> OpResult<Json> {
 }
 
 /// `elements` as one JSON array (for hosts that cannot stream records, such as
-/// the browser): `{"types"?,"where"?,"select"?,"limit"?}` → `[record, ..]`.
+/// the browser): `{"types"?,"where"?,"select"?,"limit"?,"offset"?}` → `[record, ..]`.
 pub fn elements_array(m: &Model, req: &Json) -> OpResult<String> {
-    let q = element_query(req)?;
+    let mut q = element_query(req)?;
+    let mut skip = skipped(req, &mut q)?;
     let sel = q.select.clone();
     let mut out = String::from("[");
     q.run(m, |r| {
+        if skip > 0 {
+            skip -= 1;
+            return true;
+        }
         if out.len() > 1 {
             out.push(',');
         }

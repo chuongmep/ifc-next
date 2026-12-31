@@ -5,7 +5,7 @@ description: "What ifcnext logs and never logs, how to turn logging on in the CL
 updated: "2026-12-11"
 ---
 
-<p class="lead">ifcnext prints nothing by default. When something goes wrong you can turn a log on, read the last records from memory, and attach one JSON report to a bug. The log never contains model contents or secrets.</p>
+<p class="lead">Logging is off by default. Enable it to trace a failed operation and save a JSON report for a bug report.</p>
 
 ## What is logged
 
@@ -30,7 +30,7 @@ Records from dependencies (the HTTP and TLS libraries) are kept at `warn` and ab
 
 - Model contents: entity arguments, property values, geometry.
 - The values of environment variables, and tokens.
-- URL query strings, so no SAS token, session token or presigned signature. URLs are shown without their query.
+- URL query strings are omitted to keep SAS tokens, session tokens and presigned signatures out of logs.
 - File contents quoted in an error message (in backticks) are redacted.
 
 ## Turn it on
@@ -58,7 +58,7 @@ A static operation: in the C ABI, `ifcnext_call` with a `NULL` handle. Every SDK
 ```
 
 - `level`: `off`, `error`, `warn`, `info`, `debug` or `trace`. `file`: a path to append to, or `null` to stop. `stderr`: print to stderr or not. Fields left out keep their value, so `{"op":"log"}` only reports the settings.
-- A bad value fails with `bad_request`; a file that cannot be opened fails with `io`, and nothing changes.
+- An invalid setting returns `bad_request`. If the file cannot be opened, the operation returns `io`. In either case, the current settings stay in effect.
 - In WebAssembly the log lives in memory only: `file` or `"stderr":true` is `bad_request`.
 
 ## The in-memory log

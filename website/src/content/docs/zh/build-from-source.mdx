@@ -2,14 +2,14 @@
 title: "从源码构建"
 description: "面向贡献者：从仓库构建 ifcnext 命令行和原生库，并直接从检出的代码使用各语言绑定。"
 updated: "2026-12-11"
-source: "0cdb77ee3d7c"
+source: "08eef5615382"
 ---
 
-<p class="lead">面向贡献者以及没有预构建包的平台：从仓库构建命令行和原生库，并直接从检出的代码使用各语言绑定。</p>
+<p class="lead">需要修改 ifcnext 或目标平台没有预编译包时，可从源码构建命令行工具和原生库。</p>
 
 <Callout>
 
-**只是使用 ifcnext？** 那么这些都不需要。按 [安装](installation.html) 中的说明安装命令行或对应语言的包即可：每个包都已包含原生库。
+如果只想使用 ifcnext，请按[安装指南](installation.html)安装命令行工具或相应语言的软件包，无需自行编译。
 
 </Callout>
 
@@ -18,7 +18,7 @@ source: "0cdb77ee3d7c"
 | 组件 | 版本 | 说明 |
 |---|---|---|
 | Rust 工具链 | 1.88 或更高 | 用 [rustup](https://rustup.rs) 安装。stable 通道。 |
-| C 编译器 / 链接器 | 平台默认 | Windows 上为 MSVC Build Tools，Linux 上为 `cc`，macOS 上为 Xcode CLT。Rust 本身也需要。 |
+| C 编译器 / 链接器 | 平台默认 | Windows 上为 MSVC Build Tools，Linux 上为 `cc`，macOS 上为 Xcode CLT。Rust 需要用它来链接可执行文件。 |
 | 磁盘 | \~1.5 GB | 用于 `target/` 构建目录 |
 | 其他 | — | 不需要 OpenCASCADE、CGAL、Boost 或 Python。没有代码生成步骤。 |
 
@@ -463,13 +463,13 @@ java --enable-native-access=ALL-UNNAMED -cp example.jar:bindings/java/out Exampl
 
 ### 从仓库使用绑定 {#use-the-binding-from-the-repository}
 
-每次发布都会为该模块打标签（`bindings/go/v0.9.0`）：
+每次发布都会为该模块打标签（`bindings/go/v0.10.0`）：
 
 ```sh
-go get github.com/chuongmep/ifc-next/bindings/go@v0.9.0
+go get github.com/chuongmep/ifc-next/bindings/go@v0.10.0
 ```
 
-该模块包含 C 头文件（`ifcnext.h`），但不包含原生库：从 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 下载并解压 `ifcnext-c-0.9.0-<platform>.zip`，然后让 cgo 指向其中的 `lib/` 文件夹（`CGO_LDFLAGS="-L<lib dir>"`），如下例所示。
+该模块包含 C 头文件（`ifcnext.h`），但不包含原生库：从 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 下载并解压 `ifcnext-c-0.10.0-<platform>.zip`，然后让 cgo 指向其中的 `lib/` 文件夹（`CGO_LDFLAGS="-L<lib dir>"`），如下例所示。
 
 ### 库的查找方式 {#how-the-library-is-found}
 
@@ -505,7 +505,7 @@ cd bindings/go && go run ./example ./model.ifc
 
 ### 从仓库使用绑定 {#use-the-binding-from-the-repository}
 
-SwiftPM 无法从仓库的子文件夹获取包，因此请下载该发布版本的源码（`git clone --depth 1 --branch v0.9.0 https://github.com/chuongmep/ifc-next`，或 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 上的源码压缩包），并在 `Package.swift` 中把 `bindings/swift` 添加为本地依赖：
+SwiftPM 无法从仓库的子文件夹获取包，因此请下载该发布版本的源码（`git clone --depth 1 --branch v0.10.0 https://github.com/chuongmep/ifc-next`，或 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 上的源码压缩包），并在 `Package.swift` 中把 `bindings/swift` 添加为本地依赖：
 
 ```swift
 .package(path: "../ifc-next/bindings/swift"),

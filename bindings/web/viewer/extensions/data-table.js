@@ -148,7 +148,7 @@ export class DataTableExtension extends PanelExtension {
     } catch (e) {
       if (this._reading !== mine) return;
       this.data = [];
-      this._error = e.message;
+      this._error = this.viewer.errorText(e);
     }
     this._reading = null;
     this._filter();
@@ -631,7 +631,7 @@ export class DataTableExtension extends PanelExtension {
       await navigator.clipboard.writeText(this.toTSV());
       this.viewer.toast(this.t("table.copied", { n: fmt(this.rows().length) }));
     } catch (e) {
-      this.viewer.toast(e.message, { kind: "error" });
+      this.viewer.toast(this.viewer.errorText(e), { kind: "error" });
     }
   }
 

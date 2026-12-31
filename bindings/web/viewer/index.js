@@ -19,7 +19,7 @@
 //   extensions/  extension.js (the base class) and the built-ins, one file each:
 //                nav-cube, model-tree, model-browser, properties, data-table,
 //                section, section-box, clash, settings, stats
-//   i18n/        en.js, vi.js: every text of the UI
+//   i18n/        en.js, vi.js, ja.js, zh.js: every text of the UI
 //   styles/      the CSS, one file per part (../ifcnext-viewer.css imports them)
 //
 // three.js is imported as "three" (an import map or a bundler provides it), or

@@ -5,6 +5,7 @@ use super::ops::{run, Call, OP_BODY_LIMIT};
 use crate::access;
 use crate::http::checks::uploads_allowed;
 use crate::http::content::wants_gzip;
+use crate::http::openapi::check_query;
 use crate::http::reply::{json, Answer, ApiError, ReplyContent};
 use crate::http::request::{is_model_path, JsonBody, Query, SMALL_BODY_LIMIT};
 use crate::http::{blocking, App};
@@ -18,6 +19,7 @@ use serde_json::{json, Map, Value as Json};
 
 /// `GET /api/v1/projects`
 pub(super) async fn list(session: Session, Query(q): Query) -> Answer {
+    check_query("/api/v1/projects", &q)?;
     Ok(json(StatusCode::OK, &blocking(move || access::list_projects(&session, &q)).await?))
 }
 
@@ -59,6 +61,7 @@ pub(super) async fn models(State(app): State<App>, session: Session, Path(projec
 }
 
 async fn list_models(app: &App, session: Session, project: String, folder: &str, mut q: Map<String, Json>) -> Answer {
+    check_query("/api/v1/projects/{project}/models", &q)?;
     q.insert("project_id".into(), json!(project));
     if !folder.is_empty() {
         q.insert("under".into(), json!(folder));
@@ -133,6 +136,7 @@ pub(super) async fn delete_model(State(app): State<App>, model: Model) -> Answer
 
 /// `GET .../models/{path}/versions`
 pub(super) async fn versions(State(app): State<App>, model: Model) -> Answer {
+    check_query("/api/v1/projects/{project}/models/{model}/versions", &model.args)?;
     Ok(json(StatusCode::OK, &app.work(move || model.session.versions(&model.path, &model.args)).await?))
 }
 

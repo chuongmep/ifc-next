@@ -27,15 +27,18 @@
 use crate::cli::{Format, WriteArgs};
 use crate::error::{CommandResult, Fail};
 use crate::output::Out;
+use ifcnext::math::V3;
 use ifcnext::query::wildcard;
+use ifcnext::tess::triangulate_indexed_face;
 use ifcnext_write::atomic;
 use ifcnext_write::json::{self as wj, Session};
 use ifcnext_write::{LengthUnit, Placement, Summary};
 use serde_json::{json, Map, Value as Json};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// One mesh piece in the source, in source coordinates.
@@ -56,6 +59,14 @@ struct Object {
     matrix: [f64; 16],
     parts: Vec<Part>,
     extras: Option<Json>,
+}
+
+/// What a source file holds.
+struct Source {
+    objects: Vec<Object>,
+    /// The files read next to it: the buffers of a glTF file, the materials of an OBJ file.
+    files: Vec<PathBuf>,
+    warnings: Vec<String>,
 }
 
 const IDENTITY: [f64; 16] = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.];
@@ -203,6 +214,8 @@ fn component_value(ty: u64, b: &[u8], normalized: bool) -> f64 {
 struct GltfDoc {
     doc: Json,
     buffers: Vec<Vec<u8>>,
+    /// The files of the buffers.
+    files: Vec<PathBuf>,
 }
 
 impl GltfDoc {
@@ -218,6 +231,7 @@ impl GltfDoc {
         }
         let dir = path.parent().unwrap_or(Path::new("."));
         let mut buffers: Vec<Vec<u8>> = vec![];
+        let mut files = vec![];
         for (i, b) in doc.get("buffers").and_then(Json::as_array).into_iter().flatten().enumerate() {
             buffers.push(match b.get("uri").and_then(Json::as_str) {
                 None if i == 0 => glb_bin.take().ok_or_else(|| input_error("glTF buffer 0 has no data"))?,
@@ -225,12 +239,14 @@ impl GltfDoc {
                 Some(u) if u.starts_with("data:") => base64(u.split_once(',').map(|x| x.1).unwrap_or(""))?,
                 Some(u) => {
                     let u = u.replace("%20", " ");
-                    let rel = buffer_path(&u)?;
-                    std::fs::read(dir.join(rel)).map_err(|e| input_error(format!("glTF buffer {u}: {e}")))?
+                    let file = dir.join(buffer_path(&u)?);
+                    let bytes = std::fs::read(&file).map_err(|e| input_error(format!("glTF buffer {u}: {e}")))?;
+                    files.push(file);
+                    bytes
                 }
             });
         }
-        Ok(GltfDoc { doc, buffers })
+        Ok(GltfDoc { doc, buffers, files })
     }
 
     /// Top-level array `k` (empty when absent).
@@ -386,14 +402,46 @@ fn node_matrix(n: &Json) -> [f64; 16] {
     [r[0] * s[0], r[1] * s[0], r[2] * s[0], 0.0, r[3] * s[1], r[4] * s[1], r[5] * s[1], 0.0, r[6] * s[2], r[7] * s[2], r[8] * s[2], 0.0, t[0], t[1], t[2], 1.0]
 }
 
-fn read_gltf(path: &Path) -> Result<Vec<Object>, Fail> {
-    GltfDoc::load(path)?.objects()
+fn read_gltf(path: &Path) -> Result<Source, Fail> {
+    let doc = GltfDoc::load(path)?;
+    Ok(Source { objects: doc.objects()?, files: doc.files, warnings: vec![] })
 }
 
 // ------------------------------------------------------------------ OBJ
 
-fn read_mtl(path: &Path, colors: &mut HashMap<String, [f64; 4]>) {
-    let Ok(text) = std::fs::read_to_string(path) else { return };
+/// The text of `bytes`, and whether it is UTF-8. OBJ files name no encoding: any other is
+/// read as Latin-1, where each byte is a character, so that at most some names are wrong.
+fn obj_text(bytes: Vec<u8>) -> (String, bool) {
+    match String::from_utf8(bytes) {
+        Ok(text) => (text, true),
+        Err(e) => (e.as_bytes().iter().map(|&b| b as char).collect(), false),
+    }
+}
+
+/// The lines of an OBJ file with their numbers; a `\` at the end of a line goes on with the next.
+fn obj_lines(text: &str) -> Vec<(usize, Cow<'_, str>)> {
+    let mut out: Vec<(usize, Cow<str>)> = vec![];
+    let mut open = false;
+    for (i, line) in text.lines().enumerate() {
+        let (part, goes_on) = match line.trim_end().strip_suffix('\\') {
+            Some(part) => (part, true),
+            None => (line, false),
+        };
+        match out.last_mut().filter(|_| open) {
+            Some((_, whole)) => {
+                let whole = whole.to_mut();
+                whole.push(' ');
+                whole.push_str(part);
+            }
+            None => out.push((i + 1, Cow::Borrowed(part))),
+        }
+        open = goes_on;
+    }
+    out
+}
+
+fn read_mtl(path: &Path, colors: &mut HashMap<String, [f64; 4]>) -> std::io::Result<()> {
+    let (text, _) = obj_text(std::fs::read(path)?);
     let mut cur: Option<String> = None;
     for line in text.lines() {
         let mut it = line.split_whitespace();
@@ -419,6 +467,7 @@ fn read_mtl(path: &Path, colors: &mut HashMap<String, [f64; 4]>) {
             _ => {}
         }
     }
+    Ok(())
 }
 
 /// The object being read, and the number of each source vertex in each of
@@ -484,9 +533,13 @@ impl ObjReader<'_> {
             });
             ids.push(*id);
         }
-        for k in 2..ids.len() {
-            part.indices.extend_from_slice(&[ids[0], ids[k - 1], ids[k]]);
-        }
+        // the corners of a face may go in and out: no fan from the first one
+        let at = |i: u32| V3 { x: part.positions[i as usize * 3], y: part.positions[i as usize * 3 + 1], z: part.positions[i as usize * 3 + 2] };
+        let corners: Vec<V3> = ids.iter().map(|&i| at(i)).collect();
+        let ring: Vec<u32> = (0..ids.len() as u32).collect();
+        let mut triangles = vec![];
+        triangulate_indexed_face(&corners, &ring, &mut triangles);
+        part.indices.extend(triangles.iter().flatten().map(|&i| ids[i as usize]));
         Ok(())
     }
 
@@ -510,31 +563,39 @@ fn part_with_material(object: &mut Object, material: &Option<String>, colors: &H
     object.parts.len() - 1
 }
 
-fn read_obj(path: &Path) -> Result<Vec<Object>, Fail> {
-    let text = std::fs::read_to_string(path)?;
-    let by_object = text.lines().any(|l| l.starts_with("o "));
+fn read_obj(path: &Path) -> Result<Source, Fail> {
+    let (text, utf8) = obj_text(std::fs::read(path)?);
+    let mut warnings = vec![];
+    if !utf8 {
+        warnings.push(format!("{} is not UTF-8: its names are read as Latin-1", path.display()));
+    }
+    let lines = obj_lines(&text);
+    let by_object = lines.iter().any(|(_, l)| l.starts_with("o "));
     let split = if by_object { "o" } else { "g" };
     let mut colors = HashMap::new();
     let dir = path.parent().unwrap_or(Path::new("."));
-    for l in text.lines().filter(|l| l.starts_with("mtllib ")) {
-        read_mtl(&dir.join(l[7..].trim()), &mut colors);
+    let files: Vec<PathBuf> = lines.iter().filter_map(|(_, l)| l.strip_prefix("mtllib ")).map(|f| dir.join(f.trim())).collect();
+    for f in &files {
+        if let Err(e) = read_mtl(f, &mut colors) {
+            warnings.push(format!("the material file {} cannot be read, so its materials have no colour: {e}", f.display()));
+        }
     }
     let mut reader = ObjReader { path, colors, vertices: vec![], material: None, open: None, objects: vec![] };
-    for (i, line) in text.lines().enumerate() {
+    for (number, line) in &lines {
         let mut words = line.split_whitespace();
         match words.next() {
-            Some("v") => reader.add_vertex(i + 1, words)?,
+            Some("v") => reader.add_vertex(*number, words)?,
             Some(k) if k == split => {
                 reader.finish_object();
                 reader.open = Some(OpenObject::new(line.trim_start()[k.len()..].trim().to_string()));
             }
             Some("usemtl") => reader.material = Some(line.trim_start()[6..].trim().to_string()),
-            Some("f") => reader.add_face(i + 1, words)?,
+            Some("f") => reader.add_face(*number, words)?,
             _ => {}
         }
     }
     reader.finish_object();
-    Ok(reader.objects)
+    Ok(Source { objects: reader.objects, files, warnings })
 }
 
 // ------------------------------------------------------------------ command
@@ -565,8 +626,12 @@ fn merge(dst: &mut Map<String, Json>, src: &Json) {
 }
 
 pub fn run(fmt: Format, a: WriteArgs) -> CommandResult {
-    let objects = read_objects(&a.input)?;
+    let Source { objects, files, mut warnings } = read_source(&a.input)?;
+    for read in [&a.input].into_iter().chain(&a.meta).chain(&files) {
+        crate::cmd::not_the_input(read, &a.output)?;
+    }
     let sidecar = read_sidecar(&a)?;
+    warnings.extend(wj::unread_sidecar(&sidecar));
     let options = wj::options(&sidecar).map_err(|e| input_error(e.message))?;
     let conversion = Conversion::new(a.up.as_deref(), a.input_units.as_deref(), options.length_unit)?;
     // written next to the output and moved into place only when complete
@@ -578,8 +643,13 @@ pub fn run(fmt: Format, a: WriteArgs) -> CommandResult {
     for object in &objects {
         writer.write_object(object)?;
     }
+    warnings.extend(writer.unused_rules());
     let IfcWriter { mut session, elements, triangles, .. } = writer;
-    let summary = session.finish().map_err(|e| input_error(e.message))?;
+    if elements == 0 {
+        warnings.push(format!("{} has no object with faces: the IFC file has no elements", a.input.display()));
+    }
+    let mut summary = session.finish().map_err(|e| input_error(e.message))?;
+    summary.warnings.splice(0..0, warnings);
     drop(session);
     atomic::commit(tmp.path(), &a.output).map_err(|e| cannot("write", e))?;
     let mut out = Out::new(fmt);
@@ -599,8 +669,8 @@ pub fn run(fmt: Format, a: WriteArgs) -> CommandResult {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The objects of the source file.
-fn read_objects(input: &Path) -> Result<Vec<Object>, Fail> {
+/// The source file, by its extension.
+fn read_source(input: &Path) -> Result<Source, Fail> {
     let ext = input.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     match ext.as_str() {
         "glb" | "gltf" => read_gltf(input),
@@ -618,6 +688,11 @@ fn read_sidecar(a: &WriteArgs) -> Result<Json, Fail> {
     if !sidecar.is_object() {
         return Err(input_error("the metadata sidecar must be a JSON object"));
     }
+    for key in SIDECAR_LISTS {
+        if sidecar.get(key).is_some_and(|v| !v.is_array() && !v.is_null()) {
+            return Err(input_error(format!("--meta: {key:?} is a list, e.g. [{{..}}]")));
+        }
+    }
     if let Some(s) = &a.schema {
         sidecar["schema"] = json!(s);
     }
@@ -632,6 +707,9 @@ fn read_sidecar(a: &WriteArgs) -> Result<Json, Fail> {
     }
     Ok(sidecar)
 }
+
+/// The keys of the sidecar that are lists of objects.
+const SIDECAR_LISTS: [&str; 4] = ["storeys", "materials", "types", "elements"];
 
 /// The list `key` of the sidecar (empty when absent).
 fn sidecar_list<'a>(sidecar: &'a Json, key: &str) -> &'a [Json] {
@@ -703,6 +781,11 @@ impl VertexTransform {
     }
 }
 
+/// The names a rule of the sidecar is for (all of them when it does not say).
+fn rule_pattern(rule: &Json) -> &str {
+    rule.get("match").and_then(Json::as_str).unwrap_or("*")
+}
+
 struct Storey {
     name: String,
     elevation: f64,
@@ -717,6 +800,8 @@ struct IfcWriter<'a> {
     /// The sidecar's fields for every element, and for those its rules match.
     default: &'a Json,
     rules: &'a [Json],
+    /// Whether each of the rules matched an object.
+    used: Vec<bool>,
     /// Lowest first.
     storeys: Vec<Storey>,
     /// 1 mm, in the units of the file: an element this far below a storey is on it.
@@ -752,6 +837,7 @@ impl<'a> IfcWriter<'a> {
             class: class.unwrap_or("IfcBuildingElementProxy"),
             default: sidecar.get("default").unwrap_or(&Json::Null),
             rules: sidecar_list(sidecar, "elements"),
+            used: vec![false; sidecar_list(sidecar, "elements").len()],
             storeys,
             tolerance: 1e-3 / LengthUnit::parse(sidecar.get("units").and_then(Json::as_str).unwrap_or("m")).map(|u| u.metres()).unwrap_or(1.0),
             shared_items: HashMap::new(),
@@ -794,7 +880,7 @@ impl<'a> IfcWriter<'a> {
 
     /// The fields of the element for `object`: the sidecar's default, then
     /// its matching rules, then the glTF extras.
-    fn element_fields(&self, object: &Object) -> Map<String, Json> {
+    fn element_fields(&mut self, object: &Object) -> Map<String, Json> {
         let mut element: Map<String, Json> = Map::new();
         element.insert("class".into(), json!(self.class));
         element.insert("name".into(), json!(object.name));
@@ -813,9 +899,10 @@ impl<'a> IfcWriter<'a> {
         }
         merge(&mut element, self.default);
         let name = element.get("name").and_then(Json::as_str).unwrap_or("").to_string();
-        for rule in self.rules {
-            let pattern = rule.get("match").and_then(Json::as_str).unwrap_or("*");
+        for (rule, used) in self.rules.iter().zip(&mut self.used) {
+            let pattern = rule_pattern(rule);
             if wildcard(&object.name, pattern) || wildcard(&name, pattern) {
+                *used = true;
                 merge(&mut element, rule);
             }
         }
@@ -823,6 +910,12 @@ impl<'a> IfcWriter<'a> {
             merge_extras(&mut element, x);
         }
         element
+    }
+
+    /// A warning for each rule of the sidecar that matched no object.
+    fn unused_rules(&self) -> Vec<String> {
+        let unused = self.rules.iter().zip(&self.used).enumerate().filter(|(_, (_, used))| !**used);
+        unused.map(|(i, (rule, _))| format!("--meta: elements[{i}]: no object has a name like {:?}", rule_pattern(rule))).collect()
     }
 
     /// The item of `part`, written unless the same mesh piece was before;

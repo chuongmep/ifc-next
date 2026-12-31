@@ -2,10 +2,10 @@
 title: "Bắt đầu nhanh"
 description: "Cài ifcnext và chạy các truy vấn đầu tiên trên một mô hình IFC trong năm phút."
 updated: "2026-12-22"
-source: "8369f03ad7f4"
+source: "9ce430a151bd"
 ---
 
-<p class="lead">Cài công cụ dòng lệnh, mở một mô hình và trả lời các câu hỏi thực tế về nó, tất cả trong khoảng năm phút. Mọi lệnh trên trang này đều được chạy trên một file mẫu nhỏ trong repository, nên output bạn thấy ở đây chính là output bạn sẽ nhận được.</p>
+<p class="lead">Dùng dòng lệnh để xem mô hình mẫu, đếm tường và sàn, kiểm tra lỗi rồi xuất tệp 3D.</p>
 
 <Video name="first-questions" />
 
@@ -34,17 +34,32 @@ $ curl -fsSL https://ifcnext.org/install.sh | sh
 </Tab>
 </Tabs>
 
-Một file thực thi độc lập, không cần runtime. Các cách khác (tải về, Docker, Cargo) có ở trang [Cài đặt](installation.html). Để làm theo với cùng một file, hãy tải mô hình mẫu:
+Tải cả hai tệp mẫu vào cùng thư mục. Dùng tệp đầu để truy vấn và tệp thứ hai để xem cách ifcnext báo lỗi. Xem thêm các cách [cài đặt](installation.html).
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$ New-Item -ItemType Directory -Force -Path crates/ifcnext-core/tests/data
+$ irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc -OutFile crates/ifcnext-core/tests/data/wall_opening.ifc
+$ irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/broken.ifc -OutFile crates/ifcnext-core/tests/data/broken.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
 
 ```sh
 $ mkdir -p crates/ifcnext-core/tests/data
-$ curl -fsSL -o crates/ifcnext-core/tests/data/wall_opening.ifc \
-    https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc
+$ curl -fsSL -o crates/ifcnext-core/tests/data/wall_opening.ifc https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc
+$ curl -fsSL -o crates/ifcnext-core/tests/data/broken.ifc https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/broken.ifc
 ```
+
+</Tab>
+</Tabs>
 
 ## 2. Xem bên trong một mô hình {#2-look-inside-a-model}
 
-Repository có một mô hình IFC4 nhỏ gồm một tường, một lỗ mở và một sàn. Bắt đầu bằng việc in header và thống kê của nó:
+Mô hình IFC4 mẫu có một bức tường với một lỗ mở và một tấm sàn. Chạy lệnh sau để xem phiên bản IFC, đơn vị và số thực thể.
 
 ```sh verify
 $ ifcnext info crates/ifcnext-core/tests/data/wall_opening.ifc
@@ -81,7 +96,7 @@ IFCPROJECT #1 "Demo École"
 
 ### Xem ở dạng 3D {#see-it-in-3d}
 
-Cùng file đó, mở bằng bản engine chạy trong trình duyệt. Bấm vào tường hoặc sàn để xem loại và tên của nó:
+Chọn tường hoặc sàn trong mô hình bên dưới để xem tên và loại phần tử.
 
 <View3D src="/samples/wall_opening.ifc" height="360" caption="wall_opening.ifc: một bức tường có lỗ mở và một tấm sàn" />
 
@@ -121,9 +136,9 @@ $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t If
 ]
 ```
 
-## 4. Kiểm tra hợp lệ {#4-validate}
+## 4. Kiểm tra lỗi trong tệp IFC {#4-validate}
 
-`validate` báo lỗi cú pháp, id trùng lặp và tham chiếu tới entity không tồn tại. Nếu tìm thấy bất kỳ vấn đề nào, lệnh thoát với mã 1, nên dùng ngay được trong CI:
+Tệp mẫu `broken.ifc` có sẵn ba lỗi để bạn thử. Lệnh `validate` sẽ báo mã định danh trùng, tham chiếu đến thực thể không tồn tại và lỗi cú pháp, rồi trả về mã thoát 1.
 
 ```sh verify
 $ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
@@ -141,23 +156,23 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
 … bytes in wall.glb | parse …
 ```
 
-Mở `wall.glb` trong bất kỳ trình xem glTF nào, như Blender hoặc một trình xem glTF trên web. Bức tường đã được cắt lỗ mở. Mỗi node được đặt tên theo GlobalId của phần tử và mang `{id, type, name}` trong phần extras. Cùng lệnh này cũng ghi ra bảng và tiến độ, ví dụ `wall.xlsx`, `wall.sqlite`, `wall.parquet` hoặc `plan.xer`: xem [Chuyển đổi](convert.html).
+Mở `wall.glb` trong bất kỳ trình xem glTF nào, như Blender hoặc một trình xem glTF trên web. Bức tường đã được cắt lỗ mở. Mỗi nút được đặt tên theo GlobalId của phần tử và mang `{id, type, name}` trong phần extras. Cùng lệnh này cũng ghi ra bảng và tiến độ, ví dụ `wall.xlsx`, `wall.sqlite`, `wall.parquet` hoặc `plan.xer`: xem [Chuyển đổi](convert.html).
 
-## 6. Mở tức thì với file lớn {#6-make-it-instant-for-big-files}
+## 6. Mở lại tệp lớn nhanh hơn {#6-make-it-instant-for-big-files}
 
-Lệnh đầu tiên trên một mô hình lớn tự lưu chỉ mục. Mọi lệnh sau đó mở file chỉ trong vài mili giây:
+Với mô hình lớn, ifcnext lưu chỉ mục ở lần mở đầu tiên. Chạy lại lệnh và so sánh thời gian mở tệp.
 
 ```sh
 $ ifcnext info big.ifc           # saves the index in the cache
 $ ifcnext info big.ifc           # "index  saved (...)" and open time ~0.07 s
 ```
 
-Chỉ mục được đối chiếu với kích thước và thời điểm sửa đổi của file, nên tự động được xây lại nếu file thay đổi. Đọc [Mô hình lớn](large-models.html) để biết chi tiết.
+Chỉ mục được đối chiếu với kích thước và thời điểm sửa đổi của tệp, nên tự động được tạo lại nếu tệp thay đổi. Đọc [Mô hình lớn](large-models.html) để biết chi tiết.
 
 ## Bước tiếp theo {#next-steps}
 
 <Cards>
-<Card href="concepts.html" title="Khái niệm cốt lõi">Entity, phần tử, bản ghi và chỉ mục.</Card>
+<Card href="concepts.html" title="Khái niệm cốt lõi">Thực thể, phần tử, bản ghi và chỉ mục.</Card>
 <Card href="querying.html" title="Truy vấn phần tử">Toàn bộ ngôn ngữ lọc kèm ví dụ.</Card>
-<Card href="recipes.html" title="Công thức">Câu trả lời sao chép là dùng được cho các câu hỏi BIM thường gặp.</Card>
+<Card href="recipes.html" title="Ví dụ truy vấn">Các lệnh mẫu cho công việc BIM thường ngày.</Card>
 </Cards>

@@ -4,7 +4,7 @@ description: "Convert IFC geometry to GLB, glTF, OBJ, STL and USD with ifcnext: 
 updated: "2026-12-13"
 ---
 
-<p class="lead">`ifcnext convert` turns the products of an IFC model into triangle meshes and writes them as **GLB** (binary glTF 2.0), **glTF**, **OBJ** (+ MTL), **STL** or **USD**. (It also writes tables and schedules: see [Convert](convert.html).) Openings are subtracted and every mesh is oriented outward. Output is streamed, so even very large models convert in bounded memory.</p>
+<p class="lead">Use `ifcnext convert` to export triangle meshes as GLB, glTF, OBJ, STL or USD. For tables and schedules, see [Convert](convert.html).</p>
 
 ## Basic usage
 
@@ -14,7 +14,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
 … bytes in model.glb | parse …
 ```
 
-The output format comes from the file extension. Defaults follow IfcOpenShell's `IfcConvert`: `IfcOpeningElement`, `IfcSpace` and `IfcSpatialZone` are not exported, openings are subtracted, and GLB is Y-up.
+The filename extension selects the format. As in `IfcConvert`, openings are cut from their hosts. The default export skips `IfcOpeningElement`, `IfcSpace` and `IfcSpatialZone`. GLB uses the Y axis as up.
 
 ## Options
 

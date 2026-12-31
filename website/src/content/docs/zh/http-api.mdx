@@ -2,10 +2,10 @@
 title: "HTTP API"
 description: "ifcnext REST API：所有操作共用一种 URL 模式，bearer token 授权，NDJSON 流式传输，上传、创建与编辑，以及稳定的错误码。"
 updated: "2026-12-13"
-source: "094255cc3d4a"
+source: "e347913fe402"
 ---
 
-<p class="lead">`ifcnext serve` 把一个装有 IFC 文件的文件夹变成一个小型 JSON API。所有操作共用一种 URL 模式、一种授权方式和一种错误格式。这些操作与 CLI、[SDK](bindings.html) 和 [MCP 服务器](mcp.html) 运行的完全相同，因此返回相同的结果。</p>
+<p class="lead">运行 `ifcnext serve` 即可通过 HTTP 查询模型。[SDK](bindings.html) 和 [MCP 服务器](mcp.html) 也支持这些操作。</p>
 
 ## 快速开始 {#quick-start}
 
@@ -17,7 +17,7 @@ curl 'http://localhost:8080/api/v1/count?model=house.ifc&types=IfcWall'
 # {"count":128}
 ```
 
-在本机上不需要 token：服务器只监听 `127.0.0.1`。要对网络开放，请添加 token（见 [授权](#authorization)）。团队服务器可使用 [Docker 镜像](self-hosting.html#docker)，用 `docker compose up -d` 运行。
+示例中的服务只监听 `127.0.0.1`，在本机试用无需令牌。通过网络共享前，请先配置[访问授权](#authorization)。团队部署可用 `docker compose up -d` 启动 [Docker 容器](self-hosting.html#docker)。
 
 ## 概览 {#overview}
 
@@ -76,7 +76,7 @@ curl 'http://localhost:8080/api/v1/count?model=house.ifc&types=IfcWall'
 | `units` | `model`, `fields` | 项目的单位，以及每个 `fields`（`Pset.Property`）的单位 |
 | `props` | `model`、`ids`（或 `types`、`where`、`limit`） | 每个对象的所有属性集和数量集：`[{"id","type","guid","name","properties":{"Pset":{"Prop":value}}}]`；自带单位且与项目单位不同的值另列于 `own_units`：`{"Pset":{"Prop":"mm"}}`；默认 100 个对象，最多 1000 个 |
 | `fields` | `model`、`types`、`where` | 对这些对象，`select` 和 `where` 可以引用的名称：内置字段，以及每个 `Pset.Property` 和拥有它的对象数 |
-| `elements` | `model`, `types`, `where`, `select`, `limit` | 记录的 NDJSON 流 |
+| `elements` | `model`, `types`, `where`, `select`, `limit`, `offset` | 记录的 NDJSON 流，跳过前 `offset` 个匹配项 |
 | `entities` | `model`, `type` | 原始实体的 NDJSON 流 |
 | `version` | 无 | 库和 ABI 版本 |
 
@@ -118,7 +118,7 @@ WWW-Authenticate: Bearer realm="ifcnext"
 ```
 
 - **轮换**：设置新的 `IFCNEXT_TOKEN` 并重启。token 只留给运行服务器的人，其他人都发放 [API 密钥](#api-keys)：密钥可以单独吊销，无需重启。
-- **使用 TLS：**服务器使用明文 HTTP，因此只要 token 需要经过网络传输，就应把服务器放在反向代理之后（[自托管](self-hosting.html#https-with-a-reverse-proxy)）。
+- <strong>使用 TLS：</strong>服务器使用明文 HTTP，因此只要 token 需要经过网络传输，就应把服务器放在反向代理之后（[自托管](self-hosting.html#https-with-a-reverse-proxy)）。
 
 ### 管理员登录 {#login}
 
@@ -138,7 +138,7 @@ curl -X POST https://ifc.example.com/api/v1/auth/api-keys -H "Authorization: Bea
 ```
 
 - `POST /api/v1/auth/login` 返回 `{"access_token", "token_type": "bearer", "expires_in": 43200, "expires_at", "username"}`。用户名或密码错误返回 `401`。
-- 访问令牌在过期前能做服务器 token 能做的一切；过期后重新登录。重启后、在使用同一存储的每台服务器上它仍然有效；修改密码会让所有访问令牌立即失效。
+- 访问令牌与服务器令牌权限相同。重启后仍然有效，也可用于共享同一存储的其他服务器。令牌过期后请重新登录。更改密码会立即使所有访问令牌失效。
 - 每个登录请求都会计数，无论对错：每个客户端地址每分钟 10 次，超过返回 `429`。
 - 在非本地的 `--bind` 上，密码短于 12 个字符，或只有用户名没有密码时，服务器拒绝启动。
 
@@ -158,8 +158,8 @@ curl -X POST https://ifc.example.com/api/v1/auth/api-keys -H "Authorization: Bea
 
 本地服务器没有 token，因此它会防范试图调用它的网页：
 
-- **Host 检查。**绑定到回环地址时，`Host` 请求头必须是 `localhost`、`127.0.0.1` 或 `[::1]` 加上服务器端口。这可以阻止 DNS 重绑定。
-- **Origin 检查。**带有 `Origin` 请求头的请求会得到 `403`，除非该来源就是服务器自身，或已列在 `--cors` 中。
+- <strong>Host 检查。</strong>绑定到回环地址时，`Host` 请求头必须是 `localhost`、`127.0.0.1` 或 `[::1]` 加上服务器端口。这可以阻止 DNS 重绑定。
+- <strong>Origin 检查。</strong>带有 `Origin` 请求头的请求会得到 `403`，除非该来源就是服务器自身，或已列在 `--cors` 中。
 - <b>内容类型。</b>POST 请求体必须是 `application/json`，上传必须是 `application/octet-stream`。其他类型都会得到 `415`，因此普通 HTML 表单无法访问 API。
 
 要允许你的 Web 应用调用 API，请列出其来源：`--cors https://app.example.com`（多个来源用逗号分隔）。`--cors '*'` 只有在同时设置 token 时才被接受。
@@ -280,7 +280,7 @@ $ curl -s -H "$AUTH" "https://ifc.example.com/api/v1/projects/hospital/models?un
 
 ### 速率限制 {#rate-limits}
 
-每个 API 密钥每分钟可发送 `--rate-limit` 个请求（`IFCNEXT_RATE_LIMIT`， `ifcnext.toml` 中的 `rate_limit`；默认 1000），或该密钥自己的 `rate_limit`。 在没有 token 的服务器上不带密钥的请求，以及错误的 token 或密钥，都按客户端地址计数，上限为 `--rate-limit-anonymous`（`IFCNEXT_RATE_LIMIT_ANONYMOUS`、`rate_limit_anonymous`；默认 100），这使得猜测密钥变得很慢；在没有 token 的服务器上，来自本机的客户端（`localhost` 上的查看器或脚本）不计数。`0` 表示关闭限制。服务器自身的 token 不计数。位于同一台机器上的反向代理之后时，地址取代理最后添加到 `X-Forwarded-For` 中的那个。如果代理位于另一台机器或另一个容器中，请用 `--trusted-proxies`（`IFCNEXT_TRUSTED_PROXIES`、`trusted_proxies`）指明它；否则它后面的所有客户端共用一个限制，包括登录尝试次数。`compose.yaml` 中的 Caddy 已经指明。
+每个 API 密钥每分钟可发送 `--rate-limit` 个请求（`IFCNEXT_RATE_LIMIT`， `ifcnext.toml` 中的 `rate_limit`；默认 1000），或该密钥自己的 `rate_limit`。在没有 token 的服务器上不带密钥的请求，以及错误的 token 或密钥，都按客户端地址计数，上限为 `--rate-limit-anonymous`（`IFCNEXT_RATE_LIMIT_ANONYMOUS`、`rate_limit_anonymous`；默认 100），这使得猜测密钥变得很慢；在没有 token 的服务器上，来自本机的客户端（`localhost` 上的查看器或脚本）不计数。`0` 表示关闭限制。服务器自身的 token 不计数。位于同一台机器上的反向代理之后时，地址取代理最后添加到 `X-Forwarded-For` 中的那个。如果代理位于另一台机器或另一个容器中，请用 `--trusted-proxies`（`IFCNEXT_TRUSTED_PROXIES`、`trusted_proxies`）指明它；否则它后面的所有客户端共用一个限制，包括登录尝试次数。`compose.yaml` 中的 Caddy 已经指明。
 
 每个计数的响应都会告知调用者当前的状态（[RateLimit 响应头](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/)），超出限制后服务器返回 `429`：
 
@@ -403,11 +403,11 @@ gzip -c ARC.ifc | curl -H "Authorization: Bearer $IFCNEXT_TOKEN" \
 
 通过服务器上传、创建或编辑的文件，以其自身的 id（UUIDv7，因此 id 按时间排序）存放在存储（文件夹或存储桶）的 `.ifcnext/files` 中。它的路径只是一个名称，比较时不区分大小写：`Project/Building/Model.ifc` 可以按你喜欢的任何方式组织模型，并且不会为此创建文件夹。再次写入同一路径会新增一个版本；任何内容都不会被覆盖。
 
-- **按路径或按 id。**每个 `model=` 都可以接收路径（其最新版本）或 id（该版本），因此指向 id 的链接在之后有新上传时仍显示同一个模型。文件夹中的普通文件仍按路径提供。
-- **仅一次。**发送 `If-None-Match: *` 可拒绝已被占用的路径（`412 precondition_failed`）。
-- **压缩存储。**每个文件都以 gzip 形式保存（`<id>.ifc.gz`）：IFC 文件可压缩到五分之一甚至更小， 存储桶的费用也就相应降低。可以发送原始文件或 gzip（ifcnext 看的是字节，而不是请求头）；`bytes` 和 `sha256` 是 IFC 文件本身的值，`stored_bytes` 是存储中实际占用的大小。打开文件时，会先解压一次到磁盘缓存并进行内存映射，并用其 `sha256` 校验。对接受压缩的客户端，下载以压缩形式发送（`Content-Encoding: gzip`）： 浏览器、`curl --compressed` 和各类 HTTP 库都支持。
-- **仅限 IFC。**请求体必须是 IFC 文件（以 `ISO-10303-21;` 开头），原始或 gzip 均可；接受任意 `Content-Type`。连接中断时返回 `400`，且不会存储任何内容。
-- **大小。**上传默认限制为 1024 MB，发送时和解压后都适用；用 `--max-upload-mb N` 修改（`0`：不限制）。更大的 `Content-Length` 会在读取任何字节之前以 `413` 拒绝。每个版本都保留自己的 `sha256`。
+- <strong>按路径或按 id。</strong>每个 `model=` 都可以接收路径（其最新版本）或 id（该版本），因此指向 id 的链接在之后有新上传时仍显示同一个模型。文件夹中的普通文件仍按路径提供。
+- <strong>仅一次。</strong>发送 `If-None-Match: *` 可拒绝已被占用的路径（`412 precondition_failed`）。
+- <strong>压缩存储。</strong>每个文件都以 gzip 形式保存（`<id>.ifc.gz`）：IFC 文件可压缩到五分之一甚至更小，存储桶的费用也就相应降低。可以发送原始文件或 gzip（ifcnext 看的是字节，而不是请求头）；`bytes` 和 `sha256` 是 IFC 文件本身的值，`stored_bytes` 是存储中实际占用的大小。打开文件时，会先解压一次到磁盘缓存并进行内存映射，并用其 `sha256` 校验。对接受压缩的客户端，下载以压缩形式发送（`Content-Encoding: gzip`）：浏览器、`curl --compressed` 和各类 HTTP 库都支持。
+- <strong>仅限 IFC。</strong>请求体必须是 IFC 文件（以 `ISO-10303-21;` 开头），原始或 gzip 均可；接受任意 `Content-Type`。连接中断时返回 `400`，且不会存储任何内容。
+- <strong>大小。</strong>上传默认限制为 1024 MB，发送时和解压后都适用；用 `--max-upload-mb N` 修改（`0`：不限制）。更大的 `Content-Length` 会在读取任何字节之前以 `413` 拒绝。每个版本都保留自己的 `sha256`。
 
 ```sh
 curl -H "Authorization: Bearer $IFCNEXT_TOKEN" "https://ifc.example.com/api/v1/files/Hospital/Block%20A/ARC.ifc"
@@ -420,9 +420,9 @@ curl -H "Authorization: Bearer $IFCNEXT_TOKEN" -X DELETE "https://ifc.example.co
 
 浏览器中的查看器（例如 [Web 查看器](https://github.com/chuongmep/ifc-next/tree/main/examples/web-viewer)）会下载模型并自行读取；更轻量的查看器显示 [`convert`](#convert) 生成的 GLB，其余内容向服务器查询。
 
-- **下载。**`…/content` 的 `GET` 和 `HEAD` 返回 `Content-Length`、`ETag` 和 `Last-Modified`。已有该版本的客户端发送 `If-None-Match`，得到 `304`。按 id 访问时版本永不改变（`Cache-Control: immutable`）；按路径访问时浏览器会重新确认（`no-cache`）。
+- <strong>下载。</strong>`…/content` 的 `GET` 和 `HEAD` 返回 `Content-Length`、`ETag` 和 `Last-Modified`。已有该版本的客户端发送 `If-None-Match`，得到 `304`。按 id 访问时版本永不改变（`Cache-Control: immutable`）；按路径访问时浏览器会重新确认（`no-cache`）。
 - <b>范围。</b>`Range: bytes=…`（单个范围）得到 `206`，内容是未压缩的 IFC 文件的一部分；超出文件末尾的范围得到 `416`。
-- **链接。**浏览器无法为查看器的 worker 或 `<a href>` 发出的每个请求添加 `Authorization`。`GET …/link` 返回某个版本的签名 URL（`?expires=…&sig=…`），它本身就是凭据，只对该文件有效，直到过期（900 秒，`expires_in` 最长一天）。能读取模型的人都可以获取。吊销密钥不会让它生成的链接失效：请把期限设短。
+- <strong>链接。</strong>浏览器无法为查看器的 worker 或 `<a href>` 发出的每个请求添加 `Authorization`。`GET …/link` 返回某个版本的签名 URL（`?expires=…&sig=…`），它本身就是凭据，只对该文件有效，直到过期（900 秒，`expires_in` 最长一天）。能读取模型的人都可以获取。吊销密钥不会让它生成的链接失效：请把期限设短。
 - <b>属性。</b>GLB 节点以 GlobalId 命名，并带有 `extras: {id, type, name}`；用这些 id 调用 `props` 返回所有属性集，`tree` 返回空间结构，`fields` 返回过滤器可用的名称。
 - <b>转换后的模型。</b>`convert` 的下载带有由模型版本和参数决定的 `ETag`：同一请求带上 `If-None-Match` 会得到 `304`，不会重新转换。
 

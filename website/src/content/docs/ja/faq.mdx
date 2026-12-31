@@ -2,10 +2,10 @@
 title: "FAQ とトラブルシューティング"
 description: "ifcnext を使うときによくある質問と問題への回答。"
 updated: "2026-12-22"
-source: "144dc0de1a68"
+source: "0fd5a58a124f"
 ---
 
-<p class="lead">よく寄せられる質問への短い回答です。</p>
+<p class="lead">対応する IFC バージョン、ファイルへの変更、検索結果、処理速度についての質問に答えます。</p>
 
 ## 一般 {#general}
 
@@ -19,7 +19,7 @@ IFC2X3、IFC4、IFC4X3 の STEP ファイル（`.ifc`）です。リーダーは
 
 ### ファイルが変更されることはありますか？ {#does-it-modify-my-files}
 
-指示したときだけです。読み取り系のコマンドはファイルを読み取り専用で開きます。`ifcnext edit FILE SPEC` は完了すると**そのファイルを置き換えます**。 `-o OUT` を付けると結果を別の場所に書き、元のファイルを残します。大きなファイルのインデックスは、隣ではなく ifcnext 専用の[キャッシュ](large-models.html#cache)に保存されます。 サーバーは `--allow-upload` または `--allow-write` を付けて起動しない限りモデルを変更しません。付けた場合も、アップロードや編集のたびに新しいバージョンを追加し、古いものは残します。
+指示したときだけです。読み取り系のコマンドはファイルを読み取り専用で開きます。`ifcnext edit FILE SPEC` は完了すると**そのファイルを置き換えます**。 `-o OUT` を付けると結果を別の場所に書き、元のファイルを残します。大きなファイルのインデックスは、隣ではなく ifcnext 専用の[キャッシュ](large-models.html#cache)に保存されます。サーバーは `--allow-upload` または `--allow-write` を付けて起動しない限りモデルを変更しません。付けた場合も、アップロードや編集のたびに新しいバージョンを追加し、古いものは残します。
 
 ### 商用のクローズドソース製品で使えますか？ {#can-i-use-it-in-a-commercial-closed-source-product}
 
@@ -32,11 +32,11 @@ IFC2X3、IFC4、IFC4X3 の STEP ファイル（`.ifc`）です。リーダーは
 - タイプ名を確認してください：`ifcnext info model.ifc --top 0`。IFC2X3 のファイルでは `IfcWallStandardCase` がよく使われるため、`-t "IfcWall*"` を使います。
 - 完全なレコード 1 件でプロパティセットの名前を確認してください（`-f json elements model.ifc -t IfcDoor -l 1`）。オーサリングツールは `Pset_…Common` ではなく独自の名前を使うことがよくあります。
 - `=` によるテキストの比較は大文字小文字を区別しませんが、完全一致です。「含む」には `~` を、ワイルドカードには `*` を使います。
-- 出力が空で終了コードが 1 なら「何も一致しなかった」という意味です。エラーではありません。
+- 検索結果が空で終了コードが 1 の場合は、条件に一致する要素がありません。
 
 ### 一部の要素で `storey` が空なのはなぜですか？ {#why-is-storey-empty-for-some-elements}
 
-その要素が、直接にも親を通しても階に含まれていないからです。たとえば敷地や建物に直接付いている要素や、ホストが含まれていない入れ子の要素です。`container` は、タイプにかかわらず最も近い空間コンテナーを示します。
+階が空欄の場合は、要素にも親要素にも階が割り当てられていません。`container` で、その要素を直接含む敷地や建物などの空間を確認できます。
 
 ### 名前にドットや空白を含むプロパティはどうクエリしますか？ {#how-do-i-query-a-property-whose-name-contains-a-dot-or-spaces}
 
@@ -58,7 +58,7 @@ IFC2X3、IFC4、IFC4X3 の STEP ファイル（`.ifc`）です。リーダーは
 
 ### CPU 使用量を制限できますか？ {#can-i-limit-cpu-usage}
 
-はい：`-j 4` で 4 つのワーカースレッドを使います。
+`-j 4` を指定すると、処理に使うワーカースレッドを 4 本に制限できます。
 
 ## ジオメトリ {#geometry}
 
@@ -78,7 +78,7 @@ GLB の上限は 4 GiB です。ifcnext は出力を `.partN.glb` ファイル�
 
 ### "cannot load ifcnext library"
 
-パッケージ（pip、npm、NuGet など）からインストールしましたか？ パッケージには x64 と ARM64 の Windows、Linux、macOS 用のライブラリが含まれています。このエラーは、お使いのプラットフォームがそのどれでもないことを意味します（たとえば glibc が 2.17 より古い Linux や 32 ビット環境）。ソースからバインディングを使っている場合は、`IFCNEXT_LIB` に `ifcnext.dll`、`libifcnext.so`、 `libifcnext.dylib` のフルパスを設定するか、ライブラリをバインディングのファイルの隣かシステムのライブラリパスに置いてください。
+パッケージ（pip、npm、NuGet など）からインストールしましたか？パッケージには x64 と ARM64 の Windows、Linux、macOS 用のライブラリが含まれています。このエラーは、お使いのプラットフォームがそのどれでもないことを意味します（たとえば glibc が 2.17 より古い Linux や 32 ビット環境）。ソースからバインディングを使っている場合は、`IFCNEXT_LIB` に `ifcnext.dll`、`libifcnext.so`、 `libifcnext.dylib` のフルパスを設定するか、ライブラリをバインディングのファイルの隣かシステムのライブラリパスに置いてください。
 
 ### "unknown operation"
 

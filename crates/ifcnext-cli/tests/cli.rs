@@ -122,6 +122,36 @@ fn validate_rules() {
 }
 
 #[test]
+fn validate_says_what_does_nothing() {
+    let f = data("wall_opening.ifc");
+    let said = |args: &[&str]| {
+        let o = run(&[&["validate", &f], args].concat());
+        (o.status.code().unwrap(), stdout(&o), String::from_utf8_lossy(&o.stderr).into_owned())
+    };
+    // no rule left: not a file without mistakes
+    for source in [&["--quality"][..], &["--schema"], &["--rule", "IfcWall: true"]] {
+        let (code, _, e) = said(&[source, &["--only", "quality.volumes"]].concat());
+        assert!(code == 2 && e.contains("--only: no rule has the id \"quality.volumes\"."), "{source:?}: {e}");
+    }
+    let (code, out, e) = said(&["--quality", "--schema", "--only", "quality.far,quality.volum,schema.unique"]);
+    assert!(code == 0 && e.contains("warning: --only: no rule has the id \"quality.volum\". Did you mean quality.volume?") && out.contains("schema.unique"), "{e}{out}");
+    assert_eq!(said(&["--rule", ""]).0, 2);
+    // options of another kind of check
+    let (code, _, e) = said(&["-t", "IfcWall", "--only", "x", "--severity", "error"]);
+    assert_eq!((code, e.matches("was ignored: it goes with").count()), (0, 3), "{e}");
+    assert_eq!(said(&["--max", "5"]).2, "");
+    // a formula that starts with a minus
+    assert_eq!(said(&["--eval", "-7 % 3", "-t", "IfcWall"]).0, 0);
+    assert_eq!(said(&["--rule", "-1 < 0"]).0, 0);
+    assert!(run(&["validate", "--check", "-[A.B]"]).status.success());
+    // nothing found
+    let (code, out, e) = said(&["--eval", "[Name]", "-t", "IfcWal"]);
+    assert!(code == 1 && out.contains("no element matches") && e.contains("Did you mean IFCWALL?"), "{e}");
+    let o = run(&["-f", "csv", "validate", &data("broken.ifc")]);
+    assert!(stdout(&o).starts_with("problem\n") && stdout(&o).lines().count() == 4 && !stdout(&o).contains('{'), "{}", stdout(&o));
+}
+
+#[test]
 fn validate_eval_and_check() {
     let f = data("wall_opening.ifc");
     let o = run(&["validate", &f, "--eval", "len([Name]) * 2", "-t", "IfcWall"]);
@@ -156,6 +186,30 @@ fn tree_and_props() {
     assert!(t.contains("        IFCWALL #100 \"Wall 'A'\""));
     let p = stdout(&run(&["props", &data("wall_opening.ifc"), "--id", "100"]));
     assert!(p.contains(r#""FireRating":"REI60""#), "{p}");
+}
+
+#[test]
+fn convert_to_standard_output() {
+    let f = data("wall_opening.ifc");
+    let o = run(&["convert", &f, "-", "--to", "csv", "-s", "id,name", "-t", "IfcWall"]);
+    assert_eq!((o.status.code(), stdout(&o).replace("\r\n", "\n").as_str()), (Some(0), "id,name\n100,Wall 'A'\n"));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("standard output"));
+    for bad in [vec!["convert", &f, "-"], vec!["convert", &f, "-", "--to", "obj"], vec!["-f", "json", "convert", &f, "-", "--to", "csv"]] {
+        let o = run(&bad);
+        assert!(o.status.code() == Some(2) && o.stdout.is_empty(), "{bad:?}");
+    }
+    assert!(!std::path::Path::new("-").exists());
+}
+
+#[test]
+fn convert_names_the_flags_without_effect() {
+    let f = data("wall_opening.ifc");
+    let err = |args: &[&str]| String::from_utf8_lossy(&run(&[&["convert", &f], args].concat()).stderr).into_owned();
+    let book = tmp("flags.xlsx");
+    let said = err(&[book.to_str().unwrap(), "--for-excel", "--z-up"]);
+    assert!(said.contains("--for-excel has no effect on xlsx: it is for csv and tsv") && said.contains("--z-up has no effect"), "{said}");
+    let said = err(&[tmp("flags.stl").to_str().unwrap(), "--exclude", ""]);
+    assert!(!said.contains("warning:"), "{said}");
 }
 
 #[test]
@@ -781,4 +835,46 @@ fn results_as_a_table() {
     assert!(!run(&["elements", &file]).1.contains('│'));
     // a command without a table prints its text
     assert_eq!(run(&["-f", "table", "tree", &file]), run(&["tree", &file]));
+}
+
+/// Options that go together badly must not be dropped in silence.
+#[test]
+fn elements_options_are_used_or_refused() {
+    let f = data("wall_opening.ifc");
+    let count = run(&["elements", &f, "--count", "-l", "1"]);
+    let all = stdout(&run(&["elements", &f, "--count"]));
+    assert_ne!(all.trim(), "1");
+    assert_eq!(stdout(&count), all, "the number of matches, whatever the limit");
+    for other in [["-g", "type"], ["--sum", "id"]] {
+        assert_eq!(run(&["elements", &f, "--count", other[0], other[1]]).status.code(), Some(2));
+    }
+    let sum = run(&["-f", "csv", "elements", &f, "-t", "IfcWall", "--sum", "Qto_WallBaseQuantities.Length"]);
+    let text = stdout(&sum);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], "count,sum(Qto_WallBaseQuantities.Length)");
+    assert!(lines.len() == 2 && lines[1].starts_with("1,"), "{text}");
+    let twice = run(&["-f", "ndjson", "elements", &f, "-t", "IfcWall", "-s", "name,name"]);
+    assert_eq!(stdout(&twice).trim(), r#"{"name":"Wall 'A'"}"#);
+}
+
+#[test]
+fn an_id_that_does_not_exist_is_named() {
+    let o = run(&["query", &data("wall_opening.ifc"), "#1", "#99999"]);
+    assert!(o.status.success() && stdout(&o).starts_with("#1=IFCPROJECT"));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("no entity #99999"));
+}
+
+#[test]
+fn tree_and_info_as_csv() {
+    let f = data("wall_opening.ifc");
+    let tree = stdout(&run(&["-f", "csv", "tree", &f]));
+    let lines: Vec<&str> = tree.lines().collect();
+    assert_eq!(lines[0], "id,parent_id,depth,type,name,guid");
+    assert!(lines[1].starts_with("1,,0,IFCPROJECT,"), "{tree}");
+    assert!(lines[5].starts_with("100,50,4,IFCWALL,Wall 'A',"), "{tree}");
+    let info = stdout(&run(&["-f", "csv", "info", &f]));
+    assert!(info.starts_with("key,value\n"), "{info}");
+    for row in ["schema,IFC4", "units.length_m,0.001", "types.IFCBUILDING,1", "header.author,Tester"] {
+        assert!(info.lines().any(|l| l == row), "{row}: {info}");
+    }
 }

@@ -2,10 +2,10 @@
 title: "Python 数据分析"
 description: "把 IFC 模型转换为 pandas 或 Polars DataFrame：工程量统计、单位、数据质量检查、多模型、Excel、DuckDB 和图表。"
 updated: "2026-12-13"
-source: "df81cc712673"
+source: "39ace70861c2"
 ---
 
-<p class="lead">ifcnext 把每个构件都表示为一条扁平记录：每个构件一行，每个字段或属性一列。这正是 DataFrame 需要的格式， 因此一行代码就能把模型变成表格，之后的工程量统计、检查、Excel 报表和图表都只是普通的 pandas 或 Polars 代码。</p>
+<p class="lead">将 IFC 构件读入 pandas 或 Polars，每行对应一个构件，方便按楼层汇总工程量或生成 Excel 报表。</p>
 
 ## 用哪些库 {#libraries}
 
@@ -22,7 +22,7 @@ source: "df81cc712673"
 
 ## 1. 把模型变成 DataFrame {#dataframe}
 
-`m.elements()` 以流的形式返回 dict，`pd.DataFrame` 可以直接接收。用 `select` 选择列： 一个模型有数百个属性，只请求所需的内容会快得多。
+把 `m.elements()` 直接传给 `pd.DataFrame`，每个字典就对应表中的一行。模型包含大量属性时，用 `select` 只读取需要的列，可以缩短处理时间。
 
 ```python
 import ifcnext
@@ -44,11 +44,11 @@ print(df[["id", "type", "name", "storey", "Qto_WallBaseQuantities.Length"]])
 1  300  IFCSLAB      Slab  Level 1                            NaN
 ```
 
-列名保留 IFC 中的名称。构件没有的属性为空（`NaN` 或 `None`），绝不会报错，因此一张表可以同时容纳墙、楼板和门。 做报表时可用 `df.rename(columns={"Qto_WallBaseQuantities.Length": "length"})` 重命名列。
+列名沿用 IFC 中的名称。缺失的属性显示为 `NaN` 或 `None`，因此墙、楼板和门可以放在同一张表中。制作报表时，可用 `df.rename(columns={"Qto_WallBaseQuantities.Length": "length"})` 缩短列名。
 
 ## 2. 单位：原始数字或换算后的值 {#units}
 
-数字使用项目的单位（此处为毫米）。只处理一个模型时保持不变即可；需要累加、比较或出报表时， 再添加一列换算值（见[查询：值与单位](querying.html#units)）：
+数字使用项目的单位（此处为毫米）。只处理一个模型时保持不变即可；需要累加、比较或出报表时，再添加一列换算值（见[查询：值与单位](querying.html#units)）：
 
 ```python
 LEN = "Qto_WallBaseQuantities.Length"
@@ -100,7 +100,7 @@ Level 1 IFCSLAB         1     0.0
         IFCWALL         1  4000.0
 ```
 
-对于非常大的模型，让引擎来分组，只取回汇总结果。`m.group()` 在所有核心上读取一遍模型，每组返回一行， 得到的表格要小得多：
+对于非常大的模型，让引擎来分组，只取回汇总结果。`m.group()` 在所有核心上读取一遍模型，每组返回一行，得到的表格要小得多：
 
 ```python
 with ifcnext.open("wall_opening.ifc") as m:
@@ -174,7 +174,7 @@ df.to_parquet("elements.parquet")               # compact and typed, for DuckDB,
 
 ## 7. 大型模型：Polars 与 DuckDB {#large}
 
-DataFrame 会把每一行都放在内存中。对于有数百万个构件的模型，只选少量列，并在查询中筛选（`types`、`where`）， 让到达的只有你需要的行。Polars 构建表格比 pandas 更快，占用也更小：
+DataFrame 会把每一行都放在内存中。对于有数百万个构件的模型，只选少量列，并在查询中筛选（`types`、`where`），让到达的只有你需要的行。Polars 构建表格比 pandas 更快，占用也更小：
 
 ```python
 import polars as pl
@@ -248,6 +248,6 @@ print(structure[["id", "type", "path"]])
 
 ## 提示 {#tips}
 
-- **选择字段。**用 `select` 只取所需的 5 个字段，比读取每个构件的全部属性快很多倍。
-- <b>在查询中筛选，而不是在 pandas 中。</b>`types=` 和 `where=` 在引擎内部、在所有核心上运行， 在任何行到达 Python 之前就已完成。
+- <strong>选择字段。</strong>用 `select` 只取所需的 5 个字段，比读取每个构件的全部属性快很多倍。
+- <b>在查询中筛选，而不是在 pandas 中。</b>`types=` 和 `where=` 在引擎内部、在所有核心上运行，在任何行到达 Python 之前就已完成。
 - **在表中保留 GlobalId**（`guid`）：凭它可以在查看器中重新找到构件，或用[编辑器](edit-ifc.html)把修改写回。
