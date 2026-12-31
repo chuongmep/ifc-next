@@ -44,13 +44,13 @@ session tokens or presigned signatures.
 
 | Command | What it does |
 |---|---|
-| `info FILE` | header, schema, units, entity and type counts, index status; with `-f json` the `info` operation's record (`schema`, `entities`, `bytes`, `duplicates`, `type_count`, `types`) plus `file`, `schemas` (all names in the header), `header`, `units`, `index`, `open_seconds` |
+| `info FILE` | header, schema, units, entity and type counts, index status; with `-f json` the `info` operation's record (`schema`, `entities`, `bytes`, `duplicates`, `type_count`, `types`) plus `file`, `schemas` (all names in the header), `header`, `units`, `index`, `open_seconds`; with `csv` the same as `key,value` rows (`units.length_m`) |
 | `validate FILE` | syntax errors, duplicate ids, dangling references; with `--schema` the IFC schema; with `--quality` what is valid and may be wrong all the same; with `--rules` / `--rule` the data against rules, see [validate](#validate) |
 | `index FILE [-o PATH]` | rarely needed (the first commands on a file do it by themselves; not in `--help`): build and save the index and the table for queries in the cache, or only the index at `PATH` (`FILE.ifcx` next to the file is used too) |
 | `query FILE SEL...` | raw STEP entities by `#id`, type, or glob (`Ifc*Type`); in machine formats an entity whose arguments do not parse is an error (`ifc`, exit 2) |
 | `elements FILE` (alias `select`) | objects as flat records with filters, projection, grouping |
 | `fields FILE [-t TYPES] [-w FILTER]... [--search TEXT]` | the properties and quantities elements have, as `-s`, `-w` and `-g` name them, with counts |
-| `tree FILE` | spatial decomposition |
+| `tree FILE` | spatial decomposition; with `csv` one row per object: `id,parent_id,depth,type,name,guid` |
 | `props FILE [--id N,...]` | property sets per object: a JSON array (`text`, `json`), one object per line (`ndjson`) or `id,type,guid,name,properties` rows (`csv`); values are as the file has them, and `own_units` (`{"Pset":{"Prop":"mm"}}`, not in csv) lists those whose own unit is not the one of the project; ids that do not exist are reported on stderr, and nothing found exits 1 |
 | `convert IN OUT` | the model as tables (`.csv` `.tsv` `.json` `.ndjson` `.xlsx` `.sqlite` `.parquet` `.duckdb`), a Primavera P6 schedule (`.xer`) or 3D (`.obj` `.stl` `.glb` `.gltf` `.usda`), the format from the extension or `--to`; see [convert](#convert) |
 | `create SPEC -o OUT.ifc [--overwrite]` | build an IFC file from JSON operations (walls with doors and windows, slabs, spaces, ...; see docs/ABI.md, Writer); an existing `OUT` is kept (exit 2) unless `--overwrite` (or `"overwrite": true` in the spec); the file appears only when every operation succeeded |
@@ -223,10 +223,11 @@ The read commands run the same operations as every language binding, the HTTP
 API and MCP (`info`, `count`, `group`, `get`, `elements` stream; see `docs/ABI.md`),
 so the machine formats have the same shapes:
 
-- `--count` with `-f json`: `{"count": n}`.
+- `--count` with `-f json`: `{"count": n}`, always of all elements that match (`-l` does not change it).
 - `-g KEYS [--sum FIELDS]`: the rows of the `group` operation, each printed as a
   flat record `{"<key>": ..., "count": n, "sum(<field>)": ...}` (a JSON array with
-  `-f json`, one record per line with `ndjson`, columns with `csv`/`text`).
+  `-f json`, one record per line with `ndjson`, columns with `csv`/`text`). `--sum` without
+  `-g` is one row, of all elements.
 - `query FILE SEL... -f json|ndjson`: the entity records of the `get` operation.
 
 ## Editing

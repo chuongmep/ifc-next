@@ -30,7 +30,11 @@ pub fn entity_json(e: &ifcnext::Entity) -> String {
 /// comma-separated string (see [`crate::args`]).
 pub fn element_query(req: &Json) -> OpResult<Query> {
     let filters = str_list(req, "where")?.unwrap_or_default().iter().map(|f| Filter::parse(f).map_err(|e| OpError::new(ErrorCode::BadRequest, e.0))).collect::<OpResult<Vec<_>>>()?;
-    let select = str_list(req, "select")?;
+    // a field asked for twice is one column: a record cannot have two of the same name
+    let select = str_list(req, "select")?.map(|fields| {
+        let mut seen = std::collections::HashSet::new();
+        fields.into_iter().filter(|f| seen.insert(f.clone())).collect()
+    });
     Ok(Query { types: str_list(req, "types")?.unwrap_or_default(), filters, select, limit: req.get("limit").and_then(Json::as_u64).map(|l| l as usize) })
 }
 
@@ -114,12 +118,16 @@ fn map_position_json(p: &MapPosition) -> Json {
 }
 
 /// The warning for a file without its `END-ISO-10303-21;` trailer (see
-/// [`Model::is_complete`]): `info`, `count`, `group`,
+/// [`Model::is_complete`]), and for other models in its zip archive: `info`, `count`, `group`,
 /// `convert` and `validate` carry it.
 pub fn incomplete_warning(m: &Model) -> Option<String> {
-    (!m.is_complete()).then(|| {
+    let cut = (!m.is_complete()).then(|| {
         "the file does not end with END-ISO-10303-21;: it may be cut off (still being copied, written or downloaded), so it may hold only part of the model and counts may be short".to_string()
-    })
+    });
+    match (cut, &m.not_read) {
+        (Some(cut), Some(more)) => Some(format!("{cut}. Also, {more}")),
+        (cut, more) => cut.or_else(|| more.clone()),
+    }
 }
 
 /// What to say about the file next to a full list or export: that it is cut off, and that lines cannot be read.

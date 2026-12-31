@@ -308,7 +308,7 @@ impl Model {
         let (table, count, duplicates) = b.finish();
         let (type_off, pos) = by_type_lists(&table, type_names.len());
         let type_ids = type_names.iter().enumerate().map(|(i, n)| (n.clone(), i as u32)).collect();
-        Model { buf, header, table, count, type_names, type_ids, type_off: Store::Vec(type_off), pos, duplicates, origin: None, facts: Default::default() }
+        Model { buf, header, table, count, type_names, type_ids, type_off: Store::Vec(type_off), pos, duplicates, not_read: None, origin: None, facts: Default::default() }
     }
 }
 

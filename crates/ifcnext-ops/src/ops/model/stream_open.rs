@@ -1,7 +1,7 @@
 //! `open.stream`: a model from bytes sent in pieces, unpacked and indexed as they arrive.
 
 use super::open::{max_bytes, too_large, GZIP_MAGIC};
-use super::zipped::{model_in_zip, ZIP_MAGIC};
+use super::zipped::{model_in_zip, not_read, ZIP_MAGIC};
 use super::ModelObj;
 use crate::{ErrorCode, Object, OpError, OpResult, Out, Records};
 use ifcnext::{Indexer, Model};
@@ -266,6 +266,15 @@ impl Loading {
         }
     }
 
+    /// The model of all the pieces.
+    pub(super) fn model(self) -> OpResult<Model> {
+        let not_read = if let Loading::Zip(v, _) = &self { not_read(v) } else { None };
+        let (buf, ix) = self.finish()?;
+        let mut m = ix.finish(buf)?;
+        m.not_read = not_read;
+        Ok(m)
+    }
+
     /// The whole file, and its indexer (fed all of it).
     pub(super) fn finish(self) -> OpResult<(Vec<u8>, Box<Indexer>)> {
         match self {
@@ -352,7 +361,7 @@ impl Object for StreamModelObj {
                 // say why instead of "still loading" / "already loaded"
                 let mut g = self.loading()?;
                 let loading = g.take().expect("checked");
-                let model = match loading.finish().and_then(|(buf, ix)| ix.finish(buf).map_err(OpError::from)) {
+                let model = match loading.model() {
                     Ok(m) => m,
                     Err(e) => {
                         let _ = self.failed.set(e.clone());

@@ -59,6 +59,11 @@ pub struct Model {
     /// [`Model::duplicate_ids`].
     #[doc(hidden)]
     pub duplicates: Vec<u64>,
+    /// What stood next to the model and was not read (other models of a zip archive): a warning.
+    ///
+    /// Not part of the stable API (other workspace crates write it).
+    #[doc(hidden)]
+    pub not_read: Option<String>,
     /// The file it was opened from, when what is made from it is worth keeping.
     origin: Option<Origin>,
     facts: FactsCell,
