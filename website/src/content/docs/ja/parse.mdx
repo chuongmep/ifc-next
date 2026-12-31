@@ -2,16 +2,16 @@
 title: "解析：モデルを開いて調べる"
 description: "IFC モデルを開き、検証し、構造と単位を確認します。コマンドラインからも、Python、JavaScript、C# からも行えます。"
 updated: "2026-12-13"
-source: "6616b8b239a6"
+source: "694242dd8e1e"
 ---
 
-<p class="lead">IFC ファイルで最初にすること：開いて中身を確認し、壊れていないかを検証し、数値がどの単位なのかを調べます。このページでは各手順をコマンドラインと Python、JavaScript、C# で示します。</p>
+<p class="lead">検索や数量の確認に入る前に、IFC のバージョン、単位、モデルの構成を確認します。</p>
 
 すべての例でサンプルモデル `crates/ifcnext-core/tests/data/wall_opening.ifc` を使います。1 つの階に壁（開口付き）とスラブがあり、長さはミリメートルです。手元で試すには `curl -LO https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc` でダウンロードしてください。
 
 ## 1. モデルを開いて中身を見る {#open}
 
-`ifcnext info` はファイルヘッダー、スキーマ、単位、タイプごとのエンティティ数を表示します。 `--top N` でタイプの一覧を絞れます。
+`ifcnext info` でヘッダー、IFC スキーマ、単位、種類別のエンティティ数を確認します。表示する種類の数は `--top N` で制限できます。
 
 ```sh verify
 $ ifcnext info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
@@ -35,7 +35,7 @@ types         37
            4  IFCAXIS2PLACEMENT3D
 ```
 
-読み方：ファイルは IFC4 で、37 タイプ・69 エンティティを含み、**長さの 1 単位は 0.001 m** なので、格納されている長さはすべてミリメートルです。スクリプト向けに同じ内容を JSON で得るには `-f json` を付けます。
+サンプルは IFC4 形式で、37 種類、計 69 件のエンティティを含みます。長さの単位は 0.001 m なので、4000 は 4 m を表します。スクリプトで扱う場合は `-f json` を追加します。
 
 コードからは、モデルを一度開き、問い合わせの間は開いたままにします。開くのは高速で、閉じるとメモリが解放されます。
 
@@ -168,7 +168,7 @@ $ ifcnext props crates/ifcnext-core/tests/data/wall_opening.ifc --id 100
 ]
 ```
 
-壁の長さは 4000 です。4000 の単位は？ それが次の手順です。
+壁の長さは 4000 です。4000 の単位は？それが次の手順です。
 
 ## 5. 単位を調べる {#units}
 

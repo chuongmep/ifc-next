@@ -1,7 +1,6 @@
 // <View3D>: the ifcnext viewer (bindings/web, copied to /engine/ by tools/copy-engine.mjs) on an
 // IFC file, started when the figure comes near the screen (or when its button is pressed).
 const ENGINE = "/engine/";
-const HINT = "Drag to orbit · click an element";
 let modules = null;
 
 /** The viewer and three.js, fetched once per page, on first use. */
@@ -55,7 +54,7 @@ async function start(fig) {
     viewer.setTokens({ accent: "#14967e", selection: "#f59e0b" }); // brand teal, amber selection
     fig.dataset.state = "opening";
     viewer.on("loading", ({ fraction }) => {
-      if (fig.dataset.state === "opening" && fraction < 1) label.textContent = `Opening ${fig.dataset.src.split("/").pop()}… ${Math.round((fraction || 0) * 100)}%`;
+      if (fig.dataset.state === "opening" && fraction < 1) label.textContent = `${fig.dataset.opening} ${fig.dataset.src.split("/").pop()}… ${Math.round((fraction || 0) * 100)}%`;
     });
     follow(viewer);
     wire(fig, viewer, label, prettyType);
@@ -63,10 +62,10 @@ async function start(fig) {
     await viewer.load(fig.dataset.src);
     fig.dataset.state = "ready";
     done(viewer);
-    if (!fig.classList.contains("picked")) label.textContent = HINT;
+    if (!fig.classList.contains("picked")) label.textContent = fig.dataset.hint;
   } catch (e) {
     fig.dataset.state = "error";
-    label.textContent = `Could not load the 3D view: ${e?.message || e}`;
+    label.textContent = `${fig.dataset.viewError}: ${e?.message || e}`;
     console.warn("View3D:", e);
     done(fig.viewer);
   }
@@ -103,15 +102,15 @@ function openOwn(fig) {
     if (!file) return;
     const viewer = fig.viewer || (await start(fig)) || fig.viewer;
     if (!viewer) return;
-    label.textContent = `Opening ${file.name}…`;
+    label.textContent = `${fig.dataset.opening} ${file.name}…`;
     fig.classList.remove("picked");
     try {
       await viewer.load(file, { name: file.name });
       fig.dataset.state = "ready";
       fig.querySelector(".view3d-name").textContent = file.name;
-      label.textContent = `${file.name} · ${HINT}`;
+      label.textContent = `${file.name} · ${fig.dataset.hint}`;
     } catch (e) {
-      label.textContent = `Could not open ${file.name}: ${e?.message || e}`;
+      label.textContent = `${fig.dataset.openError} ${file.name}: ${e?.message || e}`;
     }
   };
   input.addEventListener("change", () => (show(input.files?.[0]), (input.value = "")));
@@ -132,7 +131,7 @@ function follow(viewer) {
 
 /** Fit button, and the type and name of the element clicked. */
 function wire(fig, viewer, label, prettyType) {
-  const hint = HINT;
+  const hint = fig.dataset.hint;
   fig.querySelector(".view3d-fit")?.addEventListener("click", () => viewer.fit());
   viewer.on("selection", async ({ product }) => {
     if (!product) { label.textContent = hint; fig.classList.remove("picked"); return; }

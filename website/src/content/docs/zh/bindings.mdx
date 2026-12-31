@@ -3,14 +3,14 @@ title: "语言绑定"
 badge: "beta"
 description: "在 Rust、C、C++、Python、Node.js、Bun、TypeScript、WebAssembly、.NET、Java、Kotlin、Go、Swift、Ruby 和 PHP 中使用 ifcnext。"
 updated: "2026-12-08"
-source: "07d16c160610"
+source: "dd1815f848f3"
 ---
 
-<p class="lead">ifcnext 可在 12 个语言家族中使用。每个绑定都封装同一套[包含 8 个函数的 C ABI](c-abi.html)。每个绑定只有几百行代码，新增功能时也无需修改。选择你的团队 已在使用的语言即可。</p>
+<p class="lead">按语言选择 SDK 并查看安装要求。直接调用原生库请参阅 [C ABI](c-abi.html)。</p>
 
 ## 状态 {#status}
 
-每个绑定都有冒烟测试。`bindings/test_all.ps1` 会构建库，并运行所有已安装 工具链的测试。每个测试都会针对示例模型检查 ABI 版本、`version`、`info`、`count`、 `get`、`elements` 流以及两种错误情况。CI 在 Linux、macOS 和 Windows 上运行全部测试（Swift：Linux 和 macOS）：
+每个绑定都有冒烟测试。`bindings/test_all.ps1` 会构建库，并运行所有已安装工具链的测试。每个测试都会针对示例模型检查 ABI 版本、`version`、`info`、`count`、 `get`、`elements` 流以及两种错误情况。CI 在 Linux、macOS 和 Windows 上运行全部测试（Swift：Linux 和 macOS）：
 
 | 语言 | 安装 | 机制 | 依赖 | 状态 |
 |---|---|---|---|---|
@@ -31,7 +31,7 @@ source: "07d16c160610"
 
 <Callout>
 
-**草稿** Java、Kotlin、Go、Swift、Ruby 和 PHP 指南标记为草稿，因为这些绑定较新。它们通过了与其他绑定相同的测试，但使用得较少。如果遇到问题，请 [提交 issue](https://github.com/chuongmep/ifc-next/issues/new/choose)。
+**关于指南草稿。** Java、Kotlin、Go、Swift、Ruby 和 PHP SDK 均已通过同一套测试。由于实际使用经验还比较少，相应指南仍标为草稿。遇到问题时，请[在 GitHub 上反馈](https://github.com/chuongmep/ifc-next/issues/new/choose)。
 
 </Callout>
 
@@ -39,9 +39,9 @@ source: "07d16c160610"
 
 <Steps>
 
-1. **加载** `ifcnext.dll` / `libifcnext.so` / `libifcnext.dylib`。查找顺序：先看 `IFCNEXT_LIB` 环境变量，再看包内（`native/<os>-<arch>/`），然后是 绑定所在位置，最后是系统加载器路径。
+1. **加载** `ifcnext.dll` / `libifcnext.so` / `libifcnext.dylib`。查找顺序：先看 `IFCNEXT_LIB` 环境变量，再看包内（`native/<os>-<arch>/`），然后是绑定所在位置，最后是系统加载器路径。
 2. **检查** `ifcnext_abi_version()` 是否返回 1。
-3. **通用核心**：可对任意句柄调用 `call(op, args)` 和 `stream(op, args)`。返回的每个缓冲区都会被复制并 释放，`{"error":{…}}` 会转换为带 `code` 的原生异常或错误值。
+3. **通用核心**：可对任意句柄调用 `call(op, args)` 和 `stream(op, args)`。返回的每个缓冲区都会被复制并释放，`{"error":{…}}` 会转换为带 `code` 的原生异常或错误值。
 4. **类型化辅助方法**位于 `Model` 上：`open`、`info`、`count`、`get`、 `elements`（流）、`entities`（流）和 `close`，另有无状态的 `version`。
 
 </Steps>
@@ -50,7 +50,7 @@ source: "07d16c160610"
 
 ## 各语言指南 {#guides-per-language}
 
-每种语言都有自己的指南：环境配置、加载库、带预期输出的完整示例、查询、 流式读取、错误处理和 API 表。所有示例做的事情都相同，因此可以逐行对比各语言。 示例由 `bindings/test_all.ps1 -Examples` 运行，如果页面与示例文件不一致， 站点检查就会失败。
+每种语言都有自己的指南：环境配置、加载库、带预期输出的完整示例、查询、流式读取、错误处理和 API 表。所有示例做的事情都相同，因此可以逐行对比各语言。示例由 `bindings/test_all.ps1 -Examples` 运行，如果页面与示例文件不一致，站点检查就会失败。
 
 <Cards>
 <Card href="sdk-python.html" title="Python">pip install ifcnext</Card>
@@ -98,6 +98,6 @@ source: "07d16c160610"
 
 每个包都包含 `COPYING`、`COPYING.LESSER` 和 `THIRD-PARTY-LICENSES.txt` （见[许可证](introduction.html#licence)）。
 
-`packaging/build.py` 用 CI 构建的库生成所有包， `packaging/test_packages.py` 则把每个包安装到一个空项目中（路径上没有任何来自仓库的内容）， 运行文档中的示例并比对输出。CI（`.github/workflows/ci.yml`）在每次提交时于 Windows、Linux 和 macOS 上执行这些步骤；版本标签会把这些包附加到 GitHub Release，并发布 到 PyPI、npm、NuGet、RubyGems 和 crates.io；Maven Central 尚未配置（见[CI/CD 与发布](releasing.html)）。
+`packaging/build.py` 用 CI 构建的库生成所有包， `packaging/test_packages.py` 则把每个包安装到一个空项目中（路径上没有任何来自仓库的内容），运行文档中的示例并比对输出。CI（`.github/workflows/ci.yml`）在每次提交时于 Windows、Linux 和 macOS 上执行这些步骤；版本标签会把这些包附加到 GitHub Release，并发布到 PyPI、npm、NuGet、RubyGems 和 crates.io；Maven Central 尚未配置（见[CI/CD 与发布](releasing.html)）。
 
 各语言的安装命令见[安装](installation.html#packages)。

@@ -1,11 +1,11 @@
 ---
-title: "Kiểm tra: kiểm tra dữ liệu bằng quy tắc"
-description: "Kiểm tra dữ liệu mô hình IFC theo quy tắc bằng ifcnext: công thức trên thuộc tính, property và quan hệ, biểu thức chính quy, hàm tổng hợp, mức độ nghiêm trọng và thông báo, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt."
+title: "Kiểm tra dữ liệu theo quy tắc"
+description: "Kiểm tra dữ liệu mô hình IFC theo quy tắc bằng ifcnext: công thức trên thuộc tính, thuộc tính và quan hệ, biểu thức chính quy, hàm tổng hợp, mức độ nghiêm trọng và thông báo, từ CLI, các SDK, HTTP, MCP hoặc trình duyệt."
 updated: "2026-12-24"
-source: "bd4096af4c3c"
+source: "f9ce91d56fa7"
 ---
 
-<p class="lead">`ifcnext validate` kiểm tra dữ liệu của một mô hình theo các **quy tắc**. Một quy tắc là một công thức trên thuộc tính, property và quan hệ của một phần tử, có thể dùng biểu thức chính quy; engine chạy cả bộ quy tắc trong một lượt song song và liệt kê, cho từng quy tắc, các phần tử không đạt cùng các giá trị nó đã đọc. Cùng các quy tắc này chạy trong mọi SDK, qua HTTP, cho AI agent qua MCP, và trong trình duyệt.</p>
+<p class="lead">Chạy `ifcnext validate` với tệp IDS hoặc bộ quy tắc riêng. Báo cáo liệt kê các phần tử không đạt từng yêu cầu và giá trị thực tế trong mô hình.</p>
 
 ## Bắt đầu nhanh {#quick-start}
 
@@ -19,16 +19,16 @@ FAIL error   R02  IfcWall, IfcSlab: [Tag] is not null  (0/2 passed)
 2 rules: 1 passed, 1 failed (2 issues), 0 not checked, over 2 elements in … ms
 ```
 
-Mã thoát là 1 khi một quy tắc có mức độ `error` không đạt, nên có thể kiểm tra mô hình trong CI. Các bộ quy tắc lớn hơn nằm trong một file, mỗi dòng một công thức hoặc JSON:
+Nếu có quy tắc mức `error` không đạt, lệnh trả về mã thoát 1. Bạn có thể dùng mã này để dừng quy trình CI. Khi có nhiều quy tắc, hãy lưu chúng thành tệp JSON hoặc tệp văn bản với mỗi công thức trên một dòng.
 
 ```sh
 ifcnext validate model.ifc --rules rules.json
 ifcnext -f csv validate model.ifc --rules rules.json > issues.csv
 ```
 
-## Schema IFC {#schema}
+## Lược đồ IFC {#schema}
 
-`--schema` kiểm tra file theo chính tiêu chuẩn, không cần viết quy tắc nào. Các quy tắc lấy từ file EXPRESS của buildingSMART cho IFC4 ADD2 TC1 và IFC4X3 ADD2; file IFC tự cho biết dùng phiên bản nào.
+`--schema` kiểm tra tệp theo chính tiêu chuẩn, không cần viết quy tắc nào. Các quy tắc lấy từ tệp EXPRESS của buildingSMART cho IFC4 ADD2 TC1 và IFC4X3 ADD2; tệp IFC tự cho biết dùng phiên bản nào.
 
 ```sh
 ifcnext validate model.ifc --schema
@@ -38,16 +38,16 @@ ifcnext validate model.ifc --schema --only IFCWALL.CorrectPredefinedType
 
 | Nhóm | Kiểm tra |
 |---|---|
-| `schema.entities` | Mọi entity đều có trong schema, không phải lớp trừu tượng và có đúng số thuộc tính |
+| `schema.entities` | Mọi thực thể đều có trong lược đồ, không phải lớp trừu tượng và có đúng số thuộc tính |
 | `schema.attributes` | Giá trị bắt buộc phải có; số, văn bản, giá trị liệt kê, tham chiếu và độ dài danh sách đúng như thuộc tính khai báo; `GlobalId` hợp lệ |
-| `schema.inverses` | Số đối tượng tham chiếu tới một đối tượng nằm trong giới hạn của schema |
+| `schema.inverses` | Số đối tượng tham chiếu đến một đối tượng nằm trong giới hạn của lược đồ |
 | `schema.unique` | Các giá trị phải là duy nhất, như `GlobalId` |
-| `schema.where` | Quy tắc WHERE của entity và kiểu, cùng quy tắc trên cả file (chỉ một `IfcProject`), kèm các hàm mà chúng gọi |
-| `schema.psets` | Các bộ thuộc tính và khối lượng tên `Pset_...` hoặc `Qto_...` đúng như buildingSMART định nghĩa: tên bộ, lớp áp dụng, tên, kiểu và giá trị của từng property. Đây là cảnh báo nên file vẫn đạt |
+| `schema.where` | Quy tắc WHERE của thực thể và kiểu, cùng quy tắc trên cả tệp (chỉ một `IfcProject`), kèm các hàm mà chúng gọi |
+| `schema.psets` | Các bộ thuộc tính và khối lượng tên `Pset_...` hoặc `Qto_...` đúng như buildingSMART định nghĩa: tên bộ, lớp áp dụng, tên, kiểu và giá trị của từng thuộc tính. Đây là cảnh báo nên tệp vẫn đạt |
 
-Một nhóm đạt chỉ chiếm một dòng. Quy tắc không đạt được liệt kê theo tên của nó trong tiêu chuẩn, `IFCWALL.CorrectPredefinedType`, cùng các đối tượng vi phạm. Quy tắc đọc phải giá trị thiếu thì không bị coi là vi phạm, đúng như EXPRESS định nghĩa.
+Một nhóm đạt chỉ chiếm một dòng. Quy tắc không đạt được liệt kê theo tên của nó trong tiêu chuẩn, `IFCWALL.CorrectPredefinedType`, cùng các đối tượng vi phạm. Quy tắc đọc phải giá trị còn thiếu thì không bị coi là vi phạm, đúng như EXPRESS định nghĩa.
 
-Với IFC2X3, lệnh chỉ kiểm tra entity, giá trị, `GlobalId` và các bộ Pset chuẩn. Quy tắc WHERE, thuộc tính inverse và độ dài danh sách không được kiểm tra; báo cáo ghi rõ hai nhóm đầu chưa kiểm tra.
+Với IFC2X3, lệnh chỉ kiểm tra thực thể, giá trị, `GlobalId` và các bộ thuộc tính chuẩn. Quy tắc WHERE, thuộc tính nghịch đảo và độ dài danh sách không được kiểm tra; báo cáo ghi rõ hai nhóm đầu chưa kiểm tra.
 
 ```sh verify
 $ ifcnext validate crates/ifcnext-core/tests/data/mep_ifc4.ifc --schema
@@ -77,7 +77,7 @@ Trong các SDK, qua HTTP và với MCP, dùng chuỗi `"schema"` làm quy tắc:
 | `quality.unused` | Hình và khối không được dùng ở đâu |
 | `quality.heavy` | Phần tử chiếm từ 2 % tổng số tam giác, nặng nhất đứng đầu |
 
-Đây là các cảnh báo, riêng `quality.heavy` là thông tin: mã thoát vẫn là 0. Chọn kiểm tra bằng `--only quality.volume,quality.far`.
+Đây là các cảnh báo, riêng `quality.heavy` là thông tin: mã thoát vẫn là 0. Để chỉ chạy một số phép kiểm tra, dùng `--only quality.volume,quality.far`.
 
 ```sh verify
 $ ifcnext validate sample/use-cases/models/questions/wrong-quantities.ifc --quality --only quality.volume,quality.units
@@ -120,7 +120,7 @@ Một bộ quy tắc là một đối tượng JSON có `rules` (hoặc chỉ l�
 | Khóa | Ý nghĩa |
 |---|---|
 | `check` | Công thức phải đúng. Bắt buộc. |
-| `types` | Các kiểu entity mà quy tắc áp dụng (hỗ trợ glob `*`, không phân biệt hoa thường). Mặc định: mọi phần tử. |
+| `types` | Các kiểu thực thể mà quy tắc áp dụng (hỗ trợ glob `*`, không phân biệt hoa thường). Mặc định: mọi phần tử. |
 | `where` | [Bộ lọc](querying.html) (`storey=Level 1`, `Pset_WallCommon.IsExternal=true`), tất cả phải khớp. |
 | `if` | Một công thức: quy tắc chỉ áp dụng ở nơi nó đúng (cửa trong tường có cấp chống cháy, ...). |
 | `severity` | `error` (mặc định), `warning` hoặc `info`. Chỉ lỗi mới làm lượt chạy thất bại. |
@@ -159,9 +159,9 @@ CK-06,External walls have a U-value,warning,WHERE,Class,like,IfcWall*,,
 ifcnext validate model.ifc --rules checks.csv
 ```
 
-Bảng này cũng có thể giữ nguyên trong một workbook Excel: `--rules checks.xlsx` đọc mọi sheet có dòng đầu là tên các cột (các sheet khác, như sheet hướng dẫn, được bỏ qua). File CSV có thể ở dạng UTF-8, UTF-16 hoặc Windows-1252, như Excel lưu.
+Bảng này cũng có thể giữ nguyên trong một workbook Excel: `--rules checks.xlsx` đọc mọi trang tính có dòng đầu là tên các cột (các trang tính khác, như trang tính hướng dẫn, được bỏ qua). Tệp CSV có thể ở dạng UTF-8, UTF-16 hoặc Windows-1252, như Excel lưu.
 
-Các dòng `WHERE` và `AND` trước dòng `CHECK` đầu tiên chọn phần tử (một dòng `Class` cho các kiểu); các dòng `CHECK`, và các dòng `AND` sau một dòng như vậy, đều phải đúng. Một dòng có id quy tắc trống nối tiếp quy tắc phía trên nó. Các cột là Rule ID, Rule name, Description, Severity, Logic, Property, Predicate, Value, Unit, Tolerance, Message, Tags và Enabled; thứ tự của chúng không quan trọng.
+Các dòng `WHERE` và `AND` trước dòng `CHECK` đầu tiên chọn phần tử (một dòng `Class` cho các kiểu); các dòng `CHECK`, và các dòng `AND` sau một dòng như vậy, đều phải đúng. Một dòng có id quy tắc trống nối tiếp quy tắc phía trên nó. Các cột là Rule ID, Rule name, Description, Severity, Logic, Thuộc tính, Predicate, Value, Unit, Tolerance, Message, Tags và Enabled; thứ tự của chúng không quan trọng.
 
 | Predicate | Giá trị |
 |---|---|
@@ -173,11 +173,11 @@ Các dòng `WHERE` và `AND` trước dòng `CHECK` đầu tiên chọn phần t
 | `contains`, `not contains`, `starts with`, `ends with` | văn bản, không phân biệt hoa thường |
 | `matches` | một biểu thức chính quy khớp toàn bộ giá trị, viết nguyên dạng (`D-\d{3}`) |
 | `like` | ký tự đại diện `*` và `?` (`D-*`) |
-| `equals property` | một property khác (`@host.Pset_WallCommon.FireRating`) |
+| `equals property` | một thuộc tính khác (`@host.Pset_WallCommon.FireRating`) |
 | `unique` | không có: không phần tử nào khác của quy tắc có cùng giá trị |
 | `formula` | một công thức, cho mọi trường hợp khác |
 
-Một property là một thuộc tính (`OverallWidth`), `Set.Property` (`Identity Data.Mark`), của một phần tử liên quan (`@host.Name`, `@storey.Name`, `@type.Pset_DoorCommon.FireRating`; qua một danh sách như `@materials.Name`, chỉ cần một mục khớp), hoặc một công thức (`[OverallWidth] + [OverallHeight]`). Khi có đơn vị, giá trị của mô hình được đổi trước, nên `813 mm` vẫn dùng được trên mô hình tính bằng feet; một giá trị có thể mang đơn vị riêng (`813 mm`). Một lần không đạt cho biết điều được yêu cầu và giá trị phần tử đang có, như `OverallWidth must be at least 813 mm (is 723.9 mm)`, trừ khi có message.
+Một thuộc tính là một thuộc tính (`OverallWidth`), `Set.Property` (`Identity Data.Mark`), của một phần tử liên quan (`@host.Name`, `@storey.Name`, `@type.Pset_DoorCommon.FireRating`; qua một danh sách như `@materials.Name`, chỉ cần một mục khớp), hoặc một công thức (`[OverallWidth] + [OverallHeight]`). Khi có đơn vị, giá trị của mô hình được đổi trước, nên `813 mm` vẫn dùng được trên mô hình tính bằng feet; một giá trị có thể mang đơn vị riêng (`813 mm`). Một lần không đạt cho biết điều được yêu cầu và giá trị phần tử đang có, như `OverallWidth must be at least 813 mm (is 723.9 mm)`, trừ khi có message.
 
 Trong JSON, `check` và `if` nhận cùng các điều kiện đó, một đối tượng hoặc một danh sách:
 
@@ -188,9 +188,9 @@ Trong JSON, `check` và `if` nhận cùng các điều kiện đó, một đối
            {"property": "Pset_DoorCommon.FireRating", "op": "exists"}]}
 ```
 
-### Lỗi trong file quy tắc {#mistakes}
+### Lỗi trong tệp quy tắc {#mistakes}
 
-File quy tắc được kiểm tra trước khi chạy; mọi lỗi được báo cùng lúc, kèm dòng và cột (trong workbook có thêm tên sheet, trong JSON là điều kiện) và cách sửa. Khi không có mô hình, `ifcnext validate --rules FILE` chỉ kiểm tra file: nó liệt kê các quy tắc đã đọc, hoặc các lỗi, với mã thoát 2.
+Tệp quy tắc được kiểm tra trước khi chạy; mọi lỗi được báo cùng lúc, kèm dòng và cột (trong workbook có thêm tên trang tính, trong JSON là điều kiện) và cách sửa. Khi không có mô hình, `ifcnext validate --rules FILE` chỉ kiểm tra tệp: nó liệt kê các quy tắc đã đọc, hoặc các lỗi, với mã thoát 2.
 
 ```text
 $ ifcnext validate --rules mistakes.csv
@@ -202,24 +202,24 @@ rule M-04, row 11, Property: the formula does not compile: 1:1: unknown function
   ^^^^
 ```
 
-Khi file đúng nhưng một tên không khớp với gì trong mô hình, báo cáo thêm một ghi chú, chẳng hạn `note: the model has no IFCDOR (did you mean "IFCDOOR"?)`.
+Khi tệp đúng nhưng một tên không khớp với gì trong mô hình, báo cáo thêm một ghi chú, chẳng hạn `note: the model has no IFCDOR (did you mean "IFCDOOR"?)`.
 
 ## Công thức {#formulas}
 
-### Trường và property {#fields-and-properties}
+### Trường và thuộc tính {#fields-and-properties}
 
 | Viết | Đọc |
 |---|---|
-| `[Name]` `[Tag]` `[GlobalId]` `[Class]` `[Description]` `[ObjectType]` | Thuộc tính (`[Class]` là kiểu entity, `IFCDOOR`) |
-| `[OverallWidth]` `[Elevation]` `[LongName]` `[FlowDirection]` | Thuộc tính có tên của cửa đi, cửa sổ, tầng, không gian, port, ... |
+| `[Name]` `[Tag]` `[GlobalId]` `[Class]` `[Description]` `[ObjectType]` | Thuộc tính (`[Class]` là kiểu thực thể, `IFCDOOR`) |
+| `[OverallWidth]` `[Elevation]` `[LongName]` `[FlowDirection]` | Thuộc tính có tên của cửa đi, cửa sổ, tầng, không gian, cổng, ... |
 | `[#8]`, `attr(8)` | Thuộc tính thứ 8 của bản ghi STEP |
 | `ids_facet('{"facet":"property",...}')` | Phần tử có đạt một facet IDS không, như [bộ nhập IDS](#ids) viết |
-| `[Pset_WallCommon.FireRating]`, `[Pset_WallCommon].[FireRating]` | Một property của một bộ thuộc tính (cũng lấy từ type của phần tử) |
+| `[Pset_WallCommon.FireRating]`, `[Pset_WallCommon].[FireRating]` | Một thuộc tính của một bộ thuộc tính (cũng lấy từ type của phần tử) |
 | `[Identity Data].[Mark]` | Tên có khoảng trắng, như Revit ghi |
-| `[Mark]` | Một property có tên đó trong bất kỳ bộ nào |
+| `[Mark]` | Một thuộc tính có tên đó trong bất kỳ bộ nào |
 | `prop('Dims.v2', 'Width')` | Một bộ có tên chứa dấu chấm |
 
-Tên được tra chính xác trước, sau đó không phân biệt hoa thường. Một trường mà không phần tử nào trong phạm vi của quy tắc có được liệt kê ở `fields_without_value` trong báo cáo, thường là một property bị viết sai.
+Tên được tra chính xác trước, sau đó không phân biệt hoa thường. Một trường mà không phần tử nào trong phạm vi của quy tắc có được liệt kê ở `fields_without_value` trong báo cáo, thường là một thuộc tính bị viết sai.
 
 ### Quan hệ {#relations}
 
@@ -233,8 +233,8 @@ Một quan hệ cho phần tử liên quan (hoặc một danh sách); một trư
 | `[Space]`, `[Spaces]`, `[Boundaries]` | Không gian và các phần tử biên của chúng |
 | `[Parent]`, `[Parts]`, `[Nested]` | Tập hợp (aggregation) và lồng nhau (nesting) |
 | `[System]`, `[Systems]`, `[Zones]`, `[Groups]`, `[Members]` | Các nhóm chứa phần tử; các thành viên của một nhóm |
-| `[Ports]`, `[ConnectedTo]` | Port phân phối; các phần tử nối qua chúng |
-| `[Materials]`, `[Material]` | Vật liệu (lớp, profile, thành phần), lấy từ type khi phần tử không có |
+| `[Ports]`, `[ConnectedTo]` | Cổng phân phối; các phần tử nối qua chúng |
+| `[Materials]`, `[Material]` | Vật liệu (lớp, tiết diện, thành phần), lấy từ type khi phần tử không có |
 | `[Classifications]`, `[Classification]` | Tham chiếu phân loại, có `[Identification]`, `[Name]`, `[Source]` |
 
 Một phần tử so sánh với văn bản được so theo tên của nó: `[Storey] == 'Level 1'`, `'Concrete' in [Materials]`.
@@ -248,9 +248,9 @@ Một phần tử so sánh với văn bản được so theo tên của nó: `[S
 | `=~ !~` | Khớp biểu thức chính quy (phân biệt hoa thường; `(?i)` để không phân biệt) |
 | `and or xor not implies` | Logic (cả `&& \|\| !`) |
 | `x in ('a', 'b')`, `x between 1 and 5` | Thuộc tập và khoảng |
-| `x is null`, `x is empty`, `x is not null` | Giá trị thiếu (empty: null hoặc văn bản trống) |
+| `x is null`, `x is empty`, `x is not null` | Giá trị còn thiếu (empty: null hoặc văn bản trống) |
 
-**Giá trị thiếu.** Một property không có là `null`. So sánh với null cho null, `and` / `or` theo logic ba giá trị (`null or true` là đúng, `null and false` là sai), và một phần tử có kết quả check là null được báo là **thiếu**, không bao giờ là đạt. `exists(x)`, `coalesce(x, y)` và `if(...)` quyết định một giá trị thiếu có nghĩa là gì.
+**Giá trị còn thiếu.** Một thuộc tính không có là `null`. So sánh với null cho null, `and` / `or` theo logic ba giá trị (`null or true` là đúng, `null and false` là sai), và một phần tử có kết quả check là null được báo là **thiếu**, không bao giờ là đạt. `exists(x)`, `coalesce(x, y)` và `if(...)` quyết định một giá trị còn thiếu có nghĩa là gì.
 
 ### Hàm {#functions}
 
@@ -265,15 +265,15 @@ Một phần tử so sánh với văn bản được so theo tên của nó: `[S
 | Mô hình | `is_a('IfcWall*')` `has_pset('Pset_*')` `psets()` `schema()` `unit('length')` `convert(x, 'm')` `elements('IfcSpace', test)` `bbox_size('z')` `location('z')` `rank(x, 'EI30,EI60,EI90')` |
 | Trên các phần tử của quy tắc | `count_of(x)` `is_unique(x)` `distinct_of` `sum_of` `min_of` `max_of` `avg_of` |
 
-Phép test của một hàm danh sách đọc từng mục: `it` là mục đó, và các trường của nó được đọc trực tiếp, nên `count([Ports], count([ConnectedTo]) == 0)` đếm các port hở. `outer` là phần tử đang được kiểm tra: `all([Materials], [Name] != outer.[Name])`. Tên hàm không phân biệt hoa thường và `_` (`IsUnique`, `is_unique` và `isunique` là một hàm); `checkFormula()` trong các SDK (không truyền công thức) liệt kê tất cả.
+Phép kiểm thử của một hàm danh sách đọc từng mục: `it` là mục đó, và các trường của nó được đọc trực tiếp, nên `count([Ports], count([ConnectedTo]) == 0)` đếm các cổng hở. `outer` là phần tử đang được kiểm tra: `all([Materials], [Name] != outer.[Name])`. Tên hàm không phân biệt hoa thường và `_` (`IsUnique`, `is_unique` và `isunique` là một hàm); `checkFormula()` trong các SDK (không truyền công thức) liệt kê tất cả.
 
-**Trên các phần tử của quy tắc.** `count_of(x)` là số phần tử trong phạm vi của quy tắc (types và where của nó) có cùng giá trị `x`; `is_unique(x)` là `count_of(x) <= 1`. Văn bản được so sánh không phân biệt hoa thường và khoảng trắng hai đầu, với giá trị thiếu, `is_unique` cho kết quả thiếu (không phải đạt, cũng không phải không đạt), còn `is_unique(x, true)` so sánh chính xác. GlobalId luôn được so sánh chính xác, đúng như IFC định nghĩa.
+**Trên các phần tử của quy tắc.** `count_of(x)` là số phần tử trong phạm vi của quy tắc (types và where của nó) có cùng giá trị `x`; `is_unique(x)` là `count_of(x) <= 1`. Văn bản được so sánh không phân biệt hoa thường và khoảng trắng hai đầu, với giá trị còn thiếu, `is_unique` cho kết quả thiếu (không phải đạt, cũng không phải không đạt), còn `is_unique(x, true)` so sánh chính xác. GlobalId luôn được so sánh chính xác, đúng như IFC định nghĩa.
 
-**Đơn vị.** Giá trị dùng đơn vị của mô hình; thuộc tính có đơn vị riêng được đổi sang đơn vị của mô hình trước. `convert([OverallWidth], 'm')` chuyển từ đơn vị chiều dài của project, `convert(x, 'ft', 'mm')` giữa hai đơn vị.
+**Đơn vị.** Giá trị dùng đơn vị của mô hình; thuộc tính có đơn vị riêng được đổi sang đơn vị của mô hình trước. `convert([OverallWidth], 'm')` chuyển từ đơn vị chiều dài của dự án, `convert(x, 'ft', 'mm')` giữa hai đơn vị.
 
 ## Quy tắc thực tế {#examples}
 
-Bốn bộ quy tắc có sẵn trong `crates/ifcnext-validate/rules/`; trên project MEP mẫu của Revit (376 000 entity) chúng tìm ra 17 cửa đi không có Mark, 1 068 ống gió và ống nước không thuộc hệ thống nào và 50 phụ kiện có port hở.
+Bốn bộ quy tắc có sẵn trong `crates/ifcnext-validate/rules/`; trên dự án MEP mẫu của Revit (376 000 thực thể) chúng tìm ra 17 cửa đi không có Mark, 1 068 ống gió và ống nước không thuộc hệ thống nào và 50 phụ kiện có cổng hở.
 
 | Kiểm tra | Công thức |
 |---|---|
@@ -281,7 +281,7 @@ Bốn bộ quy tắc có sẵn trong `crates/ifcnext-validate/rules/`; trên pro
 | Tên theo một mẫu | `[Name] =~ '^(EXT\|INT)-[A-Z]{2}-\d{3}$'` |
 | Phần tử nằm trên một tầng | `exists([Storey]) or exists([Parent])` |
 | Cửa đi đạt cấp chống cháy của tường | `rank(capture([Pset_DoorCommon.FireRating], '(\d+)'), '30,60,90,120') >= rank(capture([Host].[Pset_WallCommon.FireRating], '(\d+)'), '30,60,90,120')` |
-| Ống gió thuộc một hệ thống, không có port hở | `exists([System]) and count([Ports], count([ConnectedTo]) == 0) == 0` |
+| Ống gió thuộc một hệ thống, không có cổng hở | `exists([System]) and count([Ports], count([ConnectedTo]) == 0) == 0` |
 | Tường có vật liệu và phân loại | `count([Materials]) > 0 and count([Classifications]) > 0` |
 | Mọi vật liệu đều có khối lượng riêng | `all([Materials], [Pset_MaterialCommon.MassDensity] > 0)` |
 | Cửa đi bên ngoài giữ nhiệt | `[Pset_DoorCommon.IsExternal] implies [Pset_DoorCommon.ThermalTransmittance] <= 1.8` |
@@ -310,7 +310,7 @@ $ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc --eval "[Name
 #300 IFCSLAB "Slab": Slab / Level 1
 ```
 
-Dòng của mỗi quy tắc bắt đầu bằng trạng thái: `PASS`, `FAIL`, `ERR` (công thức lỗi trên một phần tử, chẳng hạn cộng văn bản với số), `NONE` (không có phần tử nào trong phạm vi) hoặc `N/A` (không phần tử nào thỏa `if` của nó). `-f json` in báo cáo, `-f csv` mỗi lần không đạt một dòng (`rule,severity,id,guid,type,name,result,message`, mở an toàn trong bảng tính) và `-f ndjson` mỗi lần không đạt một dòng JSON. Mã thoát: 0 khi không quy tắc error nào không đạt, 1 khi có, 2 cho quy tắc không biên dịch được.
+Dòng của mỗi quy tắc bắt đầu bằng trạng thái: `PASS`, `FAIL`, `ERR` (công thức lỗi trên một phần tử, chẳng hạn cộng văn bản với số), `NONE` (không có phần tử nào trong phạm vi) hoặc `N/A` (không phần tử nào thỏa `if` của nó). `-f json` in báo cáo, `-f csv` mỗi lần không đạt một dòng (`rule,severity,id,guid,type,name,result,message`, mở an toàn trong bảng tính) và `-f ndjson` mỗi lần không đạt một dòng JSON. Mã thoát: 0 khi không quy tắc lỗi nào không đạt, 1 khi có, 2 cho quy tắc không biên dịch được.
 
 ## Báo cáo {#report}
 
@@ -383,11 +383,11 @@ Mọi ngôn ngữ đều có `validate`, `evaluate` và `checkFormula` (xem [hư
 
 ### Qua HTTP và MCP {#over-http-and-mcp}
 
-`ifcnext serve` trả lời `POST /api/v1/validate` với `{"model", "rules"}` (hoặc `"rules_file"`, một bộ quy tắc trong thư mục được phục vụ), `POST /api/v1/evaluate` và `POST /api/v1/validate_check` (xem [HTTP API](http-api.html)). AI agent có các công cụ `ifc_validate`, `ifc_evaluate` và `ifc_validate_check` (xem [MCP server](mcp.html)), nên một trợ lý có thể viết quy tắc, thử trên vài phần tử rồi chạy trên cả mô hình.
+`ifcnext serve` trả lời `POST /api/v1/validate` với `{"model", "rules"}` (hoặc `"rules_file"`, một bộ quy tắc trong thư mục được phục vụ), `POST /api/v1/evaluate` và `POST /api/v1/validate_check` (xem [HTTP API](http-api.html)). trợ lý AI có các công cụ `ifc_validate`, `ifc_evaluate` và `ifc_validate_check` (xem [máy chủ MCP](mcp.html)), nên một trợ lý có thể viết quy tắc, thử trên vài phần tử rồi chạy trên cả mô hình.
 
 ### Trong trình duyệt {#in-the-browser}
 
-[Gói web](web-viewer.html) kiểm tra bằng WebAssembly, không cần server:
+[Gói web](web-viewer.html) kiểm tra bằng WebAssembly, không cần máy chủ:
 
 ```js
 const report = model.validate(["IfcDoor: exists([Tag])"]);
@@ -396,13 +396,13 @@ const ids = report.rules.flatMap((r) => r.failures.map((f) => f.id));   // e.g. 
 
 ## Tốc độ {#speed}
 
-Quy tắc được biên dịch một lần: tên được phân giải thành trường, property và quan hệ, và một biểu thức chính quy hằng được dựng một lần cho cả lượt chạy. Engine chỉ đọc những gì quy tắc cần (property chỉ khi một quy tắc đọc property, đồ thị quan hệ chỉ cho các quan hệ được dùng) và kiểm tra các phần tử song song. Trên mẫu MEP của Revit (376 000 entity, 13 700 phần tử) tám quy tắc xuất Revit chạy trong khoảng 0,2 s sau khi mở mô hình.
+Quy tắc được biên dịch một lần: tên được phân giải thành trường, thuộc tính và quan hệ, và một biểu thức chính quy hằng được dựng một lần cho cả lượt chạy. Bộ xử lý chỉ đọc những gì quy tắc cần (thuộc tính chỉ khi một quy tắc đọc thuộc tính, đồ thị quan hệ chỉ cho các quan hệ được dùng) và kiểm tra các phần tử song song. Trên mẫu MEP của Revit (376 000 thực thể, 13 700 phần tử) tám quy tắc xuất Revit chạy trong khoảng 0,2 s sau khi mở mô hình.
 
 Các giới hạn giữ cho một bộ quy tắc không dùng hết bộ nhớ: 10.000 quy tắc, 1 MiB cho văn bản mà một công thức tạo ra, 64 MiB cho một danh sách, 8 MiB cho một biểu thức chính quy và khoảng 1 GiB cho mọi biểu thức của một bộ quy tắc, và 2.000.000 ô với 256 MiB văn bản cho một workbook. Vượt giới hạn thì kết quả là lỗi.
 
-## File IDS {#ids}
+## Tệp IDS {#ids}
 
-Một [Information Delivery Specification](https://technical.buildingsmart.org/projects/information-delivery-specification-ids/) của buildingSMART (IDS 1.0, `.ids`) cũng là một bộ quy tắc: truyền nó cho `--rules`, hoặc làm văn bản quy tắc trong các SDK. Mỗi specification trở thành một quy tắc: phần applicability cho các kiểu và `if`, phần requirements cho `check`. Mỗi facet được kiểm bằng `ids_facet()`, một hàm công thức theo đúng quy tắc IDS 1.0: trên 333 trường hợp của bộ test IDS của buildingSMART, cả 333 cho kết quả đúng. `minOccurs` là 1 khi file không ghi: một specification phải có phần tử khớp (`minOccurs="1"`) hoặc không được có phần tử nào khớp (`maxOccurs="0"`) còn có thêm một quy tắc mô hình, `ID-applies`.
+Một [Information Delivery Specification](https://technical.buildingsmart.org/projects/information-delivery-specification-ids/) của buildingSMART (IDS 1.0, `.ids`) cũng là một bộ quy tắc: truyền nó cho `--rules`, hoặc làm văn bản quy tắc trong các SDK. Mỗi specification trở thành một quy tắc: phần applicability cho các kiểu và `if`, phần requirements cho `check`. Mỗi facet được kiểm bằng `ids_facet()`, một hàm công thức theo đúng quy tắc IDS 1.0: trên 333 trường hợp của bộ kiểm thử IDS của buildingSMART, cả 333 cho kết quả đúng. `minOccurs` là 1 khi tệp không ghi: một specification phải có phần tử khớp (`minOccurs="1"`) hoặc không được có phần tử nào khớp (`maxOccurs="0"`) còn có thêm một quy tắc mô hình, `ID-applies`.
 
 <Video name="validate-ids" />
 
@@ -412,14 +412,14 @@ ifcnext validate model.ifc --rules crates/ifcnext-validate/rules/basic.ids
 
 | Facet | Đọc |
 |---|---|
-| entity | Đúng lớp (không tính lớp con; tên viết hoa như IDS), và predefined type: của phần tử, `ObjectType` khi là `USERDEFINED`, nếu không thì của đối tượng type. Các lớp IFC2X3 như `IFCAIRTERMINAL` được ánh xạ sang occurrence và type tương ứng. |
-| attribute | Một thuộc tính theo tên (hoặc theo mẫu tên), không bao giờ là property. Chuỗi và danh sách rỗng thì trượt; thuộc tính derived và inverse không kiểm được. |
-| property | Bộ thuộc tính của phần tử, của type (của phần tử được ưu tiên), của vật liệu, predefined property set và quantity. Mọi property khớp tên đều phải đạt; `dataType` phải khớp kiểu của giá trị. |
+| thực thể | Đúng lớp (không tính lớp con; tên viết hoa như IDS), và predefined type: của phần tử, `ObjectType` khi là `USERDEFINED`, nếu không thì của đối tượng type. Các lớp IFC2X3 như `IFCAIRTERMINAL` được ánh xạ sang occurrence và type tương ứng. |
+| thuộc tính | Một thuộc tính theo tên (hoặc theo mẫu tên), không bao giờ là thuộc tính. Chuỗi và danh sách rỗng thì trượt; thuộc tính derived và inverse không kiểm được. |
+| thuộc tính | Bộ thuộc tính của phần tử, của type (của phần tử được ưu tiên), của vật liệu, predefined bộ thuộc tính và đại lượng. Mọi thuộc tính khớp tên đều phải đạt; `dataType` phải khớp kiểu của giá trị. |
 | classification | Hệ thống (`IfcClassification` gốc) và mã của từng tham chiếu; tham chiếu của phần tử thay cho của type trong cùng hệ thống. Tham chiếu của vật liệu cũng được tính. |
-| material | Tên và danh mục của vật liệu, lớp, profile và thành phần, cùng tên của các bộ |
+| material | Tên và danh mục của vật liệu, lớp, tiết diện và thành phần, cùng tên của các bộ |
 | partOf | Tập hợp, chứa trong, nhóm và hệ thống, lỗ mở và phần lấp, lồng nhau; cha gián tiếp cũng tính. Khi có `relation` thì chỉ đi theo đúng quan hệ đó: ghế nằm trong một phòng chỉ được tính là thuộc tầng khi bỏ trống `relation` |
 
-Giá trị là một giá trị đơn hoặc một ràng buộc: liệt kê, mẫu (khớp toàn bộ giá trị, như XSD định nghĩa; trên văn bản, hoặc trên `true` và `false`), cận (trên số, ngày, giờ và khoảng thời gian) và độ dài. Giá trị trong IDS theo đơn vị SI (mét, mét vuông, radian, ...): giá trị của mô hình được đổi đơn vị trước, và số được so sánh trong sai số 10<sup>-6</sup> tương đối cộng 10<sup>-6</sup>. Cardinality `required`, `optional` và `prohibited` dùng được trên mọi facet. Lỗi trong file (tên lớp viết thường hoặc sai chính tả, mẫu không phải biểu thức chính quy, cận không phải số hay ngày) được báo kèm specification và gợi ý, trước khi đọc mô hình. Lỗi không làm dừng việc kiểm tra thì thành ghi chú của quy tắc (`hints` trong JSON) và không đổi kết quả: `ifcVersion` lạ, lớp, predefined type hay thuộc tính chuẩn mà không phiên bản nào được nêu có, `partOf` không phần tử nào đạt được, thuộc tính XML mà IDS 1.0 không có. Để xem mà không cần mô hình, chạy `ifcnext validate --rules file.ids`.
+Giá trị là một giá trị cụ thể hoặc một ràng buộc: liệt kê, mẫu (khớp toàn bộ giá trị, như XSD định nghĩa; trên văn bản, hoặc trên `true` và `false`), cận (trên số, ngày, giờ và khoảng thời gian) và độ dài. Giá trị trong IDS theo đơn vị SI (mét, mét vuông, radian, ...): giá trị của mô hình được đổi đơn vị trước, và số được so sánh trong sai số 10<sup>-6</sup> tương đối cộng 10<sup>-6</sup>. Cardinality `required`, `optional` và `prohibited` dùng được trên mọi facet. Lỗi trong tệp (tên lớp viết thường hoặc sai chính tả, mẫu không phải biểu thức chính quy, cận không phải số hay ngày) được báo kèm specification và gợi ý, trước khi đọc mô hình. Lỗi không làm dừng việc kiểm tra thì thành ghi chú của quy tắc (`hints` trong JSON) và không đổi kết quả: `ifcVersion` lạ, lớp, predefined type hay thuộc tính chuẩn mà không phiên bản nào được nêu có, `partOf` không phần tử nào đạt được, thuộc tính XML mà IDS 1.0 không có. Để xem mà không cần mô hình, chạy `ifcnext validate --rules file.ids`.
 
 ## Tên theo kiểu bảng tính {#spreadsheet-names}
 

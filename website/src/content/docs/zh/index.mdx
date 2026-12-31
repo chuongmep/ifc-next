@@ -1,14 +1,14 @@
 ---
 title: "ifcnext — 查询、校验和转换任意大小的 IFC"
-description: "ifcnext 是一个快速、几乎零依赖的 Rust IFC（BIM）文件工具包：0.07 s 打开 36 GB 的模型，像数据库一样查询，转换几何，并可在任意语言或 AI 智能体中使用。"
-source: "47d31f24059f"
+description: "查看三维模型，按楼层统计门的数量，并将结果导出到 Excel。可在浏览器、命令行或自己的应用中使用 ifcnext。"
+source: "83b162951425"
 ---
 
 <section class="hero">
 
-<h1 class="rise">向你的 BIM 模型提任何问题。<span>毫秒级给出答案。</span></h1>
+<h1 class="rise">查看 IFC 模型，<span>找到所需数据。</span></h1>
 
-<p class="lede rise rise-3">ifcnext 用一个小巧的二进制文件读取、检查、查询和转换 IFC 文件。 可以在命令行中使用，在你自己的代码中调用，也可以交给 AI 智能体来驱动。</p>
+<p class="lede rise rise-3">查看三维模型，按楼层统计门的数量，并将结果导出到 Excel。可在浏览器、命令行或自己的应用中使用 ifcnext。</p>
 
 <div class="cta rise rise-3">
 
@@ -20,7 +20,7 @@ source: "47d31f24059f"
 
 </div>
 
-<p class="links rise rise-3">无依赖，不限文件大小。· [快速入门](docs/quickstart.html) · [基准测试](docs/benchmarks.html)</p>
+<p class="links rise rise-3">[快速入门](docs/quickstart.html) · [基准测试](docs/benchmarks.html)</p>
 
 <div class="choices rise rise-4">
 
@@ -30,7 +30,7 @@ source: "47d31f24059f"
 
 ### 五分钟查询一个模型 {#query-a-model-in-five-minutes}
 
-安装二进制文件，打开示例文件，对其中的构件计数、筛选和导出。
+安装命令行工具，用示例模型练习统计、筛选和导出构件。
 
 <span class="go">开始快速入门</span>
 
@@ -42,7 +42,7 @@ source: "47d31f24059f"
 
 ### 在你的代码中使用 {#use-it-from-your-code}
 
-Python、JavaScript、C#、C++、Rust 等，共用一个原生库。
+用 Python、JavaScript、C#、C++、Rust 等语言调用同一个 IFC 引擎。
 
 <span class="go">选择你的语言</span>
 
@@ -83,7 +83,7 @@ $ ifcnext convert tower.ifc tower.glb
 
 ## 在一台工作站上实测 {#measured-on-one-workstation}
 
-<p class="sub">一个 35.8 GB、包含 5.5 亿个实体的文件，使用 `bench/scale.ps1` 运行。 测试方法和原始输出见[基准测试](docs/benchmarks.html)页面。</p>
+<p class="sub">一个 35.8 GB、包含 5.5 亿个实体的文件，使用 `bench/scale.ps1` 运行。测试方法和原始输出见[基准测试](docs/benchmarks.html)页面。</p>
 
 <div class="grid4">
 
@@ -119,7 +119,7 @@ $ ifcnext convert tower.ifc tower.glb
 
 ## 工作原理 {#how-it-works}
 
-<p class="sub">只需建一次索引，之后每个问题都只是一次查找。</p>
+<p class="sub">保存索引后，再次查询同一文件会更快。</p>
 
 <div class="grid3">
 
@@ -278,7 +278,7 @@ Claude 等 MCP 客户端通过 `ifcnext mcp` 连接；团队可通过 `ifcnext s
 
 ## 在你的语言中使用同一个引擎 {#the-same-engine-in-your-language}
 
-<p class="sub">安装包即可（`pip install ifcnext`、`npm install @chuongmep/ifcnext`、`dotnet add package Ifcnext` 等）。 原生库已内置，无需构建。[各语言测试状态 →](docs/bindings.html)</p>
+<p class="sub">安装包即可（`pip install ifcnext`、`npm install @chuongmep/ifcnext`、`dotnet add package Ifcnext` 等）。原生库已内置，无需构建。[各语言测试状态 →](docs/bindings.html)</p>
 
 <Tabs>
 <Tab label="Python">

@@ -2,10 +2,10 @@
 title: "核心概念"
 description: "ifcnext 中的实体、对象、构件记录、索引和输出格式。"
 updated: "2026-12-08"
-source: "769435d82940"
+source: "dc65b1813d43"
 ---
 
-<p class="lead">五个概念解释了 ifcnext 的工作方式：实体、对象、构件记录、索引和机器输出。理解了它们，每个命令和 API 调用都遵循同样的逻辑。</p>
+<p class="lead">了解 IFC 实体如何映射为查询结果中的行，以及索引如何加快后续查询。</p>
 
 ## 实体：原始文件 {#entities-the-raw-file}
 
@@ -22,7 +22,7 @@ ifcnext **与 schema 无关**。它不从 EXPRESS schema 生成类，而是依�
 
 ## 对象：建筑中的事物 {#objects-the-things-in-the-building}
 
-大多数实体只是“管道”：点、方向、定位、关系。**对象**是人们真正关心的实体：项目、场地、建筑、楼层、墙、门、空间，以及 `IfcWallType` 这样的类型对象。当一个实体是有根的（它的第一个特性是 22 个字符的 GlobalId），且不是关系（`IfcRel*`）或属性定义（`IfcPropertySet`、 `IfcElementQuantity`、模板）时，ifcnext 就把它视为对象。
+IFC 文件既包含点、方向和关系，也包含建筑、墙和 `IfcWallType` 等类型**对象**。ifcnext 将首个属性为 22 位 GlobalId 的实体视为对象，但会排除关系（`IfcRel*`）和属性定义（`IfcPropertySet`、`IfcElementQuantity` 及模板）。
 
 **产品**是带几何的对象。它有 GlobalId、`ObjectPlacement`，以及指向 `IfcProductDefinitionShape` 的 `Representation`。`convert` 转换成网格的就是产品。
 
@@ -55,7 +55,7 @@ ifcnext 从不把整个文件读入内存，而是对文件进行**内存映射*
 - 每种类型对应其实体列表（32 位位置；文件实体超过 40 亿时使用 64 位）。
 - 类型名称。
 
-每个实体大约占用 7–12 字节。构建过程是并行的，并分批流式扫描文件。 第一个打开 8 MB 及以上文件的命令会把索引保存到[缓存](large-models.html#cache)。之后的命令会内存映射该索引，而不再扫描。索引记录了 IFC 文件的大小和修改时间，二者变化时索引会被忽略并重建。参见[大型模型](large-models.html)。
+每个实体大约占用 7–12 字节。构建过程是并行的，并分批流式扫描文件。第一个打开 8 MB 及以上文件的命令会把索引保存到[缓存](large-models.html#cache)。之后的命令会内存映射该索引，而不再扫描。索引记录了 IFC 文件的大小和修改时间，二者变化时索引会被忽略并重建。参见[大型模型](large-models.html)。
 
 ## 输出格式 {#output-formats}
 

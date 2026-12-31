@@ -5,9 +5,9 @@ description: "Open IFC files from memory or any stream (Amazon S3, Azure Blob St
 updated: "2026-12-11"
 ---
 
-<p class="lead">Keep IFC files wherever storage is cheapest: object storage (Amazon S3, Azure Blob Storage, Google Cloud Storage, MinIO, Cloudflare R2), a plain web server, or a database. Every SDK opens a model from bytes or from a stream, piece by piece, so there is no temporary file and no download step to manage. Gzip files (`.ifc.gz`) are unpacked as they arrive.</p>
+<p class="lead">Open a model from S3, Azure Blob Storage or an HTTP URL. The SDK can read a stream directly and decompress `.ifc.gz` as it arrives.</p>
 
-- **From a stream**: only one piece (1 MB) is in your program's memory at a time. The engine holds the model.
+- **Memory use.** Your application passes the stream to the engine in 1 MB chunks. The engine keeps the model in memory.
 - **Plain or gzip**: told by the first bytes. IFC is text, so gzip often makes it 5 to 10 times smaller, and storage and transfer cost shrink with it.
 - **Same model**: once opened, a model from a stream has every operation of one opened from a file: `info`, `count`, `elements`, `group`, `get`, `entities`.
 
@@ -29,7 +29,7 @@ updated: "2026-12-11"
 <tr><td>C</td><td colspan="2">The `open.stream` object: see [C ABI](#c-abi) below</td></tr>
 </table>
 
-Every stream function takes an optional `size` (the `Content-Length`, the object size): with it, memory is reserved once instead of growing as pieces arrive. An optional `name` (for example the object's URL) is shown as the model's `path`.
+If you know the object size, pass it as `size` so the SDK can reserve memory once. For HTTP responses, use `Content-Length`. Set `name` to a useful identifier such as the URL. It appears as the model’s `path`.
 
 ## Amazon S3
 

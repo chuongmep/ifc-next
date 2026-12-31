@@ -5,7 +5,7 @@ description: "Give Claude and other AI agents read access to IFC models with ifc
 updated: "2026-12-26"
 ---
 
-<p class="lead">ifcnext includes a [Model Context Protocol](https://modelcontextprotocol.io) server. Claude and other MCP clients can list, count, group and read the elements of IFC models directly. Answers come from the index, so an agent gets exact totals from a 1 GB model in milliseconds, instead of guessing from a sample.</p>
+<p class="lead">Connect Claude or another [Model Context Protocol](https://modelcontextprotocol.io) client to ifcnext to list elements, read properties and count items by storey.</p>
 
 <Callout>
 
@@ -38,7 +38,7 @@ claude mcp add --transport http ifcnext https://ifc.example.com/mcp --header "Au
 </Tab>
 <Tab label="Claude Desktop">
 
-Add this to `claude_desktop_config.json` (Settings → Developer → Edit config), then restart Claude Desktop:
+In Claude Desktop, open **Settings → Developer → Edit config**. Add the following entry to `claude_desktop_config.json`, save the file and restart Claude Desktop.
 
 ```json
 {
@@ -54,7 +54,7 @@ Add this to `claude_desktop_config.json` (Settings → Developer → Edit config
 </Tab>
 <Tab label="ChatGPT">
 
-The ChatGPT desktop app, the Codex CLI and its IDE extension share one file, `~/.codex/config.toml`. Add this, then restart the app (or use **Settings → MCP servers → Add server** in the app):
+The ChatGPT desktop app, Codex CLI and Codex IDE extension share `~/.codex/config.toml`. Add the configuration below and restart the app. You can also use **Settings → MCP servers → Add server**.
 
 ```toml title="config.toml"
 [mcp_servers.ifcnext]

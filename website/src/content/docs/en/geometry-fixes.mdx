@@ -4,7 +4,7 @@ description: "Defects in real-world IFC exports that ifcnext detects and repairs
 updated: "2026-12-08"
 ---
 
-<p class="lead">IFC exports are rarely perfect. ifcnext handles the defects that show up in real files, so the output is watertight and outward-facing, and a broken element never stops a conversion. Every fix on this page is covered by an automated test.</p>
+<p class="lead">See which geometry problems ifcnext can correct during conversion and how each fix affects the mesh.</p>
 
 ## Repairs built into the kernel
 
@@ -32,7 +32,7 @@ updated: "2026-12-08"
 
 ## Found by auditing real files
 
-We converted real models, including exports from Autodesk Revit, and audited every product for meshes that were empty, open or inside-out. Three defects surfaced and were fixed, each with a regression test:
+We checked each mesh in real projects, including Revit exports, for missing geometry, open edges and reversed faces. Each of the three fixes below has a regression test.
 
 | Symptom | Cause | Fix | Test |
 |---|---|---|---|
@@ -60,7 +60,7 @@ $ cargo test -p ifcnext-core --test upstream
 
 ## Audit your own files
 
-The repository includes the audit tool used to find these defects. It reports products whose geometry produced nothing, open meshes, inside-out solids, warnings, and the representation item types used:
+Run the audit tool in the repository to find empty or open meshes and solids with reversed faces. It also lists warnings and the representation item types used in the file.
 
 ```sh
 $ cargo run --release --example audit -- path/to/model.ifc

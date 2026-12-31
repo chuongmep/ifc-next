@@ -14,27 +14,28 @@ import { langOf, t } from "../lib/site";
 interface Props { src: string; height?: number | string; caption?: string; tools?: boolean; open?: boolean }
 const { src, height = 420, caption, tools = false, open = false } = Astro.props;
 const h = /^\d+$/.test(String(height)) ? `${height}px` : String(height);
+const lang = langOf(Astro.url.pathname);
 const name = src.split("/").pop();
 ---
-<figure class="view3d" data-view3d data-src={src} data-tools={tools ? "full" : "compact"} style={`--h:${h}`}>
+<figure class="view3d" data-view3d data-opening={t(lang, "opening")} data-open-error={t(lang, "openError")} data-view-error={t(lang, "viewError")} data-hint={t(lang, "hint3d")} data-src={src} data-tools={tools ? "full" : "compact"} style={`--h:${h}`}>
   <div class="view3d-stage">
     <div class="view3d-cover">
       <Icon name="cube" size={34} />
       <span class="view3d-name">{name}</span>
-      <button type="button" class="view3d-start"><Icon name="play" size={14} /> Load 3D view</button>
+      <button type="button" class="view3d-start"><Icon name="play" size={14} /> {t(lang, "load3d")}</button>
     </div>
-    <div class="view3d-zoom" aria-hidden="true">{t(langOf(Astro.url.pathname), "view3dZoom").replace("{key}", "Ctrl")}</div>
+    <div class="view3d-zoom" aria-hidden="true">{t(lang, "view3dZoom").replace("{key}", "Ctrl")}</div>
   </div>
   <div class="view3d-bar">
-    <span class="view3d-pick" aria-live="polite"><Icon name="pointer" size={14} /> <span>Drag to orbit · click an element</span></span>
+    <span class="view3d-pick" aria-live="polite"><Icon name="pointer" size={14} /> <span>{t(lang, "hint3d")}</span></span>
     {open && (
-      <label class="view3d-open" title="Open your own .ifc file (it stays on your computer)">
-        <Icon name="upload" size={15} /> <span>Open your .ifc</span>
+      <label class="view3d-open" title={t(lang, "openTitle")}>
+        <Icon name="upload" size={15} /> <span>{t(lang, "open3d")}</span>
         <input type="file" accept=".ifc,.gz,.ifczip" hidden />
       </label>
     )}
-    <button type="button" class="view3d-fit" title="Fit the model" aria-label="Fit the model"><Icon name="fit" size={15} /></button>
-    <a class="view3d-file" href={src} download title="Download the IFC file" aria-label="Download the IFC file"><Icon name="download" size={15} /></a>
+    <button type="button" class="view3d-fit" title={t(lang, "fit3d")} aria-label={t(lang, "fit3d")}><Icon name="fit" size={15} /></button>
+    <a class="view3d-file" href={src} download title={t(lang, "download3d")} aria-label={t(lang, "download3d")}><Icon name="download" size={15} /></a>
   </div>
   {caption && <figcaption>{caption}</figcaption>}
 </figure>

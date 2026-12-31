@@ -2,10 +2,10 @@
 title: "几何与转换"
 description: "用 ifcnext 将 IFC 几何转换为 GLB、glTF、OBJ、STL 和 USD：选项、坐标系、支持范围与性能。"
 updated: "2026-12-13"
-source: "f6cb4ee8427a"
+source: "2396b91049ac"
 ---
 
-<p class="lead">`ifcnext convert` 把 IFC 模型中的产品转换为三角网格，并写出为 **GLB**（二进制 glTF 2.0）、**glTF**、**OBJ**（+ MTL）、**STL** 或 **USD**。（它也能写出表格和 进度计划：见 [转换](convert.html)。）洞口会被扣减，所有网格的法向 朝外。输出以流式写出，因此即使是非常大的模型，转换时的内存占用也有上限。</p>
+<p class="lead">用 `ifcnext convert` 将三角网格导出为 GLB、glTF、OBJ、STL 或 USD。导出表格或进度计划请参阅[转换](convert.html)。</p>
 
 ## 基本用法 {#basic-usage}
 
@@ -15,7 +15,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/geometry.ifc model.glb
 … bytes in model.glb | parse …
 ```
 
-输出格式由文件扩展名决定。默认行为与 IfcOpenShell 的 `IfcConvert` 相近： 不导出 `IfcOpeningElement`、`IfcSpace` 和 `IfcSpatialZone`，扣减洞口，GLB 采用 Y 轴向上。
+扩展名决定输出格式。与 `IfcConvert` 一样，导出时会从墙等主体构件中扣除洞口，默认跳过 `IfcOpeningElement`、`IfcSpace` 和 `IfcSpatialZone`。GLB 以 Y 轴正方向为上方。
 
 ## 选项 {#options}
 
@@ -52,7 +52,7 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc solid.stl --no
 | STL | 一个二进制三角形集合 | 无 | 用于 3D 打印和网格工具；三角形数量在流的末尾回填 |
 | USD (`.usda`) | `/Model` 下每个产品一个 `Xform`，每种颜色一个 `Mesh` | 属性 `ifc:globalId`、`ifc:class`、`ifc:name`、`ifc:id` | Omniverse、Reality Composer、USD 管线；`metersPerUnit = 1` |
 
-颜色依次取自面集的逐面颜色（`IfcIndexedColourMap`）、表示上的样式项、材质样式和按类型设定的默认值。例如， 窗呈玻璃质感，楼板为灰色。
+颜色依次取自面集的逐面颜色（`IfcIndexedColourMap`）、表示上的样式项、材质样式和按类型设定的默认值。例如，窗呈玻璃质感，楼板为灰色。
 
 ## 纹理 {#textures}
 
@@ -66,7 +66,7 @@ GLB 和 glTF 包含模型贴在面集上的纹理（`IfcIndexedTriangleTextureMa
 
 ## 单位与坐标 {#units}
 
-无论 IFC 文件使用什么单位，导出的几何始终以**米**为单位：毫米模型中长 4000 的墙 在 GLB 中长 4 个单位，以英尺为单位的模型也同样换算。你永远不需要手动缩放网格。
+无论 IFC 文件使用什么单位，导出的几何始终以**米**为单位：毫米模型中长 4000 的墙在 GLB 中长 4 个单位，以英尺为单位的模型也同样换算。你永远不需要手动缩放网格。
 
 | 问题 | 回答 |
 |---|---|
@@ -116,11 +116,11 @@ Console.WriteLine($"{report.Geometry!.Products} products, {report.Geometry.Faile
 
 ## 大型转换 {#large-conversions}
 
-`convert` 在所有核心上以每批 4,096 个产品进行处理。一个独立的写入线程在下一批生成网格的同时写出当前批次。 输出内存占用有上限。在一个 1 GB 的模型（1.48 M 个产品，113 M 个三角形）上，STL 转换耗时 54 s，私有内存 334 MB， 输出与上一代引擎的结果逐字节一致。当 GLB 会超过 4 GiB 时，会拆分为 `model.part1.glb`、`model.part2.glb` 等，每个部分都是自包含的。
+`convert` 在所有核心上以每批 4,096 个产品进行处理。一个独立的写入线程在下一批生成网格的同时写出当前批次。输出内存占用有上限。在一个 1 GB 的模型（1.48 M 个产品，113 M 个三角形）上，STL 转换耗时 54 s，私有内存 334 MB，输出与上一代引擎的结果逐字节一致。当 GLB 会超过 4 GiB 时，会拆分为 `model.part1.glb`、`model.part2.glb` 等，每个部分都是自包含的。
 
-单个产品失败永远不会中止转换。失败会计入 `failed`（使用 `-v` 时会打印出来），模型的其余部分照常写出。使用 `-f json` 时，摘要是 stdout 上的一个 JSON 对象， 包含 `products`、`triangles`、`failed`、`warnings`、`errors`、 `files` 和 `seconds`。
+单个产品失败永远不会中止转换。失败会计入 `failed`（使用 `-v` 时会打印出来），模型的其余部分照常写出。使用 `-f json` 时，摘要是 stdout 上的一个 JSON 对象，包含 `products`、`triangles`、`failed`、`warnings`、`errors`、 `files` 和 `seconds`。
 
-共享的布尔运算对象、曲线和轮廓，无论被使用多少次，每个表示项都只构建一次。单个 产品最多约 1680 万个三角形，单个表示项最多约 420 万个曲线和轮廓 点（见[限制](large-models.html#limits)），因此小文件不会让转换耗尽内存。
+共享的布尔运算对象、曲线和轮廓，无论被使用多少次，每个表示项都只构建一次。单个产品最多约 1680 万个三角形，单个表示项最多约 420 万个曲线和轮廓点（见[限制](large-models.html#limits)），因此小文件不会让转换耗尽内存。
 
 ## 几何支持范围 {#geometry-coverage}
 
@@ -140,7 +140,7 @@ Console.WriteLine($"{report.Geometry!.Products} products, {report.Geometry.Faile
 
 ## 健壮性 {#robustness}
 
-实际导出的文件中存在各种缺陷，若不处理会产生孔洞、面翻转甚至崩溃。ifcnext 会检测并修复 这些问题：非正交的轴、负的拉伸深度、翻转的壳、错误的环方向、弧度制模型中的角度值、 布尔运算后的 T 形接缝等。完整列表见[几何修复](geometry-fixes.html)。
+实际导出的文件中存在各种缺陷，若不处理会产生孔洞、面翻转甚至崩溃。ifcnext 会检测并修复这些问题：非正交的轴、负的拉伸深度、翻转的壳、错误的环方向、弧度制模型中的角度值、布尔运算后的 T 形接缝等。完整列表见[几何修复](geometry-fixes.html)。
 
 ## 性能 {#performance}
 

@@ -1,15 +1,15 @@
 ---
-title: "Công thức"
-description: "Các lệnh ifcnext sao chép là dùng được cho những câu hỏi BIM thường gặp: bảng thống kê, khối lượng, chất lượng dữ liệu, phối hợp và pipeline."
+title: "Ví dụ truy vấn"
+description: "Các lệnh mẫu để lập bảng thống kê, bóc khối lượng và kiểm tra dữ liệu BIM."
 updated: "2026-12-08"
-source: "4c754af0aea8"
+source: "caa9b22ac374"
 ---
 
-<p class="lead">Câu trả lời dùng ngay cho những câu hỏi đội BIM gặp hằng ngày. Thay `model.ifc` bằng file của bạn. Tên bộ thuộc tính theo chuẩn buildingSMART (`Pset_…Common`, `Qto_…BaseQuantities`). Phần mềm thiết kế của bạn có thể dùng tên khác: hãy xem trước một bản ghi đầy đủ bằng `-l 1`.</p>
+<p class="lead">Thay `model.ifc` bằng tên tệp của bạn. Dùng `-l 1` để xem thử một dòng vì tên các bộ thuộc tính `Pset_…Common` và bộ khối lượng `Qto_…BaseQuantities` có thể khác trong mô hình của bạn.</p>
 
 <Callout>
 
-**Dấu nháy** Bộ lọc chứa `!` hoặc `$` được viết trong dấu nháy đơn (`'!Pset_X.Y?'`). Trong bash và zsh, `!` trong dấu nháy kép sẽ kích hoạt history expansion, còn `$` (thường gặp trong GlobalId) mở đầu một biến. Dấu nháy đơn dùng được trong bash, zsh và PowerShell. Trong Windows cmd, hãy dùng dấu nháy kép.
+**Dấu nháy** Bộ lọc chứa `!` hoặc `$` được viết trong dấu nháy đơn (`'!Pset_X.Y?'`). Trong bash và zsh, `!` trong dấu nháy kép sẽ có thể gọi lại lệnh trong lịch sử, còn `$` (thường gặp trong GlobalId) mở đầu một biến. Dấu nháy đơn dùng được trong bash, zsh và PowerShell. Trong Windows cmd, hãy dùng dấu nháy kép.
 
 </Callout>
 
@@ -60,7 +60,7 @@ $ ifcnext -f json elements model.ifc -t "IfcWall*" -g type_name --sum Qto_WallBa
 $ ifcnext -f json elements model.ifc -w "material~concrete" -g storey --sum Qto_WallBaseQuantities.NetVolume,Qto_SlabBaseQuantities.NetVolume,Qto_ColumnBaseQuantities.NetVolume
 ```
 
-Mỗi nhóm cộng các khối lượng được liệt kê mà từng phần tử có. Phần tử không có giá trị thì không đóng góp gì vào cột đó.
+ifcnext tính tổng từng cột trong mỗi nhóm. Nếu phần tử thiếu giá trị ở một cột, chỉ cột đó bỏ qua phần tử này.
 
 ## Kiểm tra chất lượng dữ liệu {#data-quality-checks}
 
@@ -83,7 +83,7 @@ $ ifcnext elements model.ifc -t "IfcWall*" -w '!type_name?' --count
 $ ifcnext elements model.ifc -t "IfcWall*" -w '!material?' --count
 ```
 
-### Tính toàn vẹn cấu trúc của file {#structural-integrity-of-the-file}
+### Tính toàn vẹn cấu trúc của tệp {#structural-integrity-of-the-file}
 
 ```sh
 $ ifcnext -f json validate model.ifc > validation.json || echo "model has problems"
@@ -97,7 +97,7 @@ $ ifcnext -f json validate model.ifc > validation.json || echo "model has proble
 $ ifcnext -f ndjson elements model.ifc -t "IfcWall*" -w Pset_WallCommon.IsExternal=true -w "storey=Level 2" -s guid,name,type_name
 ```
 
-### Tìm phần tử theo GlobalId (ví dụ từ một issue BCF) {#find-an-element-by-globalid-for-example-from-a-bcf-issue}
+### Tìm phần tử theo GlobalId (ví dụ từ một báo cáo lỗi BCF) {#find-an-element-by-globalid-for-example-from-a-bcf-issue}
 
 ```sh
 $ ifcnext -f json elements model.ifc -w 'guid=2O2Fr$t4X7Zf8NOew3FLOH'
@@ -113,7 +113,7 @@ $ ifcnext -f csv elements model.ifc -w "name~fire" -s guid,type,name,storey
 
 ## Hình học {#geometry}
 
-### Mỗi bộ môn một file {#one-discipline-per-file}
+### Mỗi bộ môn một tệp {#one-discipline-per-file}
 
 ```sh
 $ ifcnext convert model.ifc structure.glb --include IfcColumn,IfcBeam,IfcSlab,IfcFooting,IfcWall,IfcWallStandardCase

@@ -2,14 +2,14 @@
 title: "トラブルシューティング"
 description: "ifcnext を使い始めたときによくある問題と、それぞれの解決方法。"
 updated: "2026-12-26"
-source: "18725dbb4bcb"
+source: "61468e9018ae"
 ---
 
-<p class="lead">見出しから自分の問題を探し、その解決方法に従ってください。他の答えは [FAQ](faq.html) と [エラーと終了コード](errors.html) にあります。</p>
+<p class="lead">症状に合った対処法を選んでください。一般的な質問は [FAQ](faq.html)、コードの意味は[エラーと終了コード](errors.html)で確認できます。</p>
 
 ## 「ifcnext is not recognized」または「command not found」 {#not-found}
 
-- **Windows：** PowerShell を閉じて、新しいウィンドウを開きます。インストーラーは ifcnext を `PATH` に追加しますが、それが見えるのは新しいウィンドウだけです。
+- **Windows**　PowerShell を閉じ、新しいウィンドウを開くと、更新された `PATH` が反映されます。
 - **macOS、Linux：** インストーラーが `Add … to your PATH` と、実行する 1 行を表示しています。その行を実行します。例：
 
   ```sh
@@ -20,7 +20,7 @@ source: "18725dbb4bcb"
 
 ## ダウンロードしたプログラムを macOS がブロックする {#macos-blocked}
 
-`ifcnext` をブラウザでダウンロードした場合です。ファイルのあるフォルダーで、これを 1 回実行します：
+`ifcnext` をブラウザーでダウンロードした場合です。ファイルのあるフォルダーで、これを 1 回実行します：
 
 ```sh
 $ xattr -d com.apple.quarantine ifcnext
@@ -47,17 +47,17 @@ $ ifcnext elements model.ifc -w "storey=Level 1"
 
 ## storey 列が空 {#no-storey}
 
-その要素はどの階にも属していません。たとえば敷地（site）や建物（building）に置かれた要素です。`container` 列に、要素がどこにあるかが表示されます。
+階が空欄の場合、要素が敷地や建物に直接割り当てられていることがあります。`container` で所属先を確認してください。
 
 ## 大きなファイルで最初のコマンドが遅い {#slow}
 
-大きなファイルを最初に開いたコマンドが全体を読み取り、インデックスを保存します。以降は 1 ミリ秒未満で開きます。先に済ませておくには：
+大きなファイルを初めて開くと、ファイルをスキャンしてインデックスを保存します。次回からはこれを再利用できます。検索前に作成する場合は、次のコマンドを実行してください。
 
 ```sh
 $ ifcnext index model.ifc
 ```
 
-毎回遅い場合は `ifcnext doctor --cache` を実行してください。インデックスが保存されているか、ディスクに空きがあるかがわかります。
+毎回時間がかかる場合は、`ifcnext doctor --cache` でインデックスの保存状況とディスクの空き容量を確認してください。
 
 ## ファイルが開かない {#wont-open}
 
@@ -72,7 +72,7 @@ $ ifcnext index model.ifc
 - `-vv` を付けてもう一度実行すると、どの要素がなぜ失敗したかがわかります。
 - `IfcSpace`、`IfcOpeningElement` と `IfcSpatialZone` は意図的に除外されています。これらも書き出すには `--exclude ""` を加えます。
 
-## モデルが原点から遠い、またはビューアで揺れる {#far-away}
+## モデルが原点から遠い、またはビューアーで揺れる {#far-away}
 
 地理参照されたモデルは大きな座標を使います。`--center` を付けて書き出します：
 

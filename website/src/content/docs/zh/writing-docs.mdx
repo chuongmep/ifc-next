@@ -1,0 +1,185 @@
+---
+source: "46b736f5d75d"
+title: "编写文档"
+description: "用 MDX 创建页面、嵌入三维模型，并在提交前检查文档。"
+updated: "2026-12-26"
+---
+
+<p class="lead">每个页面对应 <code>website/src/content/docs/</code> 下的一个 MDX 文件。正文和表格用 Markdown 编写，标签页、视频和三维模型则通过内置组件添加。</p>
+
+## 在本机预览 {#run-the-site}
+
+<Steps>
+
+1. 首次运行前，执行 `sh bindings/web/build.sh` 构建浏览器引擎。Windows 用户请运行 `bindings/web/build.ps1`。
+2. 安装依赖并启动开发服务器。
+
+   ```sh
+   cd website
+   bun install
+   bun run dev
+   ```
+
+3. 在浏览器中打开终端显示的地址。保存文件后，页面会自动刷新。
+
+</Steps>
+
+运行 `bun run build` 将静态网站生成到 `website/dist/`。用 `bun run check` [检查内容](#checks)。
+
+## 添加页面 {#add-a-page}
+
+<Steps>
+
+1. 创建 `website/src/content/docs/en/my-page.mdx`，对应的页面地址为 `/docs/my-page.html`。
+2. 在文件开头填写标题和一句简短的说明。搜索引擎和链接预览会使用这段说明。
+
+   ```md
+   ---
+   title: "My page"
+   description: "What a reader learns here, in one sentence."
+   updated: "2026-12-22"
+   ---
+
+   <p class="lead">The first paragraph, a little larger.</p>
+
+   ## A section
+
+   Text, `code`, [a link](quickstart.html), **bold**.
+   ```
+
+3. 在 `website/src/data/nav.json` 中找到对应的侧栏分组，按阅读顺序插入新页面。这里的顺序也决定了“上一页”和“下一页”的链接。
+
+</Steps>
+
+`##` 和 `###` 级标题会出现在页内目录中。默认情况下，`## Query elements` 的锚点为 `#query-elements`。若希望修改标题后链接仍有效，可以像 `## Doors, windows and openings {#openings}` 这样指定固定 ID。链接到其他页面时使用相对路径，例如 `[CLI reference](cli.html#elements)`。
+
+## 代码块 {#code-blocks}
+
+在代码块的起始标记后注明语言，即可启用语法高亮。命令行前加 `$ `，输出会以较淡的颜色显示。点击复制按钮时只会复制命令。
+
+````md
+```sh
+$ ifcnext elements model.ifc -t IfcWall --count
+```
+````
+
+语言名称后还可指定以下选项。
+
+| 选项 | 用途 |
+|---|---|
+| `title="main.rs"` | 在代码上方显示文件名 |
+| `verify` | `bun run check` 会调用 `ifcnext` 执行以 `$ ` 开头的命令，并将实际输出与后续各行比对。行内的 `…` 可匹配任意内容，单独一行的 `…` 可跳过任意多行 |
+| `source="bindings/c/example.c"` | 检查代码与仓库中的源文件是否完全一致 |
+
+以下示例检查样例模型中是否恰好有一面墙。
+
+````md
+```sh verify
+$ ifcnext elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall --count
+1
+```
+````
+
+## 内置组件 {#components}
+
+所有页面都可以直接使用以下组件，无需导入。
+
+### 标签页 {#tabs}
+
+切换标签页时，页面内其他同名标签也会同步切换。浏览器会记住这次选择。
+
+````md
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$ irm https://ifcnext.org/install.ps1 | iex
+```
+
+</Tab>
+<Tab label="Linux / macOS">
+
+```sh
+$ curl -fsSL https://ifcnext.org/install.sh | sh
+```
+
+</Tab>
+</Tabs>
+````
+
+请在 `<Tab ...>` 之后和 `</Tab>` 之前各留一个空行，确保组件内的 Markdown 正常显示。
+
+### 提示框 {#callouts}
+
+<Callout>把补充说明写在 `<Callout>` 和 `</Callout>` 之间。</Callout>
+
+<Callout>用 `<Callout type="warn">` 标出注意事项。</Callout>
+
+<Callout>用 `<Callout type="tip">` 分享实用技巧。</Callout>
+
+### 链接卡片和步骤 {#cards-and-steps}
+
+```md
+<Cards>
+<Card href="querying.html" title="Querying elements">Filters, fields and grouping.</Card>
+<Card href="cli.html" title="CLI reference">Every command and option.</Card>
+</Cards>
+```
+
+<Cards>
+<Card href="querying.html" title="查询构件">筛选构件、选择字段和分组统计。</Card>
+<Card href="cli.html" title="命令行参考">查阅命令和选项。</Card>
+</Cards>
+
+用 `<Steps>` 包裹有序列表，即可按本页开头的样式展示操作步骤。
+
+## 嵌入三维模型 {#view3d}
+
+`<View3D>` 使用 WebAssembly 在页面内直接打开 IFC 文件。
+
+```md
+<View3D src="/samples/wall_opening.ifc" height="360" caption="One wall with an opening, and a slab" />
+```
+
+<View3D src="/samples/wall_opening.ifc" height="360" caption="一面带洞口的墙和一块楼板" />
+
+| 属性 | 默认值 | 用途 |
+|---|---|---|
+| `src` | | `website/public/` 中的文件路径，或浏览器可以访问的 URL |
+| `height` | `420` | 视图高度，可填写像素数或 CSS 长度 |
+| `caption` | | 模型下方的说明文字 |
+| `tools` | 关闭 | 显示完整工具栏以及模型树、属性和剖面等面板 |
+| `open` | 关闭 | 允许读者点击**打开 IFC 文件**或拖放文件。浏览器只在本机读取文件 |
+
+视图接近屏幕可见区域时才会加载引擎和 three.js。左键拖动可旋转，右键拖动或双指滑动可平移。按住 Ctrl（Mac 上为 ⌘）滚动滚轮可缩放。选中构件可查看名称和类型，点击**显示全部模型**可恢复全景。
+
+将自己的模型放入 `website/public/samples/`。尽量选用小文件，减少读者的等待时间。仓库中已有的模型可以直接登记在 `website/tools/copy-engine.mjs` 的 `SAMPLES` 中。
+
+## 添加视频 {#video}
+
+给 `<Video>` 指定登记的名称，即可嵌入 [ifcnext YouTube 频道](https://www.youtube.com/@ifcnext)中的视频。
+
+```md
+<Video name="overview" />
+```
+
+<Video name="overview" />
+
+在 `website/src/data/videos.json` 中登记 YouTube 视频 ID、时长和各语言的标题，然后在英文版和各译文中插入 `<Video>`。页面先显示缩略图，读者点击后才加载播放器。
+
+## 翻译页面 {#translations}
+
+将译文以相同文件名保存在 `website/src/content/docs/vi/`、`zh/` 或 `ja/` 中，保留代码、标题 ID 和链接。翻译完成后，在 `website/` 下运行 `bun tools/i18n.mjs stamp vi my-page`，更新 `source` 字段以记录对应的英文版本。尚未翻译的页面会显示英文原文。
+
+## 检查文档 {#checks}
+
+在 `website/` 下运行 `bun run check`，可检查以下问题。
+
+- 链接指向的页面、文件或 `#anchor` 是否存在。
+- 侧栏条目和实际页面是否一一对应。
+- `verify` 的结果是否与 `ifcnext` 的输出相符。请先运行 `cargo build --release` 或设置 `IFCNEXT_BIN`。要跳过示例运行，请用 `bun run check -- --no-run`。
+- `source` 代码块是否与源文件一致。
+- 译文是否遗漏代码、标题 ID、链接或视频。
+- `<Video>` 引用的视频是否已在 `videos.json` 中登记，已登记的视频是否都被页面引用。
+
+英文 SDK 指南（`sdk-*.mdx`）和 `build-from-source.mdx` 由脚本生成。请修改 `website/tools/sdk-pages.mjs` 后运行 `bun run gen-sdk`。

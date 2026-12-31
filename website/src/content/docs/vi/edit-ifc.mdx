@@ -1,12 +1,12 @@
 ---
-title: "Sửa file IFC"
+title: "Sửa tệp IFC"
 badge: "mới"
-description: "Thay đổi thuộc tính, property và khối lượng, xóa phần tử và thêm phần tử mới vào một file IFC có sẵn mà không cần nạp vào bộ nhớ, từ mọi ngôn ngữ, CLI hoặc AI agent (MCP)."
+description: "Thay đổi thuộc tính, thuộc tính và khối lượng, xóa phần tử và thêm phần tử mới vào một tệp IFC có sẵn mà không cần nạp vào bộ nhớ, từ mọi ngôn ngữ, CLI hoặc trợ lý AI (MCP)."
 updated: "2026-12-08"
-source: "08fe51afa7d1"
+source: "2a3ef49598ea"
 ---
 
-<p class="lead">Mở một file IFC2X3, IFC4 hoặc IFC4X3 có sẵn, thay đổi giá trị thuộc tính, property và khối lượng, xóa phần tử, thêm tường, sàn hay cột mới vào các tầng của nó, rồi lưu lại, ghi đè tại chỗ hoặc ra một file mới. File không bao giờ bị nạp vào bộ nhớ: mọi entity bạn không động tới đều được chép nguyên từng byte từ bản gốc.</p>
+<p class="lead">Sửa thuộc tính và khối lượng, thêm hoặc xóa phần tử rồi lưu bản sao hoặc ghi đè tệp IFC2X3, IFC4 hay IFC4X3 gốc.</p>
 
 <Video name="edit" />
 
@@ -14,7 +14,7 @@ Các thao tác giống nhau ở mọi nơi:
 
 - **SDK**: một đối tượng `Editor` trong mọi ngôn ngữ, và hàm gọi một lần `edit(input, output, ops)`.
 - **CLI**: `ifcnext edit model.ifc ops.json [-o out.ifc]`.
-- **AI agent**: MCP tool `ifc_edit` (xem [MCP server](mcp.html)).
+- **trợ lý AI**: MCP công cụ `ifc_edit` (xem [máy chủ MCP](mcp.html)).
 - **HTTP**: `POST /api/v1/edit` trên `ifcnext serve --allow-write`.
 - **C ABI**: `ifcnext_new(r, "{\"op\":\"editor.open\",\"path\":…}")`, sau đó `ifcnext_call` (xem [C ABI](c-abi.html)).
 
@@ -24,24 +24,24 @@ Phần tử được chỉ định bằng `#id` (một số hoặc `"#51"`) ho�
 
 | Thao tác | Trường | Tác dụng |
 |---|---|---|
-| `set_attribute` | `id`, `attribute` (tên hoặc chỉ số) và `value`, hoặc `attributes` \{name: value\} | Đặt các thuộc tính trực tiếp (`Name`, `Description`, `Tag`, `PredefinedType`, …). Chấp nhận chuỗi, số, enum (`".SOLID."`), tham chiếu (`"#12"`) và `null` (`$`). |
+| `set_attribute` | `id`, `attribute` (tên hoặc chỉ số) và `value`, hoặc `attributes` \{name: value\} | Đặt các thuộc tính trực tiếp (`Name`, `Description`, `Tag`, `PredefinedType`, …). Chấp nhận chuỗi, số, giá trị liệt kê (`".SOLID."`), tham chiếu (`"#12"`) và `null` (`$`). |
 | `set_property` | `element`, `pset`, `name` và `value`, hoặc `properties` \{name: value\} | Cập nhật một giá trị, thêm nó vào bộ thuộc tính của phần tử, hoặc tạo bộ thuộc tính. Bộ dùng chung với phần tử khác sẽ được sao chép trước, để các phần tử đó giữ nguyên giá trị. `null` xóa một thuộc tính, và bộ rỗng sẽ bị xóa. |
 | `set_quantity` | `element`, `qto`, `name` và `value` (`kind`: length, area, volume, count, weight, time), hoặc `quantities` | Tương tự cho các bộ khối lượng (`IfcElementQuantity`). Nếu không có kind, giữ nguyên loại của khối lượng hiện có, hoặc đoán từ tên (`…Area` → area). |
-| `set_material` | `element` hoặc `elements`, `material`, `category`? | Gán vật liệu cho phần tử hoặc kiểu, thay cho vật liệu đang có: tên (được thêm nếu file chưa có vật liệu tên đó), id của vật liệu hoặc bộ lớp, hoặc `null` để gỡ ra, khi đó phần tử lấy lại vật liệu của kiểu. Các phần tử khác giữ nguyên. Màu trong hình học không đổi. |
-| `set_map_position` | `crs`, `east`, `north`, `height`?, `rotation`? | Ghi vị trí của mô hình trên bản đồ, thay cho vị trí đang có trong file: hệ tọa độ (`EPSG:25832`), gốc của mô hình theo mét, và góc tính bằng độ từ hướng đông đến trục x của mô hình, ngược chiều kim đồng hồ. Không tọa độ nào trong mô hình thay đổi. |
-| `remove_unused` | | Xóa hình dạng, profile, placement và style không còn gì dùng đến, chẳng hạn của các phần tử đã xóa. Đối tượng, kiểu, vật liệu và thuộc tính được giữ nguyên. |
-| `delete_element` (`delete`) | `id` hoặc `ids` | Xóa phần tử và những gì chỉ thuộc về nó: các lỗ mở cùng cửa đi và cửa sổ lấp vào đó, các bộ phận, chi tiết gắn thêm và cổng nối của nó, placement và hình dạng của nó, và các bộ thuộc tính không ai khác dùng. Mọi quan hệ nhắc tới phần tử đều được cập nhật, và bị xóa khi trở nên rỗng. Những gì nằm trong một tầng hoặc tòa nhà bị xóa được chuyển lên cấp cha. Khi phía trên chỉ còn project, các phần tử sẽ không nằm ở đâu cả (project không chứa phần tử), và câu trả lời liệt kê chúng trong `without_place`. |
-| `wall`, `slab`, `space`, `column`, `beam`, `box`, `element`, `pset`, … | Như trong [Tạo file IFC](create-ifc.html), với `storey` là tên một tầng có sẵn | Thêm phần tử mới. Tọa độ tính tương đối với placement của tầng, nên khớp với mô hình hiện có bất kể tọa độ site của nó là gì. Owner history, geometry context, các tầng, vật liệu và type hiện có đều được dùng lại. |
-| `get`, `status` | `ids` | Đọc entity ở trạng thái hiện tại (đã có thay đổi của bạn), và đếm những gì đã thay đổi. |
-| `save` | `path`? | Ghi file. Không có đường dẫn thì thay thế bản gốc một cách nguyên tử (ghi một file tạm, sync rồi đổi tên) và bạn có thể tiếp tục sửa. |
+| `set_material` | `element` hoặc `elements`, `material`, `category`? | Gán vật liệu cho phần tử hoặc kiểu, thay cho vật liệu đang có: tên (được thêm nếu tệp chưa có vật liệu tên đó), id của vật liệu hoặc bộ lớp, hoặc `null` để gỡ ra, khi đó phần tử lấy lại vật liệu của kiểu. Các phần tử khác giữ nguyên. Màu trong hình học không đổi. |
+| `set_map_position` | `crs`, `east`, `north`, `height`?, `rotation`? | Ghi vị trí của mô hình trên bản đồ, thay cho vị trí đang có trong tệp: hệ tọa độ (`EPSG:25832`), gốc của mô hình theo mét, và góc tính bằng độ từ hướng đông đến trục x của mô hình, ngược chiều kim đồng hồ. Không tọa độ nào trong mô hình thay đổi. |
+| `remove_unused` | | Xóa hình dạng, tiết diện, phép định vị và style không còn gì dùng đến, chẳng hạn của các phần tử đã xóa. Đối tượng, kiểu, vật liệu và thuộc tính được giữ nguyên. |
+| `delete_element` (`delete`) | `id` hoặc `ids` | Xóa phần tử và những gì chỉ thuộc về nó: các lỗ mở cùng cửa đi và cửa sổ lấp vào đó, các bộ phận, chi tiết gắn thêm và cổng nối của nó, phép định vị và hình dạng của nó, và các bộ thuộc tính không ai khác dùng. Mọi quan hệ nhắc tới phần tử đều được cập nhật, và bị xóa khi trở nên rỗng. Những gì nằm trong một tầng hoặc tòa nhà bị xóa được chuyển lên cấp cha. Khi phía trên chỉ còn dự án, các phần tử sẽ không nằm ở đâu cả (dự án không chứa phần tử), và câu trả lời liệt kê chúng trong `without_place`. |
+| `wall`, `slab`, `space`, `column`, `beam`, `box`, `element`, `pset`, … | Như trong [Tạo tệp IFC](create-ifc.html), với `storey` là tên một tầng có sẵn | Thêm phần tử mới. Tọa độ tính tương đối với phép định vị của tầng, nên khớp với mô hình hiện có bất kể tọa độ site của nó là gì. Owner history, hình học context, các tầng, vật liệu và type hiện có đều được dùng lại. |
+| `get`, `status` | `ids` | Đọc thực thể ở trạng thái hiện tại (đã có thay đổi của bạn), và đếm những gì đã thay đổi. |
+| `save` | `path`? | Ghi tệp. Không có đường dẫn thì thay thế bản gốc một cách nguyên tử (ghi một tệp tạm, sync rồi đổi tên) và bạn có thể tiếp tục sửa. |
 
-Entity mới được đánh số sau id lớn nhất trong file. Một thao tác thất bại sẽ trả về lỗi và giữ nguyên bản sửa như trước đó, và không có gì được ghi xuống đĩa cho tới khi bạn lưu.
+Thực thể mới nhận mã lớn hơn mã lớn nhất trong tệp. Nếu một thao tác thất bại, những thay đổi trước đó vẫn được giữ lại. Tệp trên đĩa chỉ thay đổi khi bạn lưu.
 
-Số được hiểu theo đơn vị của project, đúng đơn vị mà truy vấn và bảng xuất ra hiển thị. Giá trị có đơn vị riêng vẫn giữ đơn vị đó: `ifcnext edit` quy đổi số sang đơn vị ấy và cảnh báo để cho biết đã ghi gì.
+Số được hiểu theo đơn vị của dự án, đúng đơn vị mà truy vấn và bảng xuất ra hiển thị. Giá trị có đơn vị riêng vẫn giữ đơn vị đó: `ifcnext edit` quy đổi số sang đơn vị ấy và cảnh báo để cho biết đã ghi gì.
 
 ## Cải tạo căn hộ nhỏ {#renovating-the-small-flat}
 
-Bắt đầu từ căn hộ trong [Tạo file IFC](create-ifc.html), spec này bỏ tường ngăn (cửa đi phòng ngủ cũng bị bỏ theo), đổi tên sàn, đặt cấp chống cháy cho tường phía nam, thay đổi một khối lượng và thêm một cột:
+Bắt đầu từ căn hộ trong [Tạo tệp IFC](create-ifc.html), spec này bỏ tường ngăn (cửa đi phòng ngủ cũng bị bỏ theo), đổi tên sàn, đặt cấp chống cháy cho tường phía nam, thay đổi một khối lượng và thêm một cột:
 
 ```json source="crates/ifcnext-edit/examples/renovate.json"
 {
@@ -73,11 +73,11 @@ IFCCOLUMN	Corner post
 IFCCOLUMN	New column
 ```
 
-Bỏ `-o` để sửa file tại chỗ. File output đã tồn tại chỉ bị thay thế khi có `--overwrite`, và `-` đọc các thao tác từ stdin.
+Bỏ `-o` để sửa tệp tại chỗ. Tệp kết quả đã tồn tại chỉ bị thay thế khi có `--overwrite`, và `-` đọc các thao tác từ stdin.
 
-## Vị trí trên bản đồ và file nhỏ hơn {#map}
+## Vị trí trên bản đồ và tệp nhỏ hơn {#map}
 
-Người trắc đạc gửi tọa độ của góc nhà được vẽ tại điểm 0. `set_map_position` ghi tọa độ đó thành `IfcMapConversion` (với IFC2X3 là các property set do buildingSMART đề xuất), sau đó `ifcnext info --point` cho biết mọi điểm khác của mô hình nằm ở đâu trên bản đồ. Gọi `remove_unused` sau khi xóa sẽ bỏ đi những gì chỉ các phần tử đã xóa dùng đến:
+Người trắc đạc gửi tọa độ của góc nhà được vẽ tại điểm 0. `set_map_position` ghi tọa độ đó thành `IfcMapConversion` (với IFC2X3 là các bộ thuộc tính do buildingSMART đề xuất), sau đó `ifcnext info --point` cho biết mọi điểm khác của mô hình nằm ở đâu trên bản đồ. Gọi `remove_unused` sau khi xóa sẽ bỏ đi những gì chỉ các phần tử đã xóa dùng đến:
 
 ```json source="crates/ifcnext-edit/examples/map.json"
 {
@@ -101,9 +101,9 @@ map position  east 691000.500 m, north 5334000.250 m, height 512.000 m, turned b
 …
 ```
 
-## Gộp nhiều file thành một {#merge}
+## Gộp nhiều tệp thành một {#merge}
 
-Khách hàng muốn một file cho cả tòa nhà, còn mỗi bộ môn có file riêng. `ifcnext merge` ghép chúng lại. File đầu tiên được sao chép nguyên vẹn, tiếp theo là các đối tượng của những file còn lại:
+Khách hàng muốn một tệp cho cả tòa nhà, còn mỗi bộ môn có tệp riêng. `ifcnext merge` ghép chúng lại. Tệp đầu tiên được sao chép nguyên vẹn, tiếp theo là các đối tượng của những tệp còn lại:
 
 ```sh verify
 $ ifcnext create crates/ifcnext-write/examples/apartment.json -o arch.ifc --overwrite
@@ -116,11 +116,11 @@ wrote building.ifc: 2 files, 433 entities, … bytes
   pipes.ifc: 30 entities; joined with IFCSITE "Site", IFCBUILDING "Block A", IFCBUILDINGSTOREY "Level 1"; units converted
 ```
 
-- Chỉ còn một dự án, và mỗi khu đất, tòa nhà, tầng cùng tên ở cùng vị trí chỉ còn một (tầng còn phải cùng cao độ). `--separate` giữ lại của từng file. Với tầng dùng chung, thông tin của file đầu tiên được lấy, kể cả thuộc tính.
-- Chiều dài, diện tích, góc và các số khác được đổi sang đơn vị của file đầu tiên.
-- Nếu mọi mô hình đều cho biết vị trí trên bản đồ trong cùng một hệ tọa độ, chúng được đặt về đúng vị trí. `--coordinates model` giữ nguyên tọa độ riêng của từng file.
-- Đối tượng có GlobalId đã được một file trước dùng sẽ nhận GlobalId mới. Kết quả cho biết số lượng.
-- Mọi file phải cùng schema: không trộn IFC2X3 với IFC4.
+- Chỉ còn một dự án, và mỗi khu đất, tòa nhà, tầng cùng tên ở cùng vị trí chỉ còn một (tầng còn phải cùng cao độ). `--separate` giữ lại của từng tệp. Với tầng dùng chung, thông tin của tệp đầu tiên được lấy, kể cả thuộc tính.
+- Chiều dài, diện tích, góc và các số khác được đổi sang đơn vị của tệp đầu tiên.
+- Nếu mọi mô hình đều cho biết vị trí trên bản đồ trong cùng một hệ tọa độ, chúng được đặt về đúng vị trí. `--coordinates model` giữ nguyên tọa độ riêng của từng tệp.
+- Đối tượng có GlobalId đã được một tệp trước dùng sẽ nhận GlobalId mới. Kết quả cho biết số lượng.
+- Mọi tệp phải cùng lược đồ: không trộn IFC2X3 với IFC4.
 
 ```python
 r = ifcnext.merge(["arch.ifc", "structure.ifc", "mep.ifc"], "building.ifc")
@@ -128,9 +128,9 @@ for m in r["models"]:
     print(m["path"], m["entities"], m["joined"], m["moved"])
 ```
 
-## Từ code {#from-code}
+## Từ mã {#from-code}
 
-`Editor` giữ file gốc được map và các thay đổi của bạn trong bộ nhớ cho tới khi lưu. Mỗi thao tác là một method nhận cùng các trường như JSON ở trên (`set_properties` và `set_quantities` nhận một map):
+`Editor` giữ tệp gốc được ánh xạ vào bộ nhớ và các thay đổi của bạn trong bộ nhớ cho tới khi lưu. Mỗi thao tác là một phương thức nhận cùng các trường như JSON ở trên (`set_properties` và `set_quantities` nhận một map):
 
 ```python
 import ifcnext
@@ -149,7 +149,7 @@ Xem các trang SDK để làm tương tự trong các ngôn ngữ khác. Từ C,
 
 ## Đơn vị {#units}
 
-File đã sửa giữ nguyên đơn vị của nó. Các con số bạn đặt (khối lượng, thuộc tính dạng số, tọa độ của phần tử mới) được ghi đúng như bạn đưa vào, theo đơn vị của file, nên hãy đọc đơn vị trước và quy đổi giá trị của bạn sang đơn vị đó:
+Tệp đã sửa giữ nguyên đơn vị của nó. Các con số bạn đặt (khối lượng, thuộc tính dạng số, tọa độ của phần tử mới) được ghi đúng như bạn đưa vào, theo đơn vị của tệp, nên hãy đọc đơn vị trước và quy đổi giá trị của bạn sang đơn vị đó:
 
 ```python
 with ifcnext.open("flat.ifc") as m:
@@ -162,10 +162,10 @@ with ifcnext.Editor("flat.ifc") as ed:
     ed.save()
 ```
 
-## Cho AI agent {#for-ai-agents}
+## Cho trợ lý AI {#for-ai-agents}
 
-`ifcnext mcp --root DIR --allow-write` cung cấp `ifc_edit` (không có `--allow-write` thì ở chế độ [chạy thử](mcp.html#dry-run)); `ifcnext serve` chỉ cung cấp nó, cùng `POST /api/v1/edit`, khi có `--allow-write`. Tool nhận `model`, `ops`, và tùy chọn `output` và `overwrite`, rồi trả về kết quả của từng thao tác. Một prompt như *"Đặt cấp chống cháy của mọi tường ngoài trong tower.ifc thành REI90"* cho phép agent tìm các tường bằng `ifc_elements` và sửa chúng bằng một lời gọi `ifc_edit`. Đường dẫn luôn nằm trong `--root`.
+`ifcnext mcp --root DIR --allow-write` cung cấp `ifc_edit` (không có `--allow-write` thì ở chế độ [chạy thử](mcp.html#dry-run)); `ifcnext serve` chỉ cung cấp nó, cùng `POST /api/v1/edit`, khi có `--allow-write`. Công cụ nhận `model`, `ops`, và tùy chọn `output` và `overwrite`, rồi trả về kết quả của từng thao tác. Một prompt như *"Đặt cấp chống cháy của mọi tường ngoài trong tower.ifc thành REI90"* cho phép trợ lý AI tìm các tường bằng `ifc_elements` và sửa chúng bằng một lời gọi `ifc_edit`. Đường dẫn luôn nằm trong `--root`.
 
-## File lớn {#big-files}
+## Tệp lớn {#big-files}
 
-Chi phí sửa tỷ lệ với lượng thay đổi của bạn, không phải kích thước file: khi mở, file được map; các chỉ mục cần thiết (bộ thuộc tính nào thuộc phần tử nào, GlobalId) được xây ở lần dùng đầu tiên bằng một lượt quét song song; và khi lưu, các khoảng byte không đổi được stream sang file mới.
+Chi phí sửa tỷ lệ với lượng thay đổi của bạn, không phải kích thước tệp: khi mở, tệp được ánh xạ vào bộ nhớ; các chỉ mục cần thiết (bộ thuộc tính nào thuộc phần tử nào, GlobalId) được xây ở lần dùng đầu tiên bằng một lượt quét song song; và khi lưu, các khoảng byte không đổi được luồng dữ liệu sang tệp mới.

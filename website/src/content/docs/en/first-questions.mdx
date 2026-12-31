@@ -4,13 +4,13 @@ description: "Count the walls of a model, list its doors with their storey, and 
 updated: "2026-12-22"
 ---
 
-<p class="lead">Six commands that answer everyday BIM questions. You need the [command line](install-cli.html). Type each command in your terminal and press Enter.</p>
+<p class="lead">Use the [command line](install-cli.html) to count walls, list doors by storey and export the results to Excel or CSV.</p>
 
 <Video name="first-questions" />
 
 <Steps>
 
-1. **Download the sample model.** It is a small apartment with 6 walls and 3 doors.
+1. **Download the sample apartment.** It has six walls and three doors. Use those counts to check your results.
 
    <Tabs>
    <Tab label="Windows (PowerShell)">
@@ -38,7 +38,7 @@ updated: "2026-12-22"
 
    Nothing is printed. The file `apartment.ifc` is now in the folder your terminal is in.
 
-2. **Look inside the model.** You see its IFC version, its units and what it contains:
+2. **Inspect the model.** Check the IFC version and units in the output.
 
    ```sh verify
    $ ifcnext info apartment.ifc
@@ -48,14 +48,14 @@ updated: "2026-12-22"
    …
    ```
 
-3. **Count the walls.** `-t` picks the IFC class:
+3. **Count the walls.** Use `-t` to select the IFC class. You should get 6.
 
    ```sh verify
    $ ifcnext elements apartment.ifc -t IfcWall --count
    6
    ```
 
-4. **List the doors with their storey.** `-s` picks the columns, `-f csv` prints a table:
+4. **Find each door’s storey.** Select the name and storey columns with `-s`. Use `-f csv` for one row per door.
 
    ```sh verify
    $ ifcnext -f csv elements apartment.ifc -t IfcDoor -s name,storey
@@ -65,7 +65,7 @@ updated: "2026-12-22"
    Bedroom door D3,Level 1
    ```
 
-5. **Count the doors per storey.** `-g` groups them:
+5. **Count doors by storey.** Group rows with `-g`. All three doors are on Level 1.
 
    ```sh verify
    $ ifcnext -f json elements apartment.ifc -t IfcDoor -g storey
@@ -74,7 +74,7 @@ updated: "2026-12-22"
    ]
    ```
 
-6. **Export the whole model to Excel.** Each line is one sheet of the file:
+6. **Export the model to Excel.** Each line of output shows the row and column counts for one worksheet.
 
    ```sh verify
    $ ifcnext convert apartment.ifc apartment.xlsx

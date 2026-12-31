@@ -3,10 +3,10 @@ title: "CI/CD とリリース"
 badge: "new"
 description: "ifcnext がコミットごとにどうテストされ、各言語のパッケージがどうビルド・公開され、ドキュメントがどう Cloudflare Pages に届くか。"
 updated: "2026-12-08"
-source: "a940c197cead"
+source: "cc59a5d20484"
 ---
 
-<p class="lead">すべてのコミットは Rust と各言語でテストされます。どのパッケージも 6 つのプラットフォーム向けにビルドされ、 Windows、Linux、macOS のクリーンなプロジェクトにインストールして確認されます。リリースはタグ 1 つで行い、CI がすべてのレジストリに公開します。 あるレジストリが失敗してもほかはブロックされず、再実行時には公開済みのものはスキップされます。</p>
+<p class="lead">ビルドを確認してリリースタグを付け、CI で各パッケージの公開状況を確認します。失敗した公開先には再試行できます。</p>
 
 <Callout type="warn">
 
@@ -55,7 +55,7 @@ source: "a940c197cead"
 
 2. CI が実行されるよう、プルリクエスト経由で**コミットしてマージします**。
 
-3. **任意でドライラン**：Actions \> release \> Run workflow で「Dry run」にチェックを入れます。すべてをビルド・テストし、 各レジストリ自身のドライラン（`npm publish --dry-run`、`cargo publish --dry-run` など）を実行します。 何もアップロードされません。
+3. **任意でドライラン**：Actions \> release \> Run workflow で「Dry run」にチェックを入れます。すべてをビルド・テストし、各レジストリ自身のドライラン（`npm publish --dry-run`、`cargo publish --dry-run` など）を実行します。何もアップロードされません。
 
 4. マージしたコミットに**タグを付けます**。
 
@@ -68,7 +68,7 @@ source: "a940c197cead"
 
 </Steps>
 
-タグが `Cargo.toml` と `package.json` のバージョンと一致しないと、何もビルドされないうちにリリースが止まります。 あるレジストリが失敗した場合（トークンの期限切れ、障害など）は、原因を直してそのジョブだけを再実行してください。 公開済みのバージョンはスキップされ、二重にプッシュされることはありません。
+タグが `Cargo.toml` または `package.json` のバージョンと一致しない場合、ビルド前にリリースが停止します。レジストリの障害やトークンの期限切れを解消したら、失敗したジョブだけを再実行してください。公開済みのバージョンはスキップされます。
 
 ## リリースの承認（初回のみ） {#release-approval-once}
 
@@ -95,13 +95,13 @@ Settings \> Secrets and variables \> Actions で次を追加します。シー�
 | crates.io | `ifcnext`（利用者向けの 1 クレート）とその構成クレート `ifcnext-core`、`ifcnext-write`、`ifcnext-edit`、`ifcnext-clash`、`ifcnext-ops`、`ifcnext-cli` | `CARGO_REGISTRY_TOKEN` | `publish = false` のないすべてのクレートを、依存先から順に公開します。既に存在するバージョンはスキップします（`packaging/publish_crates.py`）。クレートを追加するリリースには、`publish-new` と `publish-update` のスコープ、クレートパターン `ifcnext*` を持つトークンが必要です。crates.io は新規クレートの作成速度を制限しており、そう指示されたときはジョブが待機します。すべてのクレートが揃ったら、Trusted Publishing でトークンを置き換えられます。crates.io で各クレートの Settings \> Trusted Publishing（リポジトリ `chuongmep/ifc-next`、ワークフロー `release.yml`、環境 `release`）を設定し、変数 `CRATES_TRUSTED_PUBLISHING=true` を設定してシークレットを削除します |
 | Maven Central | `io.github.chuongmep:ifcnext`、`ifcnext-kotlin` | `MAVEN_CENTRAL_USERNAME`、`MAVEN_CENTRAL_PASSWORD`、`MAVEN_GPG_PRIVATE_KEY`、`MAVEN_GPG_PASSPHRASE` | central.sonatype.com のユーザートークン。`io.github.chuongmep` 名前空間は GitHub アカウントで検証済みです。GPG 公開鍵は鍵サーバーに登録しておく必要があります。 |
 
-PHP（Composer の zip）、C/C++ のアーカイブ、コマンドラインのアーカイブ（`ifcnext-cli-*`。`install.sh` / `install.ps1` が使用）は GitHub Release に添付されます。Packagist は git リポジトリからパッケージを作るので、ネイティブライブラリを含められません。Go モジュールは `bindings/go` にあるため、各リリースでは 同じコミットにタグ `bindings/go/vX.Y.Z` もプッシュします。`go get github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z` にはこれが必要です。Swift にはまだパッケージがありません（ [ロードマップ](roadmap.html)を参照）。
+PHP（Composer の zip）、C/C++ のアーカイブ、コマンドラインのアーカイブ（`ifcnext-cli-*`。`install.sh` / `install.ps1` が使用）は GitHub Release に添付されます。Packagist は git リポジトリからパッケージを作るので、ネイティブライブラリを含められません。Go モジュールは `bindings/go` にあるため、各リリースでは同じコミットにタグ `bindings/go/vX.Y.Z` もプッシュします。`go get github.com/chuongmep/ifc-next/bindings/go@vX.Y.Z` にはこれが必要です。Swift にはまだパッケージがありません（ [ロードマップ](roadmap.html)を参照）。
 
-どのパッケージにも `COPYING`、`COPYING.LESSER`、`THIRD-PARTY-LICENSES.txt` が含まれます。 最後のものは `Cargo.lock` から `python packaging/third_party.py` で生成します。古くなると CI が失敗するので、 依存関係を変更したら実行してコミットしてください。
+どのパッケージにも `COPYING`、`COPYING.LESSER`、`THIRD-PARTY-LICENSES.txt` が含まれます。最後のものは `Cargo.lock` から `python packaging/third_party.py` で生成します。古くなると CI が失敗するので、依存関係を変更したら実行してコミットしてください。
 
 ## Docker イメージ（初回のみ） {#docker-image-once}
 
-GitHub Container Registry の新しいパッケージは、リポジトリの公開設定にかかわらず非公開で始まります。最初のイメージをプッシュしたら、 一度だけ公開に切り替えてください：パッケージの Package settings \> Change visibility \> Public。それまでは `docker pull ghcr.io/chuongmep/ifc-next` にログインが必要です。イメージにはライセンスが `/usr/share/licenses/ifcnext/` に含まれています。
+GitHub Container Registry の新しいパッケージは、リポジトリの公開設定にかかわらず非公開で始まります。最初のイメージをプッシュしたら、一度だけ公開に切り替えてください：パッケージの Package settings \> Change visibility \> Public。それまでは `docker pull ghcr.io/chuongmep/ifc-next` にログインが必要です。イメージにはライセンスが `/usr/share/licenses/ifcnext/` に含まれています。
 
 ## Cloudflare Pages のドキュメント {#docs-site}
 
@@ -124,7 +124,7 @@ GitHub Container Registry の新しいパッケージは、リポジトリの公
 | Build output directory | `website/dist` |
 | Environment variable | `BUN_VERSION` = `1.5.0` |
 
-`website/public/_headers` が全ページのセキュリティヘッダーを設定し、`website/src/pages/404.astro` は存在しないアドレス用のページです。ロールバックするには、ダッシュボードでプロジェクトの Deployments を開き、以前のデプロイで **Rollback** を選びます。 カスタムドメインはプロジェクトの Custom domains で追加します。プロジェクト名は `ifc-next` で、本番サイトはカスタムドメインの [ifcnext.org](https://ifcnext.org) です（Pages のアドレス `ifc-next.pages.dev` でも同じサイトが表示されます）。
+`website/public/_headers` が全ページのセキュリティヘッダーを設定し、`website/src/pages/404.astro` は存在しないアドレス用のページです。ロールバックするには、ダッシュボードでプロジェクトの Deployments を開き、以前のデプロイで **Rollback** を選びます。カスタムドメインはプロジェクトの Custom domains で追加します。プロジェクト名は `ifc-next` で、本番サイトはカスタムドメインの [ifcnext.org](https://ifcnext.org) です（Pages のアドレス `ifc-next.pages.dev` でも同じサイトが表示されます）。
 
 ## main の保護（推奨） {#protect-main-recommended}
 

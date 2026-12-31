@@ -2,14 +2,14 @@
 title: "インストール"
 description: "Windows、Linux、macOS に ifcnext のコマンドラインと各言語のパッケージをインストールします。コンパイラー不要、ビルド不要。"
 updated: "2026-12-22"
-source: "cc7a46247176"
+source: "ca15577f1e7b"
 ---
 
-<p class="lead">ifcnext をどう使うかを選び、コマンドを 1 つ実行するだけです。どのダウンロードにも必要なものがすべて含まれています。コンパイラーもビルドも不要です。</p>
+<p class="lead">ターミナルで使う場合は CLI を、アプリに組み込む場合は言語に合った SDK を選んでください。</p>
 
 ## コマンドライン {#cli}
 
-ターミナルを開き、お使いのシステム用の行を貼り付けます。`ifcnext` という 1 つのファイルが、自分のユーザーだけにインストールされます。管理者権限は不要です。AI エージェント（Claude、VS Code など）もこのコマンドラインで接続します。手順と表示される内容は[コマンドラインをインストール](install-cli.html)にあります。
+お使いの OS に対応するコマンドをターミナルで実行します。管理者権限がなくても、自分のアカウントに `ifcnext` をインストールできます。AI アシスタントからモデルを参照する際にも CLI を使います。詳しくは [CLI のインストール](install-cli.html)をご覧ください。
 
 <Tabs>
 <Tab label="Windows (PowerShell)">
@@ -101,7 +101,7 @@ Docker：`docker run --rm -v "$PWD:/data" ghcr.io/chuongmep/ifc-next:latest info
 <details>
 <summary>アンインストール</summary>
 
-実行ファイルを削除します（`~/.local/bin/ifcnext`、Windows ではフォルダー `%LOCALAPPDATA%\Programs\ifcnext`）。 その前に `ifcnext doctor --clean-all` で[キャッシュ](large-models.html#cache)を空にできます。ifcnext が自分で書き込む場所はほかにここだけです。
+実行ファイルを削除します（`~/.local/bin/ifcnext`、Windows ではフォルダー `%LOCALAPPDATA%\Programs\ifcnext`）。その前に `ifcnext doctor --clean-all` で[キャッシュ](large-models.html#cache)を空にできます。ifcnext が自分で書き込む場所はほかにここだけです。
 
 </details>
 

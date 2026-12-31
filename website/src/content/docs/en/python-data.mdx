@@ -4,7 +4,7 @@ description: "Turn IFC models into pandas or Polars DataFrames: quantity take-of
 updated: "2026-12-13"
 ---
 
-<p class="lead">ifcnext gives you every element as a flat record: one row per element, one column per field or property. That is exactly what a DataFrame wants, so a model becomes a table in one line, and from there quantity take-offs, checks, Excel reports and charts are ordinary pandas or Polars code.</p>
+<p class="lead">Load IFC elements into pandas or Polars. Each row represents one element, so you can total quantities by storey or prepare an Excel report.</p>
 
 ## Which libraries {#libraries}
 
@@ -21,7 +21,7 @@ Everything on this page needs only `pip install ifcnext pandas`; the other libra
 
 ## 1. A model as a DataFrame {#dataframe}
 
-`m.elements()` streams dicts, and `pd.DataFrame` takes them as they come. Choose the columns with `select`: a model has hundreds of properties, and asking only for what you need is much faster.
+Pass `m.elements()` directly to `pd.DataFrame`. Each dictionary becomes one row. Use `select` to request only the columns you need, especially when a model has hundreds of properties.
 
 ```python
 import ifcnext
@@ -43,7 +43,7 @@ print(df[["id", "type", "name", "storey", "Qto_WallBaseQuantities.Length"]])
 1  300  IFCSLAB      Slab  Level 1                            NaN
 ```
 
-Columns keep their IFC names. A property an element does not have is empty (`NaN` or `None`), never an error, so one table can hold walls, slabs and doors together. Rename columns for a report with `df.rename(columns={"Qto_WallBaseQuantities.Length": "length"})`.
+Columns retain their IFC names. Missing properties appear as `NaN` or `None`, so walls, slabs and doors can share a table. To give a column a shorter name in a report, use `df.rename(columns={"Qto_WallBaseQuantities.Length": "length"})`.
 
 ## 2. Units: raw numbers or converted {#units}
 

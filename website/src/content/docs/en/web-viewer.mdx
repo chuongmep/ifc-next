@@ -5,11 +5,11 @@ description: "A ready-made IFC viewer for the browser built on ifcnext WebAssemb
 updated: "2026-12-26"
 ---
 
-<p class="lead">`ifcnext-viewer.js` is a complete IFC viewer for the browser, in one call. It has orbit, pan and zoom, a toolbar, floating panels, a context menu, a navigation cube, the model tree, element types, properties, a section plane and box, settings, and a loading UI that shows the geometry as it streams in. Every part is replaceable: colours and sizes are CSS tokens, texts are translatable tables, and features are extensions you remove, configure or write.</p>
+<p class="lead">Embed a 3D IFC viewer with `ifcnext-viewer.js`. Start by opening a model, then customise the toolbar, panels and controls.</p>
 
 <Callout type="tip">
 
-**Only want to look at a model?** [Open a model in your browser](open-in-browser.html) needs no install. [Using the viewer](#using) explains every button.
+**Want to inspect a file?** [Open it in your browser](open-in-browser.html) without installing anything. [Viewer controls](#using) explains how to navigate and select elements.
 
 </Callout>
 
@@ -46,7 +46,7 @@ Light, dark, auto or your own; any token can change at run time.
 
 ## Quick start
 
-The viewer is the npm package `@chuongmep/ifcnext-web`. It needs three.js 0.160 or later. Give it an element with a size, then open a model. With a bundler (Vite, webpack, esbuild, Next.js):
+Install `@chuongmep/ifcnext-web` and three.js 0.160 or later. Give the viewer’s container a width and height before opening a model. The following example works with Vite, webpack, esbuild and Next.js.
 
 <Video name="viewer-embed" />
 
@@ -364,7 +364,11 @@ viewer.on("model-added", ({ model }) => console.log("added", model.name));
 
 Each model has an engine of its own (its workers and its copy of the IFC), and all of them are drawn in one scene: picking, rectangle selection, hiding, isolating, ghosting, the section plane and the section box work across models as they do in one. The STEP ids of an added model are offset in the viewer, so ids never collide: the first model's ids stay as they are, those of model *n* are `n * 2**32 + id`. `viewer.localId(product)` gives the id in its own file, `viewer.modelOf(product)` its model.
 
-`viewer.data` asks every model at once, with the calls of an engine: `elements`, `group`, `tree`, `info`, `units`, `properties`. Records carry `model` (its name) and the viewer's ids; counts add up; the structure has one root per model; a field's unit is given only when every model agrees (`null` when they differ; `models` lists each one's), and so is a sum. In the data table each row then shows the unit of its own model. A filter such as `Set.Length>5` compares in the unit of each model. With one model open it answers as the engine does. The tree, the data table, the properties panel and the console commands use it.
+Use `viewer.data` to query all open models at once. It supports `elements`, `group`, `tree`, `info`, `units` and `properties`. With a single model, results match the engine’s output. The viewer uses these queries for the model tree, data table, properties panel and console commands.
+
+- Each record includes the model name (`model`) and the IDs used in the viewer. Counts span all models, and the tree has one root per model.
+- You get a shared unit and a sum only when the units agree. Otherwise the unit is `null`. Check `models` for individual units or read them in each table row.
+- Filters such as `Set.Length>5` use each model’s own units. Check the units before comparing results.
 
 ```js
 const walls = await viewer.data.elements({ types: ["IfcWall"], select: ["id", "name", "model"] });

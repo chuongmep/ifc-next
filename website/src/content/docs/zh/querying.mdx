@@ -2,10 +2,10 @@
 title: "查询构件"
 description: "用 ifcnext elements 对 IFC 对象进行筛选、选择字段、分组、求和与计数。"
 updated: "2026-12-08"
-source: "a9123a1b49ba"
+source: "6407de9f8951"
 ---
 
-<p class="lead">`ifcnext elements`（别名 `select`）是一个针对 IFC 模型中对象的小型查询引擎。 你可以选择类型、按任意字段或属性筛选、挑选输出字段，再进行分组、求和或计数。每个查询就是一条命令， 输出可以直接送入电子表格、数据库或 AI 智能体。</p>
+<p class="lead">用 `ifcnext elements`（或 `select`）筛选构件并选择列，再按楼层分组计数或求和。</p>
 
 ```sh
 ifcnext [-f table|text|json|ndjson|csv] elements FILE
@@ -16,11 +16,11 @@ ifcnext [-f table|text|json|ndjson|csv] elements FILE
         [-l N] [--count]    # stop after N records / print only the count
 ```
 
-本页所有示例都基于仓库中的示例模型 `crates/ifcnext-core/tests/data/wall_opening.ifc`。 它包含一个项目、一个场地、一栋建筑、一个楼层、一面带洞口的墙和一块楼板。墙带有 `Pset_WallCommon`（`IsExternal = true`，`FireRating = "REI60"`）以及工程量 `Qto_WallBaseQuantities.Length = 4000`。
+本页所有示例都基于仓库中的示例模型 `crates/ifcnext-core/tests/data/wall_opening.ifc`。它包含一个项目、一个场地、一栋建筑、一个楼层、一面带洞口的墙和一块楼板。墙带有 `Pset_WallCommon`（`IsExternal = true`，`FireRating = "REI60"`）以及工程量 `Qto_WallBaseQuantities.Length = 4000`。
 
 ## 选择类型 {#choosing-types}
 
-`-t` 接受实体类型名或通配模式，匹配时不区分大小写。多个值可用逗号分隔，也可重复使用 `-t` 选项。不指定 `-t` 时包含所有对象类型。参见 [对象](concepts.html#objects-the-things-in-the-building)。
+用 `-t` 指定类名或通配符模式，匹配时不区分大小写。多个值可用逗号分隔，也可重复使用 `-t`。省略 `-t` 将查询所有[对象类型](concepts.html#objects-the-things-in-the-building)。
 
 ```sh verify
 $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t "IfcBuilding*" -s id,type,name
@@ -30,7 +30,7 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t 
 
 <Callout>
 
-**提示：子类型需要显式指定** IFC2X3 文件常用 `IfcWallStandardCase`，IFC4 文件则用 `IfcWall`。写成 `-t "IfcWall*"` 可同时匹配两者。
+**同时查找墙的子类型。** IFC2X3 常用 `IfcWallStandardCase`，IFC4 常用 `IfcWall`。用 `-t "IfcWall*"` 可以同时匹配这两种类型。
 
 </Callout>
 
@@ -95,7 +95,7 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t 
 
 ## 选择字段 {#selecting-fields}
 
-不指定 `-s` 时，每条记录包含所有有值的字段，其中包括 `props`，即所有属性集组成的嵌套对象。 指定 `-s` 时，只按顺序输出所列字段，缺失值为 `null` 或空的 CSV 单元格。选择的字段越少也越快， 因为 ifcnext 只计算你要求的内容。参见[字段列表](concepts.html#element-records-objects-as-rows)。
+不指定 `-s` 时，每条记录包含所有有值的字段，其中包括 `props`，即所有属性集组成的嵌套对象。指定 `-s` 时，只按顺序输出所列字段，缺失值为 `null` 或空的 CSV 单元格。选择的字段越少也越快，因为 ifcnext 只计算你要求的内容。参见[字段列表](concepts.html#element-records-objects-as-rows)。
 
 ```sh verify
 $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t IfcWall
@@ -104,7 +104,7 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t 
 
 ## 分组、计数与求和 {#grouping-counting-and-sums}
 
-`-g` 按一个或多个字段分组，并统计每组数量。`--sum` 再加上其他字段的数值合计。 效果类似 SQL 的 `GROUP BY … COUNT(*), SUM(…)`：
+`-g` 按一个或多个字段分组，并统计每组数量。`--sum` 再加上其他字段的数值合计。效果类似 SQL 的 `GROUP BY … COUNT(*), SUM(…)`：
 
 <Video name="quantities" />
 
@@ -134,9 +134,15 @@ $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t If
 
 ### 按楼层计数：模型没有说出的部分 {#storey-coverage}
 
-`storey` 和 `container` 来自模型的关系 （`IfcRelContainedInSpatialStructure`、`IfcRelAggregates`、`IfcRelNests`），从不来自几何。 模型没有放到任何楼层的门没有 `storey`，因此 `storey=Level 3` 匹配不到它，计数会悄无声息地漏掉它。 只填充墙上洞口的门（`IfcRelFillsElement`）以及位于无名楼层上的构件也是如此。
+`storey` 和 `container` 来自模型的关系 （`IfcRelContainedInSpatialStructure`、`IfcRelAggregates`、`IfcRelNests`），从不来自几何。模型没有放到任何楼层的门没有 `storey`，因此 `storey=Level 3` 匹配不到它，计数会悄无声息地漏掉它。只填充墙上洞口的门（`IfcRelFillsElement`）以及位于无名楼层上的构件也是如此。
 
-因此，带 `storey` 或 `container` 过滤器的计数或分组还会报告其背后的数据： `candidates`（通过其他过滤器的空间和构件；项目、场地、建筑、楼层、类型对象和洞口不计入，因为空间结构不需要包含它们）、 其中 `unassigned`（未分配）的数量，以及 `duplicate_storeys`（多个楼层共用的名称，楼层过滤器会把它们一起匹配；也包括无名楼层）。 楼层过滤器还会把每个填充洞口的门、窗或其他构件与洞口所在的构件（宿主）对照： `host_mismatch` 统计与宿主不在同一楼层的构件，或宿主在楼层上而自身不在任何楼层的构件， `host_mismatches` 列出前 20 个及两者的楼层。墙在 Level 3、导出程序却把门放在 Level 2 的情况会出现在这里；不读取几何。 `warnings` 用文字说明这些内容；CLI 把它们输出到 stderr。
+按 `storey` 或 `container` 筛选后，在使用计数或分组结果前，请先核对以下字段。
+
+- `candidates` 表示符合其他条件的空间和构件数量，不包括项目、场地、建筑、楼层、类型对象和洞口。
+- `unassigned` 表示其中尚未分配归属的数量。
+- `duplicate_storeys` 列出未命名的楼层和重名楼层。按名称筛选时，所有同名楼层都会入选。
+
+按楼层筛选时，系统还会核对门窗等洞口填充构件与宿主的楼层。例如，墙在三楼，墙上的门却被标在二楼。`host_mismatch` 统计与宿主楼层不一致的构件，也包括宿主已分配楼层而构件未分配的情况。`host_mismatches` 列出前 20 处问题及双方的楼层。检查只依据构件关系，无需读取几何数据。命令行工具会将 `warnings` 中的提示写入标准错误流。
 
 ```sh verify
 $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w 'storey=Level 1' --count
@@ -156,9 +162,9 @@ $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w 's
 }
 ```
 
-把结果读作“2 个中的 2 个”：每个可以位于楼层上的构件都在某个楼层上。如果 `unassigned` 是 17， 诚实的回答是“2 个，另有 17 个构件不在任何楼层上”。`-w '!storey?'` 可以列出它们。 按 `storey` 分组时，它们位于键为空的那一行，并且有这类构件时会附带警告。
+把结果读作“2 个中的 2 个”：每个可以位于楼层上的构件都在某个楼层上。如果 `unassigned` 是 17，诚实的回答是“2 个，另有 17 个构件不在任何楼层上”。`-w '!storey?'` 可以列出它们。按 `storey` 分组时，它们位于键为空的那一行，并且有这类构件时会附带警告。
 
-在完整语句之后被截断的文件（仍在复制、写入或下载）可以无错误地打开，但只包含模型的一部分。 文件不以 `END-ISO-10303-21;` 结尾时，`info`、`count` 和 `group` 的结果会带有警告， 说明文件可能被截断、计数可能偏少。
+在完整语句之后被截断的文件（仍在复制、写入或下载）可以无错误地打开，但只包含模型的一部分。文件不以 `END-ISO-10303-21;` 结尾时，`info`、`count` 和 `group` 的结果会带有警告，说明文件可能被截断、计数可能偏少。
 
 ### 快速路径 {#fast-paths}
 
@@ -172,7 +178,7 @@ $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w 's
 
 ## 限制与流式输出 {#limits-and-streaming}
 
-`-l N` 在 N 条记录后停止。ndjson 和 csv 输出以每批 65,536 条记录生成，因此下游停止读取时，处理工作也随之停止。 即使是超大文件，通过管道接 `head` 的开销也很小：
+`-l N` 在 N 条记录后停止。ndjson 和 csv 输出以每批 65,536 条记录生成，因此下游停止读取时，处理工作也随之停止。即使是超大文件，通过管道接 `head` 的开销也很小：
 
 ```sh verify
 $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -l 2 -s id
@@ -182,7 +188,7 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -l 
 
 ## 空结果与错误 {#empty-results-and-errors}
 
-没有匹配的查询不输出任何内容，并以退出码 **1** 结束，脚本可据此判断“找到”还是“未找到”。 格式错误的筛选条件以退出码 **2** 结束，并给出机器可读的错误：
+没有匹配的查询不输出任何内容，并以退出码 **1** 结束，脚本可据此判断“找到”还是“未找到”。格式错误的筛选条件以退出码 **2** 结束，并给出机器可读的错误：
 
 ```sh verify
 $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "bad filter"
@@ -252,7 +258,7 @@ foreach (var row in m.Group(by: ["storey", "type"], types: ["IfcWall", "IfcSlab"
 
 ## 值与单位 {#units}
 
-查询返回的数字**与文件中存储的一致**，采用项目的单位。墙的长度是 `4000`，因为该模型的长度单位是毫米； 同一面墙若来自以米为单位的模型，则显示 `4`。这是安全的默认行为（不会替你四舍五入或换算）， 但这意味着在比较、累加或展示来自不同模型的数字之前，你必须先知道单位。
+查询结果使用项目单位。同一面 4 米长的墙，在以毫米为单位的项目中返回 `4000`，在以米为单位的项目中返回 `4`。跨模型比较或求和前，请先核对单位。
 
 某个属性可以声明自己的单位，例如在使用 m² 的项目中以 mm² 表示的面积。它的值会换算成项目的单位，这样同一字段的值才能比较和累加。`props` 仍按文件原样显示。
 
@@ -270,7 +276,7 @@ Wall 'A',4000
 
 ### 是什么单位？问模型 {#which-unit-ask-the-model}
 
-在命令行中，`info` 会显示项目的长度单位（`length unit 0.001 m`：毫米）。 在代码中，`units(fields)` 给出你所询问的每个字段的单位：即返回值所用的单位，也就是项目中该类度量的单位。 文本、布尔值和计数没有单位，不会列出：
+在命令行中，`info` 会显示项目的长度单位（`length unit 0.001 m`：毫米）。在代码中，`units(fields)` 给出你所询问的每个字段的单位：即返回值所用的单位，也就是项目中该类度量的单位。文本、布尔值和计数没有单位，不会列出：
 
 <Tabs>
 <Tab label="Python">
@@ -401,7 +407,7 @@ foreach (var w in m.Elements(types: ["IfcWall"], select: ["name", f]))
 
 ## 同一查询，任意语言 {#same-query-any-language}
 
-C ABI 以 `count`、`group` 和 `elements` 操作提供同一个引擎， 其参数就是写成 JSON 的 CLI 选项：
+C ABI 以 `count`、`group` 和 `elements` 操作提供同一个引擎，其参数就是写成 JSON 的 CLI 选项：
 
 | CLI | ABI 请求 |
 |---|---|

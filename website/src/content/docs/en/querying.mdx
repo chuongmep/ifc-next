@@ -4,7 +4,7 @@ description: "Filter, select, group, sum and count IFC objects with ifcnext elem
 updated: "2026-12-08"
 ---
 
-<p class="lead">`ifcnext elements` (alias `select`) is a small query engine for the objects in an IFC model. You choose types, filter on any field or property, pick the output fields, then group, sum or count. Each query is one command line, and the output can feed a spreadsheet, a database or an AI agent.</p>
+<p class="lead">Use `ifcnext elements` (or `select`) to filter elements and choose columns. Group the results by storey to get counts or totals.</p>
 
 ```sh
 ifcnext [-f table|text|json|ndjson|csv] elements FILE
@@ -19,7 +19,7 @@ All examples on this page run on `crates/ifcnext-core/tests/data/wall_opening.if
 
 ## Choosing types
 
-`-t` takes entity type names or globs, matched case-insensitively. Several values can be separated by commas or given with repeated `-t` options. Without `-t`, every object type is included. See [objects](concepts.html#objects-the-things-in-the-building).
+Use `-t` with a class name or wildcard pattern. Matching ignores case. Separate several values with commas or repeat `-t`. Omit `-t` to include all [object types](concepts.html#objects-the-things-in-the-building).
 
 ```sh verify
 $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t "IfcBuilding*" -s id,type,name
@@ -29,7 +29,7 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t 
 
 <Callout>
 
-**Tip: subtypes are explicit** IFC2X3 files often use `IfcWallStandardCase` and IFC4 files use `IfcWall`. Write `-t "IfcWall*"` to match both.
+**Include wall subtypes.** A wall may be an `IfcWallStandardCase` in IFC2X3 or an `IfcWall` in IFC4. Use `-t "IfcWall*"` to match both.
 
 </Callout>
 
@@ -135,7 +135,13 @@ $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t If
 
 `storey` and `container` come from the model's relationships (`IfcRelContainedInSpatialStructure`, `IfcRelAggregates`, `IfcRelNests`), never from geometry. A door the model does not place on a storey has no `storey`, so `storey=Level 3` cannot match it and a count leaves it out without a sound. The same goes for a door that only fills an opening in a wall (`IfcRelFillsElement`) and for elements on a storey with no name.
 
-So a count or group with a `storey` or `container` filter also reports the data behind it: `candidates` (the spaces and elements that pass the other filters; the project, sites, buildings, storeys, type objects and openings are not counted, since the structure is not expected to hold them), how many of them are `unassigned`, and `duplicate_storeys` (names several storeys share, which a storey filter matches together, and unnamed storeys). A storey filter also checks each door, window or other element that fills an opening against the element the opening is in: `host_mismatch` counts those that are on another storey than their host, or on none while the host is on one, and `host_mismatches` lists the first 20 with both storeys. A door the exporter put on Level 2 while its wall is on Level 3 shows up there; no geometry is read. `warnings` says all this in words; the CLI prints them on stderr.
+When you filter a count or group by `storey` or `container`, check these fields before relying on the totals.
+
+- `candidates` counts spaces and elements that pass the other filters. It excludes projects, sites, buildings, storeys, type objects and openings.
+- `unassigned` tells you how many candidates have no assignment.
+- `duplicate_storeys` flags unnamed storeys and repeated names. Filtering by name includes every storey with that name.
+
+A storey filter also compares each door, window or other opening fill with its host. For example, a door on Level 2 may belong to a wall on Level 3. `host_mismatch` counts fills on a different storey from their host or with no storey when the host has one. `host_mismatches` lists the first 20 cases with both storeys. This check uses relationships alone. The CLI prints the messages from `warnings` to standard error.
 
 ```sh verify
 $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w 'storey=Level 1' --count
@@ -251,7 +257,7 @@ Each SDK page has the complete reference: [Python](sdk-python.html), [JavaScript
 
 ## Values and units {#units}
 
-A query returns numbers **as they are stored in the file**, in the units of the project. The wall's length is `4000` because this model's lengths are in millimetres; the same wall from a model in metres would say `4`. That is the safe default (nothing is rounded or converted for you), but it means you have to know the unit before you compare, add up or show numbers from different models.
+Query results use the project’s units. A 4 m wall appears as `4000` in a project that uses millimetres and `4` in one that uses metres. Check the unit before comparing or summing values across models.
 
 One property may name a unit of its own, such as an area in mm² in a project that uses m². Its value is converted to the unit of the project, so that the values of one field can be compared and added up. `props` shows it as the file has it.
 

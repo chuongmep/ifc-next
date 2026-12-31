@@ -2,10 +2,10 @@
 title: "要素のクエリ"
 description: "ifcnext elements で IFC オブジェクトをフィルター、選択、グループ化、合計、カウントします。"
 updated: "2026-12-08"
-source: "a9123a1b49ba"
+source: "6407de9f8951"
 ---
 
-<p class="lead">`ifcnext elements`（別名 `select`）は、IFC モデル内のオブジェクトを対象とした小さなクエリエンジンです。 型を選び、任意のフィールドやプロパティでフィルターし、出力するフィールドを選んでから、グループ化、合計、カウントを行います。 どのクエリもコマンドライン 1 行で、出力はスプレッドシート、データベース、AI エージェントにそのまま渡せます。</p>
+<p class="lead">`ifcnext elements`（別名 `select`）で要素を絞り込み、表示する列を選びます。階ごとに件数や合計も集計できます。</p>
 
 ```sh
 ifcnext [-f table|text|json|ndjson|csv] elements FILE
@@ -16,11 +16,11 @@ ifcnext [-f table|text|json|ndjson|csv] elements FILE
         [-l N] [--count]    # stop after N records / print only the count
 ```
 
-このページの例はすべて、リポジトリにあるサンプルモデル `crates/ifcnext-core/tests/data/wall_opening.ifc` で実行しています。 プロジェクト、敷地、建物、階 1 つ、開口のある壁 1 枚、スラブ 1 枚を含みます。壁には `Pset_WallCommon`（`IsExternal = true`、`FireRating = "REI60"`）と数量 `Qto_WallBaseQuantities.Length = 4000` が付いています。
+このページの例はすべて、リポジトリにあるサンプルモデル `crates/ifcnext-core/tests/data/wall_opening.ifc` で実行しています。プロジェクト、敷地、建物、階 1 つ、開口のある壁 1 枚、スラブ 1 枚を含みます。壁には `Pset_WallCommon`（`IsExternal = true`、`FireRating = "REI60"`）と数量 `Qto_WallBaseQuantities.Length = 4000` が付いています。
 
 ## 型の選択 {#choosing-types}
 
-`-t` にはエンティティ型名またはグロブを指定し、大文字・小文字を区別せずに照合します。複数の値はカンマで区切るか、 `-t` オプションを繰り返して指定します。`-t` を省略すると、すべてのオブジェクト型が対象になります。 [オブジェクト](concepts.html#objects-the-things-in-the-building)を参照してください。
+`-t` にクラス名またはワイルドカードを含むパターンを指定します。大文字と小文字は区別しません。複数の値はカンマで区切るか、`-t` を繰り返します。`-t` を省略するとすべての[オブジェクト](concepts.html#objects-the-things-in-the-building)が対象です。
 
 ```sh verify
 $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t "IfcBuilding*" -s id,type,name
@@ -30,7 +30,7 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -t 
 
 <Callout>
 
-**ヒント：サブタイプは明示的に指定します** IFC2X3 ファイルでは `IfcWallStandardCase`、IFC4 ファイルでは `IfcWall` がよく使われます。両方に一致させるには `-t "IfcWall*"` と書きます。
+**壁のサブタイプも含める**　IFC2X3 では `IfcWallStandardCase`、IFC4 では `IfcWall` がよく使われます。両方を検索するには `-t "IfcWall*"` を指定します。
 
 </Callout>
 
@@ -134,9 +134,15 @@ $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t If
 
 ### 階ごとの件数：モデルが語らない部分 {#storey-coverage}
 
-`storey` と `container` はモデルの関係 （`IfcRelContainedInSpatialStructure`、`IfcRelAggregates`、`IfcRelNests`）から求め、 形状からは決して求めません。モデルがどの階にも置いていないドアには `storey` がないため、 `storey=Level 3` には一致せず、件数から黙って外れます。壁の開口を埋めているだけのドア （`IfcRelFillsElement`）や、名前のない階にある要素も同じです。
+`storey` と `container` はモデルの関係 （`IfcRelContainedInSpatialStructure`、`IfcRelAggregates`、`IfcRelNests`）から求め、形状からは決して求めません。モデルがどの階にも置いていないドアには `storey` がないため、 `storey=Level 3` には一致せず、件数から黙って外れます。壁の開口を埋めているだけのドア （`IfcRelFillsElement`）や、名前のない階にある要素も同じです。
 
-そのため、`storey` または `container` のフィルターを持つ件数・グループは、その裏のデータも報告します。 `candidates`（他のフィルターを通過した空間と要素。プロジェクト、敷地、建物、階、タイプオブジェクト、開口は 構造に含まれる必要がないので数えません）、そのうち `unassigned`（未割り当て）の数、 `duplicate_storeys`（複数の階が共有する名前。階フィルターはそれらをまとめて一致させます。名前のない階も含みます）です。 階フィルターは、開口を埋めるドア・窓などの要素ごとに、その開口がある要素（ホスト）とも照合します。 `host_mismatch` はホストと別の階にある要素、またはホストは階にあるのに自身はどの階にもない要素を数え、 `host_mismatches` は最初の 20 件を両方の階とともに一覧します。壁が Level 3 にあるのにエクスポーターが Level 2 に置いたドアはここに現れます。 形状は読みません。`warnings` はこれらを文章で伝え、CLI はそれを stderr に出力します。
+`storey` または `container` で絞り込んで件数や集計結果を確認するときは、次の項目も確認してください。
+
+- `candidates` は、ほかの条件を満たす空間と要素の数です。プロジェクト、敷地、建物、階、タイプオブジェクト、開口部は除きます。
+- `unassigned` は、そのうち所属先が未設定の件数です。
+- `duplicate_storeys` には、名前のない階と名前が重複する階が表示されます。階名を指定すると、同名の階がすべて対象になります。
+
+階で絞り込むと、ドアや窓などの要素と開口部のある壁など（ホスト）の所属階も照合します。たとえば、3 階の壁にあるドアが 2 階に登録されている場合です。`host_mismatch` は、ホストと所属階が異なる要素や、ホストにだけ階が設定されている要素の数です。`host_mismatches` には先頭 20 件について双方の階が表示されます。照合には形状を使わず、要素間の関係を参照します。CLI は `warnings` の内容を標準エラー出力に書き出します。
 
 ```sh verify
 $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w 'storey=Level 1' --count
@@ -156,9 +162,9 @@ $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w 's
 }
 ```
 
-この結果は「2 件中 2 件」と読みます。階に置けるすべての要素がどこかの階にあります。`unassigned` が 17 なら、 正直な答えは「2 件、ほかに 17 個の要素がどの階にもない」です。`-w '!storey?'` でそれらを一覧できます。 `storey` でグループ化すると、それらはキーが空の行に入り、該当があれば警告が付きます。
+この結果は「2 件中 2 件」と読みます。階に置けるすべての要素がどこかの階にあります。`unassigned` が 17 なら、正直な答えは「2 件、ほかに 17 個の要素がどの階にもない」です。`-w '!storey?'` でそれらを一覧できます。 `storey` でグループ化すると、それらはキーが空の行に入り、該当があれば警告が付きます。
 
-文の区切りで途切れたファイル（コピー中、書き込み中、ダウンロード中）はエラーなく開けますが、モデルの一部しか含みません。 ファイルが `END-ISO-10303-21;` で終わっていない場合、`info`、`count`、`group` の応答には、 途切れている可能性があり件数が足りないかもしれないという警告が付きます。
+文の区切りで途切れたファイル（コピー中、書き込み中、ダウンロード中）はエラーなく開けますが、モデルの一部しか含みません。ファイルが `END-ISO-10303-21;` で終わっていない場合、`info`、`count`、`group` の応答には、途切れている可能性があり件数が足りないかもしれないという警告が付きます。
 
 ### 高速パス {#fast-paths}
 
@@ -172,7 +178,7 @@ $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w 's
 
 ## 件数制限とストリーミング {#limits-and-streaming}
 
-`-l N` は N 件で停止します。ndjson と csv の出力は 65,536 件ずつまとめて生成されるので、読み手が読むのをやめれば 処理も止まります。巨大なファイルでも `head` へのパイプは低コストです。
+`-l N` は N 件で停止します。ndjson と csv の出力は 65,536 件ずつまとめて生成されるので、読み手が読むのをやめれば処理も止まります。巨大なファイルでも `head` へのパイプは低コストです。
 
 ```sh verify
 $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -l 2 -s id
@@ -182,7 +188,7 @@ $ ifcnext -f ndjson elements crates/ifcnext-core/tests/data/wall_opening.ifc -l 
 
 ## 空の結果とエラー {#empty-results-and-errors}
 
-何にも一致しないクエリは何も出力せず、コード **1** で終了します。そのためスクリプトで「見つかった」か「見つからない」かを判定できます。 不正なフィルターはコード **2** で終了し、機械可読なエラーを出力します。
+何にも一致しないクエリは何も出力せず、コード **1** で終了します。そのためスクリプトで「見つかった」か「見つからない」かを判定できます。不正なフィルターはコード **2** で終了し、機械可読なエラーを出力します。
 
 ```sh verify
 $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -w "bad filter"
@@ -252,7 +258,7 @@ foreach (var row in m.Group(by: ["storey", "type"], types: ["IfcWall", "IfcSlab"
 
 ## 値と単位 {#units}
 
-クエリは数値を**ファイルに保存されているとおりに**、プロジェクトの単位で返します。壁の長さが `4000` なのは、このモデルの長さが ミリメートル単位だからです。メートル単位のモデルなら同じ壁は `4` になります。 これは安全な既定動作です（勝手に丸めたり変換したりしません）が、異なるモデルの数値を比較、合計、表示する前に単位を把握しておく必要があります。
+数値はプロジェクトの単位で返ります。同じ長さ 4 m の壁でも、単位がミリメートルなら `4000`、メートルなら `4` です。複数のモデルで値を比較したり合計したりする前に、単位を確認してください。
 
 プロパティが独自の単位を持つこともあります（m² のプロジェクトで mm² の面積など）。その値はプロジェクトの単位に変換されるので、同じフィールドの値を比較したり合計したりできます。`props` はファイルにあるとおりに表示します。
 
@@ -270,7 +276,7 @@ Wall 'A',4000
 
 ### 単位はモデルに尋ねる {#which-unit-ask-the-model}
 
-コマンドラインでは、`info` がプロジェクトの長さの単位を表示します（`length unit 0.001 m`：ミリメートル）。 コードでは、`units(fields)` が指定した各フィールドの単位を返します。これは値が返されるときの単位、つまりその種類の量に対するプロジェクトの単位です。テキスト、真偽値、件数には単位がないので含まれません。
+コマンドラインでは、`info` がプロジェクトの長さの単位を表示します（`length unit 0.001 m`：ミリメートル）。コードでは、`units(fields)` が指定した各フィールドの単位を返します。これは値が返されるときの単位、つまりその種類の量に対するプロジェクトの単位です。テキスト、真偽値、件数には単位がないので含まれません。
 
 <Tabs>
 <Tab label="Python">
@@ -339,7 +345,7 @@ foreach (var w in m.Elements(types: ["IfcWall"], select: ["name", .. fields]))
 
 ### 単位あり：1 つの単位に換算する {#with-units-convert-to-one-unit}
 
-異なる単位を使うモデルを合計・比較するには、まずすべての値を 1 つの単位に換算します。通常はメートル（m、m²、m³）を選びます。 換算係数は厳密な値です。
+異なる単位を使うモデルを合計・比較するには、まずすべての値を 1 つの単位に換算します。通常はメートル（m、m²、m³）を選びます。換算係数は厳密な値です。
 
 <Tabs>
 <Tab label="Python">
@@ -393,7 +399,7 @@ foreach (var w in m.Elements(types: ["IfcWall"], select: ["name", f]))
 
 <Callout>
 
-**目安** `units()` は要素ごとではなく、モデルごとに 1 回だけ呼びます。複数のモデルの値を合計する前に換算します。同じファイルに書き戻すときは 生の数値のままにします。`convert` でエクスポートしたジオメトリと干渉距離は、すでにメートル単位です。
+**目安** `units()` は要素ごとではなく、モデルごとに 1 回だけ呼びます。複数のモデルの値を合計する前に換算します。同じファイルに書き戻すときは生の数値のままにします。`convert` でエクスポートしたジオメトリと干渉距離は、すでにメートル単位です。
 
 </Callout>
 
@@ -401,7 +407,7 @@ Python での表、合計、グラフについては [Python でのデータ分�
 
 ## 同じクエリをどの言語でも {#same-query-any-language}
 
-C ABI は同じエンジンを `count`、`group`、`elements` 操作として公開しています。 引数は CLI オプションを JSON にしたものです。
+C ABI は同じエンジンを `count`、`group`、`elements` 操作として公開しています。引数は CLI オプションを JSON にしたものです。
 
 | CLI | ABI リクエスト |
 |---|---|

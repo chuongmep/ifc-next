@@ -1,17 +1,17 @@
 ---
-title: "Parse: mở và xem một mô hình"
+title: "Mở và xem mô hình"
 description: "Mở một mô hình IFC, kiểm tra nó, xem cấu trúc và đơn vị, từ dòng lệnh hoặc từ Python, JavaScript và C#."
 updated: "2026-12-13"
-source: "6616b8b239a6"
+source: "694242dd8e1e"
 ---
 
-<p class="lead">Việc đầu tiên cần làm với một file IFC: mở nó, xem bên trong có gì, kiểm tra xem nó có lành lặn không, và tìm hiểu các con số trong đó dùng đơn vị nào. Trang này trình bày từng bước trên dòng lệnh và trong Python, JavaScript và C#.</p>
+<p class="lead">Trước khi truy vấn hoặc đọc số liệu, hãy kiểm tra phiên bản IFC, đơn vị và cấu trúc mô hình.</p>
 
 Mọi ví dụ đều dùng mô hình mẫu `crates/ifcnext-core/tests/data/wall_opening.ifc`: một tầng có một bức tường (có lỗ mở) và một sàn, chiều dài tính bằng milimét. Tải về bằng `curl -LO https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc` để làm theo.
 
 ## 1. Mở một mô hình và xem bên trong có gì {#open}
 
-`ifcnext info` in ra header của file, schema, các đơn vị và số lượng entity của từng kiểu. `--top N` giới hạn danh sách kiểu.
+`ifcnext info` in ra header của tệp, lược đồ, các đơn vị và số lượng thực thể của từng kiểu. `--top N` giới hạn danh sách kiểu.
 
 ```sh verify
 $ ifcnext info crates/ifcnext-core/tests/data/wall_opening.ifc --top 3
@@ -35,9 +35,9 @@ types         37
            4  IFCAXIS2PLACEMENT3D
 ```
 
-Đọc như sau: file là IFC4, có 69 entity thuộc 37 kiểu, và **một đơn vị chiều dài là 0.001 m**, nên mọi chiều dài lưu trong đó đều tính bằng milimét. Thêm `-f json` để nhận cùng nội dung dưới dạng JSON cho script.
+Đọc như sau: tệp là IFC4, có 69 thực thể thuộc 37 kiểu, và **một đơn vị chiều dài là 0.001 m**, nên mọi chiều dài lưu trong đó đều tính bằng milimét. Thêm `-f json` để nhận cùng nội dung dưới dạng JSON cho tập lệnh.
 
-Trong code, hãy mở mô hình một lần và giữ nó mở trong lúc đặt câu hỏi. Mở rất nhanh, còn đóng sẽ giải phóng bộ nhớ:
+Trong mã, hãy mở mô hình một lần và giữ nó mở trong lúc đặt câu hỏi. Mở rất nhanh, còn đóng sẽ giải phóng bộ nhớ:
 
 <Tabs>
 <Tab label="Python">
@@ -81,11 +81,11 @@ Console.WriteLine($"{info.Schema} {info.Entities} entities");
 </Tab>
 </Tabs>
 
-Mô hình cũng có thể đến từ bộ nhớ hoặc từ một stream (bản tải về, cơ sở dữ liệu, cloud storage) mà không cần file tạm: `ifcnext.open_bytes(data)`, `ifcnext.open_stream(f)`. Xem [Đọc từ S3, Azure, HTTP](cloud-storage.html).
+Mô hình cũng có thể đến từ bộ nhớ hoặc từ một luồng dữ liệu (bản tải về, cơ sở dữ liệu, đám mây storage) mà không cần tệp tạm: `ifcnext.open_bytes(data)`, `ifcnext.open_stream(f)`. Xem [Đọc từ S3, Azure, HTTP](cloud-storage.html).
 
-## 2. Kiểm tra file có lành lặn không {#check}
+## 2. Kiểm tra tệp có lành lặn không {#check}
 
-`ifcnext validate` đọc mọi entity và báo lỗi cú pháp, id trùng lặp và tham chiếu tới entity không tồn tại. Lệnh thoát với mã 0 khi file sạch và 1 khi tìm thấy vấn đề, nên dùng được trong script hoặc CI job.
+`ifcnext validate` đọc mọi thực thể và báo lỗi cú pháp, mã định danh trùng lặp và tham chiếu đến thực thể không tồn tại. Lệnh thoát với mã 0 khi tệp sạch và 1 khi tìm thấy vấn đề, nên dùng được trong tập lệnh hoặc CI job.
 
 ```sh verify
 $ ifcnext validate crates/ifcnext-core/tests/data/wall_opening.ifc
@@ -102,7 +102,7 @@ duplicate id #1
 
 ## 3. Xem cấu trúc {#structure}
 
-`ifcnext tree` in ra cấu trúc không gian: project, site, building, các tầng, các không gian và các phần tử đặt trong đó. Đây là cách nhanh nhất để xem một mô hình được tổ chức thế nào.
+`ifcnext tree` in ra cấu trúc không gian: dự án, site, công trình, các tầng, các không gian và các phần tử đặt trong đó. Đây là cách nhanh nhất để xem một mô hình được tổ chức thế nào.
 
 ```sh verify
 $ ifcnext tree crates/ifcnext-core/tests/data/wall_opening.ifc
@@ -114,7 +114,7 @@ IFCPROJECT #1 "Demo École"
         IFCSLAB #300 "Slab"
 ```
 
-Trong code, `tree()` trả về cùng nội dung dưới dạng các node có `id`, `type`, `name`, `guid` và `children`, sẵn sàng cho một tree view:
+Trong mã, `tree()` trả về cùng nội dung dưới dạng các nút có `id`, `type`, `name`, `guid` và `children`, sẵn sàng cho một tree view:
 
 <Tabs>
 <Tab label="Python">
@@ -157,7 +157,7 @@ foreach (var root in m.Tree()) Show(root);
 
 ## 4. Xem một phần tử {#one-element}
 
-Mỗi entity có một số hiệu, là STEP id của nó (`#100`). `ifcnext query` in ra entity thô, còn `ifcnext props` in ra các bộ thuộc tính và khối lượng của nó:
+Mỗi thực thể có một số hiệu, là STEP id của nó (`#100`). `ifcnext query` in ra thực thể thô, còn `ifcnext props` in ra các bộ thuộc tính và khối lượng của nó:
 
 ```sh verify
 $ ifcnext query crates/ifcnext-core/tests/data/wall_opening.ifc '#100'
@@ -172,15 +172,15 @@ Bức tường dài 4000. 4000 gì? Đó là bước tiếp theo.
 
 ## 5. Tìm hiểu đơn vị {#units}
 
-File IFC lưu các con số thuần. Đơn vị được khai báo một lần cho cả project (ở đây là milimét, thường là mét hoặc feet), và đôi khi trên riêng một thuộc tính. ifcnext trả về các con số theo đơn vị của project, và cho bạn biết đơn vị riêng:
+Tệp IFC lưu các con số thuần. Đơn vị được khai báo một lần cho cả dự án (ở đây là milimét, thường là mét hoặc feet), và đôi khi trên riêng một thuộc tính. ifcnext trả về các con số theo đơn vị của dự án, và cho bạn biết đơn vị riêng:
 
 | Dữ liệu | Đơn vị |
 |---|---|
-| Thuộc tính và khối lượng (`Qto_WallBaseQuantities.Length`, diện tích, thể tích) | Đơn vị của project: hỏi `units()`. Giá trị có đơn vị riêng được quy đổi sang đơn vị này. `ifcnext props` hiện giá trị như được lưu, kèm đơn vị trong `own_units`. |
-| Hình học từ `convert` (GLB, OBJ, STL) và kết quả va chạm | Luôn là mét, bất kể file dùng đơn vị gì |
-| File bạn ghi hoặc sửa | Đơn vị bạn chọn khi tạo file (`units="mm"`), mặc định là mét |
+| Thuộc tính và khối lượng (`Qto_WallBaseQuantities.Length`, diện tích, thể tích) | Đơn vị của dự án: hỏi `units()`. Giá trị có đơn vị riêng được quy đổi sang đơn vị này. `ifcnext props` hiện giá trị như được lưu, kèm đơn vị trong `own_units`. |
+| Hình học từ `convert` (GLB, OBJ, STL) và kết quả va chạm | Luôn là mét, bất kể tệp dùng đơn vị gì |
+| Tệp bạn ghi hoặc sửa | Đơn vị bạn chọn khi tạo tệp (`units="mm"`), mặc định là mét |
 
-`units()` cho biết các đơn vị của project, và đơn vị của từng thuộc tính bạn hỏi. Các thuộc tính không phải số đo (văn bản, true/false, số đếm) không có đơn vị và bị bỏ qua:
+`units()` cho biết các đơn vị của dự án, và đơn vị của từng thuộc tính bạn hỏi. Các thuộc tính không phải số đo (văn bản, true/false, số đếm) không có đơn vị và bị bỏ qua:
 
 <Tabs>
 <Tab label="Python">
@@ -214,9 +214,9 @@ Console.WriteLine(u.GetProperty("fields"));    // {"Qto_WallBaseQuantities.Lengt
 
 Cách dùng giá trị có và không có đơn vị được minh họa bằng các truy vấn thực tế trong [Truy vấn: giá trị và đơn vị](querying.html#units).
 
-## 6. File lớn: tạo chỉ mục một lần {#big-files}
+## 6. Tệp lớn: tạo chỉ mục một lần {#big-files}
 
-Mô hình được quét khi mở. Lần đầu mở một file từ 8 MB trở lên, chỉ mục được tự động lưu lại; mọi lần mở sau đó chỉ mất vài mili giây:
+Mô hình được quét khi mở. Lần đầu mở một tệp từ 8 MB trở lên, chỉ mục được tự động lưu lại; mọi lần mở sau đó chỉ mất vài mili giây:
 
 ```sh
 $ ifcnext info tower.ifc        # saves the index in the cache
@@ -229,7 +229,7 @@ Các SDK tự động dùng chỉ mục đã lưu. Xem [Mô hình lớn](large-m
 
 <Cards>
 <Card href="querying.html" title="Truy vấn">Lọc, chọn, nhóm và tính tổng các phần tử, có hoặc không có đơn vị.</Card>
-<Card href="geometry.html" title="Hình học">Xuất lưới (mesh) ra GLB, OBJ hoặc STL.</Card>
-<Card href="create-ifc.html" title="Ghi">Tạo file IFC mới và sửa file có sẵn.</Card>
+<Card href="geometry.html" title="Hình học">Xuất lưới (lưới tam giác) ra GLB, OBJ hoặc STL.</Card>
+<Card href="create-ifc.html" title="Ghi">Tạo tệp IFC mới và sửa tệp có sẵn.</Card>
 <Card href="python-data.html" title="Phân tích dữ liệu bằng Python">pandas, Polars, DuckDB, Excel và biểu đồ.</Card>
 </Cards>

@@ -2,10 +2,10 @@
 title: "C ABI 与操作"
 description: "ifcnext 冻结的 8 函数 C ABI，以及所有语言绑定共用的 JSON 操作协议。"
 updated: "2026-12-13"
-source: "004164089cb4"
+source: "f49e646206b3"
 ---
 
-<p class="lead">一个原生库只暴露 **8 个冻结的 C 函数**。每项功能都是通过这些函数发送的一个 JSON *操作*。 语言绑定只需封送字符串和缓冲区，因此只写一次，就能自动获得每一项新功能。</p>
+<p class="lead">通过八个 C 函数打开模型、发送 JSON 请求、流式读取结果并释放资源。</p>
 
 ```text
  your code (Python, C#, Java, Go, JS, …)
@@ -28,7 +28,7 @@ source: "004164089cb4"
 <tr><td>macOS</td><td>`libifcnext.dylib`</td><td>`libifcnext.a`</td></tr>
 </table>
 
-每次发布都会附带包含头文件和这些库的 `ifcnext-c-<version>-<platform>.zip`（[GitHub Releases](https://github.com/chuongmep/ifc-next/releases)）。如需自行构建，见[从源码构建](build-from-source.html#native-library)。
+从 [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) 下载适用于当前平台的 `ifcnext-c-<version>-<platform>.zip`。压缩包中包含头文件和库文件。自行编译请参阅[从源码构建](build-from-source.html#native-library)。
 
 ## 函数 {#functions}
 
@@ -61,7 +61,7 @@ void     ifcnext_free(ifcnext_bytes bytes);
 | `ifcnext_abi_version` | 返回 ABI 版本，必须等于 `IFCNEXT_ABI_VERSION`；绑定在加载库时会检查它。 |
 | `ifcnext_new` | 创建对象：`{"op":"open","path":…}` 打开模型，`{"op":"writer.new",…}` 创建 IFC 写入器，`{"op":"editor.open","path":…}` 打开文件进行编辑。`out_json` 描述新对象。 |
 | `ifcnext_call` | 执行一个操作。对于 `version` 等无状态操作，`h` 可以为 `NULL`。`in` 是可选的二进制输入。 |
-| `ifcnext_stream` | 启动一个惰性的记录流。在调用 `ifcnext_next` 之前不做任何计算。 在请求中加入 `"batch": n` 后，记录以 JSON 数组返回，每个数组最多 `n` 条（上限 4096），省去逐条调用。 |
+| `ifcnext_stream` | 启动一个惰性的记录流。在调用 `ifcnext_next` 之前不做任何计算。在请求中加入 `"batch": n` 后，记录以 JSON 数组返回，每个数组最多 `n` 条（上限 4096），省去逐条调用。 |
 | `ifcnext_next` | 取下一条记录：有数据时返回 `IFCNEXT_OK`，取完时返回 `IFCNEXT_END`，出错时返回负值。中途失败的流以错误结束，绝不会返回 `IFCNEXT_END`，因此 `IFCNEXT_END` 总是表示结果完整。 |
 | `ifcnext_stream_close`、`ifcnext_close` | 释放流或对象。流会保持其对象存活，因此先关闭模型也是安全的。 |
 | `ifcnext_free` | 释放返回给你的每个 `ifcnext_bytes`。允许传入空值。 |
@@ -75,9 +75,9 @@ void     ifcnext_free(ifcnext_bytes bytes);
 ## 协议 {#protocol}
 
 - **请求**是带 `"op"` 字段的 UTF-8 JSON 对象。未知字段会被忽略，因此新增的可选参数绝不会破坏旧的调用方。
-- **响应**是 UTF-8 JSON。大块数据（顶点、索引、GLB 字节）通过二进制旁路缓冲区传递，由 JSON 描述， 例如 `{"bin":{"layout":…,"offsets":…}}`。
-- **错误**返回状态 `-1`，JSON 输出中带 `{"error":{"code":"…","message":"…"}}`。 错误码有 `bad_request`、`unknown_op`、`not_implemented`、`ifc`、 `io` 和 `too_large`。状态 `-2` 加错误码 `panic` 表示在边界处捕获了内部错误。 panic 绝不会越界进入你的进程。
-- **内存**：你收到的每个缓冲区都归你所有，用 `ifcnext_free` 释放。 你传入的字符串会被复制，所有权仍归你。
+- **响应**是 UTF-8 JSON。大块数据（顶点、索引、GLB 字节）通过二进制旁路缓冲区传递，由 JSON 描述，例如 `{"bin":{"layout":…,"offsets":…}}`。
+- **错误**返回状态 `-1`，JSON 输出中带 `{"error":{"code":"…","message":"…"}}`。错误码有 `bad_request`、`unknown_op`、`not_implemented`、`ifc`、 `io` 和 `too_large`。状态 `-2` 加错误码 `panic` 表示在边界处捕获了内部错误。 panic 绝不会越界进入你的进程。
+- **内存**：你收到的每个缓冲区都归你所有，用 `ifcnext_free` 释放。你传入的字符串会被复制，所有权仍归你。
 - **线程**：同一句柄上的读操作可以在多个线程中并发执行。每个流同一时间只能在一个线程中使用。
 - **功能探测**：`{"op":"version"}`（句柄为 `NULL`）返回 ABI 版本、crate 版本和操作列表。
 - **日志**：默认不输出任何内容。设置 `IFCNEXT_LOG` 和 `IFCNEXT_LOG_FILE`，或调用静态的 `log` 操作（`IFCNEXT_OP_LOG`）即可开启；`diagnostics` （`IFCNEXT_OP_DIAGNOSTICS`）返回用于问题报告的诊断信息。两者都是在 ABI 版本 1 内新增的。见 [日志与问题报告](logging.html)。
@@ -107,7 +107,7 @@ void     ifcnext_free(ifcnext_bytes bytes);
 | writer | `writer.new`、`writer.*` | new / call | 写入 IFC。见[导出 IFC](ifc-export.html) <span class="tag">beta</span> |
 | editor | `editor.open`、`set_attribute`、`set_property`、`set_quantity`、`set_material`、`set_map_position`、`remove_unused`、`delete_element`、writer 的各项操作、`save`；静态的 `edit`、`merge` | new / call | 编辑现有文件。见[编辑 IFC 文件](edit-ifc.html) <span class="tag">新</span> |
 
-`max_bytes` 是可接受的最大模型字节数：对 `.ifc.gz` 指解压后的数据，因此解压后达数 GB 的小文件在读入这么多字节时即被拒绝； 对普通文件则指文件大小。更大的模型以 `too_large` 失败。不提供、`null` 或 `0` 表示不限。 处理来自不可信来源的模型时请设置它。
+`max_bytes` 是可接受的最大模型字节数：对 `.ifc.gz` 指解压后的数据，因此解压后达数 GB 的小文件在读入这么多字节时即被拒绝；对普通文件则指文件大小。更大的模型以 `too_large` 失败。不提供、`null` 或 `0` 表示不限。处理来自不可信来源的模型时请设置它。
 
 原始实体记录形如 `{"id":12,"type":"IFCWALL","args":[…]}`。在 `args` 中，引用是 `"#12"` 这样的字符串，未设置的值为 `null`，枚举是不带修饰的字符串。其结构与 `ifcnext -f json query` 的输出相同。
 
@@ -215,7 +215,7 @@ ifcnext = { path = "path/to/ifc-next/crates/ifcnext" }
 
 ## 兼容性 {#compatibility}
 
-- **0.x 版本。**只有次版本号升高时（0.1 到 0.2）才会有破坏性变更，每一项都列在 [变更日志](https://github.com/chuongmep/ifc-next/blob/main/CHANGELOG.md)中。补丁版本绝不会破坏任何东西。
-- **C 函数保持稳定。**这 8 个函数、它们的签名和 ABI 版本 1 都不会改变。若对它们做破坏性变更，将作为 ABI 版本 2 发布， 而 `ifcnext_abi_version()` 能让绑定拒绝它不认识的库。
-- **JSON 操作在次版本内只增不减。**新功能表现为新的操作、新的可选请求字段或新的结果字段。旧绑定可以继续工作， 并能通过 `version` 发现新操作。删除或重命名操作或字段属于破坏性变更。
-- **忽略不认识的内容。**客户端必须忽略无法识别的结果字段，库也会忽略未知的请求字段。
+- <strong>0.x 版本。</strong>只有次版本号升高时（0.1 到 0.2）才会有破坏性变更，每一项都列在 [变更日志](https://github.com/chuongmep/ifc-next/blob/main/CHANGELOG.md)中。补丁版本绝不会破坏任何东西。
+- <strong>C 函数保持稳定。</strong>这 8 个函数、它们的签名和 ABI 版本 1 都不会改变。若对它们做破坏性变更，将作为 ABI 版本 2 发布，而 `ifcnext_abi_version()` 能让绑定拒绝它不认识的库。
+- <strong>JSON 操作在次版本内只增不减。</strong>新功能表现为新的操作、新的可选请求字段或新的结果字段。旧绑定可以继续工作，并能通过 `version` 发现新操作。删除或重命名操作或字段属于破坏性变更。
+- <strong>忽略未知字段。</strong>客户端必须忽略无法识别的结果字段，库也会忽略未知的请求字段。

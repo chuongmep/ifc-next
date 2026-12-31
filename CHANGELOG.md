@@ -24,6 +24,13 @@ when the minor version goes up, and each one is listed here.
 
 ### Changed
 
+- Revised English, Japanese and Simplified Chinese walkthroughs and SDK reference tables. Added Japanese and Chinese authoring guides and localized the 3D viewer controls.
+
+- Revised Vietnamese guides, reference tables and SDK walkthroughs. Added the Vietnamese documentation authoring guide, localized the footer and 3D controls, and improved table and code readability.
+
+- Rewrote the documentation introductions and SDK example descriptions in all four languages. The quickstart now includes PowerShell and shell commands to download both sample files and explains the expected validation errors.
+
+
 - HTTP: a parameter in the query string that the operation or list does not take is refused with 400 and the name that was
   meant. Before, `type=IfcWall` in place of `types` counted every element. Names that start with `_` are let through.
 - `validate` with `only`: when no rule has any of the ids, the check is refused instead of passed.

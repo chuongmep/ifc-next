@@ -5,7 +5,7 @@ description: "How ifcnext is tested on every commit, how packages for every lang
 updated: "2026-12-08"
 ---
 
-<p class="lead">Every commit is tested in Rust and in each language. Every package is built for six platforms and then installed in a clean project on Windows, Linux and macOS. A release is one tag: CI publishes to every registry. If one registry fails, the others are not blocked, and a re-run skips what is already published.</p>
+<p class="lead">Check the build, tag a release and track each package through CI. If publication fails, retry the affected registry.</p>
 
 <Callout type="warn">
 
@@ -67,7 +67,7 @@ All of these run locally too, with the same commands.
 
 </Steps>
 
-A tag that does not match the version in `Cargo.toml` and `package.json` stops the release before anything is built. If one registry fails (an expired token, an outage), fix the cause and re-run only that job. Versions that are already published are skipped, never pushed twice.
+If the tag differs from the versions in `Cargo.toml` or `package.json`, the release stops before the build. If a registry is unavailable or a token expires, fix the problem and rerun just that job. CI skips published versions.
 
 ## Release approval (once)
 

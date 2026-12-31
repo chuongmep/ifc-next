@@ -2,14 +2,14 @@
 title: "故障排除"
 description: "刚开始使用 ifcnext 时最常见的问题，每个都附有解决方法。"
 updated: "2026-12-26"
-source: "18725dbb4bcb"
+source: "61468e9018ae"
 ---
 
-<p class="lead">在标题中找到你的问题，然后按照解决方法操作。更多答案见 [常见问题](faq.html) 和 [错误与退出码](errors.html)。</p>
+<p class="lead">根据下方症状查找解决方法。一般问题请参阅[常见问题](faq.html)，具体代码请查阅[错误和退出码](errors.html)。</p>
 
 ## “ifcnext is not recognized”或“command not found” {#not-found}
 
-- **Windows：** 关闭 PowerShell，打开一个新窗口。安装程序会把 ifcnext 加入你的 `PATH`，只有新窗口才能看到它。
+- **Windows** 请关闭 PowerShell 并重新打开窗口，使更新后的 `PATH` 生效。
 - **macOS、Linux：** 安装程序打印了 `Add … to your PATH` 和一行要运行的命令。运行那一行，例如：
 
   ```sh
@@ -47,17 +47,17 @@ $ ifcnext elements model.ifc -w "storey=Level 1"
 
 ## storey 列为空 {#no-storey}
 
-该构件不在任何楼层中，例如放在场地（site）或建筑（building）上的构件。`container` 列显示它所在的位置。
+构件可能直接归属于场地或建筑。楼层为空时，请查看 `container`，确认构件在模型中的归属。
 
 ## 大文件上的第一条命令很慢 {#slow}
 
-第一个打开大文件的命令会读取整个文件并保存索引。之后的命令打开它不到一毫秒。要提前完成第一步：
+首次打开大文件时，程序会扫描文件并保存索引，供后续命令复用。要在查询前建好索引，请运行以下命令。
 
 ```sh
 $ ifcnext index model.ifc
 ```
 
-如果每个命令都很慢，请运行 `ifcnext doctor --cache`：它会显示索引是否已保存，以及磁盘是否太满。
+如果每次执行都很慢，请运行 `ifcnext doctor --cache`，检查索引是否已保存、磁盘剩余空间是否充足。
 
 ## 我的文件打不开 {#wont-open}
 

@@ -4,7 +4,7 @@ description: "Answers to common questions and problems when using ifcnext."
 updated: "2026-12-08"
 ---
 
-<p class="lead">Short answers to the questions people ask most often.</p>
+<p class="lead">Find answers about supported IFC versions, file changes, query results and performance.</p>
 
 ## General
 
@@ -31,11 +31,11 @@ Yes, with the usual LGPL-3.0-or-later conditions. Using the SDK packages, which 
 - Check the type name: `ifcnext info model.ifc --top 0`. IFC2X3 files often use `IfcWallStandardCase`, so use `-t "IfcWall*"`.
 - Check the property set name in one full record (`-f json elements model.ifc -t IfcDoor -l 1`). Authoring tools often use their own names instead of `Pset_…Common`.
 - Text comparison with `=` is case-insensitive but exact. Use `~` for "contains" or `*` wildcards.
-- Exit code 1 with empty output means "nothing matched". It is not an error.
+- For a query, exit code 1 with empty output means no elements matched your filters.
 
 ### Why is `storey` empty for some elements?
 
-The element is not contained in a storey, directly or through its parents, for example elements attached directly to the site or building, or nested elements whose host is not contained. `container` shows the nearest spatial container, whatever its type.
+A blank storey means neither the element nor its parents belong to a storey. Check `container` to find the nearest spatial container, which may be a site or building.
 
 ### How do I query a property whose name contains a dot or spaces?
 
@@ -57,7 +57,7 @@ To build an index: about 7–12 bytes per entity, roughly 10–20% of the file s
 
 ### Can I limit CPU usage?
 
-Yes: `-j 4` uses 4 worker threads.
+Use `-j 4` to limit processing to four worker threads.
 
 ## Geometry
 

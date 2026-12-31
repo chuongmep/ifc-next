@@ -3,14 +3,14 @@ title: "言語バインディング"
 badge: "ベータ"
 description: "Rust、C、C++、Python、Node.js、Bun、TypeScript、WebAssembly、.NET、Java、Kotlin、Go、Swift、Ruby、PHP から ifcnext を使う。"
 updated: "2026-12-08"
-source: "07d16c160610"
+source: "dd1815f848f3"
 ---
 
-<p class="lead">ifcnext は 12 の言語ファミリーから使えます。どのバインディングも同じ [8 関数の C ABI](c-abi.html) をラップしています。それぞれ数百行程度で、新機能が追加されても変更は不要です。チームですでに使っている 言語を選んでください。</p>
+<p class="lead">言語ごとに SDK の動作要件を確認できます。ネイティブライブラリを直接呼び出す場合は [C ABI](c-abi.html) を参照してください。</p>
 
 ## 状況 {#status}
 
-各バインディングにはスモークテストがあります。`bindings/test_all.ps1` はライブラリをビルドし、 ツールチェーンがインストールされているテストをすべて実行します。各テストはサンプルモデルに対して ABI バージョン、`version`、`info`、`count`、 `get`、`elements` ストリーム、2 つのエラーケースを確認します。 CI が Linux、macOS、Windows ですべて実行します（Swift は Linux と macOS）：
+各バインディングにはスモークテストがあります。`bindings/test_all.ps1` はライブラリをビルドし、ツールチェーンがインストールされているテストをすべて実行します。各テストはサンプルモデルに対して ABI バージョン、`version`、`info`、`count`、 `get`、`elements` ストリーム、2 つのエラーケースを確認します。 CI が Linux、macOS、Windows ですべて実行します（Swift は Linux と macOS）：
 
 | 言語 | インストール | 仕組み | 依存関係 | 状況 |
 |---|---|---|---|---|
@@ -31,7 +31,7 @@ source: "07d16c160610"
 
 <Callout>
 
-**ドラフト** Java、Kotlin、Go、Swift、Ruby、PHP のガイドは、バインディングが新しいためドラフトとしています。ほかと同じテストに合格していますが、利用実績はまだ少なめです。動かないことがあれば [issue を作成](https://github.com/chuongmep/ifc-next/issues/new/choose)してください。
+**草案のガイドについて**　Java、Kotlin、Go、Swift、Ruby、PHP の SDK も共通テストに合格しています。まだ利用実績が少ないため、ガイドには草案と表示しています。不具合に気づいたら [GitHub でご報告ください](https://github.com/chuongmep/ifc-next/issues/new/choose)。
 
 </Callout>
 
@@ -39,9 +39,9 @@ source: "07d16c160610"
 
 <Steps>
 
-1. `ifcnext.dll` / `libifcnext.so` / `libifcnext.dylib` を**読み込む**。まず `IFCNEXT_LIB` 環境変数、次にパッケージ内（`native/<os>-<arch>/`）、次に バインディングの隣、最後にシステムのローダーパスの順で探します。
+1. `ifcnext.dll` / `libifcnext.so` / `libifcnext.dylib` を**読み込む**。まず `IFCNEXT_LIB` 環境変数、次にパッケージ内（`native/<os>-<arch>/`）、次にバインディングの隣、最後にシステムのローダーパスの順で探します。
 2. `ifcnext_abi_version()` が 1 を返すことを**確認する**。
-3. **汎用コア**：任意のハンドルに対する `call(op, args)` と `stream(op, args)`。返されたバッファーはコピーしてから 解放され、`{"error":{…}}` は `code` を持つ言語ネイティブの例外またはエラー値になります。
+3. **汎用コア**：任意のハンドルに対する `call(op, args)` と `stream(op, args)`。返されたバッファーはコピーしてから解放され、`{"error":{…}}` は `code` を持つ言語ネイティブの例外またはエラー値になります。
 4. `Model` の**型付きヘルパー**：`open`、`info`、`count`、`get`、 `elements`（ストリーム）、`entities`（ストリーム）、`close`、そして状態を持たない `version`。
 
 </Steps>
@@ -50,7 +50,7 @@ source: "07d16c160610"
 
 ## 言語別ガイド {#guides-per-language}
 
-言語ごとにガイドがあります：セットアップ、ライブラリの読み込み、期待される出力付きの完全な例、クエリ、 ストリーミング、エラー、API 表です。どの例も同じ処理をするので、言語を 1 行ずつ比較できます。 例は `bindings/test_all.ps1 -Examples` で実行され、ページと例のファイルが異なるとサイトのチェックが 失敗します。
+言語ごとにガイドがあります：セットアップ、ライブラリの読み込み、期待される出力付きの完全な例、クエリ、ストリーミング、エラー、API 表です。どの例も同じ処理をするので、言語を 1 行ずつ比較できます。例は `bindings/test_all.ps1 -Examples` で実行され、ページと例のファイルが異なるとサイトのチェックが失敗します。
 
 <Cards>
 <Card href="sdk-python.html" title="Python">pip install ifcnext</Card>
@@ -67,7 +67,7 @@ source: "07d16c160610"
 <Card href="sdk-php.html" title="PHP">FFI 拡張（ドラフト）</Card>
 </Cards>
 
-各バインディングのソースコードとプラットフォームごとのビルドコマンドは `bindings/<language>/` にあります。 言語ごとの注意点は `bindings/README.md` にあります。
+各バインディングのソースコードとプラットフォームごとのビルドコマンドは `bindings/<language>/` にあります。言語ごとの注意点は `bindings/README.md` にあります。
 
 ## 既知の ABI の課題 {#known-abi-items}
 
@@ -98,6 +98,6 @@ source: "07d16c160610"
 
 すべてのパッケージに `COPYING`、`COPYING.LESSER`、`THIRD-PARTY-LICENSES.txt` が含まれます （[ライセンス](introduction.html#licence)を参照）。
 
-`packaging/build.py` は CI でビルドされたライブラリからすべてのパッケージを作り、 `packaging/test_packages.py` はリポジトリのものを一切パスに含めない空のプロジェクトにそれぞれをインストールして、 ドキュメントの例を実行し、出力を比較します。CI（`.github/workflows/ci.yml`）はコミットごとに Windows、Linux、macOS でこれを行います。バージョンタグを付けると、パッケージが GitHub Release に添付され、 PyPI、npm、NuGet、RubyGems、crates.io に公開されます。Maven Central はまだ設定されていません（[CI/CD とリリース](releasing.html)を参照）。
+`packaging/build.py` は CI でビルドされたライブラリからすべてのパッケージを作り、 `packaging/test_packages.py` はリポジトリのものを一切パスに含めない空のプロジェクトにそれぞれをインストールして、ドキュメントの例を実行し、出力を比較します。CI（`.github/workflows/ci.yml`）はコミットごとに Windows、Linux、macOS でこれを行います。バージョンタグを付けると、パッケージが GitHub Release に添付され、 PyPI、npm、NuGet、RubyGems、crates.io に公開されます。Maven Central はまだ設定されていません（[CI/CD とリリース](releasing.html)を参照）。
 
 各言語のインストールコマンドは[インストール](installation.html#packages)にあります。

@@ -4,13 +4,13 @@ description: "Build ifcnext and run your first queries on an IFC model in five m
 updated: "2026-12-22"
 ---
 
-<p class="lead">Install the command line, open a model and answer real questions about it, in about five minutes. Every command here runs on a sample file from the repository, so you get the output shown.</p>
+<p class="lead">Use the command line to inspect a sample model, count walls and slabs, check for errors and export a 3D file.</p>
 
 <Video name="first-questions" />
 
 <Callout type="tip">
 
-**Not a programmer?** The [Start here](start-here.html) guides explain each step in more detail.
+**New to the command line?** [Start here](start-here.html) walks you through each step.
 
 </Callout>
 
@@ -33,17 +33,32 @@ $ curl -fsSL https://ifcnext.org/install.sh | sh
 </Tab>
 </Tabs>
 
-This installs one executable, with no runtime. Other ways (download, Docker, Cargo) are on [Installation](installation.html). Then download the sample model:
+Download both samples in the same folder. Use the first for queries and the second to see how validation reports errors. See [Installation](installation.html) for other ways to install ifcnext.
+
+<Tabs>
+<Tab label="Windows (PowerShell)">
+
+```powershell
+$ New-Item -ItemType Directory -Force -Path crates/ifcnext-core/tests/data
+$ irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc -OutFile crates/ifcnext-core/tests/data/wall_opening.ifc
+$ irm https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/broken.ifc -OutFile crates/ifcnext-core/tests/data/broken.ifc
+```
+
+</Tab>
+<Tab label="Linux / macOS">
 
 ```sh
 $ mkdir -p crates/ifcnext-core/tests/data
-$ curl -fsSL -o crates/ifcnext-core/tests/data/wall_opening.ifc \
-    https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc
+$ curl -fsSL -o crates/ifcnext-core/tests/data/wall_opening.ifc https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/wall_opening.ifc
+$ curl -fsSL -o crates/ifcnext-core/tests/data/broken.ifc https://raw.githubusercontent.com/chuongmep/ifc-next/main/crates/ifcnext-core/tests/data/broken.ifc
 ```
+
+</Tab>
+</Tabs>
 
 ## 2. Look inside a model
 
-The sample is a small IFC4 model: a wall, an opening and a slab. Print its header and statistics:
+The IFC4 sample contains a wall with an opening and a slab. Check the schema, length unit and entity count in the output below.
 
 ```sh verify
 $ ifcnext info crates/ifcnext-core/tests/data/wall_opening.ifc
@@ -80,7 +95,7 @@ IFCPROJECT #1 "Demo École"
 
 ### See it in 3D
 
-The same file in the browser build of the engine. Click the wall or the slab to see its type and name:
+Select the wall or slab below to see its name and IFC class.
 
 <View3D src="/samples/wall_opening.ifc" height="360" caption="wall_opening.ifc: one wall with an opening, and a slab" />
 
@@ -122,7 +137,7 @@ $ ifcnext -f json elements crates/ifcnext-core/tests/data/wall_opening.ifc -t If
 
 ## 4. Validate
 
-`validate` reports syntax errors, duplicate ids and references to missing entities. It exits with code 1 when it finds a problem, so it works in CI:
+The sample `broken.ifc` contains three deliberate errors. Expect `validate` to report a duplicate ID, a missing reference and a syntax error, then exit with code 1.
 
 ```sh verify
 $ ifcnext validate crates/ifcnext-core/tests/data/broken.ifc
@@ -142,9 +157,9 @@ $ ifcnext convert crates/ifcnext-core/tests/data/wall_opening.ifc wall.glb
 
 Open `wall.glb` in any glTF viewer, such as Blender. The opening is cut out of the wall. Each node is named after the element's GlobalId and carries `{id, type, name}` in its extras. The same command writes tables and schedules (`wall.xlsx`, `wall.sqlite`, `wall.parquet`, `plan.xer`): see [Convert](convert.html).
 
-## 6. Make it instant for big files
+## 6. Reuse the index for large files {#6-make-it-instant-for-big-files}
 
-The first command on a large model saves an index by itself. Every later one opens the file in milliseconds:
+On the first run, ifcnext saves an index for large models. Run the command again and compare the open times.
 
 ```sh
 $ ifcnext info big.ifc           # saves the index in the cache

@@ -2,10 +2,10 @@
 title: "コントリビューション"
 description: "ifcnext のビルド、テスト、コントリビューションの方法：開発環境、品質基準、コードの場所、このドキュメントの更新方法。"
 updated: "2026-12-08"
-source: "9b2a89d73806"
+source: "fe42a2f0f002"
 ---
 
-<p class="lead">コントリビューションを歓迎します：サンプルファイル付きのバグ報告、ジオメトリの修正、バインディング、エクスポーター、ドキュメント。このページでは、コードの扱い方と、変更がマージされるまでに必要なことを説明します。</p>
+<p class="lead">サンプルモデルを添えて不具合を報告し、修正をテストしてプルリクエストを送る手順を説明します。</p>
 
 ## 開発環境 {#development-setup}
 
@@ -26,10 +26,10 @@ $ (cd website && bun run check)                              # docs: links, exam
 
 ## 品質基準 {#the-quality-bar}
 
-私たちのルールは**「主張するのではなく、示す」**です。すべての変更には根拠を添えてください。
+私たちのルールは<strong>「主張するのではなく、示す」</strong>です。すべての変更には根拠を添えてください。
 
-- **バグ修正**には、修正前に失敗し修正後に通るテストを含めます。ジオメトリの場合は、最小限の IFC フィクスチャを `crates/ifcnext-core/tests/` に追加し、「パニックしない」だけでなく体積、バウンディングボックス、閉じているかどうかを検証します。
-- **性能の変更**には、`bench/measure.ps1` または `bench/scale.ps1` による変更前後の数値と、出力が変わらないことの証明（たとえば変換後のファイルの SHA-256 ハッシュが一致すること）を含めます。
+- **不具合の修正**　修正前に失敗し、修正後に成功するテストを追加してください。形状の修正では、再現に必要な最小限の IFC ファイルを `crates/ifcnext-core/tests/` に置き、体積、境界ボックス、メッシュが閉じているかのいずれかを検証します。
+- **性能の改善**　`bench/measure.ps1` または `bench/scale.ps1` で変更前後を測定してください。出力ファイルの SHA-256 ハッシュを比較するなどして、結果が変わっていないことも確認します。
 - **新しい CLI オプション**は自動的に `ifcnext describe` に現れます。 `crates/ifcnext-cli/tests/cli.rs` に CLI テストを追加し、このサイトでオプションを説明してください。
 - **新しい ABI 操作**は `crates/ifcnext-ops/src/ops/` に追加し、`docs/ABI.md` に記載し、ABI の往復テストでカバーします。8 つの C 関数は安定したままです（[互換性](c-abi.html#compatibility)を参照）。モデル操作は `MODEL_OPS` の 1 行です。すべてのフロントエンドがこの表を読み、HTTP 文書に対応する行があることをテストが確認します。
 - **バインディング**は、「テスト済み」と呼ぶ前に、実際のツールチェーンで `bindings/test_all.ps1` が PASS を報告する必要があります。
@@ -107,4 +107,4 @@ $ bun run check
 
 ## コントリビューションのライセンス {#licensing-of-contributions}
 
-ifcnext は LGPL-3.0-or-later でライセンスされており、コントリビューションも同じライセンスで受け付けます（inbound = outbound）。 すべてのコミットにはサインオフが必要です（`git commit -s` で `Signed-off-by: Your Name <you@example.com>` が追加されます）。これにより [Developer Certificate of Origin](https://developercertificate.org/) を証明します：変更を自分で書いたか、このライセンスで提出する権利を持っているということです。セキュリティの問題は issue ではなく非公開で報告してください。リポジトリのルートにある `SECURITY.md` を参照してください。
+ifcnext は LGPL-3.0-or-later でライセンスされており、コントリビューションも同じライセンスで受け付けます（inbound = outbound）。すべてのコミットにはサインオフが必要です（`git commit -s` で `Signed-off-by: Your Name <you@example.com>` が追加されます）。これにより [Developer Certificate of Origin](https://developercertificate.org/) を証明します：変更を自分で書いたか、このライセンスで提出する権利を持っているということです。セキュリティの問題は issue ではなく非公開で報告してください。リポジトリのルートにある `SECURITY.md` を参照してください。

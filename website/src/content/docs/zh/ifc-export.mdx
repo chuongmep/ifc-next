@@ -3,23 +3,23 @@ title: "从任意应用导出 IFC"
 badge: "beta"
 description: "ifcnext IFC 写入器，以及面向 Revit、ArchiCAD、Blender、SketchUp、Rhino、Tekla 和任意 glTF/OBJ 来源的导出器。"
 updated: "2026-12-08"
-source: "c6bb94686274"
+source: "5e7d15d1a1fe"
 ---
 
-<p class="lead">ifcnext 自带流式 IFC 写入器。导出器从宿主应用的 API 获取几何和数据，再交给写入器。写入器通过 C ABI 调用，因此可以从 C#（Revit、Tekla）、Python（ArchiCAD、Blender、Rhino）、Ruby（SketchUp）或任何其他语言调用。</p>
+<p class="lead">开发导出工具，从应用中读取几何和属性并写入 IFC 文件。</p>
 
 <Callout type="warn">
 
-**状态** 写入器库（`crates/ifcnext-write`）、它的 ABI 操作、各 SDK 中的写入器以及 `ifcnext write` / `ifcnext create` 命令均已可用并经过测试。宿主应用导出器仍在开发中；下方的状态表准确列出了哪些已经可用。如需从零开始建模建筑（墙、门、窗、楼板、房间），请参阅[创建 IFC 文件](create-ifc.html)。
+**支持情况。** 写入库（`crates/ifcnext-write`）、ABI 操作、各语言 SDK 以及 `ifcnext write` 和 `ifcnext create` 均已通过测试。各宿主应用的导出功能进度不同，请先查看下表。要从头建模，请参阅[创建 IFC 文件](create-ifc.html)。
 
 </Callout>
 
 ## 为什么要自己写导出器？ {#why-write-our-own-exporter}
 
-- **一个写入器服务所有宿主。**每个应用只需提供其 API 所知道的信息：楼层、构件、网格或拉伸体、类型、材料和属性。IFC 的正确性集中在一处保证。
-- **输出可预测。**相同的输入得到相同的 IFC4（或 IFC2X3）结构，无论来自哪个工具。每个文件都会用 ifcnext 读回进行检查。
-- **内存占用恒定。**实体一添加就立即写出。写入器只为最后写入的关系实体保留 id（每个构件 8 字节）。
-- **为没有 IFC 导出的宿主提供支持。**任何能生成 glTF 或 OBJ 外加一个 JSON 元数据文件的工具，都能生成 IFC。
+- <strong>多个应用共用同一个写入器。</strong>每个应用只需提供其 API 所知道的信息：楼层、构件、网格或拉伸体、类型、材料和属性。IFC 的正确性集中在一处保证。
+- <strong>输出可预测。</strong>相同的输入得到相同的 IFC4（或 IFC2X3）结构，无论来自哪个工具。每个文件都会用 ifcnext 读回进行检查。
+- <strong>内存占用恒定。</strong>实体一添加就立即写出。写入器只为最后写入的关系实体保留 id（每个构件 8 字节）。
+- <strong>为没有 IFC 导出的宿主提供支持。</strong>任何能生成 glTF 或 OBJ 外加一个 JSON 元数据文件的工具，都能生成 IFC。
 
 ## 架构 {#architecture}
 
