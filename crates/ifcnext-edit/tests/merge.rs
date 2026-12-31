@@ -215,6 +215,40 @@ fn a_file_merged_with_itself_has_every_object_twice() {
 }
 
 #[test]
+fn a_global_id_of_a_wrong_length_is_still_the_only_one() {
+    let d = Dir::new("odd-guids");
+    let a = d.write("a.ifc", building("IFC4", "mm", 1000.0, "A"));
+    d.append(&a, "#9301=IFCBUILDINGELEMENTPROXY('short',$,'P',$,$,$,$,$,$);\n#9302=IFCBUILDINGELEMENTPROXY( 'one that is much longer than 22',$,'P',$,$,$,$,$,$);\n");
+    let (m, r) = d.merge(&[&a, &a], MergeOptions::default());
+    let ids: Vec<String> = m.by_type("IFCBUILDINGELEMENTPROXY").map(|e| e.args().unwrap()[0].as_str().unwrap().into_owned()).collect();
+    assert_eq!(ids.len(), 4);
+    assert_eq!(ids.iter().filter(|g| *g == "short").count(), 1, "{ids:?}");
+    assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), 4, "{ids:?}");
+    assert!(r.models[1].new_guids >= 2);
+}
+
+#[test]
+fn a_list_of_values_is_there_once() {
+    let d = Dir::new("enumerations");
+    let status = |file: &PathBuf, values: &str| {
+        d.append(file, &format!("#9301=IFCPROPERTYENUMERATION('Status',({values}),$);\n#9302=IFCPROPERTYENUMERATEDVALUE('Status',$,(IFCLABEL('NEW')),#9301);\n#9303=IFCPROPERTYSET('{}',$,'P',$,(#9302));\n", ifcnext_write::guid::from_key(values)));
+    };
+    let a = d.write("a.ifc", building("IFC4", "mm", 1000.0, "A"));
+    let b = d.write("b.ifc", building("IFC4", "mm", 1000.0, "B"));
+    status(&a, "IFCLABEL('NEW'),IFCLABEL('OLD')");
+    status(&b, "IFCLABEL('NEW'),IFCLABEL('OTHER')");
+    let (m, r) = d.merge(&[&a, &b, &a, &b], MergeOptions::default());
+    let of = |id: u64| m.args(id).unwrap();
+    let lists: Vec<String> = m.by_type("IFCPROPERTYENUMERATION").map(|e| of(e.id())[0].as_str().unwrap().into_owned()).collect();
+    assert_eq!(lists, ["Status", "Status 2"]);
+    // each value still names the list of its file
+    let named: Vec<u64> = m.by_type("IFCPROPERTYENUMERATEDVALUE").map(|e| of(e.id())[3].as_ref().unwrap()).collect();
+    assert_eq!(named.len(), 4);
+    assert!(named[0] == named[2] && named[1] == named[3] && named[0] != named[1], "{named:?}");
+    assert!(r.warnings.iter().any(|w| w.contains("named \"Status 2\"")), "{:?}", r.warnings);
+}
+
+#[test]
 fn contexts_and_units_that_only_a_later_file_has_come_along() {
     let d = Dir::new("project");
     let a = d.write("a.ifc", building("IFC4", "mm", 1000.0, "A"));
