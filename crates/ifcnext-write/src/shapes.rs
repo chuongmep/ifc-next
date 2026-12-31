@@ -101,8 +101,12 @@ fn perimeter(p: &[[f64; 2]]) -> f64 {
     let n = p.len();
     (0..n).map(|i| ((p[(i + 1) % n][0] - p[i][0]).powi(2) + (p[(i + 1) % n][1] - p[i][1]).powi(2)).sqrt()).sum()
 }
+/// `x` with six decimals, or with six digits when it is small: a rod of 6 mm by 100 mm
+/// has 0.00000282743 m³, not 0.000003.
 fn round6(x: f64) -> f64 {
-    (x * 1e6).round() / 1e6
+    let decimals = if x == 0.0 || !x.is_finite() { 6 } else { (5 - x.abs().log10().floor() as i32).clamp(6, 300) };
+    // written and read, so that it is the shortest number: 1e-7, not 9.999999999999999e-8
+    format!("{x:.*}", decimals as usize).parse().unwrap_or(x)
 }
 fn area_quantity(x: f64) -> Json {
     json!({"type": "area", "value": round6(x)})
@@ -540,6 +544,20 @@ mod tests {
         assert!(e.message.contains("outside the wall"), "{}", e.message);
         assert!(expand("slab", &json!({"thickness":0.2}), 0.0, 1.0).unwrap_err().message.contains("outline"));
         assert!(expand("wall", &json!({"start":[0,0],"end":[0,0],"thickness":0.2,"height":3}), 0.0, 1.0).is_err());
+    }
+
+    #[test]
+    fn small_parts_keep_their_quantities() {
+        for (x, rounded) in [(12.3456789, 12.345679), (0.1 + 0.2, 0.3), (2.827433388e-6, 2.82743e-6), (9e-7, 9e-7), (3.848451e-8, 3.84845e-8), (0.0, 0.0), (-0.5, -0.5), (1e-7, 1e-7), (48.0, 48.0)] {
+            assert_eq!(round6(x), rounded, "{x}");
+        }
+        // 3 x 3 x 100 mm
+        let beam = expand("beam", &json!({"start": [0, 0, 0], "end": [100, 0, 0], "width": 3, "height": 3}), 0.0, 0.001).unwrap();
+        let q = &beam["quantities"]["Qto_BeamBaseQuantities"];
+        assert_eq!((&q["NetVolume"]["value"], &q["CrossSectionArea"]["value"]), (&json!(9e-7), &json!(9e-6)));
+        // a wire of 0.7 mm
+        let wire = expand("column", &json!({"at": [0, 0], "height": 100, "diameter": 0.7}), 0.0, 0.001).unwrap();
+        assert_eq!(wire["quantities"]["Qto_ColumnBaseQuantities"]["GrossVolume"]["value"], 3.84845e-8);
     }
 
     #[test]
