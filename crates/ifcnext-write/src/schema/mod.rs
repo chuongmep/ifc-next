@@ -229,6 +229,25 @@ pub fn resolve(class: &str, schema: Schema) -> (&'static Def, bool) {
     (def, *kept && (def.entity != PROXY || full_name(class) == PROXY))
 }
 
+/// Whether `schema` has `class`, also when it is none of the [`classes`] that are written.
+pub(crate) fn has(class: &str, schema: Schema) -> bool {
+    schema.tables().has(&full_name(class))
+}
+
+/// What a rule of `schema` asks of the instances of `entity` (upper case) that the writer
+/// does not give them.
+pub(crate) fn unmet_rule(entity: &str, schema: Schema) -> Option<&'static str> {
+    let layers = "a material layer set usage";
+    match entity {
+        "IFCWALLSTANDARDCASE" => Some(layers),
+        _ if schema != Schema::Ifc4 => None,
+        "IFCSLABSTANDARDCASE" | "IFCPLATESTANDARDCASE" => Some(layers),
+        "IFCBEAMSTANDARDCASE" | "IFCCOLUMNSTANDARDCASE" | "IFCMEMBERSTANDARDCASE" => Some("a material profile set usage"),
+        "IFCWALLELEMENTEDCASE" | "IFCSLABELEMENTEDCASE" => Some("parts"),
+        _ => None,
+    }
+}
+
 /// The upper-case entity name of `class`, `Ifc` added when missing.
 pub(crate) fn full_name(class: &str) -> String {
     let u = class.trim().to_ascii_uppercase();
