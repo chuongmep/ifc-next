@@ -721,12 +721,32 @@ export class Viewer extends Emitter {
     if (!box || box.isEmpty()) return;
     const THREE = this.THREE, cam = this.camera;
     const c = box.getCenter(new THREE.Vector3()), r = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 1e-3);
-    const vf = (cam.fov * Math.PI) / 360, hf = Math.atan(Math.tan(vf) * cam.aspect);
+    // the part of the view that the toolbar leaves free, as fractions of the view
+    const free = this._freeArea();
+    const tan = Math.tan((cam.fov * Math.PI) / 360);
+    const vf = Math.atan(tan * free.height), hf = Math.atan(tan * cam.aspect * free.width);
     const d = (r / Math.sin(Math.min(vf, hf))) * 1.05;
     const dir = direction ? new THREE.Vector3(...[].concat(direction.toArray?.() ?? direction)).normalize()
       : cam.position.clone().sub(this.navigation.target).normalize();
     if (!direction && (!isFinite(dir.x) || dir.lengthSq() < 0.5)) dir.set(...VIEWS.iso).normalize();
-    this.navigation.flyTo(c.clone().addScaledVector(dir, d), c, { animate });
+    // look beside the middle of the box, so that the box is in the middle of the free part
+    const turn = this.navigation.rotationFor(dir);
+    const move = new THREE.Vector3(-free.x * tan * cam.aspect * d, -free.y * tan * d, 0).applyQuaternion(turn);
+    const target = c.clone().add(move);
+    this.navigation.flyTo(target.clone().addScaledVector(dir, d), target, { animate });
+  }
+
+  /** Where the toolbar does not cover the view: `width` and `height` from 0 to 1, and its middle (`x`, `y` from -1 to 1, y up). */
+  _freeArea() {
+    const view = this.root.getBoundingClientRect(), bar = this.toolbar?.element.getBoundingClientRect(), side = this.toolbar?.position;
+    if (!bar?.width || !bar.height || !view.width || !view.height) return { width: 1, height: 1, x: 0, y: 0 };
+    // never more than a third: in a small view the model comes first
+    const part = (px, of) => Math.min(Math.max(px / of, 0), 1 / 3);
+    const bottom = side === "bottom" ? part(view.bottom - bar.top, view.height) : 0;
+    const top = side === "top" ? part(bar.bottom - view.top, view.height) : 0;
+    const left = side === "left" ? part(bar.right - view.left, view.width) : 0;
+    const right = side === "right" ? part(view.right - bar.left, view.width) : 0;
+    return { width: 1 - left - right, height: 1 - top - bottom, x: left - right, y: bottom - top };
   }
 
   /** A standard view: top, bottom, front, back, left, right or iso; or a direction [x, y, z]. */
