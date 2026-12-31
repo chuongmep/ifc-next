@@ -3,7 +3,7 @@ title: "从任意应用导出 IFC"
 badge: "beta"
 description: "ifcnext IFC 写入器，以及面向 Revit、ArchiCAD、Blender、SketchUp、Rhino、Tekla 和任意 glTF/OBJ 来源的导出器。"
 updated: "2026-12-08"
-source: "195020e76d47"
+source: "c6bb94686274"
 ---
 
 <p class="lead">ifcnext 自带流式 IFC 写入器。导出器从宿主应用的 API 获取几何和数据，再交给写入器。写入器通过 C ABI 调用，因此可以从 C#（Revit、Tekla）、Python（ArchiCAD、Blender、Rhino）、Ruby（SketchUp）或任何其他语言调用。</p>
@@ -85,7 +85,7 @@ w.finish()?;   // writes the relationships and closes the file
 | 宿主 | 语言 / API | 方案 | 状态 |
 |---|---|---|---|
 | 写入器库 | Rust | `crates/ifcnext-write` | <span class="badge ok">已实现</span>，已通过往返测试 |
-| 通过 glTF/OBJ 的任意工具 | CLI | `ifcnext write model.glb meta.json out.ifc` | <span class="badge wip">开发中</span> |
+| 通过 glTF/OBJ 的任意工具 | CLI | `ifcnext write model.glb out.ifc --meta meta.json` | <span class="badge wip">开发中</span> |
 | Autodesk Revit | C# 插件，Revit API | 构件几何（`GeometryElement` → 三角面）、标高、类别 → IFC 类、参数 → pset | <span class="badge wip">开发中</span>；已在实际 Revit 会话中验证，仅回滚模式 |
 | Graphisoft ArchiCAD | Python，ArchiCAD JSON API | 通过 API 获取构件、楼层和属性；几何通过 glTF/OBJ 导出加元数据获取 | <span class="badge wip">开发中</span> |
 | Blender | Python 插件 | 网格对象和集合 → 构件和楼层；自定义属性 → pset | <span class="badge wip">开发中</span> |

@@ -84,7 +84,7 @@ The exact fields will be in `docs/ABI.md` and returned by `{"op":"version"}` onc
 | Host | Language / API | Approach | Status |
 |---|---|---|---|
 | Writer library | Rust | `crates/ifcnext-write` | <span class="badge ok">Implemented</span>, round-trip tested |
-| Any tool via glTF/OBJ | CLI | `ifcnext write model.glb meta.json out.ifc` | <span class="badge wip">In development</span> |
+| Any tool via glTF/OBJ | CLI | `ifcnext write model.glb out.ifc --meta meta.json` | <span class="badge wip">In development</span> |
 | Autodesk Revit | C# add-in, Revit API | Element geometry (`GeometryElement` → triangulated faces), levels, categories → IFC classes, parameters → psets | <span class="badge wip">In development</span>; verified in a live Revit session, rollback only |
 | Graphisoft ArchiCAD | Python, ArchiCAD JSON API | Elements, stories and properties through the API; geometry via a glTF/OBJ export plus metadata | <span class="badge wip">In development</span> |
 | Blender | Python add-on | Mesh objects and collections → elements and storeys; custom properties → psets | <span class="badge wip">In development</span> |

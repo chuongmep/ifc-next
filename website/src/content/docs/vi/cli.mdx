@@ -2,7 +2,7 @@
 title: "Tham chiếu CLI"
 description: "Tham chiếu đầy đủ cho công cụ dòng lệnh ifcnext: tùy chọn toàn cục, mọi lệnh, đối số, dạng đầu ra và ví dụ."
 updated: "2026-12-13"
-source: "9cf09ecec75e"
+source: "2d4c4cbd0324"
 ---
 
 <p class="lead">Đây là tham chiếu đầy đủ của lệnh `ifcnext`. Để lấy cùng thông tin đó từ chính file thực thi, hãy chạy `ifcnext --help`, `ifcnext <command> --help`, hoặc `ifcnext describe` để có JSON.</p>
@@ -185,9 +185,9 @@ ifcnext elements FILE [-t TYPES] [-w FILTER]... [-s FIELDS] [-g FIELDS [--sum FI
 | `-w, --where <FILTER>` | Biểu thức lọc (lặp lại được; tất cả phải khớp) |
 | `-s, --select <FIELDS>` | Các trường cần xuất, ngăn cách bằng dấu phẩy (mặc định: mọi trường có giá trị) |
 | `-g, --group-by <FIELDS>` | Nhóm theo các trường này và đếm |
-| `--sum <FIELDS>` | Dùng với `-g`: cộng tổng thêm các trường số này |
+| `--sum <FIELDS>` | Cộng tổng các trường số này: theo từng nhóm khi có `-g`, nếu không thì trên mọi kết quả khớp |
 | `-l, --limit <N>` | Dừng sau N bản ghi |
-| `--count` | Chỉ in số kết quả khớp |
+| `--count` | Chỉ in số kết quả khớp (`-l` không làm đổi con số này, còn `-g` đã đếm sẵn) |
 
 Thoát với mã 1 khi không có gì khớp. Hướng dẫn đầy đủ, với mọi toán tử, ở [Truy vấn phần tử](querying.html).
 
@@ -217,7 +217,7 @@ Qto_WallBaseQuantities.Length	1
 ifcnext tree FILE
 ```
 
-In cấu trúc phân rã không gian, theo `IfcRelAggregates`, `IfcRelNests` và `IfcRelContainedInSpatialStructure`. Trong JSON, mỗi nút là `{"id", "type", "guid", "name", "children": [..]}`.
+In cấu trúc phân rã không gian, theo `IfcRelAggregates`, `IfcRelNests` và `IfcRelContainedInSpatialStructure`. Trong JSON, mỗi nút là `{"id", "type", "guid", "name", "children": [..]}`. Với `-f csv` mỗi đối tượng là một dòng: `id,parent_id,depth,type,name,guid`.
 
 Phần tử không thuộc tầng hay vị trí nào sẽ không có trong cây: một cảnh báo trên standard error nêu tên chúng, và trong JSON nút gốc đầu tiên có danh sách này ở `unplaced`.
 
@@ -257,7 +257,7 @@ ifcnext convert INPUT OUTPUT [--to FORMAT] [-n] [-t TYPES] [-w FILTER]
 ifcnext convert --formats
 ```
 
-Ghi mô hình theo định dạng của phần mở rộng file đầu ra (hoặc `--to`): bảng, tiến độ Primavera P6 hoặc 3D. File đầu ra đã có sẽ bị thay thế trừ khi truyền `-n`, và file chỉ xuất hiện khi đã ghi xong. Phần tóm tắt được ghi ra stderr. Với `-f json` báo cáo được ghi ra stdout. Các bảng, mọi tùy chọn và các định dạng có ở [Chuyển đổi](convert.html), còn các tùy chọn 3D ở [Hình học](geometry.html).
+Ghi mô hình theo định dạng của phần mở rộng file đầu ra (hoặc `--to`): bảng, tiến độ Primavera P6 hoặc 3D. File đầu ra đã có sẽ bị thay thế trừ khi truyền `-n`, và file chỉ xuất hiện khi đã ghi xong. Đầu ra `-` là đầu ra chuẩn, định dạng ghi ở `--to`: `ifcnext convert model.ifc - --to csv`. Phần tóm tắt được ghi ra stderr. Với `-f json` báo cáo được ghi ra stdout. Các bảng, mọi tùy chọn và các định dạng có ở [Chuyển đổi](convert.html), còn các tùy chọn 3D ở [Hình học](geometry.html).
 
 Mã thoát là 1 khi mọi phần tử đều lỗi và file 3D rỗng. Cảnh báo nêu các phần tử không có khối hay bề mặt, và lý do file 3D rỗng.
 
