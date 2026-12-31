@@ -37,6 +37,8 @@ pub(crate) struct Member {
     pub(crate) args: String,
     /// Which arguments hold its value, and that value (STEP).
     pub(crate) changes: Vec<(usize, String)>,
+    /// Said of a value that is of another type than the one it replaces, though nobody asked for that.
+    pub(crate) retyped: Option<String>,
 }
 
 impl NewValue {
@@ -85,6 +87,12 @@ impl NewValue {
     pub(crate) fn member(self, name: &str, old: Option<(&str, &[Value])>, schema: Schema) -> Result<Member> {
         let old_type = old.map(|o| o.0);
         let old_values = |at: usize| old.and_then(|(_, a)| a.get(at)).map(|v| v.as_list().unwrap_or(std::slice::from_ref(v)).to_vec()).unwrap_or_default();
+        // a type that is given is meant
+        let given = match &self {
+            NewValue::One(PropValue::Typed(..)) => None,
+            NewValue::One(_) => old_values(VALUE).first().and_then(|v| Some((value_type(v)?, old_type?))).map(|(ty, _)| ty),
+            _ => None,
+        };
         let (entity, changes) = match (self, old_type) {
             (NewValue::One(v), None | Some(SINGLE)) => (SINGLE, vec![(VALUE, step_values(vec![v], &old_values(VALUE), schema)?.remove(0))]),
             (NewValue::One(v), Some(ty @ (LIST | ENUMERATED))) => (ty, vec![(VALUE, format!("({})", step_values(vec![v], &old_values(VALUE), schema)?.join(",")))]),
@@ -118,8 +126,23 @@ impl NewValue {
             // the same layout for all: Name, Description, the value, Unit or EnumerationReference
             layout::property_single_value(name, &changes[0].1)
         };
-        Ok(Member { entity: entity.into(), args, changes })
+        let retyped = given.filter(|_| entity != BOUNDED).and_then(|old| retyped(&old, changes[0].1.trim_start_matches('(')));
+        Ok(Member { entity: entity.into(), args, changes, retyped })
     }
+}
+
+/// The type of `IFCBOOLEAN(.T.)`.
+fn value_type(v: &Value) -> Option<String> {
+    if let Value::Typed(ty, _) = v { Some(String::from_utf8_lossy(ty).to_ascii_uppercase()) } else { None }
+}
+
+/// What to say when the value `new` (STEP) is of another type than `old`; a label that
+/// became too long for one is still a text.
+fn retyped(old: &str, new: &str) -> Option<String> {
+    const TEXTS: [&str; 3] = ["IFCLABEL", "IFCTEXT", "IFCIDENTIFIER"];
+    let ty = new.split('(').next().unwrap_or_default();
+    let same = old == ty || (TEXTS.contains(&old) && TEXTS.contains(&ty));
+    (!same).then(|| format!("was an {old} and is now an {ty}: give {{\"type\": .., \"value\": ..}} if that is not meant"))
 }
 
 /// One value of a list or a bound, of the type `ty` given for all of them.
