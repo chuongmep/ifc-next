@@ -10,6 +10,7 @@ when the minor version goes up, and each one is listed here.
 
 ### Added
 
+- Added Japanese and Simplified Chinese to the 3D viewer, revised Vietnamese controls and messages, and made embedded viewers follow the documentation language.
 - `elements` takes `offset` next to `limit`, over HTTP and in every binding that streams. HTTP ignored it and gave the
   first page forever.
 - `ifcnext convert model.ifc - --to csv` writes to standard output.

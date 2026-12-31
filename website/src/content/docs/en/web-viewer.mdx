@@ -266,7 +266,7 @@ One module per part, so each can be read, replaced or left out on its own. `ifcn
     ├── extensions/          extension.js (base class) and one file per built-in:
     │                        nav-cube, model-tree, model-browser, properties,
     │                        data-table, section, section-box, settings, stats, models
-    ├── i18n/                index.js, en.js, vi.js
+    ├── i18n/                index.js, en.js, vi.js, ja.js, zh.js
     └── styles/              tokens.css (every token, light and dark), base, controls,
                              toolbar, panel, forms, lists, tree, table, loading, navcube,
                              menu, hud, motion
@@ -283,7 +283,7 @@ All are optional. The defaults are in `Viewer.defaults`.
 | Option | Default | What |
 |---|---|---|
 | `theme` | `"light"` | `"light"`, `"dark"`, `"auto"` (follows the system), a name from `Viewer.defineTheme`, or `{base, tokens}` |
-| `locale` | `"en"` | Language of every text: `"en"`, `"vi"` or one you add ([below](#languages)) |
+| `locale` | `"en"` | [Interface language](#languages) — `"en"`, `"vi"`, `"ja"`, `"zh"` |
 | `strings` | `{}` | Text overrides for this viewer, by key, in any language |
 | `toolbar` | `"bottom"` | Toolbar side: `bottom`, `top`, `left`, `right` (`false` hides it); or `{position, size}` with `size` `"sm"`, `"md"` or `"lg"` (36, 44 or 52px buttons); `collapsible` (default `true`: an arrow at its end folds it down to that arrow), `collapsed` (start folded; otherwise as the user left it), `remember` (default `true`) |
 | `homeView` | `"iso"` | The view of the home buttons: `iso`, `top`, `front`, … or a direction `[x, y, z]` (in the scene's axes, Y up) |
@@ -824,7 +824,7 @@ viewer.contextMenu.show(0, 0, { below: button, items: [
 
 ## Languages
 
-English and Vietnamese are included. Every text has a key; a missing key falls back to English.
+The viewer includes English, Vietnamese, Japanese and Simplified Chinese. Choose a language in **Settings** or set `locale` when creating the viewer. Missing translations fall back to English.
 
 ```js
 // add a language before or after creating the viewer

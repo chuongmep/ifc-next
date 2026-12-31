@@ -234,7 +234,7 @@ export class ClashExtension extends PanelExtension {
       v.emit("clash", { report });
       return report;
     } catch (e) {
-      this.error = e.message ?? String(e);
+      this.error = this.viewer.errorText(e);
       return null;
     } finally {
       this.running = false;
@@ -546,7 +546,7 @@ export class ClashExtension extends PanelExtension {
         this._save();
         this.render();
       } catch (e) {
-        this.viewer.toast(this.t("clash.badFile", { message: e.message }), { kind: "error" });
+        this.viewer.toast(this.t("clash.badFile", { message: e instanceof SyntaxError ? this.t("error.tests") : this.viewer.errorText(e) }), { kind: "error" });
       }
     });
     f.click();

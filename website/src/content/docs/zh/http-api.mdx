@@ -166,7 +166,7 @@ curl -X POST https://ifc.example.com/api/v1/auth/api-keys -H "Authorization: Bea
 
 ## 项目和 API 密钥 {#projects}
 
-**项目<strong>把同一工程的模型归为一组：项目的模型就是以其 id 开头的路径，因此 `hospital/Block A/ARC.ifc` 属于项目 `hospital`。</strong>API 密钥**属于某个人或程序，在若干**范围**上拥有若干**权限**：能做什么，以及在哪里做。两者都保存在存储中 （`.ifcnext/projects`、`.ifcnext/keys`），不需要数据库，因此同一文件夹或 bucket 上的所有服务器共享它们。
+**项目**把同一工程的模型归为一组：项目的模型就是以其 id 开头的路径，因此 `hospital/Block A/ARC.ifc` 属于项目 `hospital`。**API 密钥**属于某个人或程序，在若干**范围**上拥有若干**权限**：能做什么，以及在哪里做。两者都保存在存储中 （`.ifcnext/projects`、`.ifcnext/keys`），不需要数据库，因此同一文件夹或 bucket 上的所有服务器共享它们。
 
 <Video name="share-models" />
 

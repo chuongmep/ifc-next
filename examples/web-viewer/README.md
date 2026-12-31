@@ -18,7 +18,7 @@ itself is a header and one call to `Viewer.create`.
 - Selecting an element greys out the rest, so it stands out even behind walls
 - Section plane and section box (drag the coloured cones on its sides, or move it
   with the gizmo at its centre); navigation cube; light and dark themes, accent
-  colours, English (default) and Vietnamese (the settings panel)
+  colours and a language switch in Settings (English, Vietnamese, Japanese and Simplified Chinese with the local build)
 - Left drag orbits (around the selected element), right drag pans, the wheel zooms
   toward the surface under the mouse; **Fit** (`F`), **Home**, **Top** (`T`),
   **3D** (`I`), section box (`B`); `Esc` clears the selection

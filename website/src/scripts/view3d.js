@@ -40,7 +40,11 @@ async function start(fig) {
   try {
     const [{ Viewer, prettyType }, THREE] = await load();
     const full = fig.dataset.tools === "full";
+    const locale = document.documentElement.lang.split("-")[0] || "en";
     const viewer = await Viewer.create(stage, {
+      locale,
+      // Keep a language override in one guide from affecting other translations.
+      extensionOptions: { "ifc.settings": { storageKey: `ifcnext-docs:settings:${locale}` } },
       three: THREE,
       theme: theme(),
       console: false,
@@ -65,7 +69,7 @@ async function start(fig) {
     if (!fig.classList.contains("picked")) label.textContent = fig.dataset.hint;
   } catch (e) {
     fig.dataset.state = "error";
-    label.textContent = `${fig.dataset.viewError}: ${e?.message || e}`;
+    label.textContent = `${fig.dataset.viewError}${fig.viewer ? " · " + fig.viewer.errorText(e) : ""}`;
     console.warn("View3D:", e);
     done(fig.viewer);
   }
@@ -110,7 +114,7 @@ function openOwn(fig) {
       fig.querySelector(".view3d-name").textContent = file.name;
       label.textContent = `${file.name} · ${fig.dataset.hint}`;
     } catch (e) {
-      label.textContent = `${fig.dataset.openError} ${file.name}: ${e?.message || e}`;
+      label.textContent = `${fig.dataset.openError} ${file.name} · ${viewer.errorText(e)}`;
     }
   };
   input.addEventListener("change", () => (show(input.files?.[0]), (input.value = "")));
