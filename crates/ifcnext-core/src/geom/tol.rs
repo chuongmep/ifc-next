@@ -29,6 +29,12 @@ pub(crate) fn item_weld_eps(eps: f64) -> f64 {
     eps * 10.0
 }
 
+/// Weld tolerance that joins only points written with the same coordinates:
+/// a millionth of the kernel eps.
+pub(crate) fn written_weld_eps(eps: f64) -> f64 {
+    eps * 1e-6
+}
+
 /// How far beside a face of the first operand of a boolean a face of the
 /// second is still meant to lie in it (`weld_eps`: the weld tolerance of the
 /// meshes, 0.01 mm): 0.05 mm.

@@ -145,6 +145,36 @@ fn voids_bridged_past_other_holes() {
     check_slab([0., 0., 10., 10.], &[[4., 2., 5., 3.], [4., 5., 5., 6.], [5., 7., 7., 8.], [1., 5., 3., 7.]]);
 }
 
+/// The weld at 0.01 mm moves a point onto a near one: a sliver beside it then has
+/// three points on a line and went, which opened a solid that is closed as written.
+#[test]
+fn details_finer_than_the_weld_do_not_open_a_solid() {
+    // a box with a corner at (0.5, 0, 0), and a prism that has a point 4 micrometres from it
+    let boxed = [(0.5, 0.0), (0.5, -1.0), (0.7, -1.0), (0.7, 0.0)];
+    let prism = [(0.0, 0.0), (0.5, -0.000004), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    let (mut points, mut faces) = (vec![], vec![]);
+    for (outline, z, caps) in [(&boxed[..], -1.0, vec![[0, 1, 2], [0, 2, 3]]), (&prism[..], 0.0, vec![[0, 1, 2], [0, 2, 3], [0, 3, 4]])] {
+        let (first, n) = (points.len() + 1, outline.len());
+        points.extend([z, z + 1.0].iter().flat_map(|z| outline.iter().map(move |(x, y)| format!("({x:?},{y:?},{z:?})"))));
+        let mut add = |a: usize, b: usize, c: usize| faces.push(format!("({},{},{})", first + a, first + b, first + c));
+        for [a, b, c] in caps {
+            add(c, b, a);
+            add(a + n, b + n, c + n);
+        }
+        for i in 0..n {
+            let j = (i + 1) % n;
+            add(i, j, j + n);
+            add(i, j + n, i + n);
+        }
+    }
+    let data = format!("#200=IFCCARTESIANPOINTLIST3D(({}));\n#201=IFCTRIANGULATEDFACESET(#200,$,.T.,({}),$);\n", points.join(","), faces.join(","));
+    let m = model(&(data + &proxy(100, 201)));
+    let (_, s) = shapes(&m);
+    assert!(s[0].parts[0].mesh.is_closed());
+    let volume = s[0].solid_volume().expect("a closed solid");
+    assert!((volume - 1.200002).abs() < 1e-9, "{volume}");
+}
+
 /// Randomised grid-aligned rectangular voids (fixed seed): many share lines
 /// and vertex coordinates, the hard case for hole bridging.
 #[test]

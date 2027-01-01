@@ -606,6 +606,7 @@ impl Kernel<'_> {
         // faces are wound consistently (exporters often get single faces
         // wrong) and closed solids are made outward-facing
         if post == PostProcess::Orient && !m.is_empty() {
+            let written = m.clone();
             // the item itself: with the tolerance of the product's parts (the
             // same but for rounding), which then need no second weld
             m.weld(if depth == 0 { tol::part_weld_eps(self.length_unit) } else { tol::item_weld_eps(self.eps) });
@@ -622,6 +623,16 @@ impl Kernel<'_> {
                     if once.is_closed() {
                         (m, closed, turned) = (once, true, turned | again);
                     }
+                }
+            }
+            if !closed {
+                // details finer than the weld tolerance fold onto each other, which opens
+                // a solid that is closed as written: that one is kept
+                let mut fine = written;
+                fine.weld(tol::written_weld_eps(self.eps));
+                let again = !fine.is_closed() && fine.orient_consistently();
+                if fine.is_closed() {
+                    (m, closed, turned) = (fine, true, again);
                 }
             }
             if closed {
