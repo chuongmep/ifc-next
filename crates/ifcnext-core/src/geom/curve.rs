@@ -607,6 +607,15 @@ impl Kernel<'_> {
 
     fn composite_curve(&self, a: &[Value], depth: usize, cx: &mut ItemContext) -> Result<Vec<V3>> {
         let mut out: Vec<V3> = vec![];
+        for p in self.composite_segments(a, depth, cx)? {
+            push_dedup(&mut out, p);
+        }
+        Ok(out)
+    }
+
+    /// The points of each segment of a composite curve (its attributes `a`), in the direction it is run through.
+    fn composite_segments(&self, a: &[Value], depth: usize, cx: &mut ItemContext) -> Result<Vec<Vec<V3>>> {
+        let mut out: Vec<Vec<V3>> = vec![];
         for s in a.at(0).as_refs() {
             let (sty, sa) = self.type_and_args(s)?;
             if !sty.ends_with("COMPOSITECURVESEGMENT") {
@@ -617,14 +626,30 @@ impl Kernel<'_> {
                 p.reverse();
             }
             // repair segments stored in the wrong direction
-            if let (Some(l), Some(f), Some(e)) = (out.last().copied(), p.first().copied(), p.last().copied()) {
-                if (l - e).len() + 1e-9 < (l - f).len() && out.len() > 1 {
+            if let (Some(l), Some(f), Some(e)) = (out.iter().rev().find_map(|q| q.last().copied()), p.first().copied(), p.last().copied()) {
+                if (l - e).len() + 1e-9 < (l - f).len() && out.iter().map(Vec::len).sum::<usize>() > 1 {
                     p.reverse();
                 }
             }
-            push_dedup(&mut out, p);
+            out.push(p);
         }
         Ok(out)
+    }
+
+    /// The widest gap between the segments of the closed curve `id`, when it is wider than all
+    /// of them are long. One side that is missing, or that is to be closed with a line, never
+    /// leaves such a gap: the segments are not where they belong, and outline nothing.
+    pub(super) fn scattered(&self, id: u64, cx: &mut ItemContext) -> Result<Option<f64>> {
+        let (ty, a) = self.type_and_args(id)?;
+        if ty != "IFCCOMPOSITECURVE" {
+            return Ok(None);
+        }
+        let mut segments = self.composite_segments(&a, 0, cx)?;
+        segments.retain(|p| !p.is_empty());
+        let drawn: f64 = segments.iter().flat_map(|p| p.windows(2)).map(|w| (w[1] - w[0]).len()).sum();
+        let next = segments.iter().cycle().skip(1);
+        let gap = segments.iter().zip(next).filter_map(|(p, q)| Some((*q.first()? - *p.last()?).len())).fold(0.0, f64::max);
+        Ok((gap > drawn).then_some(gap))
     }
 
     /// Points of a whole circle or ellipse, the first not repeated at the end.
