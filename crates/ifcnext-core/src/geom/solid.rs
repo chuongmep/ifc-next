@@ -520,10 +520,11 @@ pub(super) enum SurfaceParameter {
 /// * [`PostProcess::Repair`]: IfcBooleanResult, IfcBooleanClippingResult,
 ///   IfcCsgSolid and (as a boolean operand) IfcPolygonalBoundedHalfSpace.
 /// * [`PostProcess::Orient`]: IfcFacetedBrep, IfcAdvancedBrep,
-///   IfcClosedShell, IfcTriangulatedFaceSet, IfcPolygonalFaceSet.
+///   IfcClosedShell, IfcTriangulatedFaceSet, IfcPolygonalFaceSet and the
+///   surface models, as which older Revit versions write closed solids.
 /// * [`PostProcess::None`]: everything else, including the `...WithVoids`
-///   breps, open shells, connected face sets, surface models, single faces
-///   and IfcTriangulatedIrregularNetwork.
+///   breps, open shells, connected face sets, single faces and
+///   IfcTriangulatedIrregularNetwork.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PostProcess {
     /// Used as built.
@@ -624,7 +625,8 @@ impl Kernel<'_> {
                 }
             }
             if closed {
-                turned |= m.orient_outward();
+                // the shells of a surface model may be solids of their own, each wound its way
+                turned |= if ty.ends_with("SURFACEMODEL") { m.orient_pieces_outward() } else { m.orient_outward() };
             }
             if depth == 0 {
                 cx.welded = Some(Welded { closed, turned });
@@ -1104,7 +1106,7 @@ impl Kernel<'_> {
                 for s in a.at(0).as_refs() {
                     append_limited(&mut m, &self.shell(s, &mut cache, cx)?)?;
                 }
-                (m, PostProcess::None)
+                (m, PostProcess::Orient)
             }
             _ => {
                 let mut m = Mesh::default();
@@ -1597,8 +1599,8 @@ END-ISO-10303-21;
             (62, None),
             (63, Orient),
             (64, None),
-            (65, None),
-            (66, None),
+            (65, Orient),
+            (66, Orient),
             (67, Orient),
             (68, None),
             (84, None),
