@@ -1300,7 +1300,14 @@ impl Kernel<'_> {
         let pos = self.placement(a.at(2))?;
         let pinv = pos.inverse().unwrap_or(Transform::IDENTITY);
         let pc = pinv.point(centre);
-        let mut prof = Profile::new(self.curve(a.reference(3)?, cx)?.into_iter().map(|p| [p.x, p.y]).collect());
+        let boundary = a.reference(3)?;
+        if let Some(gap) = self.scattered(boundary, cx)? {
+            // what it bounds is not known; the plane is, and a cut left out would go unseen
+            let gap = gap * self.length_unit;
+            cx.warnings.push(format!("#{id}: the segments of its boundary #{boundary} are up to {gap:.3} m apart; cut with the whole plane"));
+            return Ok((hs, PostProcess::None));
+        }
+        let mut prof = Profile::new(self.curve(boundary, cx)?.into_iter().map(|p| [p.x, p.y]).collect());
         if !prof.normalize(self.eps) {
             bail!("degenerate polygonal boundary");
         }

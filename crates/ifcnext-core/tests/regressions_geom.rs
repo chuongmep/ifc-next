@@ -101,6 +101,43 @@ fn check_slab(outer: [f64; 4], holes: &[[f64; 4]]) {
     assert!(mesh.is_closed(), "open mesh for holes {holes:?}");
 }
 
+/// Revit wrote the boundary of a half space with two of its four segments 11 m
+/// away: the strip between them hardly touched the wall, whose sloped top was
+/// then not cut, without a word.
+#[test]
+fn a_half_space_with_a_scattered_boundary_cuts_with_its_plane() {
+    // a 1 x 1 x 3 m block, cut by a slope from 2 m at x = 0 to 3 m at x = 1
+    let block = rect(200, 0.0, 0.0, 1.0, 1.0)
+        + "#210=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#200);\n#211=IFCEXTRUDEDAREASOLID(#210,#21,#23,3.);\n\
+#220=IFCDIRECTION((-1.,0.,1.));\n#221=IFCDIRECTION((1.,0.,1.));\n#222=IFCCARTESIANPOINT((0.,0.,2.));\n\
+#223=IFCAXIS2PLACEMENT3D(#222,#220,#221);\n#224=IFCPLANE(#223);\n\
+#226=IFCPOLYGONALBOUNDEDHALFSPACE(#224,.F.,#21,#240);\n#227=IFCBOOLEANCLIPPINGRESULT(.DIFFERENCE.,#211,#226);\n";
+    // the boundary: a square around the block, two opposite sides of it moved by `away`
+    let bounded = |away: f64, sides: &[u64]| {
+        let corner = |k: u64| [(-1.0, -1.0), (2.0, -1.0), (2.0, 2.0), (-1.0, 2.0)][k as usize % 4];
+        let mut s = block.clone() + &proxy(100, 227);
+        for k in 0..4 {
+            let dx = if k % 2 == 0 { away } else { 0.0 };
+            let (p, q) = (corner(k), corner(k + 1));
+            let n = 250 + 10 * k;
+            s += &format!("#{}=IFCCARTESIANPOINT(({:?},{:?}));\n#{}=IFCCARTESIANPOINT(({:?},{:?}));\n", n, p.0 + dx, p.1, n + 1, q.0 + dx, q.1);
+            s += &format!("#{}=IFCPOLYLINE((#{n},#{}));\n#{}=IFCCOMPOSITECURVESEGMENT(.CONTINUOUS.,.T.,#{});\n", n + 2, n + 1, n + 3, n + 2);
+        }
+        let list: Vec<String> = sides.iter().map(|k| format!("#{}", 253 + 10 * k)).collect();
+        let m = model(&(s + &format!("#240=IFCCOMPOSITECURVE(({}),.F.);\n", list.join(","))));
+        let (_, mut s) = shapes(&m);
+        (s[0].solid_volume().unwrap(), std::mem::take(&mut s[0].warnings))
+    };
+    let (volume, warnings) = bounded(20.0, &[0, 1, 2, 3]);
+    assert!((volume - 2.5).abs() < 1e-6, "{volume}");
+    assert!(warnings.len() == 1 && warnings[0].contains("#226") && warnings[0].contains("whole plane"), "{warnings:?}");
+    // a whole boundary, and one whose last side is left out, bound as before
+    for sides in [&[0, 1, 2, 3][..], &[0, 1, 2]] {
+        let (volume, warnings) = bounded(0.0, sides);
+        assert!((volume - 2.5).abs() < 1e-6 && warnings.is_empty(), "{volume} {warnings:?}");
+    }
+}
+
 /// Hole bridges ran along another hole's edge / through its vertex and
 /// folded the outline (volume 99.667 and an open mesh).
 #[test]
