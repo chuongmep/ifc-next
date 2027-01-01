@@ -8,6 +8,19 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+### Changed
+
+- Material takeoff: the volume of round shapes is measured with circles of 96 sides, no longer with the 24 they are
+  drawn with. Columns and pipes were up to 1.1 % too small, now 0.07 %. What is drawn and exported stays as it is.
+
+### Fixed
+
+- Closed solids written as `IfcFaceBasedSurfaceModel` or `IfcShellBasedSurfaceModel` with some faces the wrong way
+  round, such as ceilings and walls of older Revit versions, have a volume in the takeoff. It was `unknown`.
+- A wall is cut by a half space whose boundary the file has in pieces far apart (Revit 2017): with the whole plane, and
+  with a warning. It was not cut, and nothing was said.
+- Solids with details finer than 0.01 mm, such as long handrails, stay closed and keep all their triangles.
+
 ## [0.10.0] - 2026-12-31
 
 ### Added

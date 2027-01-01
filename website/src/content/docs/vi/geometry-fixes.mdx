@@ -2,7 +2,7 @@
 title: "Sửa lỗi hình học"
 description: "Các lỗi trong tệp IFC xuất thực tế mà ifcnext phát hiện và sửa, cùng các vấn đề hình học tồn đọng lâu ở upstream mà nó xử lý, mỗi mục đều có kiểm thử."
 updated: "2026-12-08"
-source: "77d7567d812b"
+source: "98ca6a4d923c"
 ---
 
 <p class="lead">Xem những lỗi hình học ifcnext có thể sửa khi chuyển đổi và ảnh hưởng của từng cách sửa đến lưới tam giác.</p>
@@ -26,6 +26,9 @@ source: "77d7567d812b"
 | Sản phẩm mà toàn bộ phần thân không dựng được | Báo lỗi thay vì lặng lẽ bỏ sản phẩm |
 | Cung có bán kính lớn (tường cong) | Chia nhỏ để không dây cung nào cách cung quá 1 mm |
 | T-junction sau phép toán Boolean, và tam giác hình kim | Sửa chúng, để kết quả khép kín |
+| Khối kín ghi dạng mô hình bề mặt với một số mặt quay ngược chiều (trần và tường của các bản Revit cũ) | Xoay các mặt về cùng chiều, nên chúng được tính là khối đặc có thể tích |
+| Nhát cắt có đường biên gồm các đoạn nằm cách xa nhau (Revit 2017) | Cắt bằng cả mặt phẳng và cảnh báo |
+| Chi tiết nhỏ hơn bước gộp điểm 0,01 mm (tay vịn dài) | Giữ lưới như trong tệp khi chỉ lưới đó khép kín |
 | Đa giác có lỗ chạm nhau dọc theo cạnh chung; đỉnh nằm đúng trên một cạnh | Ear clipping có dung sai, không tam giác hóa thừa cũng không làm mất mặt |
 | Tọa độ lớn (mô hình georeference) | Chạy phép toán Boolean trong không gian đối tượng; `--center` khi xuất |
 | Chỉ số ngoài phạm vi, tham chiếu treo, phép định vị vòng lặp | Bỏ qua hoặc được bảo vệ; không bao giờ panic |

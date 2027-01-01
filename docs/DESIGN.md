@@ -71,6 +71,9 @@ supported.
 | Product whose whole body cannot be built | Reported as an error, not dropped |
 | Arcs of large radius | Divided so that no chord is over 1 mm from the arc, with at least `segments` (24) per circle |
 | T-junctions after booleans | Repaired, so results are watertight |
+| Closed solid written as a surface model, some faces reversed | Faces wound consistently, each separate piece outward: a solid with a volume |
+| Half space boundary whose segments are further apart than they are long | Cut with the whole plane, with a warning |
+| Details finer than the 0.01 mm weld | The mesh is kept as written where only that one is closed |
 | Large coordinates (georeferenced models) | Booleans run in object space; `--center` on export |
 | Out-of-range indices, dangling references, cyclic placements | Skipped or guarded, never panic |
 | Shared boolean operands, nested curves and profiles | Built once per representation item |

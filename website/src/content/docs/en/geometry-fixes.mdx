@@ -25,6 +25,9 @@ updated: "2026-12-08"
 | A product whose whole body cannot be built | Reports an error instead of dropping the product |
 | Arcs of large radius (curved walls) | Divides them so that no chord is over 1 mm from the arc |
 | T-junctions after booleans, and needle triangles | Repairs them, so results are watertight |
+| Closed solids written as surface models with some faces the wrong way round (ceilings and walls of older Revit versions) | Winds the faces consistently, so they count as solids with a volume |
+| Cuts whose boundary is in pieces far apart (Revit 2017) | Cuts with the whole plane and warns |
+| Details finer than the 0.01 mm weld (long handrails) | Keeps the mesh as written where only that one is closed |
 | Polygons with holes touching along shared lines; vertices lying exactly on an edge | Tolerance-aware ear clipping that neither over-triangulates nor drops faces |
 | Large coordinates (georeferenced models) | Runs booleans in object space; `--center` on export |
 | Out-of-range indices, dangling references, cyclic placements | Skipped or guarded; never a panic |
