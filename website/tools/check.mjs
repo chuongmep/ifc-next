@@ -73,7 +73,8 @@ const pages = {};
 for (const lang of LANGS) {
   const dir = join(content, lang);
   if (!existsSync(dir)) continue;
-  for (const f of readdirSync(dir).filter((f) => f.endsWith(".mdx"))) {
+  // in one order everywhere: the examples of a page use files that the pages before it wrote
+  for (const f of readdirSync(dir).filter((f) => f.endsWith(".mdx")).sort()) {
     const slug = f.slice(0, -4), src = readFileSync(join(dir, f), "utf8");
     const { fences, prose } = parseMdx(src);
     const source = (src.match(/^source:\s*"?([\w-]+)"?/m) || [])[1];
