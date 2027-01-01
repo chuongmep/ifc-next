@@ -699,3 +699,47 @@ fn faces_whose_holes_overlap_are_covered_once() {
         }
     }
 }
+
+/// A 2 x 3 x 4 box at `x` as an IfcFaceBasedSurfaceModel, the way older Revit
+/// versions write ceilings and walls; `turned`: the faces wound the wrong way
+/// round. `#id + 90` is the connected face set.
+fn box_of_faces(id: u64, x: f64, turned: &[usize]) -> String {
+    let mut s = String::new();
+    for i in 0..8 {
+        let at = |bit: u64, size: f64| if i & bit == 0 { 0.0 } else { size };
+        s += &format!("#{}=IFCCARTESIANPOINT(({:?},{:?},{:?}));\n", id + i, x + at(1, 2.0), at(2, 3.0), at(4, 4.0));
+    }
+    let faces = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+    for (k, mut f) in faces.into_iter().enumerate() {
+        if turned.contains(&k) {
+            f.reverse();
+        }
+        let n = id + 10 + 3 * k as u64;
+        let refs: Vec<String> = f.iter().map(|i| format!("#{}", id + i)).collect();
+        s += &format!("#{n}=IFCPOLYLOOP(({}));\n#{}=IFCFACEOUTERBOUND(#{n},.T.);\n#{}=IFCFACE((#{}));\n", refs.join(","), n + 1, n + 2, n + 1);
+    }
+    let all: Vec<String> = (0..6).map(|k| format!("#{}", id + 12 + 3 * k)).collect();
+    s + &format!("#{}=IFCCONNECTEDFACESET(({}));\n", id + 90, all.join(","))
+}
+
+/// The faces of a surface model kept the direction the file gave each of them: a
+/// closed solid whose faces disagree enclosed no volume.
+#[test]
+fn a_closed_surface_model_is_a_solid_whatever_way_its_faces_run() {
+    let volume = |data: &str| {
+        let m = model(data);
+        let (_, s) = shapes(&m);
+        s[0].solid_volume()
+    };
+    let one = |turned: &[usize]| volume(&(box_of_faces(200, 0.0, turned) + "#400=IFCFACEBASEDSURFACEMODEL((#290));\n" + &proxy(100, 400)));
+    for turned in [&[][..], &[0], &[1, 3], &[0, 1, 2, 3], &[0, 1, 2, 3, 4, 5]] {
+        let got = one(turned).unwrap_or_else(|| panic!("no volume with {turned:?} turned"));
+        assert!((got - 24.0).abs() < 1e-9, "{got} with {turned:?} turned");
+    }
+    // two solids in one model, the second inside out: they add up
+    let two = box_of_faces(200, 0.0, &[0]) + &box_of_faces(300, 10.0, &[0, 1, 2, 3, 4, 5]) + "#400=IFCFACEBASEDSURFACEMODEL((#290,#390));\n" + &proxy(100, 400);
+    assert!((volume(&two).unwrap() - 48.0).abs() < 1e-9, "{:?}", volume(&two));
+    // without its top it is a sheet, which has none
+    let open = (box_of_faces(200, 0.0, &[0]) + "#400=IFCFACEBASEDSURFACEMODEL((#290));\n" + &proxy(100, 400)).replace("#215,", "");
+    assert_eq!(volume(&open), None);
+}
