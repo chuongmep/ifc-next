@@ -65,13 +65,15 @@ session tokens or presigned signatures.
 ## The cache
 
 Saved indexes (`index/*.idx`), tables of the objects of a file and their properties, for `elements`,
-`count` and `group` (`index/*.tab`), and the models a server unpacked or fetched (`ID.ifc`) are kept in one
-folder: `%LOCALAPPDATA%\ifcnext\cache`, or `$XDG_CACHE_HOME/ifcnext` / `~/.cache/ifcnext`. All of it can
-be made again. ifcnext cleans it when it adds something, and at most once an hour when it uses
+`count` and `group` (`index/*.tab`), the objects of a file whose line cannot be read (`index/*.lines`), and the
+models a server unpacked or fetched (`ID.ifc`) are kept in one folder: `%LOCALAPPDATA%\ifcnext\cache`, or
+`$XDG_CACHE_HOME/ifcnext` / `~/.cache/ifcnext`. All of it can be made again. ifcnext cleans it when it adds something, and at most once an hour when it uses
 something. The first query of a file of 8 MB to 2 GB gives its answer and then starts a process
 (`make-table`, half of the cores, low priority) that makes the table for the next ones and ends; in `serve`,
 `mcp` and the SDKs it is a thread. It reads the file into memory (about twice its size in all) and does
 not keep it open, so the file can be replaced meanwhile. Nothing else runs in the background.
+The first list or export of a file reads the line of every object to warn of those that cannot be read, and
+keeps what it found (for files of 8 MB or more) until the file changes.
 
 - **How much it may hold:** the least of 10 GB (or `IFCNEXT_CACHE_MAX_MB`; `0` = no limit of its own),
   a tenth of the free space (only without `IFCNEXT_CACHE_MAX_MB`), and what leaves 2 % of the disk

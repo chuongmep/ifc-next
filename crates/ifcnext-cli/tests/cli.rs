@@ -372,7 +372,7 @@ fn a_large_file_is_indexed_once_and_the_cache_cleaned() {
     cached(&["info", file]);
     assert_eq!(doctor(&["--clean"])["cleaned"]["removed"], 0);
     // damaged behind the header: found by a cleaning
-    let entry = std::fs::read_dir(dir.join("index")).unwrap().next().unwrap().unwrap().path();
+    let entry = std::fs::read_dir(dir.join("index")).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "idx")).unwrap();
     let mut b = std::fs::read(&entry).unwrap();
     let half = b.len() / 2;
     b[half] ^= 1;
@@ -426,6 +426,35 @@ fn the_table_is_made_after_the_answer() {
     assert_eq!(stdout(&ask(&[])), stdout(&first));
     // it is not a command for people
     assert!(!stdout(&common::ifcnext().arg("describe").output().unwrap()).contains("make-table"));
+}
+
+/// The line of every object is read once, and what cannot be read is told each time.
+#[test]
+fn a_line_that_cannot_be_read_is_told_from_what_was_saved() {
+    let (dir, model) = (tmp("lines_cache"), tmp("lines.ifc"));
+    large_model(&model, 9);
+    let good = std::fs::read_to_string(&model).unwrap();
+    let write = |text: &str| {
+        std::fs::write(&model, text).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    let ask = || {
+        let o = common::ifcnext().env("IFCNEXT_CACHE_DIR", &dir).args(["elements", model.to_str().unwrap(), "-t", "IfcWall", "--limit", "1"]).output().unwrap();
+        assert!(o.status.success());
+        String::from_utf8(o.stderr).unwrap()
+    };
+    let saved = || std::fs::read_dir(dir.join("index")).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "lines"));
+    write(&good.replacen("DATA;\n", "DATA;\n#99000000=IFCWALL('0000000000000000000001',$,,'W',$,$,$,$,$);\n", 1));
+    let first = ask();
+    assert!(first.contains("1 object has a line that cannot be read") && first.contains("#99000000 IFCWALL"), "{first}");
+    let time = |p: &std::path::Path| std::fs::metadata(p).unwrap().modified().unwrap();
+    let written = time(&saved().unwrap());
+    assert_eq!(ask(), first);
+    assert_eq!(time(&saved().unwrap()), written, "looked for again");
+    // repaired: nothing to tell
+    write(&good);
+    assert!(!ask().contains("cannot be read"));
+    assert!(!ask().contains("cannot be read"));
 }
 
 /// A file changed in any way under the same name is never answered from what
