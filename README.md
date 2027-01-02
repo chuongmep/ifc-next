@@ -38,10 +38,11 @@ browser build) wraps that library.
 
 What that gets you in practice:
 
-- A 34 MB Revit model opens in 24 ms and is fully meshed in 0.16 s. On our benchmark that is 50 to
-  160 times faster than IfcOpenShell.
+- A 43 MB Revit model opens in 40 ms and is fully meshed in 0.28 s on four cloud cores. On our
+  [benchmark](#benchmark), reading and meshing are 5 to 24 times faster than the fastest of IfcOpenShell,
+  IFClite and web-ifc, and meshing is 46 to 322 times faster than IfcOpenShell.
 - Files are memory-mapped, so memory stays at about 12 bytes per entity. Meshing 80,000 products
-  takes 0.6 s and 330 MB.
+  takes 0.6 s and 170 MB.
 - It reads and writes. You can query properties, quantities and the spatial tree, convert models
   to CSV, Excel, SQLite, Parquet, DuckDB, a Primavera P6 schedule, GLB, glTF, OBJ, STL or USD,
   create new IFC files, and edit very large files without loading them.
@@ -143,35 +144,53 @@ viewer in one HTML file.
 
 ## Benchmark
 
-<img src="docs/assets/benchmark.svg" alt="Benchmark chart: ifcnext vs IfcOpenShell vs IFClite on a 34 MB Revit MEP model, log scale" width="720">
+<img src="docs/assets/benchmark-public.svg" alt="Benchmark chart: ifcnext vs web-ifc vs IFClite vs IfcOpenShell on the Revit advanced sample project, log scale" width="720">
 
-| 34 MB Revit MEP model | IfcOpenShell 0.9 | IFClite | **ifcnext** |
-|---|--:|--:|--:|
-| Open | 1.24 s | 1.71 s | **0.024 s** |
-| All properties | 4.74 s | 3.02 s | **0.21 s** |
-| Filtered query | 1.90 s | 2.27 s | **0.067 s** |
-| Geometry (all threads) | 25.2 s | 3.26 s | **0.16 s** |
-| Write 20,000 walls | 9.50 s | 0.97 s | **0.55 s** |
+<!-- benchmark: written by bench/compare/report.py -->
+| Revit sample project, 43 MB | IfcOpenShell 0.9.0 | IFClite 16.0.0 | web-ifc 0.0.81 | **ifcnext** | ifcnext is |
+|---|--:|--:|--:|--:|--:|
+| Open | 1.31 s | 1.31 s | 655 ms | **40 ms** | 16× faster |
+| Count 12 classes | 1.62 s | 1.49 s | 527 ms | **38 ms** | 14× faster |
+| All properties | 1.82 s | 1.75 s | 1.25 s | **90 ms** | 14× faster |
+| Filtered query | 1.93 s | 1.72 s | 991 ms | **65 ms** | 15× faster |
+| Geometry | 36.86 s | 2.15 s | 1.36 s | **280 ms** | 4.8× faster |
+| Write 20,000 walls | 6.07 s | 664 ms | 5.63 s | **656 ms** | as fast |
 
-Each library answers the same question, and a time only counts if the answers match. The numbers
-are the median of 3 fresh processes on Windows 11 with 20 threads; for IfcOpenShell and IFClite, the
-fastest of several sessions. IFClite runs as WebAssembly in Node.js, the others as native code. The
-full report is in [bench/COMPARISON.md](bench/COMPARISON.md), and `bench/compare/` reproduces it. It also has
-[web-ifc](https://github.com/ThatOpen/engine_web-ifc), on public models that everybody can download.
+Geometry of every product, on six public models:
+
+| Model | IfcOpenShell 0.9.0 | IFClite 16.0.0 | web-ifc 0.0.81 | **ifcnext** | ifcnext is |
+|---|--:|--:|--:|--:|--:|
+| duplex.ifc (2 MB) | 1.15 s | 351 ms | 229 ms | **25 ms** | 9.1× faster |
+| C20-Institute-Var-2.ifc (11 MB) | 4.76 s | 1.26 s | 682 ms | **64 ms** | 11× faster |
+| dental_clinic.ifc (13 MB) | 8.69 s | 1.22 s | 652 ms | **84 ms** | 7.7× faster |
+| rac_advanced_sample_project.ifc (43 MB) | 36.86 s | 2.15 s | 1.36 s | **280 ms** | 4.8× faster |
+| schependomlaan.ifc (49 MB) | 12.13 s | 1.38 s | 1.07 s | **145 ms** | 7.4× faster |
+| ISSUE_068_ARK_NUS_skolebygg.ifc (57 MB) | 87.54 s | 4.04 s | 3.70 s | **272 ms** | 14× faster |
+
+"ifcnext is" compares with the fastest of the other three.
+Median of 5 fresh processes on cloud Linux with 4 cores, 2027-01-01, ifcnext `dev` at 1a52b74.
+<!-- /benchmark -->
+
+Each library answers the same question, and the answers are compared, not only the times.
+[web-ifc](https://github.com/ThatOpen/engine_web-ifc) and IFClite run as WebAssembly in Node.js, on one
+thread; ifcnext and IfcOpenShell run as native code and use all cores for geometry. The time of ifcnext
+includes writing the GLB file. All six models are public, so you can repeat it with `bench/compare/`.
+The full report, with memory, one-thread times and where answers differ, is in
+[bench/COMPARISON.md](bench/COMPARISON.md).
 
 ## How it compares
 
-|  | ifcnext | IfcOpenShell | IFClite |
-|---|:-:|:-:|:-:|
-| Parse, query, properties | ✅ | ✅ | ✅ |
-| Geometry (extrusions, breps, booleans, sweeps) | ✅ own kernel | ✅ OCC / CGAL | ✅ |
-| Files larger than RAM | ✅ | — | desktop build |
-| Create IFC | ✅ building elements | ✅ full schema | ✅ building elements |
-| Edit existing IFC | ✅ out-of-core | ✅ | ✅ properties |
-| Languages | 12 + CLI + HTTP | Python, C++ | JS/TS, Rust |
-| MCP server | ✅ | — | ✅ |
-| IDS checks | ✅ IDS 1.0 + own rules | ✅ | ✅ |
-| 2D drawings, BCF, EXPRESS rules | — | ✅ | ✅ (not EXPRESS) |
+|  | ifcnext | IfcOpenShell | IFClite | web-ifc |
+|---|:-:|:-:|:-:|:-:|
+| Parse, query, properties | ✅ | ✅ | ✅ | ✅ low-level |
+| Geometry (extrusions, breps, booleans, sweeps) | ✅ own kernel | ✅ OCC / CGAL | ✅ | ✅ own kernel |
+| Files larger than RAM | ✅ | — | desktop build | — |
+| Create IFC | ✅ building elements | ✅ full schema | ✅ building elements | ✅ entity by entity |
+| Edit existing IFC | ✅ out-of-core | ✅ | ✅ properties | ✅ entity by entity |
+| Languages | 12 + CLI + HTTP | Python, C++ | JS/TS, Rust | JS/TS, C++ |
+| MCP server | ✅ | — | ✅ | — |
+| IDS checks | ✅ IDS 1.0 + own rules | ✅ | ✅ | — |
+| 2D drawings, BCF, EXPRESS rules | — | ✅ | ✅ (not EXPRESS) | — |
 
 ifcnext is not trying to replace the IfcOpenShell ecosystem. It covers the part most programs need
 and does it quickly. If you need drawings, BCF or EXPRESS rule checks, use IfcOpenShell.
