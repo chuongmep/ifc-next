@@ -82,13 +82,13 @@ compare the steps, not the two tables. MB is the peak of the private memory.
 | `elements -t IfcWall --count` | 3 ms / 0 MB | 3 ms / 0 MB |
 | `elements -g type` (all objects) | 3 ms / 0 MB | 3 ms / 0 MB |
 | `elements` walls, name filter, `--limit 5`, first time ³ | 393 ms / 4 MB | 4.7 s / 29 MB |
-| the same again ³ | 63 ms / 11 MB | 3.9 s / 29 MB |
+| the same again ³ | 63 ms / 11 MB | 0.18 s |
 | `validate` (decode every entity), no index | 2.2 s / 299 MB | 24.5 s / 2845 MB |
 | `validate` with saved index | 1.5 s / 90 MB | 13.4 s / 913 MB |
 
-³ Since 0.9.0 a list of elements also says which lines of the file cannot be read. That reads the line of every object
-until the query table of the file exists, which a background process makes after the first query for files up to 2 GB.
-Above that, every such list pays for it: with 0.7.0 these two steps took 69 and 60 ms on 1 GB, 143 and 145 ms on 10 GB.
+³ A list of elements also says which lines of the file cannot be read. The first call reads the line of every object for
+it and keeps the answer until the file changes. From 0.9.0 to 0.10.0 each call on a file above 2 GB did (3.9 s on 11 GB);
+the 0.18 s was measured with 0.10.1, without its memory. Files up to 2 GB get a query table after the first query.
 
 ### What makes this scale
 

@@ -24,7 +24,7 @@
   var script = document.currentScript;
   // The package folder. The bare package URL (cdn.jsdelivr.net/npm/@chuongmep/ifcnext-web@0.10,
   // served as this file through package.json "jsdelivr" / "unpkg") is a folder too.
-  var VERSION = "0.10.0";
+  var VERSION = "0.10.1";
   var here = new URL((script && script.src) || location.href);
   if (script && script.src && !/\.js$/.test(here.pathname)) here.pathname += "/";
   // A range (@0.10) or no version at all is resolved by the CDN file by file, so the

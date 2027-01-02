@@ -3,7 +3,7 @@ title: "セルフホスティング"
 badge: "new"
 description: "チーム用に自前の ifcnext サーバーを動かす：バイナリ 1 つまたは Docker、HTTP API と MCP を 1 つのポートで、トークン認証、リバースプロキシ経由の TLS。"
 updated: "2026-12-10"
-source: "291c66d1cdf2"
+source: "597bd328b14d"
 ---
 
 <p class="lead">[HTTP API](http-api.html) と [MCP サーバー](mcp.html) を同じポートで実行します。ローカルで使う方法とチームのアクセス設定を紹介します。</p>
@@ -30,7 +30,7 @@ ifcnext serve --root ~/Projects/IFC        # http://127.0.0.1:8080, this machine
 
 ## Docker
 
-各リリースでは `linux/amd64` と `linux/arm64` 向けのイメージを GitHub Container Registry に公開します。タグはバージョン（`0.10.0` など）、そのマイナーバージョン、`latest` です。
+各リリースでは `linux/amd64` と `linux/arm64` 向けのイメージを GitHub Container Registry に公開します。タグはバージョン（`0.10.1` など）、そのマイナーバージョン、`latest` です。
 
 ```sh
 docker pull ghcr.io/chuongmep/ifc-next:latest

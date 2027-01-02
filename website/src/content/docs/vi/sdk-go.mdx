@@ -3,7 +3,7 @@ title: "Hướng dẫn SDK Go"
 badge: "bản nháp"
 description: "Dùng ifcnext từ Go: cài đặt, nạp thư viện, truy vấn phần tử, đọc theo luồng, xử lý lỗi. Ví dụ đầy đủ kèm kết quả mong đợi."
 updated: "2026-12-11"
-source: "df311b53af82"
+source: "b01f87cab20d"
 ---
 
 <p class="lead">Cài bằng `go get` và đọc lần lượt từng bản ghi như khi duyệt các dòng kết quả của `database/sql`.</p>
@@ -18,13 +18,13 @@ source: "df311b53af82"
 
 ## 1. Cài đặt {#1-install}
 
-Mỗi bản phát hành gắn tag cho mô-đun (`bindings/go/v0.10.0`):
+Mỗi bản phát hành gắn tag cho mô-đun (`bindings/go/v0.10.1`):
 
 ```sh
-go get github.com/chuongmep/ifc-next/bindings/go@v0.10.0
+go get github.com/chuongmep/ifc-next/bindings/go@v0.10.1
 ```
 
-Mô-đun có kèm header C (`ifcnext.h`) nhưng không kèm thư viện gốc: giải nén `ifcnext-c-0.10.0-<platform>.zip` từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) rồi trỏ cgo tới thư mục `lib/` của nó (`CGO_LDFLAGS="-L<lib dir>"`), như trong ví dụ bên dưới.
+Mô-đun có kèm header C (`ifcnext.h`) nhưng không kèm thư viện gốc: giải nén `ifcnext-c-0.10.1-<platform>.zip` từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) rồi trỏ cgo tới thư mục `lib/` của nó (`CGO_LDFLAGS="-L<lib dir>"`), như trong ví dụ bên dưới.
 
 ### Đặt thư viện ở đâu {#where-the-library-goes}
 
@@ -119,7 +119,7 @@ func main() {
 <Tab label="Windows (PowerShell)">
 
 ```powershell
-# ifcnext-c-0.10.0-win-x64.zip unzipped to C:\ifcnext-c
+# ifcnext-c-0.10.1-win-x64.zip unzipped to C:\ifcnext-c
 $env:CGO_ENABLED = "1"
 $env:CGO_LDFLAGS = "-LC:\ifcnext-c\lib"
 $env:PATH = "C:\ifcnext-c\lib;$env:PATH"
@@ -130,7 +130,7 @@ go run . C:\models\model.ifc
 <Tab label="Linux / macOS">
 
 ```sh
-# ifcnext-c-0.10.0-<platform>.zip unzipped to ~/ifcnext-c
+# ifcnext-c-0.10.1-<platform>.zip unzipped to ~/ifcnext-c
 export CGO_LDFLAGS="-L$HOME/ifcnext-c/lib"
 export LD_LIBRARY_PATH=$HOME/ifcnext-c/lib      # DYLD_LIBRARY_PATH on macOS
 go run . ./model.ifc
