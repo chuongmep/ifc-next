@@ -4,9 +4,9 @@
   "description": "ifcnext vs IFClite and web-ifc in Node.js (node_compare.mjs). Install with: npm install --ignore-scripts",
   "type": "module",
   "dependencies": {
-    "@ifc-lite/create": "9.0.0",
-    "@ifc-lite/geometry": "12.1.0",
-    "@ifc-lite/sdk": "13.1.0",
+    "@ifc-lite/create": "12.0.0",
+    "@ifc-lite/geometry": "12.1.4",
+    "@ifc-lite/sdk": "16.0.0",
     "web-ifc": "0.0.81"
   },
   "overrides": {

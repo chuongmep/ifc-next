@@ -67,6 +67,29 @@ Times are wall clock; MB is peak private memory. Per GB, the scan steps are
 slower on 35.8 GB than on 10 GB: the 36 GB file no longer fits in the OS page
 cache, so the scan reads from disk.
 
+## The same on cloud Linux, 2027-01-01
+
+`dev` at 1a52b74 (0.10.0 with four geometry fixes), 4 cores, 16 GB RAM, files from the same generator. Measured with
+`paper/experiments/scale.py` (median of 5 runs on 1 GB and 3 on 10 GB). This is another machine than that above, so
+compare the steps, not the two tables. MB is the peak of the private memory.
+
+| Step | 1.1 GB (17 M entities) | 11.3 GB (170 M entities) |
+|---|---|---|
+| `info --no-index`, scan | 678 ms / 263 MB | 6.4 s / 2613 MB |
+| `info`, scan and save the index | 881 ms / 268 MB | 9.0 s / 2611 MB |
+| `info` with saved index | 3 ms / 0 MB | 4 ms / 0 MB |
+| `query #id` with saved index | 3 ms / 0 MB | 3 ms / 0 MB |
+| `elements -t IfcWall --count` | 3 ms / 0 MB | 3 ms / 0 MB |
+| `elements -g type` (all objects) | 3 ms / 0 MB | 3 ms / 0 MB |
+| `elements` walls, name filter, `--limit 5`, first time ³ | 393 ms / 4 MB | 4.7 s / 29 MB |
+| the same again ³ | 63 ms / 11 MB | 3.9 s / 29 MB |
+| `validate` (decode every entity), no index | 2.2 s / 299 MB | 24.5 s / 2845 MB |
+| `validate` with saved index | 1.5 s / 90 MB | 13.4 s / 913 MB |
+
+³ Since 0.9.0 a list of elements also says which lines of the file cannot be read. That reads the line of every object
+until the query table of the file exists, which a background process makes after the first query for files up to 2 GB.
+Above that, every such list pays for it: with 0.7.0 these two steps took 69 and 60 ms on 1 GB, 143 and 145 ms on 10 GB.
+
 ### What makes this scale
 
 * The file is memory-mapped, never copied. The working set stays near 2 GB

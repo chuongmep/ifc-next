@@ -1,4 +1,4 @@
-"""Build bench/COMPARISON.md and the charts of docs/assets/ from the measured results.
+"""Build bench/COMPARISON.md, the benchmark tables of README.md and the charts of docs/assets/ from the measured results.
 
     python bench/compare/report.py
 
@@ -16,7 +16,7 @@ ROOT = HERE.parents[1]
 PY = json.loads((HERE / "results.json").read_text(encoding="utf-8"))
 NODE = json.loads((HERE / "results-node.json").read_text(encoding="utf-8"))
 PUBLIC_PY = json.loads((HERE / "results-public.json").read_text(encoding="utf-8"))
-PUBLIC_COMMIT = "`dev` at 964e657"
+PUBLIC_COMMIT, PUBLIC_DATE = "`dev` at 1a52b74", "2027-01-01"
 PUBLIC_NODE = json.loads((HERE / "results-node-public.json").read_text(encoding="utf-8"))
 
 TASKS = {
@@ -47,9 +47,11 @@ def ratio(a, b):
 
 
 def speed(a, b):
-    """How ifcnext compares, in words: '12× faster' or '1.1× slower'."""
+    """How ifcnext compares, in words: '12× faster', '1.1× slower' or 'as fast' (within 5 %)."""
     if a is None or b is None or b <= 0 or a <= 0:
         return "-"
+    if max(a, b) / min(a, b) < 1.05:
+        return "as fast"
     return f"**{ratio(a, b)} faster**" if a >= b else f"{ratio(b, a)} slower"
 
 
@@ -137,6 +139,40 @@ def public_memory():
     return "\n".join(out)
 
 
+# ------------------------------------------------------------------ README
+
+README_MODEL = "rac_advanced_sample_project.ifc"
+
+
+def four(task, model):
+    """Seconds of IfcOpenShell, IFClite, web-ifc and ifcnext (the slower one of Python and Node.js)."""
+    p, n = (rows(d)[(task, model)]["results"] for d in (PUBLIC_PY, PUBLIC_NODE))
+    return [p["ifcopenshell"]["seconds"], n["ifclite"]["seconds"], n["webifc"]["seconds"], max(p["ifcnext"]["seconds"], n["ifcnext"]["seconds"])]
+
+
+def readme_tables():
+    pv, nv, m = PUBLIC_PY["versions"], PUBLIC_NODE["versions"], PUBLIC_PY["machine"]
+    libs = f"IfcOpenShell {pv['ifcopenshell'].split('.post')[0]} | IFClite {nv['@ifc-lite/sdk']} | web-ifc {nv['web-ifc']} | **ifcnext** | ifcnext is"
+    line = lambda name, v: f"| {name} | {' | '.join(secs(x) for x in v[:3])} | **{secs(v[3])}** | {speed(min(v[:3]), v[3]).strip('*')} |"  # noqa: E731
+    write = next(r["model"] for r in PUBLIC_PY["runs"] if r["task"] == "write")
+    names = {"open": "Open", "count": "Count 12 classes", "props": "All properties", "query": "Filtered query", "geometry": "Geometry"}
+    out = [f"| Revit sample project, {PUBLIC_PY['models'][README_MODEL]['mb'] * 2**20 / 1e6:.0f} MB | {libs} |", "|---|--:|--:|--:|--:|--:|"]
+    out += [line(label, four(task, README_MODEL)) for task, label in names.items()]
+    out += [line("Write 20,000 walls", four("write", write)), "", "Geometry of every product, on six public models:", "",
+            f"| Model | {libs} |", "|---|--:|--:|--:|--:|--:|"]
+    out += [line(f"{k} ({v['mb'] * 2**20 / 1e6:.0f} MB)", four("geometry", k)) for k, v in PUBLIC_PY["models"].items()]
+    out += ["", "\"ifcnext is\" compares with the fastest of the other three.", f"Median of {PUBLIC_PY['repeat']} fresh processes on cloud {m['os'].split()[0]} with {m['cores']} cores, "
+            f"{PUBLIC_DATE}, ifcnext {PUBLIC_COMMIT}."]
+    return "\n".join(out)
+
+
+def update_readme():
+    path, start, end = ROOT / "README.md", "<!-- benchmark: written by bench/compare/report.py -->", "<!-- /benchmark -->"
+    text = path.read_text(encoding="utf-8")
+    before, rest = text.split(start)
+    path.write_text(before + start + "\n" + readme_tables() + "\n" + end + rest.split(end)[1], encoding="utf-8")
+
+
 # ------------------------------------------------------------------ chart (static SVG for the README)
 
 IFCNEXT, IFCLITE = ("ifcnext", "#257de0", "#338ced"), ("IFClite", "#00b894", "#00a888")
@@ -144,7 +180,9 @@ IFCOPENSHELL, WEBIFC = ("IfcOpenShell", "#f47230", "#e76624"), ("web-ifc", "#7c4
 
 
 def chart(model, python, node, libs):
-    """Horizontal bars, log time axis, one group per task, one bar per library."""
+    """Horizontal bars, log time axis, one group per task, one bar per library.
+
+    With web-ifc, ifcnext has the slower time of Python and Node.js, as in the tables of the public models."""
     py, nd = rows(python), rows(node)
     groups = []
     for task in ("open", "count", "props", "query", "geometry", "write"):
@@ -152,11 +190,12 @@ def chart(model, python, node, libs):
         p, n = py.get(key), nd.get(key)
         if not p or not n:
             continue
-        vals = {"ifcnext": n["results"]["ifcnext"]["seconds"], "IFClite": n["results"]["ifclite"]["seconds"],
+        ours = [r["results"]["ifcnext"]["seconds"] for r in ((p, n) if WEBIFC in libs else (n,))]
+        vals = {"ifcnext": max(ours), "IFClite": n["results"]["ifclite"]["seconds"],
                 "IfcOpenShell": p["results"]["ifcopenshell"]["seconds"], "web-ifc": n["results"].get("webifc", {}).get("seconds")}
         groups.append((TASKS[task], vals))
     lo, hi = -3, 3  # 1 ms .. 1000 s
-    W, left, right, top = 1000, 300, 150, 92
+    W, left, right, top = 1000, 300, 150, 120
     bar, gap, ggap = 14, 4, 26
     group = len(libs) * (bar + gap) - gap
     plot_w = W - left - right
@@ -176,9 +215,9 @@ def chart(model, python, node, libs):
          f'<text class="t1" x="28" y="40" font-size="20" font-weight="700">Same tasks, same file: {model}</text>',
          '<text class="t2" x="28" y="64" font-size="14">median wall time per task, log scale: shorter is faster. Each run is a fresh process.</text>']
     # legend (always present for >= 2 series)
-    lx = W - right - 300 if len(libs) == 3 else W - 460
+    lx = 28
     for i, (name, _, _) in enumerate(libs):
-        s.append(f'<rect class="s{i}" x="{lx + i * 110}" y="30" width="12" height="12" rx="3"/><text class="t1" x="{lx + i * 110 + 18}" y="41" font-size="13">{name}</text>')
+        s.append(f'<rect class="s{i}" x="{lx + i * 110}" y="80" width="12" height="12" rx="3"/><text class="t1" x="{lx + i * 110 + 18}" y="91" font-size="13">{name}</text>')
     # grid
     ticks = {-3: "1 ms", -2: "10 ms", -1: "0.1 s", 0: "1 s", 1: "10 s", 2: "100 s", 3: "1000 s"}
     gy0, gy1 = top - 8, H - 44
@@ -207,35 +246,36 @@ def chart(model, python, node, libs):
 
 # ------------------------------------------------------------------ features (documented, not measured)
 
-FEATURES = """| | IfcOpenShell | IFClite | ifcnext |
-|---|---|---|---|
-| **Core language** | C++ (OpenCASCADE / CGAL) | Rust → WASM + TypeScript | Rust (no geometry library) |
-| **Use it from** | Python, C++ | JavaScript / TypeScript (browser, Node), Rust crates, Python geometry wheel | **12 languages** on one C ABI: Python, JS/TS, C#, Java, Kotlin, Go, Rust, C, C++, Swift, Ruby, PHP |
-| **Schemas** | IFC2X3, IFC4, IFC4X3 (+ any EXPRESS) | IFC2X3, IFC4, IFC4X3, IFC5 (IFCX) | IFC2X3, IFC4, IFC4X3 (schema-agnostic reader) |
-| **Files larger than RAM** | no (whole model in memory) | desktop / native path for 500 MB+ | **yes**: memory-mapped, saved index, tested on 35 GB |
-| **Query by type / storey / property** | yes (`ifcopenshell.util`, selectors) | yes (query builder, SQL via DuckDB) | yes (filters, group, sum) |
-| **Predefined property sets** (`IfcDoorPanelProperties`, ...) | yes | yes (measured) | yes (measured) |
-| **Geometry** | OpenCASCADE / CGAL kernels | exact-arithmetic CSG | own kernel, BSP booleans, parallel |
-| **Geometry export** | OBJ, glTF, DAE, STEP, IGES, SVG, XML, HDF5 | glTF/GLB, OBJ, IFC, Parquet, IFCX, USD, 3dm, CityJSON, ... | GLB, OBJ, STL |
-| **2D drawings** | yes (SVG plans / sections) | yes (`@ifc-lite/drawing-2d`) | no (planned) |
-| **Create new IFC** | yes (full schema, `ifcopenshell.api`) | yes (`@ifc-lite/create`, 29 element types) | yes (writer: elements from meshes / extrusions, psets, quantities) |
-| **Edit an existing IFC** | yes (full) | yes (properties, attributes) | yes (attributes, properties, quantities, deleting elements, adding elements to existing storeys; out-of-core, untouched entities copied byte for byte) |
-| **Validation** | EXPRESS rules, where-rules | structural checks, IDS | syntax, duplicate ids, dangling references |
-| **IDS / BCF / clash / diff / merge** | yes (IfcTester, bcf, IfcClash, IfcDiff, IfcPatch) | yes | clash (hard, clearance, duplicates); no IDS, BCF, diff or merge |
-| **CLI** | IfcConvert, ifcpatch, ... | `ifc-lite` (40+ commands) | `ifcnext` (info, validate, query, elements, tree, props, convert, clash, write, create, edit, serve, mcp) |
-| **HTTP API** | no | yes (server) | yes (`ifcnext serve`, token auth) |
-| **MCP server for AI agents** | no official one | yes | yes |
-| **Viewer** | Blender add-on (Bonsai) | WebGPU browser viewer | WebGL browser viewer (`bindings/web`, WASM) |
-| **License** | LGPL-3.0 | MPL-2.0 | LGPL-3.0-or-later |"""
+FEATURES = """| | IfcOpenShell | IFClite | web-ifc | ifcnext |
+|---|---|---|---|---|
+| **Core language** | C++ (OpenCASCADE / CGAL) | Rust → WASM + TypeScript | C++ → WASM + TypeScript | Rust (no geometry library) |
+| **Use it from** | Python, C++ | JavaScript / TypeScript (browser, Node), Rust crates, Python geometry wheel | JavaScript / TypeScript (browser, Node), C++ | **12 languages** on one C ABI: Python, JS/TS, C#, Java, Kotlin, Go, Rust, C, C++, Swift, Ruby, PHP |
+| **Schemas** | IFC2X3, IFC4, IFC4X3 (+ any EXPRESS) | IFC2X3, IFC4, IFC4X3, IFC5 (IFCX) | IFC2X3, IFC4, IFC4X3 | IFC2X3, IFC4, IFC4X3 (schema-agnostic reader) |
+| **Files larger than RAM** | no (whole model in memory) | desktop / native path for 500 MB+ | no (whole model in memory) | **yes**: memory-mapped, saved index, tested on 35 GB |
+| **Query by type / storey / property** | yes (`ifcopenshell.util`, selectors) | yes (query builder, SQL via DuckDB) | by type and by id; `properties` helper for the spatial tree and the sets of one element | yes (filters, group, sum) |
+| **Predefined property sets** (`IfcDoorPanelProperties`, ...) | yes | yes (measured) | as raw entities (measured) | yes (measured) |
+| **Geometry** | OpenCASCADE / CGAL kernels | exact-arithmetic CSG | own C++ kernel, one thread in Node.js (a multi-threaded WASM build for browsers) | own kernel, BSP booleans, parallel |
+| **Geometry export** | OBJ, glTF, DAE, STEP, IGES, SVG, XML, HDF5 | glTF/GLB, OBJ, IFC, Parquet, IFCX, USD, 3dm, CityJSON, ... | none built in (meshes in memory) | GLB, glTF, OBJ, STL, USD |
+| **2D drawings** | yes (SVG plans / sections) | yes (`@ifc-lite/drawing-2d`) | no | no (planned) |
+| **Create new IFC** | yes (full schema, `ifcopenshell.api`) | yes (`@ifc-lite/create`, 29 element types) | yes, entity by entity (`WriteLine`) | yes (writer: elements from meshes / extrusions, psets, quantities) |
+| **Edit an existing IFC** | yes (full) | yes (properties, attributes) | yes, entity by entity | yes (attributes, properties, quantities, deleting elements, adding elements to existing storeys; out-of-core, untouched entities copied byte for byte) |
+| **Validation** | EXPRESS rules, where-rules | structural checks, IDS | no | syntax, duplicate ids, dangling references, schema and WHERE rules (IFC4, IFC4X3), IDS 1.0, own rules |
+| **IDS / BCF / clash / diff / merge** | yes (IfcTester, bcf, IfcClash, IfcDiff, IfcPatch) | yes | no | IDS, clash (hard, clearance, duplicates), merge; no BCF or diff |
+| **CLI** | IfcConvert, ifcpatch, ... | `ifc-lite` (40+ commands) | no | `ifcnext` (info, validate, query, elements, tree, props, convert, clash, write, create, edit, merge, serve, mcp) |
+| **HTTP API** | no | yes (server) | no | yes (`ifcnext serve`, token auth) |
+| **MCP server for AI agents** | no official one | yes | no | yes |
+| **Viewer** | Blender add-on (Bonsai) | WebGPU browser viewer | That Open viewers, built on it | WebGL browser viewer (`bindings/web`, WASM) |
+| **License** | LGPL-3.0 | MPL-2.0 | MPL-2.0 | LGPL-3.0-or-later |"""
 
 
 def public_section():
     pv, nv, m = PUBLIC_PY["versions"], PUBLIC_NODE["versions"], PUBLIC_PY["machine"]
     return [
         "## On public models, with web-ifc", "",
-        "The same tasks on five files that everybody can download, with [web-ifc](https://github.com/ThatOpen/engine_web-ifc)",
-        "as a fourth library: the C++ and WASM engine below the That Open viewers. This is another machine than",
-        "that of the tables below, and newer versions: compare the libraries within one table, not the tables.", "",
+        "The same tasks on six files that everybody can download, with [web-ifc](https://github.com/ThatOpen/engine_web-ifc)",
+        "as a fourth library: the C++ and WASM engine below the That Open viewers. `rac_advanced_sample_project.ifc` is the",
+        "Revit sample project of Autodesk, and `dental_clinic.ifc` and `duplex.ifc` come from Revit too. This is another machine",
+        "than that of the tables below, and newer versions: compare the libraries within one table, not the tables.", "",
         f"- **Machine:** cloud {m['os'].split()[0]}, {m['cores']} cores, {m['ram_gb']} GB RAM",
         f"- **Versions:** ifcnext {pv['ifcnext']} ({PUBLIC_COMMIT}) · IfcOpenShell {pv['ifcopenshell']} (Python {m['python']}) · web-ifc {nv['web-ifc']} · "
         f"IFClite `@ifc-lite/sdk` {nv['@ifc-lite/sdk']}, `@ifc-lite/geometry` {nv['@ifc-lite/geometry']}, `@ifc-lite/create` {nv['@ifc-lite/create']} (Node {nv['node']})",
@@ -275,6 +315,8 @@ def main():
         "",
         *public_section(),
         "## On Revit models, with IfcOpenShell and IFClite", "",
+        f"Older numbers, of ifcnext {pv['ifcnext']}, from a desktop with 20 threads. The two Revit models are not public, so they",
+        "were not measured again with the versions above.", "",
         f"- **Machine:** {m['os']}, {m['cpu']}, {m['cores']} cores / {m['threads']} threads, {m['ram_gb']} GB RAM, NVMe SSD",
         f"- **Versions:** ifcnext {pv['ifcnext']} · IfcOpenShell {pv['ifcopenshell']} (Python {m['python']}) · "
         f"IFClite `@ifc-lite/sdk` {nv['@ifc-lite/sdk']}, `@ifc-lite/geometry` {nv['@ifc-lite/geometry']}, `@ifc-lite/create` {nv['@ifc-lite/create']} (Node {nv['node']})",
@@ -343,13 +385,14 @@ def main():
               "**IFClite** is the most complete for the web (viewer, browser-first SDK, many exports);",
               "**web-ifc** is the lean engine of the That Open viewers in the browser;",
               "**ifcnext** focuses on speed, very large files and reaching every language and AI agent",
-              "through one small C ABI; it edits attributes, properties and quantities, deletes and adds elements, and finds clashes, but does not validate IDS or draw plans.", ""]
+              "through one small C ABI; it edits attributes, properties and quantities, deletes and adds elements, checks IDS and finds clashes, but does not draw plans or handle BCF.", ""]
     (ROOT / "bench" / "COMPARISON.md").write_text("\n".join(lines), encoding="utf-8")
     main_model = "RME_basic_sample_project.ifc" if "RME_basic_sample_project.ifc" in models else next(iter(models))
     (ROOT / "docs" / "assets" / "benchmark.svg").write_text(chart(main_model, PY, NODE, [IFCNEXT, IFCLITE, IFCOPENSHELL]), encoding="utf-8")
     (ROOT / "docs" / "assets" / "benchmark-public.svg").write_text(
-        chart("schependomlaan.ifc", PUBLIC_PY, PUBLIC_NODE, [IFCNEXT, WEBIFC, IFCLITE, IFCOPENSHELL]), encoding="utf-8")
-    print("wrote bench/COMPARISON.md, docs/assets/benchmark.svg and docs/assets/benchmark-public.svg")
+        chart(README_MODEL, PUBLIC_PY, PUBLIC_NODE, [IFCNEXT, WEBIFC, IFCLITE, IFCOPENSHELL]), encoding="utf-8")
+    update_readme()
+    print("wrote bench/COMPARISON.md, the tables of README.md, docs/assets/benchmark.svg and docs/assets/benchmark-public.svg")
 
 
 if __name__ == "__main__":
