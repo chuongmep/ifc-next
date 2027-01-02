@@ -22,6 +22,9 @@ when the minor version goes up, and each one is listed here.
 - A wall is cut by a half space whose boundary the file has in pieces far apart (Revit 2017): with the whole plane, and
   with a warning. It was not cut, and nothing was said.
 - Solids with details finer than 0.01 mm, such as long handrails, stay closed and keep all their triangles.
+- `elements` on files above 2 GB takes 0.18 s again on 11 GB, not 3 s as since 0.9.0. Each call read the line of every
+  object to warn of those that cannot be read; now the first one does and keeps the answer in the cache until the file
+  changes.
 
 ## [0.10.0] - 2026-12-31
 
