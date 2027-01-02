@@ -38,6 +38,9 @@ const INDEXES: &str = "index";
 const ENDING: &str = "idx";
 /// Tables of the objects of a file, next to its index.
 const TABLE: &str = "tab";
+/// Which objects of a file have a line that cannot be read: a part of its
+/// index, which it comes and goes with.
+const LINES: &str = "lines";
 /// Folders for files that are being written or used, and have no other name.
 const PASSING: [&str; 2] = ["tmp", "open"];
 
@@ -296,6 +299,11 @@ impl Cache {
         self.path_for(source, TABLE)
     }
 
+    /// Where it is kept which objects of `source` cannot be read.
+    pub(crate) fn lines_path(&self, source: &Path) -> PathBuf {
+        self.path_for(source, LINES)
+    }
+
     fn path_for(&self, source: &Path, ending: &str) -> PathBuf {
         use std::hash::Hasher;
         let full = full_path(source);
@@ -329,6 +337,12 @@ impl Cache {
                     continue; // being written
                 }
                 let path = f.path();
+                let mut size = meta.len();
+                if kind == Kind::Index {
+                    size += std::fs::metadata(path.with_extension(LINES)).map_or(0, |m| m.len());
+                } else if path.extension().is_some_and(|e| e == LINES) && path.with_extension(ENDING).is_file() {
+                    continue; // counted with its index
+                }
                 let (source, state) = match (kind, look) {
                     (Kind::Leftover, _) => (None, State::Leftover),
                     (Kind::Model, _) | (_, Look::Quick) => (None, State::Good),
@@ -345,7 +359,7 @@ impl Cache {
                         (source, state)
                     }
                 };
-                found.push(Entry { kind, path, size: meta.len(), used, source, state });
+                found.push(Entry { kind, path, size, used, source, state });
             }
         }
         found.sort_by_key(|e| e.used);
@@ -435,7 +449,7 @@ fn kind_of(folder: Option<&str>, name: &str) -> Option<Kind> {
     if folder == Some(INDEXES) {
         let (id, rest) = name.split_at_checked(16)?;
         let rest = rest.strip_prefix('.').filter(|_| hex(id))?;
-        let (kind, rest) = [(Kind::Index, ENDING), (Kind::Table, TABLE)].into_iter().find_map(|(k, e)| Some((k, rest.strip_prefix(e)?)))?;
+        let (kind, rest) = [(Kind::Index, ENDING), (Kind::Table, TABLE), (Kind::Leftover, LINES)].into_iter().find_map(|(k, e)| Some((k, rest.strip_prefix(e)?)))?;
         return match rest {
             "" => Some(kind),
             r if r.starts_with('.') && r.ends_with(".tmp") => Some(Kind::Leftover),
@@ -465,7 +479,12 @@ fn remove(files: Vec<Entry>, dry_run: bool) -> Cleaned {
     let mut done = Cleaned::default();
     for e in files {
         match if dry_run { Ok(()) } else { std::fs::remove_file(&e.path) } {
-            Ok(()) => done.removed.push(e),
+            Ok(()) => {
+                if e.kind == Kind::Index && !dry_run {
+                    let _ = std::fs::remove_file(e.path.with_extension(LINES));
+                }
+                done.removed.push(e);
+            }
             // another process was faster
             Err(x) if x.kind() == std::io::ErrorKind::NotFound => {}
             Err(_) => done.busy.push(e),

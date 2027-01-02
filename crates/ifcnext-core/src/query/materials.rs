@@ -145,12 +145,16 @@ pub fn net_volume(r: &Record) -> Option<f64> {
     standard.and_then(|(_, _, v)| v.as_num()).filter(|v| v.is_finite())
 }
 
+/// Fewest segments of a full circle where its volume counts: a polygon with 24 covers 1.1 %
+/// less than its circle, which a pipe lost; one with 96 covers 0.07 % less.
+const SEGMENTS: usize = 96;
+
 /// The volumes of the shapes of the elements that state none.
 fn measure(m: &Model, elements: &mut [ElementMaterial]) {
     if elements.iter().all(|e| e.volume.is_some()) {
         return;
     }
-    let kernel = Kernel::new(m, Settings::default());
+    let kernel = Kernel::new(m, Settings { segments: SEGMENTS, ..Settings::default() });
     let scale = Kernel::units(m).0.powi(3);
     elements.par_iter_mut().filter(|e| e.volume.is_none()).for_each(|e| {
         let shape = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| kernel.shape(e.record.id)));
@@ -321,6 +325,17 @@ mod tests {
         let t = takeoff_of(&(set("$") + widths));
         assert_eq!(shares(&t), [Some(0.25), Some(0.75)], "the widths of the layers in the quantities, as Revit writes them");
         assert_eq!((t.elements[0].volume, t.elements[0].source), (Some(4.0), Some(VolumeSource::Stated)));
+    }
+
+    #[test]
+    fn a_round_column_has_the_volume_of_its_circle() {
+        let t = takeoff_of(
+            "#30=IFCCIRCLEPROFILEDEF(.AREA.,$,$,50.);\n#31=IFCEXTRUDEDAREASOLID(#30,#5,#9,3000.);\n#32=IFCSHAPEREPRESENTATION(#6,'Body','SweptSolid',(#31));\n\
+#33=IFCPRODUCTDEFINITIONSHAPE($,$,(#32));\n#34=IFCCOLUMN('3aS3BCk291UvhgP2a6eflL',$,'C',$,$,#13,#33,$,$);\n",
+        );
+        let volume = t.elements.iter().find(|e| e.record.id == 34).and_then(|e| e.volume).unwrap();
+        let circle = std::f64::consts::PI * 0.05 * 0.05 * 3.0;
+        assert!(volume < circle && volume > 0.999 * circle, "{volume} for {circle}");
     }
 
     #[test]

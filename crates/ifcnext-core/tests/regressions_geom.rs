@@ -101,11 +101,78 @@ fn check_slab(outer: [f64; 4], holes: &[[f64; 4]]) {
     assert!(mesh.is_closed(), "open mesh for holes {holes:?}");
 }
 
+/// Revit wrote the boundary of a half space with two of its four segments 11 m
+/// away: the strip between them hardly touched the wall, whose sloped top was
+/// then not cut, without a word.
+#[test]
+fn a_half_space_with_a_scattered_boundary_cuts_with_its_plane() {
+    // a 1 x 1 x 3 m block, cut by a slope from 2 m at x = 0 to 3 m at x = 1
+    let block = rect(200, 0.0, 0.0, 1.0, 1.0)
+        + "#210=IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,#200);\n#211=IFCEXTRUDEDAREASOLID(#210,#21,#23,3.);\n\
+#220=IFCDIRECTION((-1.,0.,1.));\n#221=IFCDIRECTION((1.,0.,1.));\n#222=IFCCARTESIANPOINT((0.,0.,2.));\n\
+#223=IFCAXIS2PLACEMENT3D(#222,#220,#221);\n#224=IFCPLANE(#223);\n\
+#226=IFCPOLYGONALBOUNDEDHALFSPACE(#224,.F.,#21,#240);\n#227=IFCBOOLEANCLIPPINGRESULT(.DIFFERENCE.,#211,#226);\n";
+    // the boundary: a square around the block, two opposite sides of it moved by `away`
+    let bounded = |away: f64, sides: &[u64]| {
+        let corner = |k: u64| [(-1.0, -1.0), (2.0, -1.0), (2.0, 2.0), (-1.0, 2.0)][k as usize % 4];
+        let mut s = block.clone() + &proxy(100, 227);
+        for k in 0..4 {
+            let dx = if k % 2 == 0 { away } else { 0.0 };
+            let (p, q) = (corner(k), corner(k + 1));
+            let n = 250 + 10 * k;
+            s += &format!("#{}=IFCCARTESIANPOINT(({:?},{:?}));\n#{}=IFCCARTESIANPOINT(({:?},{:?}));\n", n, p.0 + dx, p.1, n + 1, q.0 + dx, q.1);
+            s += &format!("#{}=IFCPOLYLINE((#{n},#{}));\n#{}=IFCCOMPOSITECURVESEGMENT(.CONTINUOUS.,.T.,#{});\n", n + 2, n + 1, n + 3, n + 2);
+        }
+        let list: Vec<String> = sides.iter().map(|k| format!("#{}", 253 + 10 * k)).collect();
+        let m = model(&(s + &format!("#240=IFCCOMPOSITECURVE(({}),.F.);\n", list.join(","))));
+        let (_, mut s) = shapes(&m);
+        (s[0].solid_volume().unwrap(), std::mem::take(&mut s[0].warnings))
+    };
+    let (volume, warnings) = bounded(20.0, &[0, 1, 2, 3]);
+    assert!((volume - 2.5).abs() < 1e-6, "{volume}");
+    assert!(warnings.len() == 1 && warnings[0].contains("#226") && warnings[0].contains("whole plane"), "{warnings:?}");
+    // a whole boundary, and one whose last side is left out, bound as before
+    for sides in [&[0, 1, 2, 3][..], &[0, 1, 2]] {
+        let (volume, warnings) = bounded(0.0, sides);
+        assert!((volume - 2.5).abs() < 1e-6 && warnings.is_empty(), "{volume} {warnings:?}");
+    }
+}
+
 /// Hole bridges ran along another hole's edge / through its vertex and
 /// folded the outline (volume 99.667 and an open mesh).
 #[test]
 fn voids_bridged_past_other_holes() {
     check_slab([0., 0., 10., 10.], &[[4., 2., 5., 3.], [4., 5., 5., 6.], [5., 7., 7., 8.], [1., 5., 3., 7.]]);
+}
+
+/// The weld at 0.01 mm moves a point onto a near one: a sliver beside it then has
+/// three points on a line and went, which opened a solid that is closed as written.
+#[test]
+fn details_finer_than_the_weld_do_not_open_a_solid() {
+    // a box with a corner at (0.5, 0, 0), and a prism that has a point 4 micrometres from it
+    let boxed = [(0.5, 0.0), (0.5, -1.0), (0.7, -1.0), (0.7, 0.0)];
+    let prism = [(0.0, 0.0), (0.5, -0.000004), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    let (mut points, mut faces) = (vec![], vec![]);
+    for (outline, z, caps) in [(&boxed[..], -1.0, vec![[0, 1, 2], [0, 2, 3]]), (&prism[..], 0.0, vec![[0, 1, 2], [0, 2, 3], [0, 3, 4]])] {
+        let (first, n) = (points.len() + 1, outline.len());
+        points.extend([z, z + 1.0].iter().flat_map(|z| outline.iter().map(move |(x, y)| format!("({x:?},{y:?},{z:?})"))));
+        let mut add = |a: usize, b: usize, c: usize| faces.push(format!("({},{},{})", first + a, first + b, first + c));
+        for [a, b, c] in caps {
+            add(c, b, a);
+            add(a + n, b + n, c + n);
+        }
+        for i in 0..n {
+            let j = (i + 1) % n;
+            add(i, j, j + n);
+            add(i, j + n, i + n);
+        }
+    }
+    let data = format!("#200=IFCCARTESIANPOINTLIST3D(({}));\n#201=IFCTRIANGULATEDFACESET(#200,$,.T.,({}),$);\n", points.join(","), faces.join(","));
+    let m = model(&(data + &proxy(100, 201)));
+    let (_, s) = shapes(&m);
+    assert!(s[0].parts[0].mesh.is_closed());
+    let volume = s[0].solid_volume().expect("a closed solid");
+    assert!((volume - 1.200002).abs() < 1e-9, "{volume}");
 }
 
 /// Randomised grid-aligned rectangular voids (fixed seed): many share lines
@@ -698,4 +765,48 @@ fn faces_whose_holes_overlap_are_covered_once() {
             assert!((got - want).abs() < 1e-6, "case {nth}, #{id}: {got} for {want}");
         }
     }
+}
+
+/// A 2 x 3 x 4 box at `x` as an IfcFaceBasedSurfaceModel, the way older Revit
+/// versions write ceilings and walls; `turned`: the faces wound the wrong way
+/// round. `#id + 90` is the connected face set.
+fn box_of_faces(id: u64, x: f64, turned: &[usize]) -> String {
+    let mut s = String::new();
+    for i in 0..8 {
+        let at = |bit: u64, size: f64| if i & bit == 0 { 0.0 } else { size };
+        s += &format!("#{}=IFCCARTESIANPOINT(({:?},{:?},{:?}));\n", id + i, x + at(1, 2.0), at(2, 3.0), at(4, 4.0));
+    }
+    let faces = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]];
+    for (k, mut f) in faces.into_iter().enumerate() {
+        if turned.contains(&k) {
+            f.reverse();
+        }
+        let n = id + 10 + 3 * k as u64;
+        let refs: Vec<String> = f.iter().map(|i| format!("#{}", id + i)).collect();
+        s += &format!("#{n}=IFCPOLYLOOP(({}));\n#{}=IFCFACEOUTERBOUND(#{n},.T.);\n#{}=IFCFACE((#{}));\n", refs.join(","), n + 1, n + 2, n + 1);
+    }
+    let all: Vec<String> = (0..6).map(|k| format!("#{}", id + 12 + 3 * k)).collect();
+    s + &format!("#{}=IFCCONNECTEDFACESET(({}));\n", id + 90, all.join(","))
+}
+
+/// The faces of a surface model kept the direction the file gave each of them: a
+/// closed solid whose faces disagree enclosed no volume.
+#[test]
+fn a_closed_surface_model_is_a_solid_whatever_way_its_faces_run() {
+    let volume = |data: &str| {
+        let m = model(data);
+        let (_, s) = shapes(&m);
+        s[0].solid_volume()
+    };
+    let one = |turned: &[usize]| volume(&(box_of_faces(200, 0.0, turned) + "#400=IFCFACEBASEDSURFACEMODEL((#290));\n" + &proxy(100, 400)));
+    for turned in [&[][..], &[0], &[1, 3], &[0, 1, 2, 3], &[0, 1, 2, 3, 4, 5]] {
+        let got = one(turned).unwrap_or_else(|| panic!("no volume with {turned:?} turned"));
+        assert!((got - 24.0).abs() < 1e-9, "{got} with {turned:?} turned");
+    }
+    // two solids in one model, the second inside out: they add up
+    let two = box_of_faces(200, 0.0, &[0]) + &box_of_faces(300, 10.0, &[0, 1, 2, 3, 4, 5]) + "#400=IFCFACEBASEDSURFACEMODEL((#290,#390));\n" + &proxy(100, 400);
+    assert!((volume(&two).unwrap() - 48.0).abs() < 1e-9, "{:?}", volume(&two));
+    // without its top it is a sheet, which has none
+    let open = (box_of_faces(200, 0.0, &[0]) + "#400=IFCFACEBASEDSURFACEMODEL((#290));\n" + &proxy(100, 400)).replace("#215,", "");
+    assert_eq!(volume(&open), None);
 }

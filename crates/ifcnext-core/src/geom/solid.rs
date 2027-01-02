@@ -520,10 +520,11 @@ pub(super) enum SurfaceParameter {
 /// * [`PostProcess::Repair`]: IfcBooleanResult, IfcBooleanClippingResult,
 ///   IfcCsgSolid and (as a boolean operand) IfcPolygonalBoundedHalfSpace.
 /// * [`PostProcess::Orient`]: IfcFacetedBrep, IfcAdvancedBrep,
-///   IfcClosedShell, IfcTriangulatedFaceSet, IfcPolygonalFaceSet.
+///   IfcClosedShell, IfcTriangulatedFaceSet, IfcPolygonalFaceSet and the
+///   surface models, as which older Revit versions write closed solids.
 /// * [`PostProcess::None`]: everything else, including the `...WithVoids`
-///   breps, open shells, connected face sets, surface models, single faces
-///   and IfcTriangulatedIrregularNetwork.
+///   breps, open shells, connected face sets, single faces and
+///   IfcTriangulatedIrregularNetwork.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PostProcess {
     /// Used as built.
@@ -605,6 +606,7 @@ impl Kernel<'_> {
         // faces are wound consistently (exporters often get single faces
         // wrong) and closed solids are made outward-facing
         if post == PostProcess::Orient && !m.is_empty() {
+            let written = m.clone();
             // the item itself: with the tolerance of the product's parts (the
             // same but for rounding), which then need no second weld
             m.weld(if depth == 0 { tol::part_weld_eps(self.length_unit) } else { tol::item_weld_eps(self.eps) });
@@ -623,8 +625,19 @@ impl Kernel<'_> {
                     }
                 }
             }
+            if !closed {
+                // details finer than the weld tolerance fold onto each other, which opens
+                // a solid that is closed as written: that one is kept
+                let mut fine = written;
+                fine.weld(tol::written_weld_eps(self.eps));
+                let again = !fine.is_closed() && fine.orient_consistently();
+                if fine.is_closed() {
+                    (m, closed, turned) = (fine, true, again);
+                }
+            }
             if closed {
-                turned |= m.orient_outward();
+                // the shells of a surface model may be solids of their own, each wound its way
+                turned |= if ty.ends_with("SURFACEMODEL") { m.orient_pieces_outward() } else { m.orient_outward() };
             }
             if depth == 0 {
                 cx.welded = Some(Welded { closed, turned });
@@ -1104,7 +1117,7 @@ impl Kernel<'_> {
                 for s in a.at(0).as_refs() {
                     append_limited(&mut m, &self.shell(s, &mut cache, cx)?)?;
                 }
-                (m, PostProcess::None)
+                (m, PostProcess::Orient)
             }
             _ => {
                 let mut m = Mesh::default();
@@ -1298,7 +1311,14 @@ impl Kernel<'_> {
         let pos = self.placement(a.at(2))?;
         let pinv = pos.inverse().unwrap_or(Transform::IDENTITY);
         let pc = pinv.point(centre);
-        let mut prof = Profile::new(self.curve(a.reference(3)?, cx)?.into_iter().map(|p| [p.x, p.y]).collect());
+        let boundary = a.reference(3)?;
+        if let Some(gap) = self.scattered(boundary, cx)? {
+            // what it bounds is not known; the plane is, and a cut left out would go unseen
+            let gap = gap * self.length_unit;
+            cx.warnings.push(format!("#{id}: the segments of its boundary #{boundary} are up to {gap:.3} m apart; cut with the whole plane"));
+            return Ok((hs, PostProcess::None));
+        }
+        let mut prof = Profile::new(self.curve(boundary, cx)?.into_iter().map(|p| [p.x, p.y]).collect());
         if !prof.normalize(self.eps) {
             bail!("degenerate polygonal boundary");
         }
@@ -1597,8 +1617,8 @@ END-ISO-10303-21;
             (62, None),
             (63, Orient),
             (64, None),
-            (65, None),
-            (66, None),
+            (65, Orient),
+            (66, Orient),
             (67, Orient),
             (68, None),
             (84, None),

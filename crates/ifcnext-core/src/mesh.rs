@@ -675,6 +675,27 @@ impl Mesh {
         }
         inward
     }
+    /// [`Mesh::orient_outward`] for each of the [`pieces`](Mesh::pieces) of a closed mesh.
+    /// One inside the bounds of another may be its cavity, and stays as it is.
+    /// Returns true if any was flipped.
+    pub(crate) fn orient_pieces_outward(&mut self) -> bool {
+        let mut pieces = self.pieces();
+        if pieces.len() < 2 {
+            return self.orient_outward();
+        }
+        let bounds: Vec<_> = pieces.iter().map(|p| p.bbox().unwrap_or_default()).collect();
+        let within = |(lo, hi): (V3, V3), (from, to): (V3, V3)| lo.x >= from.x && lo.y >= from.y && lo.z >= from.z && hi.x <= to.x && hi.y <= to.y && hi.z <= to.z;
+        let mut turned = false;
+        for i in 0..pieces.len() {
+            let inside = pieces[i].volume() < 0.0 && (0..bounds.len()).any(|j| j != i && within(bounds[i], bounds[j]));
+            turned |= !inside && pieces[i].orient_outward();
+        }
+        if turned {
+            *self = Mesh::default();
+            pieces.iter().for_each(|p| self.append(p));
+        }
+        turned
+    }
     /// Axis aligned box `[a,b]` (outward faces).
     pub fn cuboid(a: V3, b: V3) -> Mesh {
         let mut m = Mesh::default();
@@ -714,6 +735,20 @@ mod tests {
         assert!((pieces[0].volume() - 24.0).abs() < 1e-12);
         assert_eq!(pieces[1].tri.len(), 11);
         assert!(Mesh::default().pieces().is_empty());
+    }
+
+    #[test]
+    fn pieces_are_turned_outward_but_not_a_cavity() {
+        let mut m = Mesh::cuboid(V3::ZERO, v3(2., 2., 2.));
+        m.flip();
+        let mut cavity = Mesh::cuboid(v3(0.5, 0.5, 0.5), v3(1.5, 1.5, 1.5));
+        cavity.flip();
+        m.append(&cavity);
+        m.append(&Mesh::cuboid(v3(5., 0., 0.), v3(6., 1., 1.)));
+        assert!(m.orient_pieces_outward());
+        assert!(m.is_closed());
+        assert!((m.volume() - 8.0).abs() < 1e-12, "{}", m.volume());
+        assert!(!m.orient_pieces_outward());
     }
 
     #[test]

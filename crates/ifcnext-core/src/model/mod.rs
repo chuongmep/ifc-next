@@ -15,6 +15,7 @@
 //!
 //! Limits: files up to 1 TiB (40-bit offsets), 16M distinct type names.
 
+mod checked;
 mod entity;
 mod index;
 mod indexer;
@@ -67,6 +68,8 @@ pub struct Model {
     /// The file it was opened from, when what is made from it is worth keeping.
     origin: Option<Origin>,
     facts: FactsCell,
+    /// See [`Model::unreadable_objects`].
+    unreadable: std::sync::OnceLock<Vec<u64>>,
 }
 
 /// Which version of which file a model is of, and the cache for it.

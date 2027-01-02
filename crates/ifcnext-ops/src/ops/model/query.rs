@@ -131,7 +131,7 @@ pub fn incomplete_warning(m: &Model) -> Option<String> {
 }
 
 /// What to say about the file next to a full list or export: that it is cut off, and that lines cannot be read.
-/// Reads the line of every object, until the table of the model is there; `info`, `count` and `group` answer from the index and do not.
+/// Reads the line of every object the first time, and keeps what it finds with the saved index; `info`, `count` and `group` do not.
 pub fn file_warnings(m: &Model) -> Vec<String> {
     incomplete_warning(m).into_iter().chain(unreadable_warning(m)).collect()
 }
@@ -140,14 +140,9 @@ pub fn file_warnings(m: &Model) -> Vec<String> {
 /// syntax error: they are in no list and no 3D model, and nothing else tells that they are missing.
 pub fn unreadable_warning(m: &Model) -> Option<String> {
     const NAMED: usize = 5;
-    if m.is_known_readable() {
-        return None;
-    }
     let schema = tables::of(&m.schema());
-    let types: Vec<&String> = m.type_names().iter().filter(|ty| schema.is_a(ty, "IFCROOT")).collect();
-    let mut bad: Vec<(u64, &str)> = types.into_par_iter().flat_map(|ty| m.par_by_type(ty).filter(|e| e.args().is_err()).map(move |e| (e.id(), ty.as_str()))).collect();
-    bad.sort_unstable();
-    let named: Vec<String> = bad.iter().take(NAMED).map(|(id, ty)| format!("#{id} {ty}")).collect();
+    let bad = m.unreadable_objects(|ty| schema.is_a(ty, "IFCROOT"));
+    let named: Vec<String> = bad.iter().take(NAMED).map(|&id| format!("#{id} {}", m.type_of(id).unwrap_or_default())).collect();
     let more = if bad.len() > NAMED { ", ..." } else { "" };
     let (what, it) = if bad.len() == 1 { ("object has a line that cannot be read and is", "it") } else { ("objects have lines that cannot be read and are", "them") };
     (!bad.is_empty()).then(|| format!("{} {what} left out, with what belongs to {it}: {}{more} (ifcnext validate names each error)", bad.len(), named.join(", ")))
