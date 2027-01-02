@@ -2,7 +2,7 @@
 title: "Biên dịch từ mã nguồn"
 description: "Dành cho người đóng góp: biên dịch công cụ dòng lệnh và thư viện gốc của ifcnext từ kho mã nguồn, và dùng lớp liên kết của từng ngôn ngữ ngay từ bản checkout."
 updated: "2026-12-11"
-source: "08eef5615382"
+source: "916bf49c578a"
 ---
 
 <p class="lead">Biên dịch công cụ dòng lệnh và thư viện từ mã nguồn khi bạn cần sửa ifcnext hoặc dùng trên nền tảng chưa có gói cài đặt.</p>
@@ -463,13 +463,13 @@ Mã nguồn lớp liên kết: bindings/go (mô-đun `github.com/chuongmep/ifc-n
 
 ### Dùng lớp liên kết từ kho mã nguồn {#use-the-binding-from-the-repository}
 
-Mỗi bản phát hành đều gắn tag cho mô-đun (`bindings/go/v0.10.0`):
+Mỗi bản phát hành đều gắn tag cho mô-đun (`bindings/go/v0.10.1`):
 
 ```sh
-go get github.com/chuongmep/ifc-next/bindings/go@v0.10.0
+go get github.com/chuongmep/ifc-next/bindings/go@v0.10.1
 ```
 
-Mô-đun có kèm C header (`ifcnext.h`) nhưng không kèm thư viện gốc: hãy giải nén `ifcnext-c-0.10.0-<platform>.zip` từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) và trỏ cgo tới thư mục `lib/` của nó (`CGO_LDFLAGS="-L<lib dir>"`), như trong ví dụ dưới đây.
+Mô-đun có kèm C header (`ifcnext.h`) nhưng không kèm thư viện gốc: hãy giải nén `ifcnext-c-0.10.1-<platform>.zip` từ [GitHub Releases](https://github.com/chuongmep/ifc-next/releases) và trỏ cgo tới thư mục `lib/` của nó (`CGO_LDFLAGS="-L<lib dir>"`), như trong ví dụ dưới đây.
 
 ### Cách tìm thư viện {#how-the-library-is-found}
 
@@ -505,7 +505,7 @@ Mã nguồn lớp liên kết: bindings/swift (gói có library phần tử `Ifc
 
 ### Dùng lớp liên kết từ kho mã nguồn {#use-the-binding-from-the-repository}
 
-SwiftPM không lấy được gói từ thư mục con của một kho mã nguồn, nên hãy tải mã nguồn của bản phát hành (`git clone --depth 1 --branch v0.10.0 https://github.com/chuongmep/ifc-next`, hoặc tệp nén mã nguồn trên [GitHub Releases](https://github.com/chuongmep/ifc-next/releases)) và thêm `bindings/swift` làm thư viện phụ thuộc cục bộ trong `Package.swift`:
+SwiftPM không lấy được gói từ thư mục con của một kho mã nguồn, nên hãy tải mã nguồn của bản phát hành (`git clone --depth 1 --branch v0.10.1 https://github.com/chuongmep/ifc-next`, hoặc tệp nén mã nguồn trên [GitHub Releases](https://github.com/chuongmep/ifc-next/releases)) và thêm `bindings/swift` làm thư viện phụ thuộc cục bộ trong `Package.swift`:
 
 ```swift
 .package(path: "../ifc-next/bindings/swift"),

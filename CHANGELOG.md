@@ -8,6 +8,8 @@ when the minor version goes up, and each one is listed here.
 
 ## [Unreleased]
 
+## [0.10.1] - 2027-01-02
+
 ### Changed
 
 - Material takeoff: the volume of round shapes is measured with circles of 96 sides, no longer with the 24 they are
