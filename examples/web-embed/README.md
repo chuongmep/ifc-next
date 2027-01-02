@@ -52,7 +52,7 @@ the engine (`.wasm`) and three.js come from jsDelivr.
   `Access-Control-Allow-Origin` (CORS), as for any `fetch`. A `File` from an
   `<input type=file>` or a drop works too: `IfcNext.create("#viewer", { src: file })`.
 - **Version**: `@0.10` takes every 0.10.x bug fix; the script then loads the rest of
-  the package from that same release. Pin `@0.10.0` to never change.
+  the package from that same release. Pin `@0.10.1` to never change.
 - **Your own copy** instead of jsDelivr: `npm install @chuongmep/ifcnext-web` and serve
   `node_modules/@chuongmep/ifcnext-web/` (the whole folder: the script finds the
   viewer, the workers and the `.wasm` files next to itself), then
