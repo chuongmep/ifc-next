@@ -176,6 +176,7 @@ mod tests {
         assert_eq!(ask(&first), (vec![2, 3], true));
         assert_eq!(ask(&first), (vec![2, 3], false), "the same model");
         assert_eq!(ask(&p.open()), (vec![2, 3], false), "opened again");
+        drop(first); // (Windows does not write to a file that is mapped)
         // a file of the same size and date, with other lines
         let time = std::fs::metadata(&p.file).unwrap().modified().unwrap();
         p.write(&WALLS.replace("$,,'W'", "$,$'W'").replace("(,)", "$  ").replace("#1=IFCWALL('a',$,", "#1=IFCWALL('a',,,"));
